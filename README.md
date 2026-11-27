@@ -1,6 +1,6 @@
 # Arcada — Arcada Game (Portail de 23 Mini-Jeux Pixel Art)
 
-**Jouer en ligne gratuitement :** https://enzo-lamanna.github.io/Arcada/
+**Jouer en ligne gratuitement :** https://enzo-lamanna.github.io/arcada/
 
 **Arcada** (*Arcada Game*) est un portail de **23 mini-jeux arcade 100 % pixel art**, fluides, silencieux et gratuits directement dans le navigateur, **seul ou en Mode Duo Bleu (ZQSD) vs Rouge (Flèches)**. Chaque joueur conserve automatiquement ses propres scores et records dans son navigateur (`localStorage`).
 
