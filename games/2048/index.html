@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2048 — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ 2048</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>2048</h1>
+      <p>Catégorie PUZZLE — Glissements fluides et nombres aléatoires jusqu'à 2048</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE (5×5)</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN (4×4)</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar" style="max-width: 640px;">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage" style="max-width: 580px;">
+      <canvas id="gameCanvas" width="520" height="520"></canvas>
+      <div class="overlay hidden" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">FIN DE PARTIE</h2>
+        <p class="overlay-sub" id="overlaySub"></p>
+        <button type="button" class="btn-start" id="btnStart">REJOUER</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 640px;">
+      <span><strong>FUSIONNER :</strong> Flèches ou Z / Q / S / D</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const BEST_KEY = 'arcada_2048_best';
+    const COLORS = {
+      2: ['#1e3a8a', '#2563eb', '#fff'],
+      4: ['#0e7490', '#06b6d4', '#03151a'],
+      8: ['#15803d', '#22c55e', '#051a0c'],
+      16: ['#65a30d', '#84cc16', '#0a1604'],
+      32: ['#ca8a04', '#facc15', '#161102'],
+      64: ['#c2410c', '#f97316', '#fff'],
+      128: ['#be185d', '#ff1b7c', '#fff'],
+      256: ['#7c3aed', '#a855f7', '#fff'],
+      512: ['#6d28d9', '#c084fc', '#090b1c'],
+      1024: ['#0284c7', '#38bdf8', '#090b1c'],
+      2048: ['#eab308', '#fef08a', '#090b1c']
+    };
+
+    let diff = 'medium';
+    let size = 4;
+    let tiles = []; // { id, val, r, c, fromR, fromC, anim, pop, spawn, dead }
+    let nextId = 1;
+    let score = 0;
+    let best = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = best;
+    let gameOver = false;
+    let won = false;
+    let lastTime = 0;
+
+    function getGrid() {
+      const g = Array.from({ length: size }, () => Array(size).fill(null));
+      for (const t of tiles) if (!t.dead) g[t.r][t.c] = t;
+      return g;
+    }
+
+    function addRandomTile() {
+      const g = getGrid();
+      const empties = [];
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) if (!g[r][c]) empties.push([r, c]);
+      }
+      if (!empties.length) return;
+      const [r, c] = empties[Math.floor(Math.random() * empties.length)];
+      const val = Math.random() < (diff === 'hard' ? 0.35 : 0.14) ? 4 : 2;
+      tiles.push({ id: nextId++, val, r, c, fromR: r, fromC: c, anim: 1, pop: 0, spawn: 0.01, dead: false });
+    }
+
+    function resetGame() {
+      size = diff === 'easy' ? 5 : 4;
+      tiles = [];
+      score = 0;
+      gameOver = false;
+      won = false;
+      scoreEl.textContent = '0';
+      overlay.classList.add('hidden');
+      addRandomTile();
+      addRandomTile();
+      if (diff === 'hard') addRandomTile();
+    }
+
+    function canMove() {
+      const g = getGrid();
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (!g[r][c]) return true;
+          if (c + 1 < size && g[r][c + 1] && g[r][c].val === g[r][c + 1].val) return true;
+          if (r + 1 < size && g[r + 1][c] && g[r][c].val === g[r + 1][c].val) return true;
+        }
+      }
+      return false;
+    }
+
+    function move(dir) {
+      if (gameOver) return;
+      // Nettoyer d'éventuelles anciennes tuiles fusionnées
+      tiles = tiles.filter(t => !t.dead);
+      const g = getGrid();
+      let moved = false;
+
+      const vec = { left: [0,-1], right: [0,1], up: [-1,0], down: [1,0] }[dir];
+      const rows = Array.from({ length: size }, (_, i) => i);
+      const cols = Array.from({ length: size }, (_, i) => i);
+      if (dir === 'right') cols.reverse();
+      if (dir === 'down') rows.reverse();
+
+      const mergedThisTurn = new Set();
+
+      for (const r of rows) {
+        for (const c of cols) {
+          const tile = g[r][c];
+          if (!tile) continue;
+          tile.fromR = tile.r;
+          tile.fromC = tile.c;
+
+          let nr = r, nc = c;
+          while (true) {
+            const tr = nr + vec[0], tc = nc + vec[1];
+            if (tr < 0 || tr >= size || tc < 0 || tc >= size) break;
+            const target = g[tr][tc];
+            if (!target) {
+              nr = tr; nc = tc;
+            } else if (target.val === tile.val && !mergedThisTurn.has(target.id)) {
+              // Fusion fluide : les deux glissent vers (tr, tc)
+              g[r][c] = null;
+              tile.r = tr; tile.c = tc; tile.anim = 0; tile.dead = true;
+              target.val *= 2;
+              target.pop = 1;
+              mergedThisTurn.add(target.id);
+              score += target.val;
+              if (target.val === 2048) won = true;
+              moved = true;
+              nr = -1;
+              break;
+            } else {
+              break;
+            }
+          }
+
+          if (nr !== -1 && (nr !== r || nc !== c)) {
+            g[r][c] = null;
+            g[nr][nc] = tile;
+            tile.r = nr; tile.c = nc; tile.anim = 0;
+            moved = true;
+          }
+        }
+      }
+
+      if (moved) {
+        addRandomTile();
+        scoreEl.textContent = score;
+        if (score > best) {
+          best = score;
+          localStorage.setItem(BEST_KEY, String(best));
+          bestEl.textContent = best;
+        }
+        if (!canMove()) {
+          gameOver = true;
+          overlayTitle.textContent = won ? '2048 ATTEINT !' : 'BLOQUÉ !';
+          overlaySub.textContent = `Score final : ${score} — Record : ${best} • ENTRÉE pour rejouer`;
+          overlay.classList.remove('hidden');
+        }
+      }
+    }
+
+    function update(dt) {
+      for (const t of tiles) {
+        if (t.anim < 1) t.anim = Math.min(1, t.anim + dt * 7.8);
+        if (t.spawn > 0 && t.spawn < 1) t.spawn = Math.min(1, t.spawn + dt * 6.5);
+        if (t.pop > 0) t.pop = Math.max(0, t.pop - dt * 5.2);
+      }
+      tiles = tiles.filter(t => !(t.dead && t.anim >= 1));
+    }
+
+    function draw() {
+      ctx.fillStyle = '#070917';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const gap = 12;
+      const cell = Math.floor((canvas.width - gap * (size + 1)) / size);
+
+      // Cases vides de fond
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          ctx.fillStyle = '#111632';
+          ctx.fillRect(gap + c * (cell + gap), gap + r * (cell + gap), cell, cell);
+        }
+      }
+
+      // Dessin des tuiles animées (les mortes dessous, les vivantes dessus)
+      const ordered = [...tiles].sort((a, b) => (a.dead === b.dead ? 0 : (a.dead ? -1 : 1)));
+      for (const t of ordered) {
+        const ease = 1 - Math.pow(1 - t.anim, 3);
+        const curR = t.fromR + (t.r - t.fromR) * ease;
+        const curC = t.fromC + (t.c - t.fromC) * ease;
+        const cx = gap + curC * (cell + gap) + cell / 2;
+        const cy = gap + curR * (cell + gap) + cell / 2;
+
+        const scale = (t.spawn > 0 ? t.spawn : 1) * (1 + Math.sin(t.pop * Math.PI) * 0.14);
+        const w = Math.round(cell * scale);
+        const x = Math.round(cx - w / 2);
+        const y = Math.round(cy - w / 2);
+
+        const [dark, main, fg] = COLORS[t.val] || ['#be185d', '#facc15', '#090b1c'];
+        ctx.fillStyle = dark;
+        ctx.fillRect(x, y, w, w);
+        ctx.fillStyle = main;
+        ctx.fillRect(x + 3, y + 3, Math.max(2, w - 6), Math.max(2, w - 6));
+        ctx.fillStyle = 'rgba(255,255,255,0.24)';
+        ctx.fillRect(x + 4, y + 4, Math.max(2, w - 8), 6);
+
+        if (w > 24) {
+          ctx.fillStyle = fg;
+          const fs = t.val >= 1024 ? Math.floor(w * 0.25) : Math.floor(w * 0.34);
+          ctx.font = `700 ${fs}px Silkscreen, monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(t.val), cx, cy + 2);
+        }
+      }
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') move('left');
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') move('right');
+      if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') move('up');
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') move('down');
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame();
+      });
+    });
+
+    btnStart.addEventListener('click', resetGame);
+    btnRestart.addEventListener('click', resetGame);
+    resetGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

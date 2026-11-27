@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dungeon Quest — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    .rpg-log {
+      width: 100%;
+      max-width: 900px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.68rem;
+      color: var(--yellow);
+      text-align: center;
+      min-height: 40px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ DUNGEON QUEST</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>DUNGEON QUEST</h1>
+      <p>Catégorie RPG — Étages infinis stratégiques • Un BOSS tous les 5 niveaux !</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">IA :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">NOUVELLE QUÊTE</button>
+    </div>
+
+    <div class="hud-bar" style="max-width: 900px;">
+      <div class="hud-item">
+        <span class="hud-label">ÉTAGE</span>
+        <span class="hud-value" style="color: var(--purple-title)" id="floorEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">PV</span>
+        <span class="hud-value" style="color: var(--pink)" id="hpEl">26/26</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">ATQ / DEF</span>
+        <span class="hud-value" style="color: var(--cyan)" id="atkEl">5 / 0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIV (XP)</span>
+        <span class="hud-value" style="color: var(--green)" id="lvlEl">1 (0/20)</span>
+      </div>
+    </div>
+
+    <div class="rpg-log" id="logEl">Choisis bien ton chemin : affronte d'abord les petits monstres et prends potions/armes avant le gardien !</div>
+
+    <div class="game-stage" style="max-width: 900px;">
+      <canvas id="gameCanvas" width="768" height="512"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">DUNGEON QUEST</h2>
+        <p class="overlay-sub" id="overlaySub">Explore des étages infinis ! Réfléchis à l'ordre de tes combats (potions vertes, épées bleues, boucliers jaunes) sinon tu n'auras pas assez de PV. Un BOSS apparaît tous les 5 niveaux !</p>
+        <button type="button" class="btn-start" id="btnStart">ENTRER DANS LE DONJON</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 900px;">
+      <span><strong>BOUGER / ATTAQUER :</strong> Flèches ou Z / Q / S / D</span>
+      <span><strong>OBJECTIF :</strong> Atteindre l'escalier doré (Boss tous les 5 niveaux)</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const floorEl = document.getElementById('floorEl');
+    const hpEl = document.getElementById('hpEl');
+    const atkEl = document.getElementById('atkEl');
+    const lvlEl = document.getElementById('lvlEl');
+    const logEl = document.getElementById('logEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const TILE = 64;
+    const COLS = 12;
+    const ROWS = 8;
+
+    const LAYOUTS = [
+      [
+        '############',
+        '#...#..#...#',
+        '#.#.#..#.#.#',
+        '#.#......#.#',
+        '#.#.####.#.#',
+        '#...#..#...#',
+        '#.#......#.#',
+        '############'
+      ],
+      [
+        '############',
+        '#....##....#',
+        '#.##....##.#',
+        '#....##....#',
+        '###.####.###',
+        '#...#..#...#',
+        '#..........#',
+        '############'
+      ],
+      [
+        '############',
+        '#..#....#..#',
+        '#..#.##.#..#',
+        '#....##....#',
+        '#.##....##.#',
+        '#....##....#',
+        '#.##....##.#',
+        '############'
+      ]
+    ];
+
+    const DIFFS = { easy: 0.78, medium: 1.0, hard: 1.32 };
+    let diff = 'medium';
+    let floorNum = 1;
+    let map = [];
+    let hero = {};
+    let enemies = [];
+    let items = [];
+    let stairs = { x: 10, y: 1 };
+    let floatTexts = [];
+    let particles = [];
+    let running = false;
+    let gameOver = false;
+    let lastTime = 0;
+    let animTime = 0;
+
+    function updateHud() {
+      floorEl.textContent = floorNum % 5 === 0 ? `${floorNum} (BOSS!)` : floorNum;
+      hpEl.textContent = `${hero.hp}/${hero.maxHp}`;
+      atkEl.textContent = `${hero.atk} / ${hero.def}`;
+      lvlEl.textContent = `${hero.lvl} (${hero.xp}/${hero.xpNext})`;
+    }
+
+    function addFloat(x, y, text, color) {
+      floatTexts.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
+    }
+
+    function addSparks(x, y, color, count = 12) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        particles.push({ x, y, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, life: 0.35, maxLife: 0.35, color });
+      }
+    }
+
+    function buildFloor(num) {
+      floorNum = num;
+      const isBossFloor = (floorNum % 5 === 0);
+      map = LAYOUTS[(floorNum - 1) % LAYOUTS.length].map(r => r.split(''));
+
+      hero.x = 1; hero.y = 6;
+      hero.vx = hero.x * TILE; hero.vy = hero.y * TILE;
+      stairs = { x: 10, y: 1 };
+
+      // Collecter les cases libres triées par distance au départ (stratégie : faibles près du départ, forts près de la sortie !)
+      const open = [];
+      for (let r = 1; r < ROWS - 1; r++) {
+        for (let c = 1; c < COLS - 1; c++) {
+          if (map[r][c] === '#' || (c === hero.x && r === hero.y) || (c === stairs.x && r === stairs.y)) continue;
+          const dist = Math.abs(c - hero.x) + Math.abs(r - hero.y);
+          open.push({ x: c, y: r, dist });
+        }
+      }
+      open.sort((a, b) => a.dist - b.dist);
+
+      const used = new Set();
+      const takeNear = (minFrac, maxFrac) => {
+        const i0 = Math.floor(open.length * minFrac);
+        const i1 = Math.max(i0 + 1, Math.floor(open.length * maxFrac));
+        const pool = open.slice(i0, i1).filter(p => !used.has(`${p.x},${p.y}`));
+        if (!pool.length) return null;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        used.add(`${pick.x},${pick.y}`);
+        return pick;
+      };
+
+      const mult = DIFFS[diff] * (1 + (floorNum - 1) * 0.24);
+      enemies = [];
+      items = [];
+
+      // Objets stratégiques (potions, épée, bouclier) dans des recoins accessibles avant les gros monstres
+      const p1 = takeNear(0.05, 0.35);
+      if (p1) items.push({ x: p1.x, y: p1.y, type: 'potion', val: Math.round(14 * (1 + floorNum * 0.12)), label: 'Potion' });
+      const p2 = takeNear(0.35, 0.7);
+      if (p2) items.push({ x: p2.x, y: p2.y, type: 'potion', val: Math.round(16 * (1 + floorNum * 0.12)), label: 'Grande Potion' });
+      const sw = takeNear(0.15, 0.55);
+      if (sw) items.push({ x: sw.x, y: sw.y, type: 'sword', val: 2 + Math.floor(floorNum / 2), label: 'Épée' });
+      const sh = takeNear(0.2, 0.65);
+      if (sh) items.push({ x: sh.x, y: sh.y, type: 'shield', val: 1 + Math.floor(floorNum / 3), label: 'Bouclier' });
+
+      // Monstres faibles près du début (pour XP)
+      const weakDefs = [
+        { name: 'Slime', hp: 10, atk: 4, xp: 10, color: '#6ee71b', dark: '#15803d' },
+        { name: 'Gobelin', hp: 14, atk: 5, xp: 13, color: '#f59e0b', dark: '#92400e' }
+      ];
+      for (let i = 0; i < 3; i++) {
+        const pos = takeNear(0.1, 0.5);
+        if (!pos) continue;
+        const d = weakDefs[i % weakDefs.length];
+        const hp = Math.round(d.hp * mult);
+        enemies.push({ ...pos, name: d.name, hp, maxHp: hp, atk: Math.max(2, Math.round(d.atk * mult)), xp: Math.round(d.xp * (1 + floorNum * 0.15)), color: d.color, dark: d.dark, boss: false, hitFlash: 0 });
+      }
+
+      // Monstres forts au milieu / fin (dangereux si on n'a pas pris l'équipement avant !)
+      const strongDefs = [
+        { name: 'Squelette', hp: 22, atk: 7, xp: 18, color: '#e2e8f0', dark: '#64748b' },
+        { name: 'Chevalier Noir', hp: 28, atk: 9, xp: 24, color: '#ff1b7c', dark: '#831843' }
+      ];
+      for (let i = 0; i < 2; i++) {
+        const pos = takeNear(0.55, 0.9);
+        if (!pos) continue;
+        const d = strongDefs[i % strongDefs.length];
+        const hp = Math.round(d.hp * mult);
+        enemies.push({ ...pos, name: d.name, hp, maxHp: hp, atk: Math.max(3, Math.round(d.atk * mult)), xp: Math.round(d.xp * (1 + floorNum * 0.15)), color: d.color, dark: d.dark, boss: false, hitFlash: 0 });
+      }
+
+      // Tous les 5 niveaux : BOSS géant qui garde l'escalier !
+      if (isBossFloor) {
+        const bossHp = Math.round(52 * mult);
+        enemies.push({
+          x: stairs.x - 1, y: stairs.y,
+          name: `BOSS ÉTAGE ${floorNum}`,
+          hp: bossHp, maxHp: bossHp,
+          atk: Math.max(6, Math.round(11 * mult)),
+          xp: 60,
+          color: '#a855f7', dark: '#4c1d95',
+          boss: true, hitFlash: 0
+        });
+        logEl.textContent = `ALERTE BOSS ! Étage ${floorNum} : équipe-toi bien avant d'affronter le BOSS violet !`;
+      } else {
+        logEl.textContent = `Étage ${floorNum} : choisis ton chemin, ramasse équipement & potions, puis atteins l'escalier doré !`;
+      }
+      updateHud();
+    }
+
+    function resetGame(startNow = false) {
+      hero = {
+        x: 1, y: 6, vx: 64, vy: 384, lungeX: 0, lungeY: 0, facing: 1,
+        hp: 26, maxHp: 26, atk: 6, def: 0, lvl: 1, xp: 0, xpNext: 20, hurtFlash: 0
+      };
+      floatTexts = [];
+      particles = [];
+      gameOver = false;
+      buildFloor(1);
+
+      if (startNow) { running = true; overlay.classList.add('hidden'); }
+      else {
+        running = false;
+        overlayTitle.textContent = 'DUNGEON QUEST';
+        overlaySub.textContent = 'Étages infinis ! Réfléchis à ton parcours avant d\'attaquer les gros monstres. Un BOSS apparaît tous les 5 niveaux !';
+        btnStart.textContent = 'ENTRER DANS LE DONJON';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function gainXp(amount) {
+      hero.xp += amount;
+      while (hero.xp >= hero.xpNext) {
+        hero.xp -= hero.xpNext;
+        hero.lvl++;
+        hero.xpNext = Math.floor(hero.xpNext * 1.45);
+        hero.maxHp += 8;
+        hero.hp = hero.maxHp;
+        hero.atk += 2;
+        addFloat(hero.vx + 32, hero.vy, `NIV ${hero.lvl} !`, '#6ee71b');
+        addSparks(hero.vx + 32, hero.vy + 32, '#facc15', 16);
+      }
+    }
+
+    function moveHero(dx, dy) {
+      if (!running || gameOver) return;
+      if (dx !== 0) hero.facing = dx;
+      const nx = hero.x + dx, ny = hero.y + dy;
+      if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS || map[ny][nx] === '#') return;
+
+      const eIdx = enemies.findIndex(e => e.x === nx && e.y === ny);
+      if (eIdx !== -1) {
+        const e = enemies[eIdx];
+        hero.lungeX = dx * 20; hero.lungeY = dy * 20;
+        e.hp -= hero.atk;
+        e.hitFlash = 0.16;
+        addFloat(e.x * TILE + 32, e.y * TILE + 12, `-${hero.atk}`, '#facc15');
+        addSparks(e.x * TILE + 32, e.y * TILE + 32, e.color, 10);
+
+        if (e.hp <= 0) {
+          enemies.splice(eIdx, 1);
+          logEl.textContent = `${e.name} vaincu ! (+${e.xp} XP)`;
+          addSparks(e.x * TILE + 32, e.y * TILE + 32, '#facc15', 22);
+          gainXp(e.xp);
+        } else {
+          const dmg = Math.max(1, e.atk - hero.def);
+          hero.hp = Math.max(0, hero.hp - dmg);
+          hero.hurtFlash = 0.18;
+          addFloat(hero.vx + 32, hero.vy + 8, `-${dmg}`, '#ff1b7c');
+          logEl.textContent = `Combat vs ${e.name} : tu infliges ${hero.atk}, il riposte de ${dmg} !`;
+          if (hero.hp <= 0) {
+            gameOver = true;
+            running = false;
+            overlayTitle.textContent = 'MORT AU COMBAT...';
+            overlaySub.textContent = `Tu as atteint l'étage ${floorNum} (Niveau ${hero.lvl}) • ENTRÉE pour rejouer`;
+            btnStart.textContent = 'REJOUER';
+            overlay.classList.remove('hidden');
+          }
+        }
+        updateHud();
+        return;
+      }
+
+      // Si boss présent sur l'étage, l'escalier reste verrouillé jusqu'à sa mort
+      if (nx === stairs.x && ny === stairs.y) {
+        if (enemies.some(e => e.boss)) {
+          logEl.textContent = 'L\'escalier est verrouillé ! Tu dois d\'abord vaincre le BOSS !';
+          return;
+        }
+        addSparks(stairs.x * TILE + 32, stairs.y * TILE + 32, '#facc15', 20);
+        buildFloor(floorNum + 1);
+        return;
+      }
+
+      hero.x = nx; hero.y = ny;
+
+      const iIdx = items.findIndex(i => i.x === nx && i.y === ny);
+      if (iIdx !== -1) {
+        const it = items.splice(iIdx, 1)[0];
+        if (it.type === 'potion') {
+          hero.hp = Math.min(hero.maxHp, hero.hp + it.val);
+          addFloat(nx * TILE + 32, ny * TILE + 14, `+${it.val} PV`, '#6ee71b');
+        } else if (it.type === 'sword') {
+          hero.atk += it.val;
+          addFloat(nx * TILE + 32, ny * TILE + 14, `+${it.val} ATQ`, '#38bdf8');
+        } else if (it.type === 'shield') {
+          hero.def += it.val;
+          addFloat(nx * TILE + 32, ny * TILE + 14, `+${it.val} DEF`, '#facc15');
+        }
+        logEl.textContent = `Récupéré : ${it.label} (+${it.val}) !`;
+      }
+      updateHud();
+    }
+
+    function update(dt) {
+      animTime += dt;
+      hero.vx += (hero.x * TILE - hero.vx) * Math.min(1, 18 * dt);
+      hero.vy += (hero.y * TILE - hero.vy) * Math.min(1, 18 * dt);
+      hero.lungeX *= Math.pow(0.001, dt);
+      hero.lungeY *= Math.pow(0.001, dt);
+      if (hero.hurtFlash > 0) hero.hurtFlash = Math.max(0, hero.hurtFlash - dt);
+      for (const e of enemies) if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      for (let i = floatTexts.length - 1; i >= 0; i--) {
+        floatTexts[i].y -= 34 * dt; floatTexts[i].life -= dt;
+        if (floatTexts[i].life <= 0) floatTexts.splice(i, 1);
+      }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#070917'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const px = c * TILE, py = r * TILE;
+          if (map[r][c] === '#') {
+            ctx.fillStyle = '#191f42'; ctx.fillRect(px, py, TILE, TILE);
+            ctx.fillStyle = '#283063'; ctx.fillRect(px + 3, py + 3, 27, 16); ctx.fillRect(px + 34, py + 3, 27, 16);
+            ctx.fillRect(px + 14, py + 23, 34, 16); ctx.fillRect(px + 3, py + 43, 27, 16); ctx.fillRect(px + 34, py + 43, 27, 16);
+          } else {
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#10142e' : '#0d1026';
+            ctx.fillRect(px, py, TILE, TILE);
+          }
+        }
+      }
+
+      // Escalier vers l'étage suivant
+      const sx = stairs.x * TILE, sy = stairs.y * TILE;
+      const bossAlive = enemies.some(e => e.boss);
+      ctx.fillStyle = bossAlive ? '#334155' : '#ca8a04';
+      ctx.fillRect(sx + 8, sy + 8, TILE - 16, TILE - 16);
+      ctx.fillStyle = bossAlive ? '#64748b' : '#facc15';
+      for (let i = 0; i < 4; i++) ctx.fillRect(sx + 12 + i * 6, sy + 14 + i * 9, TILE - 24 - i * 6, 6);
+
+      // Objets
+      const bob = Math.round(Math.sin(animTime * 4) * 3);
+      for (const it of items) {
+        const px = it.x * TILE, py = it.y * TILE + bob;
+        if (it.type === 'potion') {
+          ctx.fillStyle = '#6ee71b'; ctx.fillRect(px + 22, py + 24, 20, 20);
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(px + 27, py + 16, 10, 8);
+        } else if (it.type === 'sword') {
+          ctx.fillStyle = '#38bdf8'; ctx.fillRect(px + 28, py + 12, 8, 28);
+          ctx.fillStyle = '#facc15'; ctx.fillRect(px + 18, py + 38, 28, 6);
+        } else {
+          ctx.fillStyle = '#facc15'; ctx.fillRect(px + 18, py + 16, 28, 28);
+          ctx.fillStyle = '#1e293b'; ctx.fillRect(px + 23, py + 21, 18, 18);
+          ctx.fillStyle = '#38bdf8'; ctx.fillRect(px + 29, py + 23, 6, 14);
+        }
+      }
+
+      // Ennemis avec indicateur ATQ/PV pour permettre au joueur de réfléchir !
+      for (const e of enemies) {
+        const eb = Math.round(Math.sin(animTime * 5 + e.x) * 3);
+        const px = e.x * TILE, py = e.y * TILE + eb;
+        ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.dark; ctx.fillRect(px + 12, py + 16, 40, 34);
+        ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.color; ctx.fillRect(px + 15, py + 18, 34, 28);
+        ctx.fillStyle = '#070917'; ctx.fillRect(px + 21, py + 26, 6, 6); ctx.fillRect(px + 37, py + 26, 6, 6);
+        if (e.boss) {
+          ctx.fillStyle = '#facc15'; ctx.fillRect(px + 16, py + 6, 32, 10);
+        }
+        // Stats visibles sur le monstre (PV / ATQ) pour planifier sa route !
+        ctx.font = '700 9px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(`${e.hp}/${e.atk}`, px + 32, e.y * TILE + 60);
+      }
+      ctx.textAlign = 'left';
+
+      // Héros
+      const hx = Math.round(hero.vx + hero.lungeX), hy = Math.round(hero.vy + hero.lungeY);
+      ctx.fillStyle = '#be185d'; ctx.fillRect(hx + 12, hy + 24, 40, 24);
+      ctx.fillStyle = hero.hurtFlash > 0 ? '#ff1b7c' : '#0ea5e9'; ctx.fillRect(hx + 16, hy + 24, 32, 28);
+      ctx.fillStyle = '#e2e8f0'; ctx.fillRect(hx + 18, hy + 10, 28, 16);
+      ctx.fillStyle = '#090b1c'; ctx.fillRect(hx + 22, hy + 16, 20, 5);
+      const swx = hero.facing > 0 ? hx + 48 : hx + 8;
+      ctx.fillStyle = '#e0f2fe'; ctx.fillRect(swx, hy + 16, 6, 24);
+
+      for (const pt of particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color; ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 4, 4);
+      }
+      ctx.globalAlpha = 1;
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      for (const ft of floatTexts) {
+        ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.fillStyle = ft.color; ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      }
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'left';
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') moveHero(0, -1);
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') moveHero(0, 1);
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') moveHero(-1, 0);
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') moveHero(1, 0);
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame(true);
+      });
+    });
+
+    btnStart.addEventListener('click', () => {
+      if (gameOver) resetGame(true);
+      else { running = true; overlay.classList.add('hidden'); }
+    });
+    btnRestart.addEventListener('click', () => resetGame(true));
+
+    resetGame(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

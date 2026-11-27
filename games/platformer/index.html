@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pixel Jump — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PIXEL JUMP</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PIXEL JUMP</h1>
+      <p>Catégorie PLATEFORME — Niveaux infinis de plus en plus durs (lave, eau, PNJ, bâtiments)</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">PIÈCES</span>
+        <span class="hud-value" style="color: var(--yellow)" id="coinsEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="880" height="480"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">PIXEL JUMP</h2>
+        <p class="overlay-sub" id="overlaySub">Cours avec ← / → (Q / D) et saute avec CLIC GAUCHE / ESPACE / ↑ / Z. Évite les pics et la lave, salue les PNJ perdus et atteins le portail !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>COURIR :</strong> ← / → ou Q / D</span>
+      <span><strong>SAUTER :</strong> CLIC GAUCHE, ESPACE, ↑ ou Z</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const levelEl = document.getElementById('levelEl');
+    const coinsEl = document.getElementById('coinsEl');
+    const livesEl = document.getElementById('livesEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const keys = {};
+
+    const DIFFS = {
+      easy: { lives: 5, gravity: 1380, jump: -620, gapAdd: 0 },
+      medium: { lives: 3, gravity: 1500, jump: -600, gapAdd: 12 },
+      hard: { lives: 2, gravity: 1640, jump: -610, gapAdd: 24 }
+    };
+
+    const clouds = [
+      { x: 90, y: 64, w: 72, spd: 12 },
+      { x: 400, y: 48, w: 96, spd: 9 },
+      { x: 700, y: 82, w: 68, spd: 14 }
+    ];
+
+    let diff = 'medium';
+    let levelNum = 1;
+    let totalCoins = 0;
+    let lives = 3;
+    let running = false;
+    let gameOver = false;
+    let lvl = null;
+    let particles = [];
+    let lastTime = 0;
+    let animTime = 0;
+
+    const player = {
+      x: 34, y: 340, w: 26, h: 36,
+      vx: 0, vy: 0, facing: 1,
+      grounded: false, coyote: 0, jumpBuffer: 0, runPhase: 0
+    };
+
+    function generateInfiniteLevel(n) {
+      const cfg = DIFFS[diff];
+      const platforms = [];
+      const spikes = [];
+      const coins = [];
+      const props = []; // végétation, rochers, PNJ perdus, bâtiments
+      const hazards = []; // bassins de lave ou d'eau au fond
+
+      // Plateforme de départ sûre
+      platforms.push({ x: 0, y: 404, w: 150, h: 76 });
+      props.push({ kind: 'building', x: 14, y: 334, w: 58, h: 70 });
+
+      let curX = 150;
+      let curY = 404;
+
+      // Générer une suite de plateformes franchissables jusqu'au bord droit
+      while (curX < W - 170) {
+        const maxGap = Math.min(115, 48 + n * 4 + cfg.gapAdd);
+        const gap = Math.floor(38 + Math.random() * (maxGap - 38));
+        const pw = Math.max(82, Math.floor(136 - n * 3 + Math.random() * 34));
+        const dy = Math.floor((Math.random() - 0.52) * 120);
+        const ny = Math.max(150, Math.min(395, curY + dy));
+        const nx = Math.min(W - pw - 16, curX + gap);
+
+        // Bassin d'eau ou de lave dans le trou en bas
+        if (gap > 32) {
+          hazards.push({
+            x: curX - 6, y: H - 36, w: gap + 14, h: 36,
+            kind: (n >= 2 && Math.random() < 0.55) ? 'lava' : 'water'
+          });
+        }
+
+        platforms.push({ x: nx, y: ny, w: pw, h: 24 });
+        coins.push({ x: nx + Math.floor(pw / 2) - 8, y: ny - 36, taken: false });
+
+        // Pics de plus en plus fréquents avec les niveaux
+        if (pw >= 100 && Math.random() < Math.min(0.65, 0.22 + n * 0.05)) {
+          spikes.push({ x: nx + Math.floor(pw * 0.45), y: ny - 16, w: 26, h: 16 });
+        } else {
+          // Décor riche sur la plateforme : végétation, rocher ou PNJ perdu
+          const r = Math.random();
+          if (r < 0.34) props.push({ kind: 'tree', x: nx + 12, y: ny - 40 });
+          else if (r < 0.62) props.push({ kind: 'rock', x: nx + pw - 34, y: ny - 18 });
+          else if (r < 0.85) props.push({ kind: 'npc', x: nx + 24, y: ny - 32 });
+          else props.push({ kind: 'bush', x: nx + 16, y: ny - 14 });
+        }
+
+        curX = nx + pw;
+        curY = ny;
+      }
+
+      // Plateforme finale avec portail + bâtiment
+      const lastP = platforms[platforms.length - 1];
+      const portal = { x: lastP.x + lastP.w - 46, y: lastP.y - 60, w: 36, h: 60 };
+
+      // Bâtiments d'arrière-plan
+      const bgBuildings = [];
+      for (let bx = 40; bx < W; bx += 170) {
+        bgBuildings.push({ x: bx, w: 68 + (bx % 30), h: 110 + ((bx * 3) % 80) });
+      }
+
+      return { spawn: { x: 46, y: 348 }, platforms, spikes, coins, props, hazards, portal, bgBuildings };
+    }
+
+    function spawnDust(x, y, color, count = 8) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x, y, vx: (Math.random() - 0.5) * 140, vy: -30 - Math.random() * 110,
+          life: 0.38, maxLife: 0.38, size: 4, color
+        });
+      }
+    }
+
+    function loadLevel(n) {
+      levelNum = n;
+      lvl = generateInfiniteLevel(n);
+      player.x = lvl.spawn.x;
+      player.y = lvl.spawn.y;
+      player.vx = 0; player.vy = 0;
+      player.grounded = false; player.coyote = 0; player.jumpBuffer = 0;
+      levelEl.textContent = levelNum;
+    }
+
+    function resetGame(startNow = false) {
+      totalCoins = 0;
+      lives = DIFFS[diff].lives;
+      gameOver = false;
+      particles = [];
+      coinsEl.textContent = '0';
+      livesEl.textContent = String(lives);
+      loadLevel(1);
+
+      if (startNow) { running = true; overlay.classList.add('hidden'); }
+      else {
+        running = false;
+        overlayTitle.textContent = 'PIXEL JUMP';
+        overlaySub.textContent = 'Niveaux infinis ! Évite pics et lave, atteins le portail violet.';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function hurtPlayer() {
+      spawnDust(player.x + 13, player.y + 18, '#ff1b7c', 18);
+      lives--;
+      livesEl.textContent = lives;
+      if (lives <= 0) {
+        gameOver = true;
+        running = false;
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.textContent = `Niveau atteint : ${levelNum} — Pièces : ${totalCoins} • ENTRÉE pour rejouer`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+      } else {
+        player.x = lvl.spawn.x;
+        player.y = lvl.spawn.y;
+        player.vx = 0; player.vy = 0;
+      }
+    }
+
+    function rectHit(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function update(dt) {
+      animTime += dt;
+      for (const cl of clouds) { cl.x += cl.spd * dt; if (cl.x > W + 40) cl.x = -cl.w - 20; }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 260 * dt; pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      if (!running || gameOver) return;
+
+      const moveDir = ((keys['ArrowRight'] || keys['KeyD']) ? 1 : 0) - ((keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']) ? 1 : 0);
+      const accel = player.grounded ? 18 : 11;
+      player.vx += (moveDir * 300 - player.vx) * Math.min(1, accel * dt);
+      if (Math.abs(player.vx) < 4 && moveDir === 0) player.vx = 0;
+      if (moveDir !== 0) player.facing = moveDir;
+
+      if (player.grounded) {
+        player.coyote = 0.1;
+        if (Math.abs(player.vx) > 25) player.runPhase += dt * 14;
+      } else player.coyote = Math.max(0, player.coyote - dt);
+
+      if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+      if (player.jumpBuffer > 0 && player.coyote > 0) {
+        player.vy = DIFFS[diff].jump;
+        player.grounded = false;
+        player.coyote = 0; player.jumpBuffer = 0;
+        spawnDust(player.x + 13, player.y + player.h, '#cbd5f5', 8);
+      }
+
+      player.vy += DIFFS[diff].gravity * dt;
+      player.x = Math.max(0, Math.min(W - player.w, player.x + player.vx * dt));
+
+      const prevBottom = player.y + player.h;
+      player.y += player.vy * dt;
+      player.grounded = false;
+
+      for (const p of lvl.platforms) {
+        if (player.x + player.w > p.x + 2 && player.x < p.x + p.w - 2) {
+          if (player.vy >= 0 && prevBottom <= p.y + 12 && player.y + player.h >= p.y) {
+            player.y = p.y - player.h;
+            player.vy = 0;
+            player.grounded = true;
+          }
+        }
+      }
+
+      if (player.y > H - 24) { hurtPlayer(); return; }
+      for (const sp of lvl.spikes) if (rectHit(player, sp)) { hurtPlayer(); return; }
+      for (const c of lvl.coins) {
+        if (!c.taken && rectHit(player, { x: c.x, y: c.y, w: 18, h: 18 })) {
+          c.taken = true;
+          totalCoins++;
+          coinsEl.textContent = totalCoins;
+          spawnDust(c.x + 9, c.y + 9, '#facc15', 10);
+        }
+      }
+
+      if (rectHit(player, lvl.portal)) {
+        spawnDust(lvl.portal.x + 18, lvl.portal.y + 30, '#a855f7', 18);
+        loadLevel(levelNum + 1);
+      }
+    }
+
+    function draw() {
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#0a0b24'); grad.addColorStop(1, '#261757');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+
+      // Lune + nuages
+      ctx.fillStyle = '#fef08a'; ctx.fillRect(740, 34, 40, 40);
+      for (const cl of clouds) {
+        ctx.fillStyle = 'rgba(148,163,224,0.16)';
+        ctx.fillRect(Math.round(cl.x), cl.y, cl.w, 14);
+        ctx.fillRect(Math.round(cl.x) + 12, cl.y - 8, cl.w - 24, 10);
+      }
+
+      // Bâtiments en arrière-plan
+      for (const b of lvl.bgBuildings) {
+        ctx.fillStyle = '#131338';
+        ctx.fillRect(b.x, H - b.h, b.w, b.h);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+        for (let wy = H - b.h + 14; wy < H - 40; wy += 24) {
+          ctx.fillRect(b.x + 12, wy, 10, 12);
+          ctx.fillRect(b.x + b.w - 24, wy, 10, 12);
+        }
+      }
+
+      // Bassins d'eau et de lave en bas
+      for (const hz of lvl.hazards) {
+        const wave = Math.round(Math.sin(animTime * 6 + hz.x) * 3);
+        if (hz.kind === 'lava') {
+          ctx.fillStyle = '#dc2626'; ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
+          ctx.fillStyle = '#f97316'; ctx.fillRect(hz.x, hz.y + wave, hz.w, 10);
+          ctx.fillStyle = '#fef08a'; ctx.fillRect(hz.x + 10, hz.y + 4, 12, 4);
+        } else {
+          ctx.fillStyle = '#0369a1'; ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
+          ctx.fillStyle = '#38bdf8'; ctx.fillRect(hz.x, hz.y + wave, hz.w, 8);
+        }
+      }
+
+      // Plateformes
+      for (const p of lvl.platforms) {
+        ctx.fillStyle = '#3b2419'; ctx.fillRect(p.x, p.y + 8, p.w, p.h - 8);
+        ctx.fillStyle = '#4ade80'; ctx.fillRect(p.x, p.y, p.w, 7);
+        ctx.fillStyle = '#bbf7d0'; ctx.fillRect(p.x + 2, p.y, p.w - 4, 2);
+      }
+
+      // Décors sur plateformes (bâtiments, arbres, buissons, rochers, PNJ perdus)
+      for (const pr of lvl.props) {
+        if (pr.kind === 'building') {
+          ctx.fillStyle = '#1e293b'; ctx.fillRect(pr.x, pr.y, pr.w, pr.h);
+          ctx.fillStyle = '#7c3aed'; ctx.fillRect(pr.x - 4, pr.y - 8, pr.w + 8, 10);
+          ctx.fillStyle = '#facc15'; ctx.fillRect(pr.x + 10, pr.y + 14, 12, 12); ctx.fillRect(pr.x + 34, pr.y + 14, 12, 12);
+          ctx.fillStyle = '#090b1c'; ctx.fillRect(pr.x + 22, pr.y + 44, 14, 26);
+        } else if (pr.kind === 'tree') {
+          ctx.fillStyle = '#78350f'; ctx.fillRect(pr.x + 10, pr.y + 20, 8, 20);
+          ctx.fillStyle = '#15803d'; ctx.fillRect(pr.x, pr.y, 28, 22);
+          ctx.fillStyle = '#4ade80'; ctx.fillRect(pr.x + 4, pr.y + 2, 16, 12);
+        } else if (pr.kind === 'bush') {
+          ctx.fillStyle = '#16a34a'; ctx.fillRect(pr.x, pr.y, 28, 14);
+          ctx.fillStyle = '#ff1b7c'; ctx.fillRect(pr.x + 6, pr.y + 4, 4, 4); ctx.fillRect(pr.x + 18, pr.y + 6, 4, 4);
+        } else if (pr.kind === 'rock') {
+          ctx.fillStyle = '#475569'; ctx.fillRect(pr.x, pr.y + 4, 26, 14);
+          ctx.fillStyle = '#94a3c4'; ctx.fillRect(pr.x + 4, pr.y, 18, 10);
+        } else if (pr.kind === 'npc') {
+          const hop = Math.abs(Math.sin(animTime * 4 + pr.x)) * 3;
+          ctx.fillStyle = '#a855f7'; ctx.fillRect(pr.x, pr.y + 12 - hop, 16, 20);
+          ctx.fillStyle = '#fed7aa'; ctx.fillRect(pr.x + 2, pr.y + 2 - hop, 12, 10);
+          ctx.fillStyle = '#090b1c'; ctx.fillRect(pr.x + 5, pr.y + 5 - hop, 3, 3); ctx.fillRect(pr.x + 10, pr.y + 5 - hop, 3, 3);
+          ctx.fillStyle = '#facc15'; ctx.font = '700 12px Silkscreen, monospace';
+          ctx.fillText('?', pr.x + 4, pr.y - 6 - hop);
+        }
+      }
+
+      // Pics
+      for (const sp of lvl.spikes) {
+        ctx.fillStyle = '#9d174d'; ctx.fillRect(sp.x, sp.y + 10, sp.w, 6);
+        ctx.fillStyle = '#ff1b7c'; ctx.fillRect(sp.x + 4, sp.y + 5, sp.w - 8, 7);
+        ctx.fillStyle = '#fda4af'; ctx.fillRect(sp.x + 9, sp.y, sp.w - 18, 6);
+      }
+
+      // Pièces
+      for (const c of lvl.coins) {
+        if (c.taken) continue;
+        const bob = Math.round(Math.sin(animTime * 5 + c.x) * 3);
+        ctx.fillStyle = '#facc15'; ctx.fillRect(c.x, c.y + bob, 16, 16);
+        ctx.fillStyle = '#fef9c3'; ctx.fillRect(c.x + 3, c.y + bob + 3, 4, 8);
+      }
+
+      // Portail
+      const pt = lvl.portal;
+      ctx.fillStyle = '#7c3aed'; ctx.fillRect(pt.x, pt.y, pt.w, pt.h);
+      ctx.fillStyle = '#c4b5fd'; ctx.fillRect(pt.x + 7, pt.y + 7, pt.w - 14, pt.h - 14);
+
+      // Joueur
+      const x = Math.round(player.x), y = Math.round(player.y);
+      ctx.fillStyle = '#1d4ed8'; ctx.fillRect(x + 4, y + 26, 7, 10); ctx.fillRect(x + 15, y + 26, 7, 10);
+      ctx.fillStyle = '#0ea5e9'; ctx.fillRect(x + 3, y + 14, 20, 14);
+      ctx.fillStyle = '#fed7aa'; ctx.fillRect(x + 5, y + 5, 16, 10);
+      ctx.fillStyle = '#ff1b7c'; ctx.fillRect(x + 3, y, 20, 6);
+      ctx.fillStyle = '#090b1c'; ctx.fillRect(player.facing > 0 ? x + 16 : x + 7, y + 8, 3, 4);
+
+      for (const ptc of particles) {
+        ctx.globalAlpha = Math.max(0, ptc.life / ptc.maxLife);
+        ctx.fillStyle = ptc.color; ctx.fillRect(Math.round(ptc.x), Math.round(ptc.y), ptc.size, ptc.size);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
+      if (!keys[e.code] && ['Space', 'ArrowUp', 'KeyZ', 'KeyW'].includes(e.code)) player.jumpBuffer = 0.14;
+      keys[e.code] = true;
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && running && !gameOver) player.jumpBuffer = 0.14; });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame(true);
+      });
+    });
+
+    btnStart.addEventListener('click', () => {
+      if (gameOver) resetGame(true);
+      else { running = true; overlay.classList.add('hidden'); }
+    });
+    btnRestart.addEventListener('click', () => resetGame(true));
+
+    resetGame(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

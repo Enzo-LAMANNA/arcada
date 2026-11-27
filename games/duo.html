@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mode Duo — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #070917;
+      --blue: #06b6d4;
+      --red: #ef4444;
+      --yellow: #facc15;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Silkscreen', monospace;
+      background-color: var(--bg);
+      color: #f8fafc;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .duo-bar {
+      background-color: #0b0e22;
+      border-bottom: 2px solid #1e2550;
+      padding: 8px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .duo-title {
+      font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .duo-title .p1-tag { color: var(--blue); }
+    .duo-title .p2-tag { color: var(--red); }
+
+    .duo-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .duo-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid #2e3770;
+      background-color: #141938;
+      color: #e2e8f0;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .duo-btn:hover { border-color: var(--yellow); color: var(--yellow); }
+    .duo-btn.restart { background-color: #ff1b7c; border-color: #ff1b7c; color: #fff; }
+
+    .split-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 8px;
+      min-height: 0;
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      overflow: hidden;
+      background-color: #090b1c;
+      min-height: 0;
+    }
+
+    .pane-blue { border: 3px solid var(--blue); box-shadow: inset 0 0 24px rgba(6, 182, 212, 0.16); }
+    .pane-red  { border: 3px solid var(--red);  box-shadow: inset 0 0 24px rgba(239, 68, 68, 0.16); }
+
+    .pane-header {
+      padding: 7px 14px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .pane-blue .pane-header { background-color: rgba(6, 182, 212, 0.2); color: #67e8f9; border-bottom: 1px solid rgba(6, 182, 212, 0.45); }
+    .pane-red  .pane-header { background-color: rgba(239, 68, 68, 0.22); color: #fca5a5; border-bottom: 1px solid rgba(239, 68, 68, 0.45); }
+
+    iframe {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: none;
+      background-color: #090b1c;
+    }
+
+    @media (max-width: 900px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="duo-bar">
+    <div class="duo-title">
+      <span>ARCADA DUO :</span>
+      <span id="gameNameEl" style="color: var(--yellow);">JEU</span>
+      <span>—</span>
+      <span class="p1-tag">J1 BLEU (ZQSD + ESPACE)</span>
+      <span>VS</span>
+      <span class="p2-tag">J2 ROUGE (FLÈCHES + SHIFT D / 0)</span>
+    </div>
+    <div class="duo-actions">
+      <button type="button" id="btnDuoRestart" class="duo-btn restart">REJOUER LES 2 [ENTRÉE]</button>
+      <a id="btnSoloLink" href="../index.html" class="duo-btn">MODE 1J</a>
+      <a href="../index.html" class="duo-btn">DASHBOARD [H]</a>
+    </div>
+  </header>
+
+  <main class="split-grid">
+    <section class="pane pane-blue">
+      <div class="pane-header">
+        <span>JOUEUR 1 — ÉQUIPE BLEUE</span>
+        <span>Z Q S D • ESPACE / E</span>
+      </div>
+      <iframe id="frameP1" title="Joueur 1 Bleu"></iframe>
+    </section>
+
+    <section class="pane pane-red">
+      <div class="pane-header">
+        <span>JOUEUR 2 — ÉQUIPE ROUGE</span>
+        <span>↑ ← ↓ → • SHIFT D / M / 0</span>
+      </div>
+      <iframe id="frameP2" title="Joueur 2 Rouge"></iframe>
+    </section>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const gameSlug = (params.get('game') || 'snake').replace(/[^a-z0-9-]/gi, '');
+    const gamePath = `${gameSlug}/index.html`;
+
+    document.getElementById('gameNameEl').textContent = gameSlug.toUpperCase();
+    document.getElementById('btnSoloLink').href = gamePath;
+
+    const frameP1 = document.getElementById('frameP1');
+    const frameP2 = document.getElementById('frameP2');
+    frameP1.src = `${gamePath}?duo=p1&theme=blue`;
+    frameP2.src = `${gamePath}?duo=p2&theme=red`;
+
+    const P1_CODES = new Set(['KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyL']);
+    const P2_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftRight', 'Numpad0', 'KeyM', 'ControlRight']);
+
+    function sendTo(frame, eventType, code, key) {
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'arcada-duo-key', eventType, code, key }, '*');
+      }
+    }
+
+    function restartBoth() {
+      if (frameP1.contentWindow) frameP1.contentWindow.postMessage({ type: 'arcada-duo-restart' }, '*');
+      if (frameP2.contentWindow) frameP2.contentWindow.postMessage({ type: 'arcada-duo-restart' }, '*');
+    }
+
+    function routeKey(eventType, code, key) {
+      if (eventType === 'keydown' && (key === 'h' || key === 'H')) {
+        window.location.href = '../index.html';
+        return;
+      }
+      if (eventType === 'keydown' && code === 'Enter') {
+        restartBoth();
+        return;
+      }
+      if (P1_CODES.has(code)) {
+        // E agit aussi comme Espace pour J1
+        const mappedCode = code === 'KeyE' ? 'Space' : code;
+        const mappedKey = code === 'KeyE' ? ' ' : key;
+        sendTo(frameP1, eventType, mappedCode, mappedKey);
+      } else if (P2_CODES.has(code)) {
+        // ShiftRight / Numpad0 / M / ControlRight agissent comme Espace pour J2
+        const isAction = ['ShiftRight', 'Numpad0', 'KeyM', 'ControlRight'].includes(code);
+        const mappedCode = isAction ? 'Space' : code;
+        const mappedKey = isAction ? ' ' : key;
+        sendTo(frameP2, eventType, mappedCode, mappedKey);
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || e.code === 'Enter') e.preventDefault();
+      routeKey('keydown', e.code, e.key);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (P1_CODES.has(e.code) || P2_CODES.has(e.code)) e.preventDefault();
+      routeKey('keyup', e.code, e.key);
+    });
+
+    // Réception des touches interceptées quand le focus est dans une des deux iframes
+    window.addEventListener('message', (e) => {
+      if (!e.data || e.data.type !== 'arcada-duo-relay') return;
+      routeKey(e.data.eventType, e.data.code, e.data.key);
+    });
+
+    document.getElementById('btnDuoRestart').addEventListener('click', restartBoth);
+  </script>
+</body>
+</html>

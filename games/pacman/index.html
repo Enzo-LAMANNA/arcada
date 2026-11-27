@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pac-Man — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PAC-MAN</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PAC-MAN</h1>
+      <p>Catégorie AVENTURE — Mange toutes les gommes et esquive les fantômes</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">IA :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--green)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SUPER MODE</span>
+        <span class="hud-value" style="color: var(--cyan)" id="powerEl">OFF</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="760" height="600"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">PAC-MAN</h2>
+        <p class="overlay-sub" id="overlaySub">Déplace-toi avec les flèches ou Z / Q / S / D. Les super-gommes vertes te permettent de manger les fantômes !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>BOUGER :</strong> Flèches ou Z / Q / S / D</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const levelEl = document.getElementById('levelEl');
+    const scoreEl = document.getElementById('scoreEl');
+    const livesEl = document.getElementById('livesEl');
+    const powerEl = document.getElementById('powerEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const TILE = 40;
+    const MAPS = [
+      [
+        '###################',
+        '#o.......#.......o#',
+        '#.##.###.#.###.##.#',
+        '#.................#',
+        '#.##.#.#####.#.##.#',
+        '#....#...#...#....#',
+        '####.###.#.###.####',
+        '#....#.......#....#',
+        '####.#.##.##.#.####',
+        '#........ ........#',
+        '####.#.#####.#.####',
+        '#....#.......#....#',
+        '#.##.###.#.###.##.#',
+        '#o.......#.......o#',
+        '###################'
+      ],
+      [
+        '###################',
+        '#o....#.....#....o#',
+        '#.###.#.###.#.###.#',
+        '#.................#',
+        '#.##.####.####.##.#',
+        '#.#.............#.#',
+        '#.#.###.#.#.###.#.#',
+        '#.......#.#.......#',
+        '#.#.###.#.#.###.#.#',
+        '#.#.............#.#',
+        '#.##.####.####.##.#',
+        '#.................#',
+        '#.###.#.###.#.###.#',
+        '#o....#.....#....o#',
+        '###################'
+      ],
+      [
+        '###################',
+        '#o..#.........#..o#',
+        '#.#.#.#######.#.#.#',
+        '#.#.............#.#',
+        '#...###.###.###...#',
+        '###.#.........#.###',
+        '#...#.###.###.#...#',
+        '#.#...#.....#...#.#',
+        '#...#.###.###.#...#',
+        '###.#.........#.###',
+        '#...###.###.###...#',
+        '#.#.............#.#',
+        '#.#.#.#######.#.#.#',
+        '#o..#.........#..o#',
+        '###################'
+      ]
+    ];
+    const ROWS = MAPS[0].length;
+    const COLS = MAPS[0][0].length;
+
+    const DIFFS = {
+      easy: { ghostSpeed: 2.6, chaseChance: 0.35, powerDur: 9.0 },
+      medium: { ghostSpeed: 3.4, chaseChance: 0.68, powerDur: 7.0 },
+      hard: { ghostSpeed: 4.3, chaseChance: 0.92, powerDur: 5.0 }
+    };
+
+    let diff = 'medium';
+    let levelNum = 1;
+    let map = [];
+    let score = 0;
+    let lives = 3;
+    let powerTimer = 0;
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let lastTime = 0;
+    let animTime = 0;
+    let particles = [];
+
+    let pac = null;
+    let ghosts = [];
+
+    function tileOpen(c, r) {
+      return r >= 0 && r < ROWS && c >= 0 && c < COLS && map[r][c] !== '#';
+    }
+
+    function spawnBurst(x, y, color, count = 12) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 50 + Math.random() * 140;
+        particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.38, maxLife: 0.38, color });
+      }
+    }
+
+    function makeMover(col, row, dx, dy, speed) {
+      return {
+        fromC: col, fromR: row,
+        toC: col, toR: row,
+        t: 1,
+        dx, dy,
+        nextDx: dx, nextDy: dy,
+        facingDx: dx || 1, facingDy: dy || 0,
+        speed
+      };
+    }
+
+    function getPos(m) {
+      return {
+        x: (m.fromC + (m.toC - m.fromC) * m.t) * TILE,
+        y: (m.fromR + (m.toR - m.fromR) * m.t) * TILE
+      };
+    }
+
+    function resetPositions() {
+      const cfg = DIFFS[diff];
+      const lvlBoost = Math.min(2.2, (levelNum - 1) * 0.25);
+      const gs = cfg.ghostSpeed + lvlBoost;
+      pac = makeMover(9, 11, 0, 0, 4.7 + Math.min(1.0, (levelNum - 1) * 0.1));
+      ghosts = [
+        { ...makeMover(9, 7, 1, 0, gs), color: '#ff1b7c', startC: 9, startR: 7 },
+        { ...makeMover(7, 7, -1, 0, gs * 0.96), color: '#06b6d4', startC: 7, startR: 7 },
+        { ...makeMover(11, 7, -1, 0, gs * 0.92), color: '#f59e0b', startC: 11, startR: 7 },
+        { ...makeMover(9, 5, 0, 1, gs * 0.88), color: '#a855f7', startC: 9, startR: 5 }
+      ];
+    }
+
+    function loadMazeLevel(num) {
+      levelNum = num;
+      levelEl.textContent = levelNum;
+      const tpl = MAPS[(levelNum - 1) % MAPS.length];
+      map = tpl.map(row => row.split(''));
+      powerTimer = 0;
+      powerEl.textContent = 'OFF';
+      resetPositions();
+    }
+
+    function resetGame(startNow = false) {
+      particles = [];
+      score = 0;
+      lives = 3;
+      gameOver = false;
+      paused = false;
+      scoreEl.textContent = '0';
+      livesEl.textContent = '3';
+      btnPause.textContent = 'PAUSE';
+      loadMazeLevel(1);
+
+      if (startNow) {
+        running = true;
+        overlay.classList.add('hidden');
+      } else {
+        running = false;
+        overlayTitle.textContent = 'PAC-MAN';
+        overlaySub.textContent = 'Déplace-toi avec les flèches ou Z / Q / S / D. Mange toutes les gommes !';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function remainingDots() {
+      let n = 0;
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (map[r][c] === '.' || map[r][c] === 'o') n++;
+        }
+      }
+      return n;
+    }
+
+    function stepPac(dt) {
+      // Demi-tour immédiat en plein trajet !
+      if (pac.t < 1 && (pac.nextDx !== 0 || pac.nextDy !== 0) &&
+          pac.nextDx === -pac.dx && pac.nextDy === -pac.dy) {
+        const oldFromC = pac.fromC, oldFromR = pac.fromR;
+        pac.fromC = pac.toC; pac.fromR = pac.toR;
+        pac.toC = oldFromC; pac.toR = oldFromR;
+        pac.t = 1 - pac.t;
+        pac.dx = pac.nextDx; pac.dy = pac.nextDy;
+        pac.facingDx = pac.dx; pac.facingDy = pac.dy;
+      }
+
+      let remaining = pac.speed * dt;
+      while (remaining > 0) {
+        if (pac.t >= 1) {
+          pac.fromC = pac.toC;
+          pac.fromR = pac.toR;
+          // Essayer d'abord la direction demandée, sinon continuer tout droit
+          if ((pac.nextDx !== 0 || pac.nextDy !== 0) && tileOpen(pac.fromC + pac.nextDx, pac.fromR + pac.nextDy)) {
+            pac.dx = pac.nextDx;
+            pac.dy = pac.nextDy;
+            pac.facingDx = pac.dx;
+            pac.facingDy = pac.dy;
+            pac.toC = pac.fromC + pac.dx;
+            pac.toR = pac.fromR + pac.dy;
+            pac.t = 0;
+          } else if ((pac.dx !== 0 || pac.dy !== 0) && tileOpen(pac.fromC + pac.dx, pac.fromR + pac.dy)) {
+            pac.toC = pac.fromC + pac.dx;
+            pac.toR = pac.fromR + pac.dy;
+            pac.t = 0;
+          } else {
+            pac.dx = 0;
+            pac.dy = 0;
+            pac.t = 1;
+            break;
+          }
+        }
+        const need = 1 - pac.t;
+        const advance = Math.min(remaining, need);
+        pac.t += advance;
+        remaining -= advance;
+      }
+    }
+
+    function stepGhost(g, dt) {
+      const cfg = DIFFS[diff];
+      const spd = powerTimer > 0 ? g.speed * 0.68 : g.speed;
+      let remaining = spd * dt;
+      const pacPos = getPos(pac);
+
+      while (remaining > 0) {
+        if (g.t >= 1) {
+          g.fromC = g.toC;
+          g.fromR = g.toR;
+          const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+          const valid = dirs.filter(([dx, dy]) => tileOpen(g.fromC + dx, g.fromR + dy));
+          const noBack = valid.filter(([dx, dy]) => !(dx === -g.dx && dy === -g.dy));
+          const choices = noBack.length > 0 ? noBack : valid;
+
+          if (choices.length === 0) break;
+
+          choices.sort((a, b) => {
+            const da = Math.hypot((g.fromC + a[0]) * TILE - pacPos.x, (g.fromR + a[1]) * TILE - pacPos.y);
+            const db = Math.hypot((g.fromC + b[0]) * TILE - pacPos.x, (g.fromR + b[1]) * TILE - pacPos.y);
+            return powerTimer > 0 ? db - da : da - db;
+          });
+
+          const pick = Math.random() < cfg.chaseChance
+            ? choices[0]
+            : choices[Math.floor(Math.random() * choices.length)];
+
+          g.dx = pick[0];
+          g.dy = pick[1];
+          g.toC = g.fromC + g.dx;
+          g.toR = g.fromR + g.dy;
+          g.t = 0;
+        }
+        const need = 1 - g.t;
+        const advance = Math.min(remaining, need);
+        g.t += advance;
+        remaining -= advance;
+      }
+    }
+
+    function update(dt) {
+      animTime += dt;
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      if (!running || paused || gameOver) return;
+
+      if (powerTimer > 0) {
+        powerTimer = Math.max(0, powerTimer - dt);
+        powerEl.textContent = powerTimer > 0 ? `${Math.ceil(powerTimer)}S` : 'OFF';
+      }
+
+      stepPac(dt);
+
+      const pacPos = getPos(pac);
+      const pc = Math.round(pacPos.x / TILE);
+      const pr = Math.round(pacPos.y / TILE);
+      if (pr >= 0 && pr < ROWS && pc >= 0 && pc < COLS) {
+        const cell = map[pr][pc];
+        if (cell === '.') {
+          map[pr][pc] = ' ';
+          score += 10;
+          scoreEl.textContent = score;
+        } else if (cell === 'o') {
+          map[pr][pc] = ' ';
+          score += 50;
+          powerTimer = DIFFS[diff].powerDur;
+          scoreEl.textContent = score;
+          powerEl.textContent = `${Math.ceil(powerTimer)}S`;
+          spawnBurst(pc * TILE + TILE / 2, pr * TILE + TILE / 2, '#6ee71b', 16);
+        }
+        if (remainingDots() === 0) {
+          score += 500;
+          scoreEl.textContent = score;
+          spawnBurst(pacPos.x + TILE / 2, pacPos.y + TILE / 2, '#facc15', 24);
+          loadMazeLevel(levelNum + 1);
+          return;
+        }
+      }
+
+      for (const g of ghosts) {
+        stepGhost(g, dt);
+        const gp = getPos(g);
+        if (Math.hypot(gp.x - pacPos.x, gp.y - pacPos.y) < TILE * 0.62) {
+          if (powerTimer > 0) {
+            score += 200;
+            scoreEl.textContent = score;
+            spawnBurst(gp.x + TILE / 2, gp.y + TILE / 2, '#38bdf8', 18);
+            g.fromC = g.startC; g.fromR = g.startR;
+            g.toC = g.startC; g.toR = g.startR; g.t = 1;
+          } else {
+            lives--;
+            livesEl.textContent = lives;
+            spawnBurst(pacPos.x + TILE / 2, pacPos.y + TILE / 2, '#facc15', 20);
+            if (lives <= 0) {
+              endGame('GAME OVER');
+              return;
+            }
+            resetPositions();
+            return;
+          }
+        }
+      }
+    }
+
+    function endGame(title) {
+      gameOver = true;
+      running = false;
+      overlayTitle.textContent = title;
+      overlaySub.textContent = `Score final : ${score} • ENTRÉE pour rejouer`;
+      btnStart.textContent = 'REJOUER';
+      overlay.classList.remove('hidden');
+    }
+
+    function drawGhost(g) {
+      const gp = getPos(g);
+      const x = Math.round(gp.x) + 5;
+      const y = Math.round(gp.y) + 5;
+      const scared = powerTimer > 0;
+      const flash = scared && powerTimer < 2 && Math.floor(animTime * 10) % 2 === 0;
+      const bodyColor = scared ? (flash ? '#f8fafc' : '#2563eb') : g.color;
+      const wave = Math.floor(animTime * 8) % 2;
+
+      ctx.fillStyle = bodyColor;
+      ctx.fillRect(x + 7, y, 16, 4);
+      ctx.fillRect(x + 3, y + 4, 24, 5);
+      ctx.fillRect(x, y + 9, 30, 16);
+      for (let i = 0; i < 5; i++) {
+        ctx.fillRect(x + i * 6, y + 25, 5, ((i + wave) % 2 === 0) ? 5 : 2);
+      }
+
+      if (scared) {
+        ctx.fillStyle = flash ? '#ef4444' : '#fde047';
+        ctx.fillRect(x + 7, y + 12, 5, 5);
+        ctx.fillRect(x + 18, y + 12, 5, 5);
+        ctx.fillRect(x + 6, y + 20, 18, 3);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 5, y + 9, 8, 9);
+        ctx.fillRect(x + 17, y + 9, 8, 9);
+        ctx.fillStyle = '#090b1c';
+        ctx.fillRect(x + 7 + g.dx * 2, y + 12 + g.dy * 2, 4, 4);
+        ctx.fillRect(x + 19 + g.dx * 2, y + 12 + g.dy * 2, 4, 4);
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#060816';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const ch = map[r][c];
+          const px = c * TILE;
+          const py = r * TILE;
+          if (ch === '#') {
+            ctx.fillStyle = '#132057';
+            ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+            ctx.fillStyle = '#2563eb';
+            ctx.fillRect(px + 2, py + 2, TILE - 4, 4);
+            ctx.fillRect(px + 2, py + 2, 4, TILE - 4);
+            ctx.fillStyle = '#0b1236';
+            ctx.fillRect(px + 2, py + TILE - 6, TILE - 4, 4);
+            ctx.fillRect(px + TILE - 6, py + 2, 4, TILE - 4);
+          } else if (ch === '.') {
+            ctx.fillStyle = '#fde68a';
+            ctx.fillRect(px + 17, py + 17, 6, 6);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(px + 18, py + 18, 2, 2);
+          } else if (ch === 'o') {
+            const pulse = Math.floor(animTime * 6) % 2 === 0 ? 16 : 12;
+            const pad = (TILE - pulse) / 2;
+            ctx.fillStyle = '#6ee71b';
+            ctx.fillRect(px + pad, py + pad, pulse, pulse);
+            ctx.fillStyle = '#ecfccb';
+            ctx.fillRect(px + pad + 3, py + pad + 3, 4, 4);
+          }
+        }
+      }
+
+      const pp = getPos(pac);
+      const cx = Math.round(pp.x + TILE / 2);
+      const cy = Math.round(pp.y + TILE / 2);
+      const mouth = (pac.dx !== 0 || pac.dy !== 0) ? (0.08 + Math.abs(Math.sin(animTime * 15)) * 0.65) : 0.22;
+      let baseAngle = 0;
+      if (pac.facingDx < 0) baseAngle = Math.PI;
+      else if (pac.facingDy < 0) baseAngle = -Math.PI / 2;
+      else if (pac.facingDy > 0) baseAngle = Math.PI / 2;
+
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, 16, baseAngle + mouth, baseAngle + Math.PI * 2 - mouth);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#070917';
+      const ex = pac.facingDy !== 0 ? cx + 6 : cx + pac.facingDx * 3;
+      const ey = pac.facingDy !== 0 ? cy + pac.facingDy * 3 : cy - 7;
+      ctx.fillRect(ex - 2, ey - 2, 4, 4);
+
+      for (const g of ghosts) drawGhost(g);
+
+      for (const pt of particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 5, 5);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      overlayTitle.textContent = 'PAUSE';
+      overlaySub.textContent = 'Appuie sur P pour reprendre ou ENTRÉE pour rejouer.';
+      btnStart.textContent = 'REPRENDRE';
+      overlay.classList.toggle('hidden', !paused);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { pac.nextDx = 0; pac.nextDy = -1; }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') { pac.nextDx = 0; pac.nextDy = 1; }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') { pac.nextDx = -1; pac.nextDy = 0; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { pac.nextDx = 1; pac.nextDy = 0; }
+      if (e.code === 'KeyP') togglePause();
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame(true);
+      });
+    });
+
+    btnStart.addEventListener('click', () => {
+      if (gameOver) resetGame(true);
+      else if (paused) togglePause();
+      else { running = true; overlay.classList.add('hidden'); }
+    });
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(true));
+
+    resetGame(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

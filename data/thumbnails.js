@@ -1,0 +1,314 @@
+// Générateur de jaquettes pixel art détaillées (320x190) pour chaque jeu Arcada
+window.renderGameThumbnail = function (canvas, gameId) {
+  const W = 320;
+  const H = 190;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+
+  // Fond de base commun
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#070a1c');
+  grad.addColorStop(1, '#151238');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  if (gameId === 'space-invaders') {
+    for (let i = 0; i < 45; i++) px((i * 73) % W, (i * 41) % 130, i % 3 ? 2 : 3, i % 3 ? 2 : 3, i % 4 ? '#cbd5f5' : '#38bdf8');
+    // Grille synthwave au sol
+    ctx.strokeStyle = 'rgba(168,85,247,0.35)';
+    for (let y = 138; y < H; y += 12) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    for (let x = 0; x <= W; x += 32) { ctx.beginPath(); ctx.moveTo(W / 2, 128); ctx.lineTo(x * 1.4 - 64, H); ctx.stroke(); }
+    // Aliens détaillés
+    const drawAlien = (ax, ay, col) => {
+      px(ax + 6, ay, 18, 4, col); px(ax + 2, ay + 4, 26, 8, col);
+      px(ax, ay + 12, 30, 6, col); px(ax + 4, ay + 18, 6, 4, col); px(ax + 20, ay + 18, 6, 4, col);
+      px(ax + 8, ay + 6, 4, 4, '#070917'); px(ax + 18, ay + 6, 4, 4, '#070917');
+    };
+    [42, 98, 192, 248].forEach(x => drawAlien(x, 26, '#ff1b7c'));
+    [70, 145, 220].forEach(x => drawAlien(x, 58, '#06b6d4'));
+    // Bunker + laser + vaisseau
+    px(64, 124, 34, 14, '#6ee71b'); px(74, 132, 14, 6, '#070917');
+    px(222, 124, 34, 14, '#6ee71b'); px(232, 132, 14, 6, '#070917');
+    px(158, 86, 4, 36, '#fef08a');
+    px(138, 148, 44, 12, '#0ea5e9'); px(148, 140, 24, 14, '#38bdf8'); px(156, 132, 8, 12, '#e0f2fe');
+    px(157, 144, 6, 6, '#ff1b7c'); px(144, 160, 6, 8, '#facc15'); px(170, 160, 6, 8, '#facc15');
+  } else if (gameId === 'pacman') {
+    px(0, 0, W, H, '#060816');
+    // Couloir néon
+    px(14, 18, 292, 12, '#1d4ed8'); px(14, 18, 292, 4, '#60a5fa');
+    px(14, 160, 292, 12, '#1d4ed8'); px(14, 160, 292, 4, '#60a5fa');
+    px(14, 30, 14, 40, '#1d4ed8'); px(292, 30, 14, 40, '#1d4ed8');
+    px(14, 120, 14, 40, '#1d4ed8'); px(292, 120, 14, 40, '#1d4ed8');
+    // Gommes
+    [130, 160, 190].forEach(x => { px(x, 91, 8, 8, '#fde68a'); px(x + 2, 93, 3, 3, '#fff'); });
+    px(38, 84, 18, 18, '#6ee71b'); px(42, 88, 6, 6, '#ecfccb');
+    // Pac-Man pixel
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.moveTo(92, 95); ctx.arc(92, 95, 24, 0.45, Math.PI * 2 - 0.45); ctx.closePath(); ctx.fill();
+    px(92, 80, 5, 5, '#060816');
+    // 2 Fantômes
+    const ghost = (gx, gy, col) => {
+      px(gx + 6, gy, 24, 6, col); px(gx + 2, gy + 6, 32, 8, col); px(gx, gy + 14, 36, 22, col);
+      px(gx, gy + 36, 8, 6, col); px(gx + 14, gy + 36, 8, 6, col); px(gx + 28, gy + 36, 8, 6, col);
+      px(gx + 6, gy + 14, 9, 10, '#fff'); px(gx + 21, gy + 14, 9, 10, '#fff');
+      px(gx + 7, gy + 17, 4, 4, '#090b1c'); px(gx + 22, gy + 17, 4, 4, '#090b1c');
+    };
+    ghost(214, 74, '#ff1b7c');
+    ghost(258, 74, '#06b6d4');
+  } else if (gameId === 'snake') {
+    for (let y = 0; y < H; y += 20) for (let x = 0; x < W; x += 20) px(x, y, 20, 20, ((x + y) / 20) % 2 ? '#0b1024' : '#0e152e');
+    const segs = [[40,120],[60,120],[80,120],[100,120],[100,100],[100,80],[120,80],[140,80],[160,80]];
+    segs.forEach(([sx, sy], i) => {
+      px(sx + 1, sy + 1, 18, 18, i === segs.length - 1 ? '#6ee71b' : '#22c55e');
+      px(sx + 3, sy + 3, 14, 6, i === segs.length - 1 ? '#d9f99d' : '#4ade80');
+    });
+    px(172, 83, 4, 4, '#070917'); px(172, 92, 4, 4, '#070917');
+    px(180, 88, 8, 3, '#ff1b7c');
+    // Pomme brillante
+    px(240, 78, 22, 22, '#be123c'); px(242, 80, 18, 18, '#ff1b7c'); px(246, 83, 6, 6, '#fda4af');
+    px(249, 70, 4, 8, '#6ee71b'); px(253, 72, 6, 4, '#4ade80');
+  } else if (gameId === 'tetris') {
+    px(0, 0, W, H, '#080b1d');
+    const blk = (bx, by, c, l, d) => {
+      px(bx, by, 24, 24, d); px(bx + 2, by + 2, 20, 20, c); px(bx + 2, by + 2, 20, 3, l); px(bx + 2, by + 2, 3, 20, l);
+    };
+    for (let i = 0; i < 4; i++) blk(72 + i * 24, 152, '#06b6d4', '#67e8f9', '#0e7490');
+    blk(168, 152, '#f59e0b', '#fde68a', '#92400e'); blk(192, 152, '#f59e0b', '#fde68a', '#92400e'); blk(192, 128, '#f59e0b', '#fde68a', '#92400e');
+    blk(96, 128, '#a855f7', '#d8b4fe', '#6b21a8'); blk(120, 128, '#a855f7', '#d8b4fe', '#6b21a8'); blk(144, 128, '#a855f7', '#d8b4fe', '#6b21a8'); blk(120, 104, '#a855f7', '#d8b4fe', '#6b21a8');
+    blk(144, 34, '#facc15', '#fef08a', '#a16207'); blk(168, 34, '#facc15', '#fef08a', '#a16207'); blk(144, 58, '#facc15', '#fef08a', '#a16207'); blk(168, 58, '#facc15', '#fef08a', '#a16207');
+    blk(216, 152, '#ff1b7c', '#fda4af', '#9d174d'); blk(216, 128, '#ff1b7c', '#fda4af', '#9d174d'); blk(240, 128, '#ff1b7c', '#fda4af', '#9d174d');
+  } else if (gameId === 'platformer') {
+    const g2 = ctx.createLinearGradient(0, 0, 0, H);
+    g2.addColorStop(0, '#0c0d2e'); g2.addColorStop(1, '#2d1a66');
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+    px(252, 22, 34, 34, '#fef08a'); px(258, 28, 22, 22, '#fde047');
+    px(0, 146, 130, 44, '#45281c'); px(0, 146, 130, 10, '#4ade80');
+    px(164, 114, 130, 22, '#45281c'); px(164, 114, 130, 8, '#4ade80');
+    // Héros pixel art
+    px(56, 108, 22, 28, '#0ea5e9'); px(58, 98, 18, 12, '#fed7aa'); px(54, 92, 24, 8, '#ff1b7c');
+    px(68, 102, 4, 4, '#090b1c'); px(58, 136, 8, 10, '#1d4ed8'); px(70, 136, 8, 10, '#1d4ed8');
+    // Pièce + portail
+    px(196, 82, 16, 18, '#facc15'); px(200, 86, 4, 10, '#fef9c3');
+    px(252, 58, 28, 56, '#7c3aed'); px(258, 66, 16, 40, '#c4b5fd'); px(262, 74, 8, 24, '#ffffff');
+  } else if (gameId === 'dungeon-rpg') {
+    px(0, 0, W, H, '#121533');
+    for (let x = 0; x < W; x += 32) px(x + 2, 10, 28, 16, '#273063');
+    px(24, 40, 272, 136, '#0d1026');
+    // Torche
+    px(152, 24, 16, 14, '#f59e0b'); px(156, 20, 8, 10, '#fef08a');
+    // Chevalier
+    px(64, 86, 36, 42, '#0ea5e9'); px(68, 64, 28, 22, '#e2e8f0'); px(72, 72, 20, 6, '#090b1c');
+    px(100, 74, 8, 36, '#e0f2fe'); px(94, 102, 20, 6, '#facc15');
+    // Boss violet couronné
+    px(206, 76, 48, 52, '#7c3aed'); px(212, 82, 36, 40, '#a855f7');
+    px(214, 62, 32, 14, '#facc15'); px(220, 96, 8, 8, '#070917'); px(236, 96, 8, 8, '#070917');
+    px(222, 98, 4, 4, '#ff1b7c'); px(238, 98, 4, 4, '#ff1b7c');
+  } else if (gameId === 'pong') {
+    px(0, 0, W, H, '#070a1b');
+    for (let y = 10; y < H; y += 22) px(158, y, 4, 12, '#2a346e');
+    px(24, 52, 14, 72, '#06b6d4'); px(26, 56, 4, 64, '#67e8f9');
+    px(282, 72, 14, 72, '#ff1b7c'); px(284, 76, 4, 64, '#fda4af');
+    px(176, 84, 10, 10, 'rgba(250,204,21,0.3)'); px(190, 88, 12, 12, 'rgba(250,204,21,0.6)');
+    px(206, 92, 14, 14, '#facc15'); px(208, 94, 4, 4, '#fef9c3');
+    ctx.font = '700 28px Silkscreen, monospace'; ctx.fillStyle = '#06b6d4'; ctx.fillText('5', 112, 42);
+    ctx.fillStyle = '#ff1b7c'; ctx.fillText('4', 186, 42);
+  } else if (gameId === 'turbo-dash') {
+    px(0, 0, W, H, '#0a221c');
+    px(70, 0, 180, H, '#171c36');
+    for (let y = 0; y < H; y += 20) {
+      px(64, y, 6, 10, (y / 20) % 2 ? '#ff1b7c' : '#fff');
+      px(250, y, 6, 10, (y / 20) % 2 ? '#ff1b7c' : '#fff');
+    }
+    for (let y = 8; y < H; y += 34) px(158, y, 4, 18, '#facc15');
+    // Voiture joueur + phares
+    px(176, 56, 14, 52, 'rgba(250,204,21,0.16)'); px(202, 56, 14, 52, 'rgba(250,204,21,0.16)');
+    px(176, 108, 40, 62, '#06b6d4'); px(182, 122, 28, 16, '#090b1c'); px(180, 106, 8, 5, '#fef08a'); px(204, 106, 8, 5, '#fef08a');
+    px(186, 170, 8, 14, '#facc15'); px(198, 170, 8, 14, '#38bdf8');
+    // Voiture trafic
+    px(96, 28, 40, 62, '#ff1b7c'); px(102, 52, 28, 16, '#090b1c'); px(100, 86, 8, 5, '#ef4444'); px(124, 86, 8, 5, '#ef4444');
+  } else if (gameId === 'crossy-chicken') {
+    px(0, 0, W, 46, '#15803d'); px(0, 46, W, 62, '#1e293b'); px(0, 108, W, 38, '#0369a1'); px(0, 146, W, 44, '#166534');
+    for (let x = 10; x < W; x += 48) px(x, 75, 24, 4, '#facc15');
+    // Rondin sur rivière
+    px(108, 114, 96, 26, '#92400e'); px(112, 118, 88, 8, '#b45309');
+    // Camion
+    px(190, 52, 74, 28, '#ff1b7c'); px(244, 56, 16, 20, '#38bdf8');
+    // Poulet pixel art
+    px(142, 128, 28, 28, '#f8fafc'); px(146, 118, 18, 12, '#f8fafc');
+    px(150, 112, 10, 8, '#ef4444'); px(164, 124, 10, 6, '#f59e0b');
+    px(158, 122, 4, 4, '#090b1c'); px(146, 156, 6, 8, '#f59e0b'); px(160, 156, 6, 8, '#f59e0b');
+  } else if (gameId === 'flappy-bird') {
+    const g3 = ctx.createLinearGradient(0, 0, 0, H);
+    g3.addColorStop(0, '#0f172a'); g3.addColorStop(1, '#1e3a8a');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, W, H);
+    // Tuyaux
+    px(210, 0, 44, 58, '#16a34a'); px(204, 48, 56, 14, '#4ade80');
+    px(210, 126, 44, 64, '#16a34a'); px(204, 120, 56, 14, '#4ade80');
+    // Oiseau détaillé
+    px(86, 76, 36, 28, '#facc15'); px(90, 80, 26, 14, '#fef08a');
+    px(76, 84, 18, 14, '#f8fafc'); px(120, 88, 14, 8, '#f97316');
+    px(108, 80, 10, 10, '#ffffff'); px(114, 83, 4, 4, '#070917');
+  } else if (gameId === 'chess') {
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) px(52 + c * 36, 23 + r * 36, 36, 36, (r + c) % 2 ? '#1e293b' : '#334155');
+    // Roi blanc + Reine rose
+    px(100, 32, 12, 4, '#facc15'); px(104, 28, 4, 12, '#facc15'); px(96, 40, 20, 18, '#f8fafc'); px(92, 56, 28, 6, '#cbd5e1');
+    px(168, 98, 24, 22, '#ff1b7c'); px(166, 92, 6, 8, '#facc15'); px(177, 90, 6, 10, '#facc15'); px(188, 92, 6, 8, '#facc15');
+    px(164, 120, 32, 6, '#9d174d');
+  } else if (gameId === 'checkers') {
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) px(52 + c * 36, 23 + r * 36, 36, 36, (r + c) % 2 ? '#171d3d' : '#2c3566');
+    const disc = (dx, dy, c, l, crown) => {
+      px(dx, dy, 28, 28, c); px(dx + 4, dy + 4, 20, 20, l);
+      if (crown) px(dx + 8, dy + 9, 12, 10, '#facc15');
+    };
+    disc(92, 27, '#be185d', '#ff1b7c', false);
+    disc(164, 63, '#be185d', '#ff1b7c', true);
+    disc(128, 99, '#0e7490', '#06b6d4', true);
+    disc(200, 135, '#0e7490', '#06b6d4', false);
+  } else if (gameId === 'hangman') {
+    px(44, 154, 106, 8, '#94a3c4'); px(64, 28, 10, 126, '#94a3c4'); px(64, 28, 76, 10, '#94a3c4');
+    px(130, 38, 6, 22, '#facc15'); px(118, 60, 30, 28, '#38bdf8'); px(124, 68, 5, 5, '#090b1c'); px(137, 68, 5, 5, '#090b1c');
+    px(130, 88, 6, 34, '#38bdf8'); px(114, 98, 38, 6, '#38bdf8');
+    ctx.font = '700 22px Silkscreen, monospace'; ctx.fillStyle = '#ff1b7c'; ctx.fillText('A _ C A D A', 156, 128);
+    ctx.font = '700 11px Silkscreen, monospace'; ctx.fillStyle = '#6ee71b'; ctx.fillText('FR / EN', 188, 70);
+  } else if (gameId === 'sudoku') {
+    px(85, 20, 150, 150, '#101533');
+    for (let i = 0; i <= 3; i++) {
+      px(85 + i * 50, 20, 3, 153, '#38bdf8');
+      px(85, 20 + i * 50, 153, 3, '#38bdf8');
+    }
+    ctx.font = '700 24px Silkscreen, monospace';
+    ctx.fillStyle = '#facc15'; ctx.fillText('9', 102, 54);
+    ctx.fillStyle = '#6ee71b'; ctx.fillText('4', 152, 104);
+    ctx.fillStyle = '#ff1b7c'; ctx.fillText('7', 202, 154);
+    ctx.fillStyle = '#c4b5fd'; ctx.fillText('2', 202, 54);
+    ctx.fillStyle = '#38bdf8'; ctx.fillText('5', 102, 154);
+  } else if (gameId === 'breakout') {
+    const cols = ['#ff1b7c', '#f59e0b', '#facc15', '#6ee71b', '#06b6d4'];
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 6; c++) {
+        px(24 + c * 46, 20 + r * 18, 42, 13, cols[(r + c) % cols.length]);
+        px(26 + c * 46, 22 + r * 18, 38, 3, 'rgba(255,255,255,0.35)');
+      }
+    }
+    px(154, 118, 12, 12, '#facc15');
+    px(110, 156, 100, 14, '#06b6d4'); px(114, 158, 92, 4, '#67e8f9');
+  } else if (gameId === '2048') {
+    const tiles = [
+      [82, 24, '#3b82f6', '16'], [164, 24, '#a855f7', '64'],
+      [82, 104, '#f59e0b', '512'], [164, 104, '#facc15', '2048']
+    ];
+    tiles.forEach(([x, y, c, t]) => {
+      px(x, y, 74, 70, c); px(x + 4, y + 4, 66, 6, 'rgba(255,255,255,0.28)');
+      ctx.font = '700 18px Silkscreen, monospace'; ctx.textAlign = 'center';
+      ctx.fillStyle = t === '2048' ? '#090b1c' : '#ffffff';
+      ctx.fillText(t, x + 37, y + 44);
+    });
+    ctx.textAlign = 'left';
+  } else if (gameId === 'dino-runner') {
+    px(0, 146, W, 4, '#94a3c4');
+    px(48, 86, 30, 34, '#6ee71b'); px(62, 66, 28, 24, '#6ee71b'); px(78, 72, 6, 6, '#070917');
+    px(52, 120, 10, 26, '#22c55e'); px(68, 120, 10, 26, '#22c55e');
+    // Cactus
+    px(228, 96, 16, 50, '#ff1b7c'); px(214, 110, 14, 10, '#ff1b7c'); px(244, 104, 14, 10, '#ff1b7c');
+    // Ptérodactyle
+    px(170, 44, 34, 10, '#38bdf8'); px(180, 32, 14, 14, '#38bdf8');
+  } else if (gameId === 'asteroids') {
+    for (let i = 0; i < 40; i++) px((i * 83) % W, (i * 53) % H, 2, 2, '#94a3c4');
+    const rock = (rx, ry, s) => {
+      px(rx + 6, ry, s - 12, s, '#64748b'); px(rx, ry + 6, s, s - 12, '#64748b');
+      px(rx + 8, ry + 6, s - 16, s - 14, '#94a3c4'); px(rx + 12, ry + 12, 8, 8, '#475569');
+    };
+    rock(40, 28, 46); rock(224, 104, 52); rock(234, 24, 32);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(160, 68); ctx.lineTo(182, 122); ctx.lineTo(160, 110); ctx.lineTo(138, 122); ctx.closePath(); ctx.fill();
+    px(158, 36, 4, 20, '#facc15');
+  } else if (gameId === 'roboulon') {
+    // Sol d'usine pixel art
+    for (let x = 20; x < 300; x += 40) px(x, 124, 36, 36, '#1f2859');
+    // Pont néon cyan déployé
+    px(140, 124, 36, 36, '#0e7490');
+    px(144, 130, 28, 6, '#06b6d4'); px(144, 144, 28, 6, '#06b6d4');
+    // Bouton interrupteur cyan
+    px(106, 132, 24, 20, '#06b6d4'); px(112, 136, 12, 12, '#090b1c');
+    // Robot bleu détaillé à gauche
+    px(44, 62, 4, 14, '#94a3c4'); px(41, 56, 10, 8, '#ff1b7c');
+    px(26, 76, 40, 42, '#0284c7'); px(30, 80, 32, 34, '#38bdf8');
+    px(34, 86, 24, 14, '#090b1c'); px(39, 90, 6, 6, '#6ee71b'); px(50, 90, 6, 6, '#6ee71b');
+    px(24, 118, 16, 10, '#0f172a'); px(52, 118, 16, 10, '#0f172a');
+    // Laser rose désactivé en fond
+    px(184, 52, 8, 56, '#475569'); px(192, 66, 28, 4, '#ff1b7c'); px(192, 88, 28, 4, '#ff1b7c');
+    // Boulon doré brillant à droite
+    px(236, 72, 44, 44, 'rgba(250,204,21,0.18)');
+    px(246, 76, 24, 36, '#ca8a04'); px(240, 82, 36, 24, '#ca8a04');
+    px(248, 80, 20, 28, '#facc15'); px(244, 84, 28, 20, '#facc15');
+    px(253, 89, 10, 10, '#1f2859');
+    // Flèches de code en haut
+    ctx.font = '700 14px Silkscreen, monospace';
+    ctx.fillStyle = '#7dd3fc'; ctx.fillText('→ → ⚡ →', 86, 36);
+  } else if (gameId === 'piano-tiles') {
+    for (let i = 0; i < 4; i++) px(40 + i * 60, 0, 58, H, i % 2 ? '#0e1330' : '#0b0f26');
+    px(40, 140, 240, 4, '#38bdf8');
+    px(46, 22, 46, 52, '#ff1b7c'); px(106, 76, 46, 52, '#06b6d4');
+    px(166, 12, 46, 52, '#6ee71b'); px(226, 98, 46, 52, '#facc15');
+    ctx.font = '700 16px Silkscreen, monospace'; ctx.fillStyle = '#090b1c'; ctx.textAlign = 'center';
+    ctx.fillText('←', 69, 54); ctx.fillText('↓', 129, 108); ctx.fillText('↑', 189, 44); ctx.fillText('→', 249, 130);
+    ctx.textAlign = 'left';
+  } else if (gameId === 'horror-terminal') {
+    px(0, 0, W, H, '#030306');
+    for (let i = 0; i < 120; i++) px((i * 89) % W, (i * 53) % H, 3, 2, 'rgba(180,180,190,0.16)');
+    // Yeux rouges + texte terminal
+    px(86, 56, 48, 20, '#dc2626'); px(186, 56, 48, 20, '#dc2626');
+    px(106, 62, 10, 8, '#fef08a'); px(206, 62, 10, 8, '#fef08a');
+    ctx.font = '700 18px Silkscreen, monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#ef4444'; ctx.fillText('VOID.EXE // CODE?', 160, 144);
+    ctx.textAlign = 'left';
+  } else if (gameId === 'jetpack-joyride') {
+    px(0, 0, W, 24, '#1e254d'); px(0, 158, W, 32, '#1e254d');
+    // Vitre de labo en fond
+    px(176, 36, 114, 96, '#0c2742'); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.strokeRect(176, 36, 114, 96);
+    // Laser rouge
+    px(222, 48, 12, 86, '#f59e0b'); px(225, 52, 6, 78, '#ff1b7c');
+    // Cobaye + jetpack + flammes
+    px(64, 72, 12, 26, '#64748b'); px(64, 98, 10, 26, '#f97316'); px(66, 98, 6, 16, '#facc15');
+    px(76, 74, 24, 24, '#f97316'); px(78, 56, 20, 18, '#fed7aa'); px(88, 61, 12, 6, '#06b6d4');
+    // Scientifique paniqué en bas
+    px(140, 134, 14, 20, '#f8fafc'); px(142, 124, 10, 10, '#fed7aa'); px(136, 128, 4, 10, '#f8fafc'); px(154, 128, 4, 10, '#f8fafc');
+  } else if (gameId === 'rc-racing') {
+    // Circuit pixel art + Voiture BLEUE + Voiture ROUGE + COUPE dorée au centre !
+    px(0, 0, W, H, '#0f291c');
+    // Piste en bas avec damier rouge/blanc
+    px(0, 114, W, 62, '#1e2444');
+    for (let x = 0; x < W; x += 20) {
+      px(x, 108, 10, 6, '#ef4444'); px(x + 10, 108, 10, 6, '#ffffff');
+      px(x, 176, 10, 6, '#ef4444'); px(x + 10, 176, 10, 6, '#ffffff');
+    }
+    for (let x = 14; x < W; x += 36) px(x, 143, 18, 4, 'rgba(255,255,255,0.35)');
+    // Voiture BLEUE (gauche)
+    px(26, 122, 62, 24, '#0e7490'); px(30, 125, 54, 18, '#06b6d4'); px(34, 132, 46, 4, '#ffffff');
+    px(52, 127, 16, 14, '#090b1c'); px(84, 122, 6, 24, '#67e8f9');
+    px(32, 118, 14, 5, '#070917'); px(64, 118, 14, 5, '#070917');
+    px(32, 145, 14, 5, '#070917'); px(64, 145, 14, 5, '#070917');
+    // Voiture ROUGE (droite)
+    px(230, 140, 62, 24, '#991b1b'); px(234, 143, 54, 18, '#ef4444'); px(238, 150, 46, 4, '#facc15');
+    px(256, 145, 16, 14, '#090b1c'); px(288, 140, 6, 24, '#fca5a5');
+    px(236, 136, 14, 5, '#070917'); px(268, 136, 14, 5, '#070917');
+    px(236, 163, 14, 5, '#070917'); px(268, 163, 14, 5, '#070917');
+    // COUPE / TROPHÉE DORÉ au centre en haut
+    px(130, 18, 60, 78, 'rgba(250,204,21,0.12)');
+    px(140, 22, 40, 34, '#facc15'); px(144, 26, 12, 24, '#fef9c3');
+    px(130, 26, 10, 20, '#ca8a04'); px(180, 26, 10, 20, '#ca8a04'); // anses
+    px(154, 56, 12, 16, '#ca8a04');
+    px(140, 72, 40, 10, '#facc15'); px(134, 82, 52, 8, '#78350f');
+    ctx.font = '700 11px Silkscreen, monospace'; ctx.fillStyle = '#fef08a'; ctx.textAlign = 'center';
+    ctx.fillText('★ MIEUX NOTÉ ★', 160, 104);
+    ctx.textAlign = 'left';
+  }
+
+  // Subtiles scanlines arcade pour l'aspect pixel art soigné
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
+  for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+};

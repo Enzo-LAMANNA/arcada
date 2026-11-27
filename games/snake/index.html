@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ SNAKE</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>SNAKE</h1>
+      <p>Catégorie AVENTURE — Mange les pommes et grandis sans te mordre</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">FRUIT :</span>
+        <button type="button" class="ctrl-btn active" data-fruit="apple">POMME</button>
+        <button type="button" class="ctrl-btn" data-fruit="cherry">CERISE</button>
+        <button type="button" class="ctrl-btn" data-fruit="strawberry">FRAISE</button>
+        <button type="button" class="ctrl-btn" data-fruit="banana">BANANE</button>
+        <button type="button" class="ctrl-btn" data-fruit="melon">PASTÈQUE</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">SERPENT :</span>
+        <button type="button" class="ctrl-btn active" data-skin="green">VERT</button>
+        <button type="button" class="ctrl-btn" data-skin="cyan">BLEU</button>
+        <button type="button" class="ctrl-btn" data-skin="pink">ROSE</button>
+        <button type="button" class="ctrl-btn" data-skin="gold">OR</button>
+        <button type="button" class="ctrl-btn" data-skin="purple">VIOLET</button>
+        <button type="button" class="ctrl-btn" data-skin="random">ALÉATOIRE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">TAILLE</span>
+        <span class="hud-value" style="color: var(--cyan)" id="lenEl">3</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="540"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">SNAKE</h2>
+        <p class="overlay-sub" id="overlaySub">Dirige le serpent avec les flèches ou Z / Q / S / D. Les pommes dorées valent 3x plus !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>DIRIGER :</strong> Flèches ou Z / Q / S / D</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
+    const lenEl = document.getElementById('lenEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const TILE = 30;
+    const COLS = canvas.width / TILE;
+    const ROWS = canvas.height / TILE;
+    const BEST_KEY = 'arcada_snake_best';
+    const DIFFS = { easy: 6.5, medium: 9.5, hard: 13.5 };
+    const SKINS = {
+      green:  { dark: '#14532d', head: '#6ee71b', body1: '#22c55e', body2: '#4ade80', hi: '#d9f99d' },
+      cyan:   { dark: '#0e7490', head: '#22d3ee', body1: '#06b6d4', body2: '#38bdf8', hi: '#a5f3fc' },
+      pink:   { dark: '#831843', head: '#ff1b7c', body1: '#ec4899', body2: '#f472b6', hi: '#fbcfe8' },
+      gold:   { dark: '#854d0e', head: '#facc15', body1: '#eab308', body2: '#fde047', hi: '#fef9c3' },
+      purple: { dark: '#4c1d95', head: '#a855f7', body1: '#7c3aed', body2: '#c084fc', hi: '#e9d5ff' }
+    };
+    const SKIN_KEYS = Object.keys(SKINS);
+
+    let diff = 'medium';
+    let fruitType = 'apple';
+    let skinMode = 'green';
+    let activeSkin = SKINS.green;
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = bestScore;
+
+    let snake = [];
+    let prevSnake = [];
+    let dir = { x: 1, y: 0 };
+    let queue = [];
+    let food = { x: 12, y: 9, gold: false };
+    let score = 0;
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let stepProgress = 0;
+    let lastTime = 0;
+    let animTime = 0;
+    let particles = [];
+
+    function spawnBurst(x, y, color) {
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 60 + Math.random() * 140;
+        particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.35, maxLife: 0.35, color });
+      }
+    }
+
+    function placeFood() {
+      let fx, fy;
+      do {
+        fx = Math.floor(Math.random() * COLS);
+        fy = Math.floor(Math.random() * ROWS);
+      } while (snake.some(s => s.x === fx && s.y === fy));
+      food = { x: fx, y: fy, gold: Math.random() < 0.2 };
+    }
+
+    function resetGame(startNow = false) {
+      if (skinMode === 'random') {
+        activeSkin = SKINS[SKIN_KEYS[Math.floor(Math.random() * SKIN_KEYS.length)]];
+      } else {
+        activeSkin = SKINS[skinMode] || SKINS.green;
+      }
+      snake = [{ x: 8, y: 9 }, { x: 7, y: 9 }, { x: 6, y: 9 }];
+      prevSnake = snake.map(s => ({ ...s }));
+      dir = { x: 1, y: 0 };
+      queue = [];
+      score = 0;
+      stepProgress = 0;
+      particles = [];
+      gameOver = false;
+      paused = false;
+      scoreEl.textContent = '0';
+      lenEl.textContent = '3';
+      btnPause.textContent = 'PAUSE';
+      placeFood();
+
+      if (startNow) {
+        running = true;
+        overlay.classList.add('hidden');
+      } else {
+        running = false;
+        overlayTitle.textContent = 'SNAKE';
+        overlaySub.textContent = 'Dirige le serpent avec les flèches ou Z / Q / S / D.';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      overlayTitle.textContent = 'PAUSE';
+      overlaySub.textContent = 'Appuie sur P pour reprendre ou ENTRÉE pour rejouer.';
+      btnStart.textContent = 'REPRENDRE';
+      overlay.classList.toggle('hidden', !paused);
+    }
+
+    function stepLogic() {
+      prevSnake = snake.map(s => ({ ...s }));
+      if (queue.length > 0) dir = queue.shift();
+
+      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+      if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS ||
+          snake.some((s, idx) => idx < snake.length - 1 && s.x === head.x && s.y === head.y)) {
+        gameOver = true;
+        running = false;
+        if (score > bestScore) {
+          bestScore = score;
+          localStorage.setItem(BEST_KEY, String(bestScore));
+          bestEl.textContent = bestScore;
+        }
+        spawnBurst(snake[0].x * TILE + TILE / 2, snake[0].y * TILE + TILE / 2, '#ff1b7c');
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.textContent = `Score : ${score} — Record : ${bestScore} • ENTRÉE pour rejouer`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        return;
+      }
+
+      snake.unshift(head);
+      if (head.x === food.x && head.y === food.y) {
+        score += food.gold ? 30 : 10;
+        scoreEl.textContent = score;
+        lenEl.textContent = snake.length;
+        spawnBurst(food.x * TILE + TILE / 2, food.y * TILE + TILE / 2, food.gold ? '#facc15' : '#ff1b7c');
+        prevSnake.push({ ...prevSnake[prevSnake.length - 1] });
+        placeFood();
+      } else {
+        snake.pop();
+      }
+    }
+
+    function update(dt) {
+      animTime += dt;
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      if (!running || paused || gameOver) return;
+      const spd = DIFFS[diff] + Math.min(4, snake.length * 0.08);
+      stepProgress += spd * dt;
+      while (stepProgress >= 1) {
+        stepProgress -= 1;
+        stepLogic();
+        if (gameOver) break;
+      }
+    }
+
+    function drawFruit(fx, fy) {
+      if (food.gold) {
+        ctx.fillStyle = '#ca8a04'; ctx.fillRect(fx + 5, fy + 7, 20, 18);
+        ctx.fillStyle = '#facc15'; ctx.fillRect(fx + 7, fy + 8, 16, 15);
+        ctx.fillStyle = '#fef9c3'; ctx.fillRect(fx + 9, fy + 10, 5, 5);
+        ctx.fillStyle = '#6ee71b'; ctx.fillRect(fx + 14, fy + 2, 4, 6);
+        return;
+      }
+      if (fruitType === 'apple') {
+        ctx.fillStyle = '#9d174d'; ctx.fillRect(fx + 5, fy + 7, 20, 18);
+        ctx.fillStyle = '#ff1b7c'; ctx.fillRect(fx + 7, fy + 8, 16, 15);
+        ctx.fillStyle = '#fda4af'; ctx.fillRect(fx + 9, fy + 10, 5, 5);
+        ctx.fillStyle = '#6ee71b'; ctx.fillRect(fx + 14, fy + 2, 4, 6); ctx.fillRect(fx + 18, fy + 4, 5, 3);
+      } else if (fruitType === 'cherry') {
+        ctx.fillStyle = '#6ee71b'; ctx.fillRect(fx + 12, fy + 2, 3, 10); ctx.fillRect(fx + 15, fy + 4, 5, 8);
+        ctx.fillStyle = '#be123c'; ctx.fillRect(fx + 4, fy + 13, 11, 11); ctx.fillRect(fx + 15, fy + 15, 11, 11);
+        ctx.fillStyle = '#fb7185'; ctx.fillRect(fx + 6, fy + 15, 4, 4); ctx.fillRect(fx + 17, fy + 17, 4, 4);
+      } else if (fruitType === 'strawberry') {
+        ctx.fillStyle = '#22c55e'; ctx.fillRect(fx + 8, fy + 3, 14, 5);
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(fx + 6, fy + 8, 18, 12); ctx.fillRect(fx + 9, fy + 20, 12, 5); ctx.fillRect(fx + 12, fy + 25, 6, 3);
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(fx + 10, fy + 11, 2, 2); ctx.fillRect(fx + 17, fy + 12, 2, 2); ctx.fillRect(fx + 13, fy + 17, 2, 2);
+      } else if (fruitType === 'banana') {
+        ctx.fillStyle = '#ca8a04'; ctx.fillRect(fx + 6, fy + 16, 18, 8); ctx.fillRect(fx + 16, fy + 6, 8, 14);
+        ctx.fillStyle = '#facc15'; ctx.fillRect(fx + 8, fy + 15, 14, 7); ctx.fillRect(fx + 17, fy + 8, 6, 11);
+        ctx.fillStyle = '#78350f'; ctx.fillRect(fx + 20, fy + 4, 4, 4);
+      } else if (fruitType === 'melon') {
+        ctx.fillStyle = '#15803d'; ctx.fillRect(fx + 4, fy + 14, 22, 12);
+        ctx.fillStyle = '#ff1b7c'; ctx.fillRect(fx + 6, fy + 10, 18, 12);
+        ctx.fillStyle = '#090b1c'; ctx.fillRect(fx + 10, fy + 14, 2, 2); ctx.fillRect(fx + 15, fy + 12, 2, 2); ctx.fillRect(fx + 19, fy + 15, 2, 2);
+      }
+    }
+
+    function draw() {
+      // Damier sombre pixel art
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#090d20' : '#0c1129';
+          ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+        }
+      }
+
+      const fx = food.x * TILE;
+      const fy = food.y * TILE + Math.round(Math.sin(animTime * 6) * 2);
+      drawFruit(fx, fy);
+
+      // Serpent interpolé ultra-fluide avec peau choisie
+      const t = Math.min(1, stepProgress);
+      for (let i = snake.length - 1; i >= 0; i--) {
+        const cur = snake[i];
+        const prev = prevSnake[Math.min(i, prevSnake.length - 1)] || cur;
+        const x = Math.round((prev.x + (cur.x - prev.x) * t) * TILE);
+        const y = Math.round((prev.y + (cur.y - prev.y) * t) * TILE);
+        const isHead = i === 0;
+        const sk = skinMode === 'random' ? SKINS[SKIN_KEYS[i % SKIN_KEYS.length]] : activeSkin;
+
+        ctx.fillStyle = sk.dark;
+        ctx.fillRect(x + 2, y + 2, TILE - 4, TILE - 4);
+        ctx.fillStyle = isHead ? sk.head : (i % 2 === 0 ? sk.body1 : sk.body2);
+        ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
+        ctx.fillStyle = isHead ? sk.hi : 'rgba(255,255,255,0.22)';
+        ctx.fillRect(x + 5, y + 5, TILE - 12, 4);
+
+        if (isHead) {
+          // Yeux + langue
+          ctx.fillStyle = '#070917';
+          if (dir.x !== 0) {
+            const ex = dir.x > 0 ? x + 18 : x + 6;
+            ctx.fillRect(ex, y + 7, 5, 5);
+            ctx.fillRect(ex, y + 18, 5, 5);
+            if (Math.floor(animTime * 6) % 2 === 0) {
+              ctx.fillStyle = '#ff1b7c';
+              ctx.fillRect(dir.x > 0 ? x + 28 : x - 6, y + 13, 8, 4);
+            }
+          } else {
+            const ey = dir.y > 0 ? y + 18 : y + 6;
+            ctx.fillRect(x + 7, ey, 5, 5);
+            ctx.fillRect(x + 18, ey, 5, 5);
+            if (Math.floor(animTime * 6) % 2 === 0) {
+              ctx.fillStyle = '#ff1b7c';
+              ctx.fillRect(x + 13, dir.y > 0 ? y + 28 : y - 6, 4, 8);
+            }
+          }
+        }
+      }
+
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 5, 5);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function queueDir(nx, ny) {
+      const last = queue.length > 0 ? queue[queue.length - 1] : dir;
+      if ((nx === -last.x && ny === -last.y) || (nx === last.x && ny === last.y)) return;
+      if (queue.length < 2) queue.push({ x: nx, y: ny });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') queueDir(0, -1);
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') queueDir(0, 1);
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') queueDir(-1, 0);
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') queueDir(1, 0);
+      if (e.code === 'KeyP') togglePause();
+    });
+
+    document.querySelectorAll('[data-fruit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        fruitType = btn.dataset.fruit;
+        document.querySelectorAll('[data-fruit]').forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    document.querySelectorAll('[data-skin]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        skinMode = btn.dataset.skin;
+        document.querySelectorAll('[data-skin]').forEach(b => b.classList.toggle('active', b === btn));
+        activeSkin = skinMode === 'random'
+          ? SKINS[SKIN_KEYS[Math.floor(Math.random() * SKIN_KEYS.length)]]
+          : (SKINS[skinMode] || SKINS.green);
+      });
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame(true);
+      });
+    });
+
+    btnStart.addEventListener('click', () => {
+      if (gameOver) resetGame(true);
+      else if (paused) togglePause();
+      else { running = true; overlay.classList.add('hidden'); }
+    });
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(true));
+
+    resetGame(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pong — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PONG</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PONG</h1>
+      <p>Catégorie SPORT — Premier à 7 points gagne</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnMode1P" class="ctrl-btn active">1 JOUEUR (VS IA)</button>
+      <button type="button" id="btnMode2P" class="ctrl-btn">2 JOUEURS</button>
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">IA :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">JOUEUR 1</span>
+        <span class="hud-value" style="color: var(--cyan)" id="scoreP1">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label" id="labelP2">IA</span>
+        <span class="hud-value" style="color: var(--pink)" id="scoreP2">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="pongCanvas" width="840" height="480"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">PONG</h2>
+        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Appuie sur ENTRÉE à tout moment pour rejouer.</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>J1 :</strong> Z / S (ou ↑ / ↓ en 1J)</span>
+      <span id="p2Help"><strong>IA :</strong> Adversaire auto</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('pongCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const scoreP1El = document.getElementById('scoreP1');
+    const scoreP2El = document.getElementById('scoreP2');
+    const labelP2El = document.getElementById('labelP2');
+    const p2HelpEl = document.getElementById('p2Help');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnMode1P = document.getElementById('btnMode1P');
+    const btnMode2P = document.getElementById('btnMode2P');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const PADDLE_W = 16;
+    const PADDLE_H = 98;
+    const BALL_SIZE = 14;
+    const WIN_SCORE = 7;
+
+    const DIFFS = {
+      easy: { aiMax: 250, react: 4.5, ballBase: 360 },
+      medium: { aiMax: 385, react: 7.0, ballBase: 420 },
+      hard: { aiMax: 560, react: 11.5, ballBase: 490 }
+    };
+    let diff = 'medium';
+    let mode = '1P';
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let shakeTime = 0;
+    let lastTime = 0;
+    const keys = {};
+
+    const p1 = { x: 28, y: H / 2 - PADDLE_H / 2, vy: 0, speed: 480, score: 0, flash: 0 };
+    const p2 = { x: W - 28 - PADDLE_W, y: H / 2 - PADDLE_H / 2, vy: 0, speed: 480, score: 0, flash: 0 };
+    const ball = { x: W / 2, y: H / 2, vx: 380, vy: 150, speed: 410, trail: [] };
+    let particles = [];
+
+    function spawnSparks(x, y, color, count = 14) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 80 + Math.random() * 240;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          life: 0.25 + Math.random() * 0.28,
+          maxLife: 0.53,
+          size: Math.random() < 0.5 ? 4 : 6,
+          color
+        });
+      }
+    }
+
+    function resetBall(dir = 1) {
+      ball.x = W / 2 - BALL_SIZE / 2;
+      ball.y = H / 2 - BALL_SIZE / 2;
+      ball.speed = DIFFS[diff].ballBase;
+      const angle = Math.random() * 0.68 - 0.34;
+      ball.vx = Math.cos(angle) * ball.speed * dir;
+      ball.vy = Math.sin(angle) * ball.speed;
+      ball.trail = [];
+    }
+
+    function resetMatch(startNow = false) {
+      p1.score = 0;
+      p2.score = 0;
+      p1.y = H / 2 - PADDLE_H / 2;
+      p2.y = H / 2 - PADDLE_H / 2;
+      p1.flash = 0;
+      p2.flash = 0;
+      particles = [];
+      shakeTime = 0;
+      scoreP1El.textContent = '0';
+      scoreP2El.textContent = '0';
+      gameOver = false;
+      paused = false;
+      btnPause.textContent = 'PAUSE';
+      resetBall(Math.random() < 0.5 ? 1 : -1);
+
+      if (startNow) {
+        running = true;
+        overlay.classList.add('hidden');
+      } else {
+        running = false;
+        overlayTitle.textContent = 'PONG';
+        overlaySub.textContent = mode === '1P'
+          ? 'Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette.'
+          : 'J1 : Z / S (ou W / S) — J2 : flèches ↑ / ↓.';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function setMode(newMode) {
+      mode = newMode;
+      btnMode1P.classList.toggle('active', mode === '1P');
+      btnMode2P.classList.toggle('active', mode === '2P');
+      labelP2El.textContent = mode === '1P' ? 'IA' : 'JOUEUR 2';
+      p2HelpEl.innerHTML = mode === '1P' ? '<strong>IA :</strong> Adversaire auto' : '<strong>J2 :</strong> Flèches ↑ / ↓';
+      resetMatch(false);
+    }
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      overlayTitle.textContent = 'PAUSE';
+      overlaySub.textContent = 'Appuie sur ESPACE pour reprendre ou ENTRÉE pour rejouer.';
+      btnStart.textContent = 'REPRENDRE';
+      overlay.classList.toggle('hidden', !paused);
+    }
+
+    function update(dt) {
+      if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+      if (p1.flash > 0) p1.flash = Math.max(0, p1.flash - dt);
+      if (p2.flash > 0) p2.flash = Math.max(0, p2.flash - dt);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.96;
+        pt.vy *= 0.96;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      if (!running || paused || gameOver) return;
+
+      const p1Up = keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']);
+      const p1Down = keys['KeyS'] || (mode === '1P' && keys['ArrowDown']);
+
+      p1.vy = ((p1Down ? 1 : 0) - (p1Up ? 1 : 0)) * p1.speed;
+      p1.y += p1.vy * dt;
+
+      if (mode === '2P') {
+        p2.vy = ((keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0)) * p2.speed;
+        p2.y += p2.vy * dt;
+      } else {
+        const target = ball.vx > 0 ? (ball.y + BALL_SIZE / 2 - PADDLE_H / 2) : (H / 2 - PADDLE_H / 2);
+        const deltaY = target - p2.y;
+        const aiMax = DIFFS[diff].aiMax;
+        p2.y += Math.max(-aiMax * dt, Math.min(aiMax * dt, deltaY * DIFFS[diff].react * dt));
+      }
+
+      p1.y = Math.max(12, Math.min(H - PADDLE_H - 12, p1.y));
+      p2.y = Math.max(12, Math.min(H - PADDLE_H - 12, p2.y));
+
+      ball.trail.push({ x: ball.x, y: ball.y });
+      if (ball.trail.length > 10) ball.trail.shift();
+
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+
+      if (ball.y <= 10) {
+        ball.y = 10;
+        ball.vy = Math.abs(ball.vy);
+        spawnSparks(ball.x + BALL_SIZE / 2, 12, '#38bdf8', 7);
+      } else if (ball.y + BALL_SIZE >= H - 10) {
+        ball.y = H - 10 - BALL_SIZE;
+        ball.vy = -Math.abs(ball.vy);
+        spawnSparks(ball.x + BALL_SIZE / 2, H - 12, '#38bdf8', 7);
+      }
+
+      // Collision raquette gauche
+      if (ball.vx < 0 && ball.x <= p1.x + PADDLE_W && ball.x + BALL_SIZE >= p1.x &&
+          ball.y + BALL_SIZE >= p1.y && ball.y <= p1.y + PADDLE_H) {
+        const hit = ((ball.y + BALL_SIZE / 2) - (p1.y + PADDLE_H / 2)) / (PADDLE_H / 2);
+        ball.speed = Math.min(820, ball.speed + 28);
+        const angle = Math.max(-1.0, Math.min(1.0, hit)) * 0.95;
+        ball.vx = Math.cos(angle) * ball.speed;
+        ball.vy = Math.sin(angle) * ball.speed;
+        ball.x = p1.x + PADDLE_W;
+        p1.flash = 0.14;
+        spawnSparks(p1.x + PADDLE_W, ball.y + BALL_SIZE / 2, '#06b6d4', 14);
+      }
+
+      // Collision raquette droite
+      if (ball.vx > 0 && ball.x + BALL_SIZE >= p2.x && ball.x <= p2.x + PADDLE_W &&
+          ball.y + BALL_SIZE >= p2.y && ball.y <= p2.y + PADDLE_H) {
+        const hit = ((ball.y + BALL_SIZE / 2) - (p2.y + PADDLE_H / 2)) / (PADDLE_H / 2);
+        ball.speed = Math.min(820, ball.speed + 28);
+        const angle = Math.max(-1.0, Math.min(1.0, hit)) * 0.95;
+        ball.vx = -Math.cos(angle) * ball.speed;
+        ball.vy = Math.sin(angle) * ball.speed;
+        ball.x = p2.x - BALL_SIZE;
+        p2.flash = 0.14;
+        spawnSparks(p2.x, ball.y + BALL_SIZE / 2, '#ff1b7c', 14);
+      }
+
+      if (ball.x + BALL_SIZE < 0) {
+        p2.score++;
+        scoreP2El.textContent = p2.score;
+        shakeTime = 0.2;
+        spawnSparks(12, ball.y + BALL_SIZE / 2, '#ff1b7c', 22);
+        if (!checkWin()) resetBall(1);
+      } else if (ball.x > W) {
+        p1.score++;
+        scoreP1El.textContent = p1.score;
+        shakeTime = 0.2;
+        spawnSparks(W - 12, ball.y + BALL_SIZE / 2, '#06b6d4', 22);
+        if (!checkWin()) resetBall(-1);
+      }
+    }
+
+    function checkWin() {
+      if (p1.score >= WIN_SCORE || p2.score >= WIN_SCORE) {
+        gameOver = true;
+        running = false;
+        overlayTitle.textContent = p1.score >= WIN_SCORE ? 'JOUEUR 1 GAGNE !' : (mode === '1P' ? "L'IA GAGNE !" : 'JOUEUR 2 GAGNE !');
+        overlaySub.textContent = `Score final : ${p1.score} - ${p2.score} • Appuie sur ENTRÉE pour rejouer`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        return true;
+      }
+      return false;
+    }
+
+    function drawPaddle(p, main, light, dark) {
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      // Ombre portée
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(x + 4, y + 4, PADDLE_W, PADDLE_H);
+      // Corps métallique pixel art biseauté
+      ctx.fillStyle = dark;
+      ctx.fillRect(x, y, PADDLE_W, PADDLE_H);
+      ctx.fillStyle = p.flash > 0 ? '#ffffff' : main;
+      ctx.fillRect(x + 2, y + 2, PADDLE_W - 4, PADDLE_H - 4);
+      // Reflet interne + embouts
+      ctx.fillStyle = light;
+      ctx.fillRect(x + 3, y + 6, 4, PADDLE_H - 12);
+      ctx.fillStyle = '#090b1c';
+      ctx.fillRect(x + 2, y + 12, PADDLE_W - 4, 3);
+      ctx.fillRect(x + 2, y + PADDLE_H - 15, PADDLE_W - 4, 3);
+    }
+
+    function draw() {
+      ctx.save();
+      if (shakeTime > 0) {
+        ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+      }
+
+      // Sol du terrain pixel art
+      ctx.fillStyle = '#070917';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#0b0f26';
+      for (let gx = 0; gx < W; gx += 40) ctx.fillRect(gx, 0, 2, H);
+      for (let gy = 0; gy < H; gy += 40) ctx.fillRect(0, gy, W, 2);
+
+      // Bordures métalliques haut/bas
+      ctx.fillStyle = '#1b224a';
+      ctx.fillRect(0, 0, W, 10);
+      ctx.fillRect(0, H - 10, W, 10);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, 8, W, 2);
+      ctx.fillRect(0, H - 10, W, 2);
+
+      // Cercle central + filet pixel art
+      ctx.strokeStyle = '#1d2554';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(W / 2 - 48, H / 2 - 48, 96, 96);
+
+      for (let y = 16; y < H - 16; y += 24) {
+        ctx.fillStyle = '#273169';
+        ctx.fillRect(W / 2 - 3, y, 6, 12);
+      }
+
+      drawPaddle(p1, '#06b6d4', '#67e8f9', '#0e7490');
+      drawPaddle(p2, '#ff1b7c', '#fda4af', '#9d174d');
+
+      // Traînée lisse
+      ball.trail.forEach((pos, idx) => {
+        const ratio = (idx + 1) / (ball.trail.length + 1);
+        const pad = Math.round((1 - ratio) * 4);
+        ctx.fillStyle = `rgba(250, 204, 21, ${ratio * 0.42})`;
+        ctx.fillRect(Math.round(pos.x) + pad, Math.round(pos.y) + pad, BALL_SIZE - pad * 2, BALL_SIZE - pad * 2);
+      });
+
+      // Balle pixel art détaillée (sphère pixel 14x14 avec reflet)
+      const bx = Math.round(ball.x);
+      const by = Math.round(ball.y);
+      ctx.fillStyle = '#ca8a04';
+      ctx.fillRect(bx + 2, by, BALL_SIZE - 4, BALL_SIZE);
+      ctx.fillRect(bx, by + 2, BALL_SIZE, BALL_SIZE - 4);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx + 2, by + 2, BALL_SIZE - 4, BALL_SIZE - 4);
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillRect(bx + 3, by + 3, 4, 4);
+
+      // Particules
+      for (const pt of particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+      keys[e.code] = true;
+      if (e.code === 'KeyP') togglePause();
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetMatch(true);
+      });
+    });
+
+    btnStart.addEventListener('click', () => {
+      if (gameOver) resetMatch(true);
+      else if (paused) togglePause();
+      else { running = true; overlay.classList.add('hidden'); }
+    });
+    btnMode1P.addEventListener('click', () => setMode('1P'));
+    btnMode2P.addEventListener('click', () => setMode('2P'));
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetMatch(true));
+
+    resetMatch(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VOID.EXE — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    body {
+      background-color: #040407;
+      background-image: radial-gradient(circle at 50% 20%, rgba(120, 0, 20, 0.14), #030305 60%);
+    }
+
+    .horror-stage {
+      max-width: 960px;
+      border-color: #2b1018;
+      background-color: #020203;
+      position: relative;
+    }
+
+    .code-panel {
+      width: 100%;
+      max-width: 960px;
+      background-color: #08080d;
+      border: 1px solid #2b1520;
+      border-radius: 10px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .code-input {
+      background-color: #030306;
+      border: 2px solid #4a1c2a;
+      border-radius: 6px;
+      color: #f87171;
+      font-family: 'Silkscreen', monospace;
+      font-size: 1rem;
+      padding: 10px 14px;
+      width: 240px;
+      text-align: center;
+      letter-spacing: 0.14em;
+      outline: none;
+    }
+
+    .code-input:focus {
+      border-color: #ef4444;
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.3);
+    }
+
+    .code-submit {
+      background-color: #7f1d1d;
+      color: #fecaca;
+      border: 1px solid #ef4444;
+      padding: 11px 20px;
+      border-radius: 6px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+
+    .code-submit:hover {
+      background-color: #991b1b;
+    }
+
+    .horror-msg {
+      width: 100%;
+      text-align: center;
+      font-size: 0.7rem;
+      color: #9ca3af;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body data-no-duo="true" data-disable-h-shortcut="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span style="color: #ef4444;">/ VOID.EXE</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1 style="color: #e5e7eb;">VOID.EXE</h1>
+      <p style="color: #6b7280;">Terminal silencieux — Entre un code pour découvrir ce qui s'y cache...</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">INTENSITÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">CALME</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">SOMBRE</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">CAUCHEMAR</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">RÉINITIALISER</button>
+    </div>
+
+    <div class="game-stage horror-stage">
+      <canvas id="horrorCanvas" width="900" height="470"></canvas>
+    </div>
+
+    <form class="code-panel" id="codeForm">
+      <input type="text" id="codeInput" class="code-input" placeholder="CODE..." maxlength="12" autocomplete="off" aria-label="Entrer un code">
+      <button type="submit" class="code-submit">EXÉCUTER</button>
+      <div class="horror-msg" id="horrorMsg">En attente d'une séquence...</div>
+    </form>
+
+    <div class="keys-help" style="max-width: 960px;">
+      <span><strong>VALIDER CODE :</strong> ENTRÉE</span>
+      <span><strong>RETOUR :</strong> ÉCHAP ou bouton en bas à gauche</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('horrorCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const codeForm = document.getElementById('codeForm');
+    const codeInput = document.getElementById('codeInput');
+    const horrorMsg = document.getElementById('horrorMsg');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const W = canvas.width;
+    const H = canvas.height;
+    let diff = 'medium';
+    let scene = 'idle';
+    let sceneTime = 0;
+    let lastTime = 0;
+    let mouseX = W / 2;
+    let mouseY = H / 2;
+
+    const eyePairs67 = Array.from({ length: 9 }, (_, i) => ({
+      x: 90 + (i % 3) * 340 + (Math.random() * 80 - 40),
+      y: 80 + Math.floor(i / 3) * 140 + (Math.random() * 40 - 20)
+    }));
+
+    function triggerCode(raw) {
+      const code = raw.trim();
+      sceneTime = 0;
+      if (code === '666') {
+        scene = '666';
+        horrorMsg.style.color = '#ef4444';
+        horrorMsg.textContent = 'ERREUR FATALE // IL EST DÉJÀ DANS LA PIÈCE.';
+      } else if (code === '67') {
+        scene = '67';
+        horrorMsg.style.color = '#e5e7eb';
+        horrorMsg.textContent = '67... 67... 67... NE BOUGE PLUS.';
+      } else if (code === '999') {
+        scene = '999';
+        horrorMsg.style.color = '#c084fc';
+        horrorMsg.textContent = 'SIGNAL INVERSÉ // NE REGARDE PAS DERRIÈRE TOI.';
+      } else if (code === '1') {
+        scene = '1';
+        horrorMsg.style.color = '#facc15';
+        horrorMsg.textContent = 'SUJET #1 DÉTECTÉ. TU ES SEUL ICI.';
+      } else if (code === '303') {
+        scene = '303';
+        horrorMsg.style.color = '#f87171';
+        horrorMsg.textContent = 'ENTITY_303 // ACCÈS SYSTÈME CONFISQUÉ.';
+      } else if (code === '') {
+        scene = 'idle';
+        horrorMsg.style.color = '#9ca3af';
+        horrorMsg.textContent = 'En attente d\'une séquence...';
+      } else {
+        scene = 'unknown';
+        horrorMsg.style.color = '#ef4444';
+        horrorMsg.textContent = `CODE "${code}" REFUSÉ... QUELQU'UN A ENTENDU.`;
+      }
+    }
+
+    function drawStaticNoise(intensity = 0.08) {
+      const count = Math.floor(intensity * 900);
+      for (let i = 0; i < count; i++) {
+        const v = Math.floor(Math.random() * 140);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * W, Math.random() * H, 4, 2);
+      }
+    }
+
+    function drawScanlines() {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 2);
+    }
+
+    function drawIdle() {
+      ctx.fillStyle = '#030305';
+      ctx.fillRect(0, 0, W, H);
+      drawStaticNoise(0.03);
+      ctx.fillStyle = '#1f2937';
+      ctx.font = '700 18px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      const blink = Math.floor(sceneTime * 2) % 2 === 0 ? '_' : ' ';
+      ctx.fillText(`AUCUN SIGNAL${blink}`, W / 2, H / 2);
+      ctx.textAlign = 'left';
+    }
+
+    function draw666(mult) {
+      const shake = (Math.random() - 0.5) * 10 * mult;
+      ctx.save();
+      ctx.translate(shake, shake * 0.7);
+      ctx.fillStyle = Math.sin(sceneTime * 14) > 0.7 ? '#260307' : '#090103';
+      ctx.fillRect(-15, -15, W + 30, H + 30);
+
+      // Symbole rouge pixel art derrière
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.45)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, 170, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Visage démoniaque pixel art dans l'ombre
+      const open = Math.min(1, sceneTime * 1.4);
+      const eyH = Math.max(4, Math.floor(28 * open));
+      // Yeux rouges incandescents
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(W / 2 - 130, 150, 84, eyH);
+      ctx.fillRect(W / 2 + 46, 150, 84, eyH);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(W / 2 - 96, 156, 18, Math.max(2, eyH - 12));
+      ctx.fillRect(W / 2 + 78, 156, 18, Math.max(2, eyH - 12));
+
+      // Sourire déchiré pixel art
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(W / 2 - 140, 265, 280, 44);
+      ctx.fillStyle = '#050102';
+      ctx.fillRect(W / 2 - 130, 273, 260, 28);
+      ctx.fillStyle = '#f8fafc';
+      for (let x = W / 2 - 120; x < W / 2 + 120; x += 26) {
+        ctx.fillRect(x, 273, 12, 12);
+        ctx.fillRect(x + 12, 289, 12, 12);
+      }
+
+      // Texte glitché
+      ctx.font = '700 34px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText('IL TE REGARDE', W / 2 + (Math.random() - 0.5) * 6, 405);
+      ctx.textAlign = 'left';
+      drawStaticNoise(0.14 * mult);
+      ctx.restore();
+    }
+
+    function draw67(mult) {
+      const flash = Math.random() < 0.06 * mult;
+      ctx.fillStyle = flash ? '#18181f' : '#030306';
+      ctx.fillRect(0, 0, W, H);
+
+      // Couloir perspective sombre
+      ctx.strokeStyle = '#1f2336';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(230, 90, 440, 290);
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(230, 90);
+      ctx.moveTo(W, 0); ctx.lineTo(670, 90);
+      ctx.moveTo(0, H); ctx.lineTo(230, 380);
+      ctx.moveTo(W, H); ctx.lineTo(670, 380);
+      ctx.stroke();
+
+      // Silhouette immense au fond qui grandit lentement
+      const grow = Math.min(1.5, 0.7 + sceneTime * 0.08);
+      const sw = Math.floor(90 * grow);
+      const sh = Math.floor(220 * grow);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(W / 2 - sw / 2, H / 2 - sh / 2 + 30, sw, sh);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W / 2 - 20, H / 2 - sh / 2 + 54, 10, 10);
+      ctx.fillRect(W / 2 + 10, H / 2 - sh / 2 + 54, 10, 10);
+
+      // Paires d'yeux dans le noir qui suivent la souris
+      for (const ep of eyePairs67) {
+        const dx = Math.max(-4, Math.min(4, (mouseX - ep.x) / 60));
+        const dy = Math.max(-3, Math.min(3, (mouseY - ep.y) / 60));
+        ctx.fillStyle = '#e5e7eb';
+        ctx.fillRect(ep.x - 16, ep.y, 12, 10);
+        ctx.fillRect(ep.x + 6, ep.y, 12, 10);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(ep.x - 12 + dx, ep.y + 3 + dy, 4, 4);
+        ctx.fillRect(ep.x + 10 + dx, ep.y + 3 + dy, 4, 4);
+      }
+
+      // Nombres 67 qui envahissent l'écran
+      ctx.font = '700 26px Silkscreen, monospace';
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
+      for (let i = 0; i < 6; i++) {
+        const gx = ((i * 173 + Math.floor(sceneTime * 30)) % (W - 80)) + 20;
+        const gy = ((i * 97) % (H - 60)) + 40;
+        ctx.fillText('67', gx, gy);
+      }
+      drawStaticNoise(0.1 * mult);
+    }
+
+    function draw999(mult) {
+      ctx.fillStyle = '#07040e';
+      ctx.fillRect(0, 0, W, H);
+      drawStaticNoise(0.24 * mult);
+
+      // Visage spectral pâle apparaissant dans la statique
+      const alpha = Math.min(0.92, sceneTime * 0.35);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#d1d5db';
+      ctx.fillRect(W / 2 - 90, 90, 180, 230);
+      ctx.fillStyle = '#9ca3af';
+      ctx.fillRect(W / 2 - 104, 120, 208, 160);
+      // Orbites noires profondes
+      ctx.fillStyle = '#020203';
+      ctx.fillRect(W / 2 - 64, 155, 44, 52);
+      ctx.fillRect(W / 2 + 20, 155, 44, 52);
+      ctx.fillRect(W / 2 - 36, 240, 72, 64);
+      // Points blancs minuscules
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(W / 2 - 44, 178, 5, 5);
+      ctx.fillRect(W / 2 + 40, 178, 5, 5);
+      ctx.restore();
+
+      // Fissures de miroir brisé
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.lineWidth = 3;
+      const cx = W / 2 + 40, cy = 200;
+      [[0, 40],[240, 0],[W, 90],[W, 390],[580, H],[140, H]].forEach(([tx, ty]) => {
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, ty); ctx.stroke();
+      });
+
+      ctx.font = '700 28px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#c084fc';
+      ctx.fillText('NE TE RETOURNE PAS', W / 2, 420);
+      ctx.textAlign = 'left';
+    }
+
+    function draw1(mult) {
+      ctx.fillStyle = '#020204';
+      ctx.fillRect(0, 0, W, H);
+
+      // Énorme œil solitaire hyper-détaillé qui cligne et suit le curseur
+      const blinkCycle = sceneTime % 4.2;
+      const closed = blinkCycle > 3.95;
+      const ox = W / 2, oy = H / 2 - 10;
+
+      if (!closed) {
+        // Sclérotique veinée pixel art
+        ctx.fillStyle = '#d4d4d8';
+        ctx.fillRect(ox - 160, oy - 50, 320, 100);
+        ctx.fillRect(ox - 120, oy - 80, 240, 160);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(ox - 145, oy - 12, 28, 4);
+        ctx.fillRect(ox + 115, oy + 14, 30, 4);
+
+        // Iris qui suit la souris
+        const dx = Math.max(-46, Math.min(46, (mouseX - ox) * 0.16));
+        const dy = Math.max(-22, Math.min(22, (mouseY - oy) * 0.16));
+        const ix = Math.round(ox + dx);
+        const iy = Math.round(oy + dy);
+
+        ctx.fillStyle = '#7f1d1d';
+        ctx.fillRect(ix - 54, iy - 54, 108, 108);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(ix - 44, iy - 44, 88, 88);
+        ctx.fillStyle = '#020204';
+        ctx.fillRect(ix - 20, iy - 28, 40, 56);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ix - 14, iy - 16, 10, 10);
+      } else {
+        ctx.fillStyle = '#27272a';
+        ctx.fillRect(ox - 160, oy - 4, 320, 8);
+      }
+
+      ctx.font = '700 22px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#a1a1aa';
+      ctx.fillText('TU ES SEUL ICI.', W / 2, 420);
+      ctx.textAlign = 'left';
+      drawStaticNoise(0.06 * mult);
+    }
+
+    function draw303(mult) {
+      ctx.fillStyle = '#07050a';
+      ctx.fillRect(0, 0, W, H);
+
+      // Brouillard pixelisé
+      for (let i = 0; i < 18; i++) {
+        const fx = ((i * 110 + sceneTime * 24) % (W + 200)) - 100;
+        const fy = 280 + (i % 4) * 45;
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.fillRect(fx, fy, 180, 32);
+      }
+
+      // Entity 303 : silhouette encapuchonnée blanche aux yeux rouge vif
+      const jitter = Math.random() < 0.12 * mult ? (Math.random() - 0.5) * 26 : 0;
+      const ex = Math.round(W / 2 + jitter);
+      const ey = 70;
+      // Capuche blanche
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(ex - 72, ey, 144, 140);
+      ctx.fillRect(ex - 96, ey + 140, 192, 180);
+      // Ombre interne capuche
+      ctx.fillStyle = '#050508';
+      ctx.fillRect(ex - 50, ey + 28, 100, 96);
+      // Yeux rouges brillants
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(ex - 36, ey + 68, 24, 14);
+      ctx.fillRect(ex + 12, ey + 68, 24, 14);
+      ctx.fillStyle = '#fecaca';
+      ctx.fillRect(ex - 28, ey + 72, 8, 6);
+      ctx.fillRect(ex + 20, ey + 72, 8, 6);
+
+      // Bandeau glitché
+      ctx.font = '700 26px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText('ENTITY 303 DÉTECTÉE', W / 2, 430);
+      ctx.textAlign = 'left';
+      drawStaticNoise(0.18 * mult);
+    }
+
+    function drawUnknown() {
+      ctx.fillStyle = '#040406';
+      ctx.fillRect(0, 0, W, H);
+      drawStaticNoise(0.12);
+      ctx.font = '700 20px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText('...QUELQUE CHOSE A BOUGÉ DANS LE NOIR...', W / 2, H / 2);
+      ctx.textAlign = 'left';
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      sceneTime += dt;
+
+      const mult = diff === 'easy' ? 0.6 : (diff === 'hard' ? 1.6 : 1.0);
+      if (scene === 'idle') drawIdle();
+      else if (scene === '666') draw666(mult);
+      else if (scene === '67') draw67(mult);
+      else if (scene === '999') draw999(mult);
+      else if (scene === '1') draw1(mult);
+      else if (scene === '303') draw303(mult);
+      else drawUnknown();
+
+      drawScanlines();
+      requestAnimationFrame(loop);
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouseX = ((e.clientX - rect.left) / rect.width) * W;
+      mouseY = ((e.clientY - rect.top) / rect.height) * H;
+    });
+
+    codeForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      triggerCode(codeInput.value);
+      codeInput.select();
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+      });
+    });
+
+    btnRestart.addEventListener('click', () => {
+      codeInput.value = '';
+      triggerCode('');
+      codeInput.focus();
+    });
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

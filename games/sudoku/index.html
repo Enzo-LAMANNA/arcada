@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sudoku — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    .sudoku-stage {
+      padding: 24px;
+      flex-direction: column;
+      gap: 18px;
+      max-width: 780px;
+    }
+
+    .sudoku-grid {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      width: min(504px, 90vw);
+      height: min(504px, 90vw);
+      border: 3px solid var(--cyan);
+      background-color: #090d22;
+    }
+
+    .s-cell {
+      border: 1px solid #1f2650;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(1rem, 2.4vw, 1.45rem);
+      font-weight: 700;
+      color: var(--cyan);
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.1s ease;
+    }
+
+    .s-cell.fixed { color: #f8fafc; background-color: rgba(255, 255, 255, 0.03); }
+    .s-cell.related { background-color: rgba(56, 189, 248, 0.1); }
+    .s-cell.same-num { background-color: rgba(157, 110, 255, 0.25); }
+    .s-cell.selected { background-color: rgba(250, 204, 21, 0.28) !important; outline: 2px solid var(--yellow); z-index: 2; }
+    .s-cell.error { color: var(--pink) !important; background-color: rgba(255, 27, 124, 0.2) !important; }
+    .s-cell.b-right { border-right: 3px solid var(--cyan); }
+    .s-cell.b-bottom { border-bottom: 3px solid var(--cyan); }
+
+    .numpad {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .num-btn {
+      width: 48px;
+      height: 46px;
+      border-radius: 6px;
+      background-color: #151a3b;
+      border: 1px solid #2e3770;
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .num-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    .num-btn.erase { width: auto; padding: 0 14px; color: var(--pink); }
+    .num-btn.hint { width: auto; padding: 0 14px; color: var(--green); }
+
+    .sudoku-msg {
+      font-size: 0.76rem;
+      color: var(--yellow);
+      min-height: 20px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ SUDOKU</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>SUDOKU</h1>
+      <p>Catégorie PUZZLE — Grilles 100 % aléatoires générées à chaque partie</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MEDIUM</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">HARD</button>
+        <button type="button" class="ctrl-btn" data-diff="impossible">IMPOSSIBLE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">NOUVELLE GRILLE</button>
+    </div>
+
+    <div class="hud-bar" style="max-width: 780px;">
+      <div class="hud-item">
+        <span class="hud-label">DIFFICULTÉ</span>
+        <span class="hud-value" style="color: var(--yellow); font-size: 1.05rem;" id="diffLabel">MEDIUM</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">ERREURS</span>
+        <span class="hud-value" style="color: var(--pink)" id="errEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">TEMPS</span>
+        <span class="hud-value" style="color: var(--cyan)" id="timeEl">00:00</span>
+      </div>
+    </div>
+
+    <div class="game-stage sudoku-stage">
+      <div class="sudoku-grid" id="gridEl"></div>
+      <div class="sudoku-msg" id="msgEl">Sélectionne une case vide puis tape un chiffre (1-9).</div>
+      <div class="numpad" id="numpad">
+        <button type="button" class="num-btn" data-num="1">1</button>
+        <button type="button" class="num-btn" data-num="2">2</button>
+        <button type="button" class="num-btn" data-num="3">3</button>
+        <button type="button" class="num-btn" data-num="4">4</button>
+        <button type="button" class="num-btn" data-num="5">5</button>
+        <button type="button" class="num-btn" data-num="6">6</button>
+        <button type="button" class="num-btn" data-num="7">7</button>
+        <button type="button" class="num-btn" data-num="8">8</button>
+        <button type="button" class="num-btn" data-num="9">9</button>
+        <button type="button" class="num-btn erase" id="btnErase">EFFACER</button>
+        <button type="button" class="num-btn hint" id="btnHint">INDICE</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 780px;">
+      <span><strong>REMPLIR :</strong> Clic + touches 1 à 9</span>
+      <span><strong>EFFACER :</strong> Retour arrière / 0</span>
+      <span><strong>ENTRÉE :</strong> Nouvelle grille</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const gridEl = document.getElementById('gridEl');
+    const diffLabel = document.getElementById('diffLabel');
+    const errEl = document.getElementById('errEl');
+    const timeEl = document.getElementById('timeEl');
+    const msgEl = document.getElementById('msgEl');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnErase = document.getElementById('btnErase');
+    const btnHint = document.getElementById('btnHint');
+
+    const DIFFS = {
+      easy: { label: 'FACILE', blanks: 34 },
+      medium: { label: 'MEDIUM', blanks: 45 },
+      hard: { label: 'HARD', blanks: 53 },
+      impossible: { label: 'IMPOSSIBLE', blanks: 60 }
+    };
+
+    let diff = 'medium';
+    let solution = [];
+    let puzzle = [];
+    let board = [];
+    let selected = null;
+    let errors = 0;
+    let seconds = 0;
+    let timerId = null;
+    let won = false;
+
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function isValid(g, r, c, num) {
+      for (let i = 0; i < 9; i++) {
+        if (g[r][i] === num || g[i][c] === num) return false;
+      }
+      const br = Math.floor(r / 3) * 3;
+      const bc = Math.floor(c / 3) * 3;
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (g[br + i][bc + j] === num) return false;
+        }
+      }
+      return true;
+    }
+
+    function solveRandom(g) {
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (g[r][c] === 0) {
+            const nums = shuffle([1,2,3,4,5,6,7,8,9]);
+            for (const n of nums) {
+              if (isValid(g, r, c, n)) {
+                g[r][c] = n;
+                if (solveRandom(g)) return true;
+                g[r][c] = 0;
+              }
+            }
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function generateSudoku(blanks) {
+      const g = Array.from({ length: 9 }, () => Array(9).fill(0));
+      solveRandom(g);
+      const sol = g.map(r => [...r]);
+      const puz = g.map(r => [...r]);
+      const positions = shuffle(Array.from({ length: 81 }, (_, i) => i));
+      for (let i = 0; i < blanks; i++) {
+        const idx = positions[i];
+        puz[Math.floor(idx / 9)][idx % 9] = 0;
+      }
+      return { sol, puz };
+    }
+
+    function formatTime(s) {
+      const m = String(Math.floor(s / 60)).padStart(2, '0');
+      const sec = String(s % 60).padStart(2, '0');
+      return `${m}:${sec}`;
+    }
+
+    function render() {
+      gridEl.innerHTML = '';
+      const selVal = selected ? board[selected.r][selected.c] : 0;
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const val = board[r][c];
+          const fixed = puzzle[r][c] !== 0;
+          const cell = document.createElement('div');
+          cell.className = 's-cell';
+          if (fixed) cell.classList.add('fixed');
+          if (c === 2 || c === 5) cell.classList.add('b-right');
+          if (r === 2 || r === 5) cell.classList.add('b-bottom');
+          if (selected) {
+            const sameBox = Math.floor(r / 3) === Math.floor(selected.r / 3) && Math.floor(c / 3) === Math.floor(selected.c / 3);
+            if (r === selected.r || c === selected.c || sameBox) cell.classList.add('related');
+            if (selVal !== 0 && val === selVal) cell.classList.add('same-num');
+            if (r === selected.r && c === selected.c) cell.classList.add('selected');
+          }
+          if (!fixed && val !== 0 && val !== solution[r][c]) {
+            cell.classList.add('error');
+          }
+          cell.textContent = val || '';
+          cell.addEventListener('click', () => {
+            selected = { r, c };
+            render();
+          });
+          gridEl.appendChild(cell);
+        }
+      }
+    }
+
+    function inputNumber(num) {
+      if (won || !selected) return;
+      const { r, c } = selected;
+      if (puzzle[r][c] !== 0) return;
+
+      board[r][c] = num;
+      if (num !== 0 && num !== solution[r][c]) {
+        errors++;
+        errEl.textContent = errors;
+        msgEl.style.color = 'var(--pink)';
+        msgEl.textContent = 'Attention : ce chiffre ne correspond pas à la solution !';
+      } else {
+        msgEl.style.color = 'var(--yellow)';
+        msgEl.textContent = 'Continue !';
+      }
+
+      // Vérifier victoire
+      let complete = true;
+      for (let i = 0; i < 9; i++) {
+        for (let j = 0; j < 9; j++) {
+          if (board[i][j] !== solution[i][j]) { complete = false; break; }
+        }
+      }
+      if (complete) {
+        won = true;
+        clearInterval(timerId);
+        msgEl.style.color = 'var(--green)';
+        msgEl.textContent = `BRAVO ! GRILLE ${DIFFS[diff].label} RÉSOLUE EN ${formatTime(seconds)} !`;
+      }
+      render();
+    }
+
+    function giveHint() {
+      if (won) return;
+      const empties = [];
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (board[r][c] !== solution[r][c]) empties.push({ r, c });
+        }
+      }
+      if (empties.length === 0) return;
+      const pick = selected && board[selected.r][selected.c] !== solution[selected.r][selected.c]
+        ? selected
+        : empties[Math.floor(Math.random() * empties.length)];
+      selected = pick;
+      inputNumber(solution[pick.r][pick.c]);
+    }
+
+    function resetGame() {
+      const cfg = DIFFS[diff];
+      const gen = generateSudoku(cfg.blanks);
+      solution = gen.sol;
+      puzzle = gen.puz;
+      board = puzzle.map(r => [...r]);
+      selected = null;
+      errors = 0;
+      seconds = 0;
+      won = false;
+      diffLabel.textContent = cfg.label;
+      errEl.textContent = '0';
+      timeEl.textContent = '00:00';
+      msgEl.style.color = 'var(--yellow)';
+      msgEl.textContent = `Nouvelle grille ${cfg.label} générée !`;
+
+      clearInterval(timerId);
+      timerId = setInterval(() => {
+        if (!won) {
+          seconds++;
+          timeEl.textContent = formatTime(seconds);
+        }
+      }, 1000);
+
+      render();
+    }
+
+    document.querySelectorAll('[data-num]').forEach(btn => {
+      btn.addEventListener('click', () => inputNumber(Number(btn.dataset.num)));
+    });
+    btnErase.addEventListener('click', () => inputNumber(0));
+    btnHint.addEventListener('click', giveHint);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key >= '1' && e.key <= '9') inputNumber(Number(e.key));
+      if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') inputNumber(0);
+      if (selected) {
+        if (e.code === 'ArrowUp') { e.preventDefault(); selected.r = (selected.r + 8) % 9; render(); }
+        if (e.code === 'ArrowDown') { e.preventDefault(); selected.r = (selected.r + 1) % 9; render(); }
+        if (e.code === 'ArrowLeft') { e.preventDefault(); selected.c = (selected.c + 8) % 9; render(); }
+        if (e.code === 'ArrowRight') { e.preventDefault(); selected.c = (selected.c + 1) % 9; render(); }
+      }
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame();
+      });
+    });
+
+    btnRestart.addEventListener('click', resetGame);
+    resetGame();
+  </script>
+</body>
+</html>

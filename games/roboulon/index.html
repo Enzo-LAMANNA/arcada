@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RoBoulon — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    .robo-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+      gap: 18px;
+      width: 100%;
+      max-width: 1200px;
+      align-items: stretch;
+    }
+
+    .robo-stage {
+      max-width: none;
+      min-height: 460px;
+    }
+
+    .prog-panel {
+      background-color: var(--bg-card);
+      border: 2px solid #2b3266;
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel-title {
+      font-size: 0.78rem;
+      color: var(--purple-title);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .cmd-pad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .cmd-btn {
+      padding: 12px 8px;
+      border-radius: 6px;
+      background-color: #161c3d;
+      border: 1px solid #313b75;
+      color: #ffffff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      transition: transform 0.1s ease, border-color 0.14s ease, background-color 0.14s ease;
+    }
+
+    .cmd-btn:hover:not(:disabled) {
+      border-color: var(--cyan);
+      background-color: #1e2654;
+      transform: translateY(-1px);
+    }
+
+    .cmd-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .cmd-btn.cmd-act {
+      background-color: #2b194f;
+      border-color: #7c3aed;
+      color: #facc15;
+    }
+
+    .cmd-btn.cmd-act:hover:not(:disabled) {
+      border-color: #facc15;
+      background-color: #3a2269;
+    }
+
+    .cmd-icon {
+      font-size: 1.05rem;
+      line-height: 1;
+    }
+
+    .cmd-sub {
+      font-size: 0.56rem;
+      color: var(--muted);
+    }
+
+    .queue-box {
+      flex: 1;
+      min-height: 155px;
+      max-height: 240px;
+      overflow-y: auto;
+      background-color: #080b1c;
+      border: 1px solid #222954;
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      gap: 6px;
+    }
+
+    .queue-empty {
+      width: 100%;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.64rem;
+      padding: 28px 8px;
+      line-height: 1.6;
+    }
+
+    .step-chip {
+      padding: 6px 9px;
+      border-radius: 5px;
+      font-size: 0.66rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .step-chip.dir { background-color: #152547; border-color: #2563eb; color: #7dd3fc; }
+    .step-chip.act { background-color: #311a4f; border-color: #a855f7; color: #fde047; }
+    .step-chip.running {
+      background-color: var(--yellow) !important;
+      color: #090b1c !important;
+      border-color: #ffffff !important;
+      transform: scale(1.08);
+    }
+    .step-chip.done { opacity: 0.42; }
+
+    .prog-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn-run {
+      grid-column: 1 / -1;
+      padding: 13px 16px;
+      border-radius: 6px;
+      background-color: var(--green);
+      color: #091404;
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .btn-run:hover:not(:disabled) { filter: brightness(1.1); }
+    .btn-run:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-sec {
+      padding: 9px 10px;
+      border-radius: 6px;
+      background-color: #181e40;
+      border: 1px solid #2e3770;
+      color: #cbd5f5;
+      font-size: 0.64rem;
+      font-weight: 700;
+    }
+
+    .btn-sec:hover:not(:disabled) { border-color: var(--pink); color: #ffffff; }
+
+    .robo-status {
+      font-size: 0.66rem;
+      color: var(--yellow);
+      text-align: center;
+      min-height: 20px;
+      line-height: 1.5;
+    }
+
+    .legend-bar {
+      width: 100%;
+      max-width: 1200px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px 24px;
+      font-size: 0.64rem;
+      color: var(--muted);
+    }
+
+    .legend-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    @media (max-width: 920px) {
+      .robo-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ ROBOULON</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper" style="max-width: 1280px;">
+    <div class="game-header">
+      <h1>ROBOULON</h1>
+      <p>Catégorie PUZZLE — Programme ton robot pour récupérer le boulon à travers des niveaux infinis</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">NOUVELLE PARTIE</button>
+    </div>
+
+    <div class="hud-bar" style="max-width: 1200px;">
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SCORE (NIVEAUX)</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES (NIVEAU)</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">♥♥♥</span>
+      </div>
+    </div>
+
+    <div class="robo-layout">
+      <div class="game-stage robo-stage">
+        <canvas id="gameCanvas" width="760" height="520"></canvas>
+        <div class="overlay hidden" id="overlay">
+          <h2 class="overlay-title" id="overlayTitle">FIN DE PARTIE</h2>
+          <p class="overlay-sub" id="overlaySub"></p>
+          <button type="button" class="btn-start" id="btnOverlayAction">REJOUER</button>
+        </div>
+      </div>
+
+      <aside class="prog-panel">
+        <div class="panel-title">
+          <span>PROGRAMME DU ROBOT</span>
+          <span id="countEl" style="color: var(--cyan);">0 ACTIONS</span>
+        </div>
+
+        <div class="cmd-pad">
+          <div></div>
+          <button type="button" class="cmd-btn" data-cmd="U"><span class="cmd-icon">↑</span><span class="cmd-sub">HAUT</span></button>
+          <div></div>
+          <button type="button" class="cmd-btn" data-cmd="L"><span class="cmd-icon">←</span><span class="cmd-sub">GAUCHE</span></button>
+          <button type="button" class="cmd-btn cmd-act" data-cmd="A"><span class="cmd-icon">⚡</span><span class="cmd-sub">ACTIVER</span></button>
+          <button type="button" class="cmd-btn" data-cmd="R"><span class="cmd-icon">→</span><span class="cmd-sub">DROITE</span></button>
+          <div></div>
+          <button type="button" class="cmd-btn" data-cmd="D"><span class="cmd-icon">↓</span><span class="cmd-sub">BAS</span></button>
+          <div></div>
+        </div>
+
+        <div class="queue-box" id="queueBox">
+          <div class="queue-empty">Clique sur les flèches ou utilise le clavier pour programmer RoBoulon, puis clique sur LANCER !</div>
+        </div>
+
+        <div class="robo-status" id="statusEl">Objectif : atteins le boulon doré !</div>
+
+        <div class="prog-actions">
+          <button type="button" id="btnRun" class="btn-run">▶ LANCER LE ROBOT</button>
+          <button type="button" id="btnUndo" class="btn-sec">⌫ RETIRER</button>
+          <button type="button" id="btnClear" class="btn-sec">✕ TOUT VIDER</button>
+        </div>
+      </aside>
+    </div>
+
+    <div class="legend-bar">
+      <span><i class="legend-dot" style="background:#facc15"></i>BOULON = Objectif</span>
+      <span><i class="legend-dot" style="background:#06b6d4"></i>BOUTON BLEU + ⚡ = Active le pont bleu</span>
+      <span><i class="legend-dot" style="background:#ff1b7c"></i>BOUTON ROSE + ⚡ = Coupe le laser rose</span>
+      <span><i class="legend-dot" style="background:#6ee71b"></i>BOUTON VERT + ⚡ = Active le pont vert</span>
+    </div>
+
+    <div class="keys-help" style="max-width: 1200px;">
+      <span><strong>PROGRAMMER :</strong> Flèches / ZQSD + ESPACE (⚡ Activer)</span>
+      <span><strong>RETIRER :</strong> Retour arrière</span>
+      <span><strong>LANCER :</strong> Bouton vert ou L</span>
+      <span><strong>ENTRÉE :</strong> Nouvelle partie</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const levelEl = document.getElementById('levelEl');
+    const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
+    const livesEl = document.getElementById('livesEl');
+    const countEl = document.getElementById('countEl');
+    const queueBox = document.getElementById('queueBox');
+    const statusEl = document.getElementById('statusEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnOverlayAction = document.getElementById('btnOverlayAction');
+    const btnRun = document.getElementById('btnRun');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnClear = document.getElementById('btnClear');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const BEST_KEY = 'arcada_roboulon_best';
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = bestScore;
+
+    const MECH_PALETTE = [
+      { id: 0, type: 'bridge', color: '#06b6d4', light: '#67e8f9', dark: '#0e7490', label: '1' },
+      { id: 1, type: 'laser',  color: '#ff1b7c', light: '#fda4af', dark: '#9d174d', label: '2' },
+      { id: 2, type: 'bridge', color: '#6ee71b', light: '#bef264', dark: '#15803d', label: '3' }
+    ];
+
+    const CMD_INFO = {
+      U: { label: '↑', cls: 'dir', dx: 0, dy: -1 },
+      D: { label: '↓', cls: 'dir', dx: 0, dy: 1 },
+      L: { label: '←', cls: 'dir', dx: -1, dy: 0 },
+      R: { label: '→', cls: 'dir', dx: 1, dy: 0 },
+      A: { label: '⚡', cls: 'act', dx: 0, dy: 0 }
+    };
+
+    const DIFFS = {
+      easy:   { baseLen: 6,  lenStep: 1.0, maxLen: 16, baseW: 6, baseH: 5, mechOffset: 0 },
+      medium: { baseLen: 9,  lenStep: 1.4, maxLen: 22, baseW: 7, baseH: 5, mechOffset: 1 },
+      hard:   { baseLen: 13, lenStep: 1.8, maxLen: 30, baseW: 8, baseH: 6, mechOffset: 2 }
+    };
+
+    let diff = 'medium';
+    let currentLevelNum = 1;
+    let score = 0;
+    let lives = 3;
+    let gameOver = false;
+
+    let level = null;
+    let program = [];
+    let executing = false;
+    let execIndex = -1;
+    let stepT = 0;
+    let activeMask = 0;
+    let optimalSteps = 0;
+
+    let robot = { x: 0, y: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, dirX: 1, dirY: 0, shock: 0, pulse: 0 };
+    let particles = [];
+    let animTime = 0;
+    let lastTime = 0;
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // Solveur BFS complet sur (x, y, mask) pour garantir 100 % la résolubilité
+    function solveBFS(lvl) {
+      const { w, h, grid, start, goal, switches, hazards } = lvl;
+      const visited = new Set();
+      const q = [{ x: start.x, y: start.y, mask: 0, dist: 0 }];
+      visited.add(`${start.x},${start.y},0`);
+
+      while (q.length > 0) {
+        const cur = q.shift();
+        if (cur.x === goal.x && cur.y === goal.y) return cur.dist;
+
+        // Action ACTIVER si on est sur un interrupteur non encore activé
+        const sw = switches.find(s => s.x === cur.x && s.y === cur.y);
+        if (sw && !(cur.mask & (1 << sw.mechId))) {
+          const nm = cur.mask | (1 << sw.mechId);
+          const key = `${cur.x},${cur.y},${nm}`;
+          if (!visited.has(key)) {
+            visited.add(key);
+            q.push({ x: cur.x, y: cur.y, mask: nm, dist: cur.dist + 1 });
+          }
+        }
+
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const nx = cur.x + dx, ny = cur.y + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          if (grid[ny][nx] === '#') continue;
+          const hz = hazards.find(z => z.x === nx && z.y === ny);
+          if (hz && !(cur.mask & (1 << hz.mechId))) continue;
+          const key = `${nx},${ny},${cur.mask}`;
+          if (!visited.has(key)) {
+            visited.add(key);
+            q.push({ x: nx, y: ny, mask: cur.mask, dist: cur.dist + 1 });
+          }
+        }
+      }
+      return -1;
+    }
+
+    // Générateur procédural de niveau aléatoire garanti résoluble
+    function generateLevel(lvlNum) {
+      const cfg = DIFFS[diff];
+      const w = Math.min(11, cfg.baseW + Math.floor((lvlNum - 1) / 2));
+      const h = Math.min(8, cfg.baseH + Math.floor(lvlNum / 3));
+      const targetLen = Math.min(cfg.maxLen, Math.floor(cfg.baseLen + (lvlNum - 1) * cfg.lenStep));
+      const desiredMechs = Math.min(3, Math.floor((lvlNum + cfg.mechOffset) / 2));
+
+      for (let attempt = 0; attempt < 90; attempt++) {
+        const grid = Array.from({ length: h }, () => Array(w).fill('#'));
+        const start = { x: 0, y: Math.floor(Math.random() * h) };
+        const path = [start];
+        const inPath = new Set([`${start.x},${start.y}`]);
+        grid[start.y][start.x] = '.';
+
+        // Construire un chemin sinueux sans se toucher soi-même (évite les raccourcis involontaires)
+        let cur = start;
+        for (let step = 0; step < targetLen; step++) {
+          const dirs = shuffle([[1,0],[0,1],[0,-1],[-1,0]]);
+          let moved = false;
+          for (const [dx, dy] of dirs) {
+            const nx = cur.x + dx, ny = cur.y + dy;
+            if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+            if (inPath.has(`${nx},${ny}`)) continue;
+            // S'assurer que la nouvelle case n'est adjacente qu'à cur dans le chemin
+            let adj = 0;
+            for (const [ax, ay] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+              if (inPath.has(`${nx + ax},${ny + ay}`)) adj++;
+            }
+            if (adj === 1) {
+              cur = { x: nx, y: ny };
+              path.push(cur);
+              inPath.add(`${nx},${ny}`);
+              grid[ny][nx] = '.';
+              moved = true;
+              break;
+            }
+          }
+          if (!moved) break;
+        }
+
+        if (path.length < Math.max(5, Math.floor(targetLen * 0.65))) continue;
+
+        const goal = path[path.length - 1];
+        const switches = [];
+        const hazards = [];
+
+        // Ajouter les mécanismes (ponts / pièges lasers) avec leur bouton en branche accessible AVANT l'obstacle
+        if (desiredMechs > 0 && path.length >= 6) {
+          const usedIdx = new Set([0, path.length - 1]);
+          for (let m = 0; m < desiredMechs; m++) {
+            const minH = Math.max(3, Math.floor(path.length * (0.42 + m * 0.16)));
+            const maxH = path.length - 2;
+            if (minH > maxH) break;
+
+            let hazardIdx = -1;
+            for (let t = 0; t < 12; t++) {
+              const cand = minH + Math.floor(Math.random() * (maxH - minH + 1));
+              if (!usedIdx.has(cand)) { hazardIdx = cand; break; }
+            }
+            if (hazardIdx === -1) continue;
+
+            // Trouver une case de branche libre avant hazardIdx pour poser le bouton
+            const branchCandidates = [];
+            for (let pi = 1; pi < hazardIdx; pi++) {
+              const base = path[pi];
+              for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                const bx = base.x + dx, by = base.y + dy;
+                if (bx < 0 || bx >= w || by < 0 || by >= h) continue;
+                if (grid[by][bx] !== '#') continue;
+                // Ne doit toucher aucune autre case déjà ouverte sauf base
+                let touch = 0;
+                for (const [ax, ay] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                  const tx = bx + ax, ty = by + ay;
+                  if (tx >= 0 && tx < w && ty >= 0 && ty < h && grid[ty][tx] !== '#') touch++;
+                }
+                if (touch === 1) branchCandidates.push({ x: bx, y: by });
+              }
+            }
+
+            if (branchCandidates.length === 0) continue;
+            const swPos = branchCandidates[Math.floor(Math.random() * branchCandidates.length)];
+            // Allonger parfois la branche d'une case en difficile
+            let finalSw = swPos;
+            grid[swPos.y][swPos.x] = '.';
+            if (diff === 'hard' || Math.random() < 0.4) {
+              for (const [dx, dy] of shuffle([[1,0],[-1,0],[0,1],[0,-1]])) {
+                const ex = swPos.x + dx, ey = swPos.y + dy;
+                if (ex >= 0 && ex < w && ey >= 0 && ey < h && grid[ey][ex] === '#') {
+                  let touch = 0;
+                  for (const [ax, ay] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    const tx = ex + ax, ty = ey + ay;
+                    if (tx >= 0 && tx < w && ty >= 0 && ty < h && grid[ty][tx] !== '#') touch++;
+                  }
+                  if (touch === 1) {
+                    grid[ey][ex] = '.';
+                    finalSw = { x: ex, y: ey };
+                    break;
+                  }
+                }
+              }
+            }
+
+            const pal = MECH_PALETTE[m % MECH_PALETTE.length];
+            usedIdx.add(hazardIdx);
+            hazards.push({ x: path[hazardIdx].x, y: path[hazardIdx].y, mechId: m, type: pal.type, pal });
+            switches.push({ x: finalSw.x, y: finalSw.y, mechId: m, type: pal.type, pal });
+          }
+        }
+
+        const candidate = { w, h, grid, start, goal, switches, hazards };
+        const dist = solveBFS(candidate);
+        if (dist > 0) {
+          // Générer des décors riches sur les cases murs : chemins fictifs cassés, barils, outils, robots cassés, ordinateurs
+          const props = [];
+          const propTypes = ['broken_path', 'barrel', 'tools', 'broken_bot', 'computer', 'broken_path', 'barrel'];
+          for (let r = 0; r < h; r++) {
+            for (let c = 0; c < w; c++) {
+              if (grid[r][c] !== '#') continue;
+              // Vérifier si adjacent au chemin (idéal pour un chemin fictif cassé)
+              let nearPath = false;
+              for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                const nx = c + dx, ny = r + dy;
+                if (nx >= 0 && nx < w && ny >= 0 && ny < h && grid[ny][nx] === '.') nearPath = true;
+              }
+              if (nearPath && Math.random() < 0.28) {
+                props.push({ x: c, y: r, kind: 'broken_path' });
+              } else if (Math.random() < 0.42) {
+                props.push({ x: c, y: r, kind: propTypes[Math.floor(Math.random() * propTypes.length)] });
+              }
+            }
+          }
+          candidate.props = props;
+          optimalSteps = dist;
+          return candidate;
+        }
+      }
+
+      // Fallback ultra-sûr si toutes les tentatives échouent
+      const fallback = {
+        w: 6, h: 5,
+        grid: ['######','#....#','#.####','#....#','######'].map(r => r.split('')),
+        start: { x: 1, y: 1 }, goal: { x: 4, y: 3 }, switches: [], hazards: [],
+        props: [
+          { x: 0, y: 0, kind: 'computer' }, { x: 3, y: 0, kind: 'barrel' },
+          { x: 2, y: 2, kind: 'broken_bot' }, { x: 4, y: 2, kind: 'tools' },
+          { x: 0, y: 4, kind: 'broken_path' }
+        ]
+      };
+      optimalSteps = solveBFS(fallback);
+      return fallback;
+    }
+
+    function spawnSparks(gx, gy, color, n = 14) {
+      const m = getMetrics();
+      const px = m.ox + gx * m.tile + m.tile / 2;
+      const py = m.oy + gy * m.tile + m.tile / 2;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 140;
+        particles.push({ x: px, y: py, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.42, maxLife: 0.42, color });
+      }
+    }
+
+    function resetRobotPosition() {
+      activeMask = 0;
+      executing = false;
+      execIndex = -1;
+      stepT = 0;
+      robot = {
+        x: level.start.x, y: level.start.y,
+        fromX: level.start.x, fromY: level.start.y,
+        toX: level.start.x, toY: level.start.y,
+        dirX: 1, dirY: 0, shock: 0, pulse: 0
+      };
+      setControlsLocked(false);
+      renderQueue();
+    }
+
+    function startLevel(lvlNum) {
+      currentLevelNum = lvlNum;
+      lives = 3;
+      level = generateLevel(lvlNum);
+      program = [];
+      particles = [];
+      levelEl.textContent = currentLevelNum;
+      scoreEl.textContent = score;
+      livesEl.textContent = '♥'.repeat(lives);
+      statusEl.style.color = 'var(--yellow)';
+      statusEl.textContent = `Niveau ${currentLevelNum} généré (solution optimale : ~${optimalSteps} actions).`;
+      overlay.classList.add('hidden');
+      resetRobotPosition();
+    }
+
+    function resetFullGame() {
+      score = 0;
+      gameOver = false;
+      startLevel(1);
+    }
+
+    function setControlsLocked(locked) {
+      document.querySelectorAll('.cmd-btn').forEach(b => b.disabled = locked || gameOver);
+      btnRun.disabled = locked || gameOver || program.length === 0;
+      btnUndo.disabled = locked || gameOver || program.length === 0;
+      btnClear.disabled = locked || gameOver || program.length === 0;
+    }
+
+    function addCommand(cmd) {
+      if (executing || gameOver) return;
+      if (program.length >= 60) return;
+      program.push(cmd);
+      renderQueue();
+      setControlsLocked(false);
+    }
+
+    function renderQueue() {
+      countEl.textContent = `${program.length} ACTION${program.length > 1 ? 'S' : ''}`;
+      if (program.length === 0) {
+        queueBox.innerHTML = `<div class="queue-empty">Programme les déplacements du robot (↑ ↓ ← → et ⚡) puis clique sur LANCER !</div>`;
+        return;
+      }
+      queueBox.innerHTML = program.map((cmd, idx) => {
+        const info = CMD_INFO[cmd];
+        const stateCls = executing ? (idx === execIndex ? 'running' : (idx < execIndex ? 'done' : '')) : '';
+        return `<button type="button" class="step-chip ${info.cls} ${stateCls}" data-idx="${idx}" title="Cliquer pour retirer">${idx + 1}. ${info.label}</button>`;
+      }).join('');
+
+      if (!executing) {
+        queueBox.querySelectorAll('.step-chip').forEach(chip => {
+          chip.addEventListener('click', () => {
+            program.splice(Number(chip.dataset.idx), 1);
+            renderQueue();
+            setControlsLocked(false);
+          });
+        });
+      }
+      queueBox.scrollTop = queueBox.scrollHeight;
+    }
+
+    function launchProgram() {
+      if (executing || gameOver || program.length === 0) return;
+      resetRobotPosition();
+      executing = true;
+      execIndex = 0;
+      stepT = 0;
+      setControlsLocked(true);
+      statusEl.style.color = 'var(--cyan)';
+      statusEl.textContent = 'Exécution du programme...';
+      prepareStep();
+    }
+
+    function failAttempt(reason) {
+      executing = false;
+      lives--;
+      livesEl.textContent = lives > 0 ? '♥'.repeat(lives) : '✕';
+      robot.shock = 0.4;
+      spawnSparks(robot.x, robot.y, '#ff1b7c', 20);
+
+      if (lives <= 0) {
+        gameOver = true;
+        if (score > bestScore) {
+          bestScore = score;
+          localStorage.setItem(BEST_KEY, String(bestScore));
+          bestEl.textContent = bestScore;
+        }
+        overlayTitle.textContent = '3 VIES PERDUES !';
+        overlaySub.textContent = `${reason} — Tu as réussi ${score} niveau${score > 1 ? 'x' : ''} ! (Record : ${bestScore}) • ENTRÉE pour recommencer`;
+        btnOverlayAction.textContent = 'RECOMMENCER';
+        overlay.classList.remove('hidden');
+        setControlsLocked(true);
+      } else {
+        statusEl.style.color = 'var(--pink)';
+        statusEl.textContent = `${reason} (-1 vie). Corrige ton programme et relance !`;
+        setTimeout(() => {
+          if (!gameOver) resetRobotPosition();
+        }, 720);
+      }
+    }
+
+    function winLevel() {
+      executing = false;
+      score++;
+      scoreEl.textContent = score;
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem(BEST_KEY, String(bestScore));
+        bestEl.textContent = bestScore;
+      }
+      spawnSparks(level.goal.x, level.goal.y, '#facc15', 28);
+      statusEl.style.color = 'var(--green)';
+      statusEl.textContent = `BOULON RÉCUPÉRÉ ! Passage au niveau ${currentLevelNum + 1}...`;
+      setTimeout(() => {
+        if (!gameOver) startLevel(currentLevelNum + 1);
+      }, 900);
+    }
+
+    function prepareStep() {
+      renderQueue();
+      if (execIndex >= program.length) {
+        if (Math.round(robot.x) === level.goal.x && Math.round(robot.y) === level.goal.y) {
+          winLevel();
+        } else {
+          failAttempt('Programme terminé sans atteindre le boulon');
+        }
+        return;
+      }
+
+      const cmd = program[execIndex];
+      const info = CMD_INFO[cmd];
+      robot.fromX = Math.round(robot.x);
+      robot.fromY = Math.round(robot.y);
+      stepT = 0;
+
+      if (cmd === 'A') {
+        robot.toX = robot.fromX;
+        robot.toY = robot.fromY;
+        robot.pulse = 0.35;
+        const sw = level.switches.find(s => s.x === robot.fromX && s.y === robot.fromY);
+        if (sw) {
+          activeMask |= (1 << sw.mechId);
+          spawnSparks(sw.x, sw.y, sw.pal.color, 18);
+          const hz = level.hazards.find(h => h.mechId === sw.mechId);
+          if (hz) spawnSparks(hz.x, hz.y, sw.pal.color, 18);
+          statusEl.textContent = sw.type === 'bridge' ? 'Pont activé !' : 'Piège laser désactivé !';
+        } else {
+          statusEl.textContent = 'Rien à activer sur cette case...';
+        }
+        return;
+      }
+
+      robot.dirX = info.dx;
+      robot.dirY = info.dy;
+      const nx = robot.fromX + info.dx;
+      const ny = robot.fromY + info.dy;
+
+      if (nx < 0 || nx >= level.w || ny < 0 || ny >= level.h || level.grid[ny][nx] === '#') {
+        failAttempt('Collision avec un mur');
+        return;
+      }
+
+      robot.toX = nx;
+      robot.toY = ny;
+    }
+
+    function update(dt) {
+      animTime += dt;
+      if (robot.shock > 0) robot.shock = Math.max(0, robot.shock - dt);
+      if (robot.pulse > 0) robot.pulse = Math.max(0, robot.pulse - dt);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      if (!executing || gameOver) return;
+
+      const stepSpeed = program[execIndex] === 'A' ? 3.2 : 4.2;
+      stepT = Math.min(1, stepT + dt * stepSpeed);
+      // Lissage ease-in-out
+      const ease = stepT < 0.5 ? 2 * stepT * stepT : 1 - Math.pow(-2 * stepT + 2, 2) / 2;
+      robot.x = robot.fromX + (robot.toX - robot.fromX) * ease;
+      robot.y = robot.fromY + (robot.toY - robot.fromY) * ease;
+
+      if (stepT >= 1) {
+        robot.x = robot.toX;
+        robot.y = robot.toY;
+
+        // Vérifier piège/gouffre non désactivé
+        const hz = level.hazards.find(z => z.x === robot.x && z.y === robot.y);
+        if (hz && !(activeMask & (1 << hz.mechId))) {
+          failAttempt(hz.type === 'bridge' ? 'Le robot est tombé dans le gouffre' : 'Grillé par un piège laser');
+          return;
+        }
+
+        // Vérifier boulon atteint en cours de route !
+        if (robot.x === level.goal.x && robot.y === level.goal.y) {
+          winLevel();
+          return;
+        }
+
+        execIndex++;
+        prepareStep();
+      }
+    }
+
+    function getMetrics() {
+      const pad = 26;
+      const tile = Math.floor(Math.min((canvas.width - pad * 2) / level.w, (canvas.height - pad * 2) / level.h));
+      const ox = Math.floor((canvas.width - tile * level.w) / 2);
+      const oy = Math.floor((canvas.height - tile * level.h) / 2);
+      return { tile, ox, oy };
+    }
+
+    function drawDecorProp(pr, px, py, tile) {
+      if (pr.kind === 'broken_path') {
+        // Chemin fictif cassé/effondré
+        ctx.fillStyle = '#1b2248';
+        ctx.fillRect(px + 3, py + 3, tile - 6, tile - 6);
+        ctx.fillStyle = '#070917';
+        ctx.fillRect(px + Math.floor(tile * 0.45), py + 3, 6, tile - 6);
+        ctx.fillRect(px + 3, py + Math.floor(tile * 0.52), tile - 6, 5);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(px + 6, py + 6, 8, 3);
+        ctx.fillRect(px + tile - 14, py + tile - 10, 8, 3);
+      } else if (pr.kind === 'barrel') {
+        // Baril industriel / toxique
+        const bw = Math.floor(tile * 0.48), bh = Math.floor(tile * 0.58);
+        const bx = px + Math.floor((tile - bw) / 2), by = py + Math.floor((tile - bh) / 2);
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(bx + 3, by + 3, bw - 6, bh - 6);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(bx, by + Math.floor(bh * 0.35), bw, 4);
+        ctx.fillRect(bx, by + Math.floor(bh * 0.68), bw, 4);
+      } else if (pr.kind === 'tools') {
+        // Clé à molette + tournevis pixel art
+        ctx.fillStyle = '#94a3c4';
+        ctx.fillRect(px + 10, py + Math.floor(tile * 0.45), tile - 20, 5);
+        ctx.fillRect(px + 8, py + Math.floor(tile * 0.35), 8, 12);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(px + 8, py + Math.floor(tile * 0.43), 4, 4);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(px + 14, py + Math.floor(tile * 0.68), 10, 5);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(px + 24, py + Math.floor(tile * 0.7), 12, 3);
+      } else if (pr.kind === 'broken_bot') {
+        // Robot cassé dans le décor avec étincelles
+        const bx = px + Math.floor(tile * 0.22), by = py + Math.floor(tile * 0.28);
+        const bs = Math.floor(tile * 0.54);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(bx, by + 4, bs, bs - 6);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(bx + 3, by + 6, bs - 6, bs - 12);
+        ctx.fillStyle = '#090b1c';
+        ctx.fillRect(bx + 6, by + 10, bs - 12, 8);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(bx + 8, by + 12, 4, 4);
+        if (Math.floor(animTime * 9 + pr.x) % 3 === 0) {
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(bx + bs - 6, by, 4, 4);
+          ctx.fillRect(bx + bs - 2, by - 4, 3, 3);
+        }
+      } else if (pr.kind === 'computer') {
+        // Ordinateur de contrôle clignotant
+        const cw = Math.floor(tile * 0.62), ch = Math.floor(tile * 0.52);
+        const cx = px + Math.floor((tile - cw) / 2), cy = py + Math.floor((tile - ch) / 2);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(cx, cy, cw, ch);
+        ctx.fillStyle = '#052e16';
+        ctx.fillRect(cx + 4, cy + 4, cw - 8, ch - 12);
+        ctx.fillStyle = Math.floor(animTime * 4 + pr.y) % 2 === 0 ? '#4ade80' : '#22d3ee';
+        ctx.fillRect(cx + 6, cy + 7, Math.floor(cw * 0.45), 3);
+        ctx.fillRect(cx + 6, cy + 12, Math.floor(cw * 0.3), 3);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(cx + 3, cy + ch - 5, cw - 6, 4);
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#070917';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Structure de HANGAR industriel (poutrelles + bande sécurité en haut)
+      ctx.fillStyle = '#10142c';
+      ctx.fillRect(0, 0, canvas.width, 20);
+      for (let hx = 0; hx < canvas.width; hx += 28) {
+        ctx.fillStyle = (hx / 28) % 2 === 0 ? '#facc15' : '#0f172a';
+        ctx.fillRect(hx, 0, 14, 6);
+      }
+      ctx.fillStyle = '#1e2554';
+      for (let px = 40; px < canvas.width; px += 120) ctx.fillRect(px, 6, 8, 14);
+
+      const { tile, ox, oy } = getMetrics();
+
+      // Dessin de la carte
+      for (let r = 0; r < level.h; r++) {
+        for (let c = 0; c < level.w; c++) {
+          const px = ox + c * tile;
+          const py = oy + r * tile;
+          if (level.grid[r][c] === '#') {
+            ctx.fillStyle = '#10142e';
+            ctx.fillRect(px + 1, py + 1, tile - 2, tile - 2);
+            ctx.fillStyle = '#19204a';
+            ctx.fillRect(px + 4, py + 4, tile - 8, 5);
+          } else {
+            ctx.fillStyle = '#1c244d';
+            ctx.fillRect(px + 1, py + 1, tile - 2, tile - 2);
+            ctx.fillStyle = '#253066';
+            ctx.fillRect(px + 3, py + 3, tile - 6, tile - 6);
+            ctx.fillStyle = '#171e42';
+            ctx.fillRect(px + 5, py + 5, 3, 3);
+            ctx.fillRect(px + tile - 8, py + tile - 8, 3, 3);
+          }
+        }
+      }
+
+      // Décors du hangar (barils, outils, ordinateurs, robots cassés, chemins cassés)
+      if (level.props) {
+        for (const pr of level.props) {
+          drawDecorProp(pr, ox + pr.x * tile, oy + pr.y * tile, tile);
+        }
+      }
+
+      // Départ
+      const sx = ox + level.start.x * tile;
+      const sy = oy + level.start.y * tile;
+      ctx.strokeStyle = 'rgba(110, 231, 27, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sx + 5, sy + 5, tile - 10, tile - 10);
+
+      // Obstacles (Ponts et Lasers)
+      for (const hz of level.hazards) {
+        const px = ox + hz.x * tile;
+        const py = oy + hz.y * tile;
+        const cleared = Boolean(activeMask & (1 << hz.mechId));
+
+        if (hz.type === 'bridge') {
+          if (!cleared) {
+            // Gouffre profond + bordure colorée
+            ctx.fillStyle = '#04050d';
+            ctx.fillRect(px + 2, py + 2, tile - 4, tile - 4);
+            ctx.strokeStyle = hz.pal.color;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(px + 4, py + 4, tile - 8, tile - 8);
+            ctx.fillStyle = hz.pal.color;
+            ctx.font = `700 ${Math.max(10, Math.floor(tile * 0.24))}px Silkscreen, monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillText(`P${hz.pal.label}`, px + tile / 2, py + tile / 2 + 4);
+          } else {
+            // Pont déployé brillant
+            ctx.fillStyle = hz.pal.dark;
+            ctx.fillRect(px + 2, py + 2, tile - 4, tile - 4);
+            ctx.fillStyle = hz.pal.color;
+            for (let y = 6; y < tile - 6; y += 8) ctx.fillRect(px + 5, py + y, tile - 10, 4);
+          }
+        } else {
+          // Piège laser
+          ctx.fillStyle = '#141936';
+          ctx.fillRect(px + 2, py + 2, tile - 4, tile - 4);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(px + 3, py + 3, 6, tile - 6);
+          ctx.fillRect(px + tile - 9, py + 3, 6, tile - 6);
+          if (!cleared) {
+            const beam = Math.floor(animTime * 14) % 2 === 0 ? 4 : 6;
+            ctx.fillStyle = hz.pal.color;
+            ctx.fillRect(px + 9, py + Math.floor(tile * 0.3) - beam / 2, tile - 18, beam);
+            ctx.fillRect(px + 9, py + Math.floor(tile * 0.7) - beam / 2, tile - 18, beam);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(px + 9, py + Math.floor(tile * 0.3) - 1, tile - 18, 2);
+            ctx.fillRect(px + 9, py + Math.floor(tile * 0.7) - 1, tile - 18, 2);
+          } else {
+            ctx.fillStyle = '#22c55e';
+            ctx.fillRect(px + 4, py + tile / 2 - 3, 4, 6);
+            ctx.fillRect(px + tile - 8, py + tile / 2 - 3, 4, 6);
+          }
+        }
+      }
+
+      // Boutons interrupteurs
+      for (const sw of level.switches) {
+        const px = ox + sw.x * tile;
+        const py = oy + sw.y * tile;
+        const pressed = Boolean(activeMask & (1 << sw.mechId));
+        const pad = Math.floor(tile * 0.18);
+        ctx.fillStyle = '#090b1c';
+        ctx.fillRect(px + pad - 2, py + pad - 2, tile - pad * 2 + 4, tile - pad * 2 + 4);
+        ctx.fillStyle = pressed ? '#22c55e' : sw.pal.color;
+        ctx.fillRect(px + pad, py + pad + (pressed ? 3 : 0), tile - pad * 2, tile - pad * 2 - (pressed ? 3 : 0));
+        ctx.fillStyle = '#090b1c';
+        ctx.font = `700 ${Math.max(11, Math.floor(tile * 0.28))}px Silkscreen, monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(pressed ? '✓' : '⚡', px + tile / 2, py + tile / 2 + 5);
+      }
+      ctx.textAlign = 'left';
+
+      // Boulon doré (objectif)
+      const gx = ox + level.goal.x * tile;
+      const gy = oy + level.goal.y * tile + Math.round(Math.sin(animTime * 5) * 3);
+      const bs = Math.floor(tile * 0.56);
+      const bx = Math.round(gx + (tile - bs) / 2);
+      const by = Math.round(gy + (tile - bs) / 2);
+      // Halo
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
+      ctx.fillRect(bx - 5, by - 5, bs + 10, bs + 10);
+      // Écrou hexagonal pixel art
+      ctx.fillStyle = '#ca8a04';
+      ctx.fillRect(bx + 4, by, bs - 8, bs);
+      ctx.fillRect(bx, by + 5, bs, bs - 10);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx + 5, by + 3, bs - 10, bs - 6);
+      ctx.fillRect(bx + 3, by + 6, bs - 6, bs - 12);
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillRect(bx + 6, by + 4, Math.floor(bs * 0.35), 4);
+      // Trou central du boulon
+      ctx.fillStyle = '#1c244d';
+      const hole = Math.floor(bs * 0.34);
+      ctx.fillRect(Math.round(bx + (bs - hole) / 2), Math.round(by + (bs - hole) / 2), hole, hole);
+
+      // Robot pixel art détaillé
+      const rx = Math.round(ox + robot.x * tile);
+      const ry = Math.round(oy + robot.y * tile);
+      const rw = Math.floor(tile * 0.64);
+      const rh = Math.floor(tile * 0.64);
+      const rox = Math.round(rx + (tile - rw) / 2);
+      const roy = Math.round(ry + (tile - rh) / 2);
+
+      // Halo d'activation
+      if (robot.pulse > 0) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(rox - 6, roy - 6, rw + 12, rh + 12);
+      }
+
+      // Ombre
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(rox + 3, roy + rh - 2, rw, 5);
+      // Antenne
+      ctx.fillStyle = '#94a3c4';
+      ctx.fillRect(rox + Math.floor(rw / 2) - 1, roy - 7, 3, 7);
+      ctx.fillStyle = Math.floor(animTime * 6) % 2 === 0 ? '#ff1b7c' : '#facc15';
+      ctx.fillRect(rox + Math.floor(rw / 2) - 3, roy - 10, 7, 5);
+      // Chenilles
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(rox - 2, roy + rh - 7, Math.floor(rw * 0.42), 7);
+      ctx.fillRect(rox + Math.floor(rw * 0.58) + 2, roy + rh - 7, Math.floor(rw * 0.42), 7);
+      // Corps métallique
+      ctx.fillStyle = robot.shock > 0 ? '#ff1b7c' : '#0284c7';
+      ctx.fillRect(rox, roy, rw, rh - 5);
+      ctx.fillStyle = robot.shock > 0 ? '#fda4af' : '#38bdf8';
+      ctx.fillRect(rox + 3, roy + 3, rw - 6, rh - 11);
+      // Visière + yeux orientés
+      ctx.fillStyle = '#090b1c';
+      ctx.fillRect(rox + 5, roy + 6, rw - 10, Math.floor(rh * 0.34));
+      ctx.fillStyle = '#6ee71b';
+      const eyeShiftX = robot.dirX * 2;
+      const eyeShiftY = robot.dirY * 1;
+      const eyeS = Math.max(4, Math.floor(rw * 0.14));
+      ctx.fillRect(rox + Math.floor(rw * 0.25) + eyeShiftX, roy + 9 + eyeShiftY, eyeS, eyeS);
+      ctx.fillRect(rox + Math.floor(rw * 0.62) + eyeShiftX, roy + 9 + eyeShiftY, eyeS, eyeS);
+
+      // Particules
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 5, 5);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // Contrôles UI
+    document.querySelectorAll('.cmd-btn').forEach(btn => {
+      btn.addEventListener('click', () => addCommand(btn.dataset.cmd));
+    });
+    btnRun.addEventListener('click', launchProgram);
+    btnUndo.addEventListener('click', () => {
+      if (executing || gameOver) return;
+      program.pop();
+      renderQueue();
+      setControlsLocked(false);
+    });
+    btnClear.addEventListener('click', () => {
+      if (executing || gameOver) return;
+      program = [];
+      renderQueue();
+      setControlsLocked(false);
+    });
+
+    // Raccourcis clavier pour programmer vite
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (executing || gameOver) return;
+      if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') addCommand('U');
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') addCommand('D');
+      else if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') addCommand('L');
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') addCommand('R');
+      else if (e.code === 'Space') addCommand('A');
+      else if (e.code === 'Backspace') { program.pop(); renderQueue(); setControlsLocked(false); }
+      else if (e.code === 'KeyL') launchProgram();
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetFullGame();
+      });
+    });
+
+    btnRestart.addEventListener('click', resetFullGame);
+    btnOverlayAction.addEventListener('click', resetFullGame);
+
+    resetFullGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

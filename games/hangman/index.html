@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Le Pendu — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    .hangman-stage {
+      padding: 26px 24px 28px;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .hangman-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+      width: 100%;
+    }
+
+    #penduCanvas {
+      width: 280px !important;
+      height: 240px !important;
+      max-height: none !important;
+      background-color: #0b0f26;
+      border: 2px solid #262e5e;
+      border-radius: 8px;
+    }
+
+    .word-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      min-width: 300px;
+    }
+
+    .lang-pill {
+      font-size: 0.66rem;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background-color: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: var(--cyan);
+    }
+
+    .word-slots {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .letter-slot {
+      width: 40px;
+      height: 48px;
+      border-bottom: 4px solid var(--purple-title);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .letter-slot.revealed-miss {
+      color: var(--pink);
+      border-bottom-color: var(--pink);
+    }
+
+    .status-msg {
+      font-size: 0.78rem;
+      color: var(--yellow);
+      min-height: 22px;
+      text-align: center;
+    }
+
+    .keyboard {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: 780px;
+    }
+
+    .key-btn {
+      width: 48px;
+      height: 46px;
+      border-radius: 6px;
+      background-color: #151a3b;
+      border: 1px solid #2c356d;
+      color: #f8fafc;
+      font-size: 0.92rem;
+      font-weight: 700;
+      transition: transform 0.1s ease, background-color 0.14s ease;
+    }
+
+    .key-btn:hover:not(:disabled) {
+      border-color: var(--cyan);
+      transform: translateY(-2px);
+    }
+
+    .key-btn.good {
+      background-color: var(--green);
+      color: #0a1604;
+      border-color: var(--green);
+    }
+
+    .key-btn.bad {
+      background-color: #2b132a;
+      color: #ff5c9c;
+      border-color: #5c1c42;
+      opacity: 0.65;
+    }
+  </style>
+</head>
+<body data-disable-h-shortcut="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PENDU</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>LE PENDU</h1>
+      <p>Catégorie PUZZLE — Mots aléatoires en Français ou en Anglais</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">LANGUE :</span>
+        <button type="button" class="ctrl-btn active" data-lang="fr">FRANÇAIS</button>
+        <button type="button" class="ctrl-btn" data-lang="en">ANGLAIS</button>
+        <button type="button" class="ctrl-btn" data-lang="mix">ALÉATOIRE</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">NOUVEAU MOT</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">ESSAIS RESTANTS</span>
+        <span class="hud-value" style="color: var(--pink)" id="triesEl">7</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SÉRIE GAGNÉE</span>
+        <span class="hud-value" style="color: var(--green)" id="streakEl">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage hangman-stage">
+      <div class="hangman-top">
+        <canvas id="penduCanvas" width="280" height="240"></canvas>
+        <div class="word-area">
+          <span class="lang-pill" id="wordLangPill">MOT EN FRANÇAIS</span>
+          <div class="word-slots" id="wordSlots"></div>
+          <div class="status-msg" id="statusMsg">Choisis une lettre au clavier ou à la souris.</div>
+        </div>
+      </div>
+      <div class="keyboard" id="keyboard"></div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>JOUER :</strong> Clique ou tape les lettres A-Z</span>
+      <span><strong>ENTRÉE :</strong> Nouveau mot</span>
+      <span><strong>ÉCHAP :</strong> Retour au Dashboard</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const WORDS_FR = [
+      'ARCADE','PIXEL','ORDINATEUR','CLAVIER','AVENTURE','PLANETE','GALAXIE','DRAGON','CHEVALIER','DONJON',
+      'MYSTERE','LABYRINTHE','VICTOIRE','CHAMPION','HORIZON','VOLCAN','OCEAN','TEMPETE','ECLAIR','ETOILE',
+      'FANTOME','SERPENT','VOITURE','CIRCUIT','COURSE','BOUCLIER','EPEE','COURONNE','TRESOR','MAGIE',
+      'ROBOT','LASER','SPATIAL','COMETE','NEBULEUSE','FORET','MONTAGNE','RIVIERE','NUAGE','SOLEIL',
+      'LUMIERE','OMBRE','MUSIQUE','CONSOLE','MANETTE','ECRAN','NIVEAU','SCORE','DEFI','STRATEGIE',
+      'ECHIQUIER','LOGIQUE','ENIGME','RAPIDE','TURBO','VITESSE','POULET','OISEAU','DINOSAURE','CHATEAU'
+    ];
+    const WORDS_EN = [
+      'ARCADE','PIXEL','COMPUTER','KEYBOARD','ADVENTURE','PLANET','GALAXY','DRAGON','KNIGHT','DUNGEON',
+      'MYSTERY','LABYRINTH','VICTORY','CHAMPION','HORIZON','VOLCANO','OCEAN','STORM','LIGHTNING','STARLIGHT',
+      'PHANTOM','SERPENT','RACER','CIRCUIT','SPEEDWAY','SHIELD','SWORD','CROWN','TREASURE','WIZARD',
+      'ROBOT','LASER','SPACESHIP','COMET','NEBULA','FOREST','MOUNTAIN','RIVER','CLOUD','SUNSET',
+      'SHADOW','CONSOLE','JOYSTICK','SCREEN','LEVEL','HIGHSCORE','CHALLENGE','STRATEGY','CHESSBOARD','PUZZLE',
+      'CHICKEN','FLAPPY','DINOSAUR','CASTLE','PORTAL','QUEST','TURBO','ASTEROID','INVADER','MATRIX'
+    ];
+
+    const DIFFS = { easy: 9, medium: 7, hard: 5 };
+
+    const canvas = document.getElementById('penduCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const triesEl = document.getElementById('triesEl');
+    const streakEl = document.getElementById('streakEl');
+    const wordLangPill = document.getElementById('wordLangPill');
+    const wordSlots = document.getElementById('wordSlots');
+    const statusMsg = document.getElementById('statusMsg');
+    const keyboard = document.getElementById('keyboard');
+    const btnRestart = document.getElementById('btnRestart');
+
+    let langMode = 'fr';
+    let diff = 'medium';
+    let currentWord = '';
+    let currentWordLang = 'FR';
+    let guessed = new Set();
+    let wrongCount = 0;
+    let maxWrong = 7;
+    let streak = 0;
+    let finished = false;
+    let lastWord = '';
+
+    function pickRandomWord() {
+      let useLang = langMode;
+      if (langMode === 'mix') useLang = Math.random() < 0.5 ? 'fr' : 'en';
+      const list = useLang === 'fr' ? WORDS_FR : WORDS_EN;
+      let w = list[Math.floor(Math.random() * list.length)];
+      if (w === lastWord) w = list[(list.indexOf(w) + 1) % list.length];
+      lastWord = w;
+      currentWordLang = useLang === 'fr' ? 'FRANÇAIS' : 'ANGLAIS';
+      return w;
+    }
+
+    function drawGallows() {
+      ctx.fillStyle = '#0b0f26';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Potence pixel art
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(36, 206, 120, 10);
+      ctx.fillRect(66, 28, 12, 180);
+      ctx.fillRect(66, 28, 118, 12);
+      ctx.fillRect(78, 52, 22, 8);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(172, 40, 6, 26);
+
+      // On mappe le nombre d'erreurs sur 9 étapes visuelles
+      const ratio = wrongCount / maxWrong;
+      const stage = Math.round(ratio * 9);
+
+      ctx.fillStyle = '#38bdf8';
+      if (stage >= 1) { ctx.fillRect(159, 66, 32, 30); } // tête
+      if (stage >= 2) { ctx.fillStyle = '#090b1c'; ctx.fillRect(166, 75, 5, 5); ctx.fillRect(179, 75, 5, 5); ctx.fillStyle = '#38bdf8'; }
+      if (stage >= 3) { ctx.fillRect(171, 96, 8, 48); } // torse
+      if (stage >= 4) { ctx.fillRect(148, 106, 24, 8); } // bras gauche
+      if (stage >= 5) { ctx.fillRect(178, 106, 24, 8); } // bras droit
+      if (stage >= 6) { ctx.fillRect(156, 144, 16, 8); ctx.fillRect(156, 144, 8, 34); } // jambe gauche
+      if (stage >= 7) { ctx.fillRect(178, 144, 16, 8); ctx.fillRect(186, 144, 8, 34); } // jambe droite
+      if (stage >= 8) { ctx.fillStyle = '#ff1b7c'; ctx.fillRect(166, 87, 18, 4); } // bouche triste
+      if (stage >= 9) {
+        ctx.fillStyle = '#ff1b7c';
+        ctx.fillRect(165, 74, 7, 7);
+        ctx.fillRect(178, 74, 7, 7);
+      }
+    }
+
+    function renderWord() {
+      wordSlots.innerHTML = currentWord.split('').map(ch => {
+        const show = guessed.has(ch) || finished;
+        const missed = finished && !guessed.has(ch);
+        return `<div class="letter-slot ${missed ? 'revealed-miss' : ''}">${show ? ch : ''}</div>`;
+      }).join('');
+    }
+
+    function renderKeyboard() {
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+      keyboard.innerHTML = letters.map(l => {
+        const used = guessed.has(l);
+        const cls = used ? (currentWord.includes(l) ? 'good' : 'bad') : '';
+        return `<button type="button" class="key-btn ${cls}" data-letter="${l}" ${used || finished ? 'disabled' : ''}>${l}</button>`;
+      }).join('');
+
+      keyboard.querySelectorAll('.key-btn').forEach(btn => {
+        btn.addEventListener('click', () => tryLetter(btn.dataset.letter));
+      });
+    }
+
+    function tryLetter(letter) {
+      if (finished || guessed.has(letter)) return;
+      guessed.add(letter);
+
+      if (!currentWord.includes(letter)) {
+        wrongCount++;
+      }
+
+      const won = currentWord.split('').every(ch => guessed.has(ch));
+      const lost = wrongCount >= maxWrong;
+
+      if (won) {
+        finished = true;
+        streak++;
+        streakEl.textContent = streak;
+        statusMsg.style.color = 'var(--green)';
+        statusMsg.textContent = `BRAVO ! MOT TROUVÉ : ${currentWord} • ENTRÉE POUR CONTINUER`;
+      } else if (lost) {
+        finished = true;
+        streak = 0;
+        streakEl.textContent = '0';
+        statusMsg.style.color = 'var(--pink)';
+        statusMsg.textContent = `PERDU ! LE MOT ÉTAIT : ${currentWord} • ENTRÉE POUR REJOUER`;
+      } else {
+        statusMsg.style.color = 'var(--yellow)';
+        statusMsg.textContent = currentWord.includes(letter) ? `BIEN JOUÉ ! (${letter})` : `RATÉ... PAS DE ${letter}`;
+      }
+
+      triesEl.textContent = Math.max(0, maxWrong - wrongCount);
+      drawGallows();
+      renderWord();
+      renderKeyboard();
+    }
+
+    function resetGame() {
+      maxWrong = DIFFS[diff];
+      currentWord = pickRandomWord();
+      guessed = new Set();
+      wrongCount = 0;
+      finished = false;
+      triesEl.textContent = maxWrong;
+      wordLangPill.textContent = `MOT EN ${currentWordLang} (${currentWord.length} LETTRES)`;
+      statusMsg.style.color = 'var(--yellow)';
+      statusMsg.textContent = 'Tape une lettre au clavier (A-Z) ou clique ci-dessous.';
+      drawGallows();
+      renderWord();
+      renderKeyboard();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key.toUpperCase();
+      if (/^[A-Z]$/.test(k)) {
+        tryLetter(k);
+      }
+    });
+
+    document.querySelectorAll('[data-lang]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        langMode = btn.dataset.lang;
+        document.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('active', b === btn));
+        resetGame();
+      });
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame();
+      });
+    });
+
+    btnRestart.addEventListener('click', resetGame);
+    resetGame();
+  </script>
+</body>
+</html>

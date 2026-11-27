@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poulet Road — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ POULET ROAD</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>POULET ROAD</h1>
+      <p>Catégorie ACTION — Traverse les routes et les rivières sans finir en nuggets</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFF :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">DISTANCE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="540"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">POULET ROAD</h2>
+        <p class="overlay-sub" id="overlaySub">Avance avec ↑ / Z / ESPACE / CLIC GAUCHE, et déplace-toi sur les côtés avec ← / → (Q / D). Saute sur les rondins pour traverser les rivières !</p>
+        <button type="button" class="btn-start" id="btnStart">TRAVERSER !</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>AVANCER :</strong> CLIC GAUCHE, ESPACE, ↑ ou Z</span>
+      <span><strong>BOUGER :</strong> Flèches ou Z / Q / S / D</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const TILE = 60;
+    const COLS = W / TILE; // 14
+    const VISIBLE_ROWS = H / TILE; // 9
+    const BEST_KEY = 'arcada_chicken_best';
+    const DIFFS = { easy: 0.72, medium: 1.0, hard: 1.4 };
+
+    let diff = 'medium';
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = bestScore;
+
+    let lanes = new Map();
+    let chicken = null;
+    let cameraRow = 0;
+    let maxRow = 0;
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let lastTime = 0;
+    let particles = [];
+
+    function generateLane(rowIdx) {
+      if (lanes.has(rowIdx)) return lanes.get(rowIdx);
+      let type = 'grass';
+      if (rowIdx > 1) {
+        const r = Math.random();
+        if (r < 0.5) type = 'road';
+        else if (r < 0.78) type = 'river';
+        else type = 'grass';
+      }
+
+      const lane = { row: rowIdx, type, dir: Math.random() < 0.5 ? 1 : -1, speed: 0, objs: [], trees: [] };
+      const mult = DIFFS[diff];
+
+      if (type === 'grass' && rowIdx > 0) {
+        for (let c = 0; c < COLS; c++) {
+          if (Math.random() < 0.18 && c !== 7) lane.trees.push(c);
+        }
+      } else if (type === 'road') {
+        lane.speed = (105 + Math.random() * 115) * mult;
+        const count = 2 + Math.floor(Math.random() * 2);
+        const gap = (W + 180) / count;
+        const cols = ['#ff1b7c', '#f59e0b', '#06b6d4', '#a855f7'];
+        for (let i = 0; i < count; i++) {
+          const isTruck = Math.random() < 0.35;
+          lane.objs.push({
+            x: i * gap + Math.random() * 60,
+            w: isTruck ? 116 : 74,
+            color: cols[Math.floor(Math.random() * cols.length)],
+            truck: isTruck
+          });
+        }
+      } else if (type === 'river') {
+        lane.speed = (75 + Math.random() * 75) * mult;
+        const count = 3;
+        const gap = (W + 180) / count;
+        for (let i = 0; i < count; i++) {
+          lane.objs.push({
+            x: i * gap + Math.random() * 40,
+            w: 148
+          });
+        }
+      }
+
+      lanes.set(rowIdx, lane);
+      return lane;
+    }
+
+    function resetGame(startNow = false) {
+      lanes.clear();
+      for (let r = -2; r <= 18; r++) generateLane(r);
+      chicken = {
+        x: 7 * TILE + TILE / 2,
+        row: 0,
+        fromX: 7 * TILE + TILE / 2,
+        fromRow: 0,
+        toX: 7 * TILE + TILE / 2,
+        toRow: 0,
+        hopT: 1,
+        facing: 1
+      };
+      cameraRow = -1.5;
+      maxRow = 0;
+      particles = [];
+      gameOver = false;
+      paused = false;
+      scoreEl.textContent = '0';
+      btnPause.textContent = 'PAUSE';
+
+      if (startNow) {
+        running = true;
+        overlay.classList.add('hidden');
+      } else {
+        running = false;
+        overlayTitle.textContent = 'POULET ROAD';
+        overlaySub.textContent = 'Avance avec ↑ / Z / ESPACE / CLIC GAUCHE, esquive les voitures et saute sur les rondins !';
+        btnStart.textContent = 'TRAVERSER !';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function hop(dc, dr) {
+      if (!running || paused || gameOver) return;
+      const curCol = Math.round((chicken.toX - TILE / 2) / TILE);
+      const nextCol = Math.max(0, Math.min(COLS - 1, curCol + dc));
+      const nextRow = Math.max(Math.floor(cameraRow), chicken.toRow + dr);
+      const targetLane = generateLane(nextRow);
+      if (targetLane.type === 'grass' && targetLane.trees.includes(nextCol)) return;
+
+      chicken.fromX = chicken.x;
+      chicken.fromRow = chicken.row;
+      chicken.toX = nextCol * TILE + TILE / 2;
+      chicken.toRow = nextRow;
+      chicken.hopT = 0;
+      if (dc !== 0) chicken.facing = dc;
+
+      if (nextRow > maxRow) {
+        maxRow = nextRow;
+        scoreEl.textContent = maxRow;
+        for (let r = maxRow + 1; r <= maxRow + 14; r++) generateLane(r);
+      }
+    }
+
+    function die(reason) {
+      gameOver = true;
+      running = false;
+      if (maxRow > bestScore) {
+        bestScore = maxRow;
+        localStorage.setItem(BEST_KEY, String(bestScore));
+        bestEl.textContent = bestScore;
+      }
+      const screenY = H - (chicken.row - cameraRow) * TILE - TILE / 2;
+      for (let i = 0; i < 20; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 60 + Math.random() * 180;
+        particles.push({ x: chicken.x, y: screenY, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.45, maxLife: 0.45, color: i % 2 ? '#ffffff' : '#f59e0b' });
+      }
+      overlayTitle.textContent = reason;
+      overlaySub.textContent = `Distance : ${maxRow} — Record : ${bestScore} • ENTRÉE pour rejouer`;
+      btnStart.textContent = 'REJOUER';
+      overlay.classList.remove('hidden');
+    }
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      overlayTitle.textContent = 'PAUSE';
+      overlaySub.textContent = 'Appuie sur P pour reprendre ou ENTRÉE pour rejouer.';
+      btnStart.textContent = 'REPRENDRE';
+      overlay.classList.toggle('hidden', !paused);
+    }
+
+    function update(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      if (!running || paused || gameOver) return;
+
+      // Mouvement des voitures et rondins
+      for (const lane of lanes.values()) {
+        if (lane.row < cameraRow - 2 || lane.row > cameraRow + VISIBLE_ROWS + 3) continue;
+        if (lane.type === 'road' || lane.type === 'river') {
+          for (const o of lane.objs) {
+            o.x += lane.dir * lane.speed * dt;
+            if (lane.dir > 0 && o.x > W + 140) o.x = -o.w - 40;
+            if (lane.dir < 0 && o.x + o.w < -140) o.x = W + 40;
+          }
+        }
+      }
+
+      // Animation saut fluide du poulet
+      if (chicken.hopT < 1) {
+        chicken.hopT = Math.min(1, chicken.hopT + dt * 9.5);
+        chicken.x = chicken.fromX + (chicken.toX - chicken.fromX) * chicken.hopT;
+        chicken.row = chicken.fromRow + (chicken.toRow - chicken.fromRow) * chicken.hopT;
+      }
+
+      // Caméra qui suit doucement
+      const targetCam = Math.max(cameraRow, chicken.row - 2.6);
+      cameraRow += (targetCam - cameraRow) * Math.min(1, 6 * dt);
+
+      // Collisions quand posé
+      if (chicken.hopT >= 0.85) {
+        const curLane = generateLane(Math.round(chicken.row));
+        if (curLane.type === 'road') {
+          for (const v of curLane.objs) {
+            if (chicken.x + 14 > v.x && chicken.x - 14 < v.x + v.w) {
+              die('ÉCRASÉ !');
+              return;
+            }
+          }
+        } else if (curLane.type === 'river') {
+          let onLog = false;
+          for (const log of curLane.objs) {
+            if (chicken.x + 12 > log.x && chicken.x - 12 < log.x + log.w) {
+              onLog = true;
+              const drift = curLane.dir * curLane.speed * dt;
+              chicken.x += drift;
+              chicken.toX += drift;
+              chicken.fromX += drift;
+              break;
+            }
+          }
+          if (!onLog) { die('PLOUF DANS LA RIVIÈRE !'); return; }
+          if (chicken.x < 10 || chicken.x > W - 10) { die('EMPORTÉ PAR LE COURANT !'); return; }
+        }
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = '#070917';
+      ctx.fillRect(0, 0, W, H);
+
+      const minR = Math.floor(cameraRow) - 1;
+      const maxR = Math.ceil(cameraRow + VISIBLE_ROWS) + 1;
+
+      for (let r = minR; r <= maxR; r++) {
+        const lane = generateLane(r);
+        const y = Math.round(H - (r - cameraRow + 1) * TILE);
+
+        if (lane.type === 'grass') {
+          ctx.fillStyle = r % 2 === 0 ? '#14532d' : '#166534';
+          ctx.fillRect(0, y, W, TILE);
+          ctx.fillStyle = '#15803d';
+          for (let c = 0; c < COLS; c++) {
+            ctx.fillRect(c * TILE + 8, y + 12, 8, 6);
+            ctx.fillRect(c * TILE + 36, y + 38, 8, 6);
+          }
+          for (const tc of lane.trees) {
+            const tx = tc * TILE + 8;
+            ctx.fillStyle = '#451a03'; ctx.fillRect(tx + 16, y + 34, 12, 18);
+            ctx.fillStyle = '#052e16'; ctx.fillRect(tx + 4, y + 8, 36, 30);
+            ctx.fillStyle = '#22c55e'; ctx.fillRect(tx + 8, y + 10, 28, 22);
+            ctx.fillStyle = '#4ade80'; ctx.fillRect(tx + 10, y + 12, 12, 10);
+          }
+        } else if (lane.type === 'road') {
+          ctx.fillStyle = '#171c36';
+          ctx.fillRect(0, y, W, TILE);
+          ctx.fillStyle = '#272f59';
+          ctx.fillRect(0, y, W, 3);
+          ctx.fillRect(0, y + TILE - 3, W, 3);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.5)';
+          for (let sx = 12; sx < W; sx += 56) ctx.fillRect(sx, y + TILE / 2 - 2, 26, 4);
+
+          for (const v of lane.objs) {
+            const vx = Math.round(v.x);
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.fillRect(vx + 4, y + 14, v.w, 38);
+            ctx.fillStyle = v.color;
+            ctx.fillRect(vx, y + 10, v.w, 38);
+            ctx.fillStyle = 'rgba(255,255,255,0.28)';
+            ctx.fillRect(vx + 4, y + 12, v.w - 8, 6);
+            // Pare-brise
+            const wx = lane.dir > 0 ? vx + v.w - 22 : vx + 8;
+            ctx.fillStyle = '#0ea5e9';
+            ctx.fillRect(wx, y + 15, 14, 28);
+            // Phares
+            ctx.fillStyle = '#fef08a';
+            const lx = lane.dir > 0 ? vx + v.w - 4 : vx;
+            ctx.fillRect(lx, y + 13, 4, 8);
+            ctx.fillRect(lx, y + 37, 4, 8);
+          }
+        } else if (lane.type === 'river') {
+          ctx.fillStyle = '#0369a1';
+          ctx.fillRect(0, y, W, TILE);
+          ctx.fillStyle = '#0284c7';
+          ctx.fillRect(0, y + 8, W, 6);
+          ctx.fillRect(0, y + 36, W, 6);
+          for (const log of lane.objs) {
+            const lx = Math.round(log.x);
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(lx, y + 10, log.w, 40);
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(lx + 4, y + 14, log.w - 8, 28);
+            ctx.fillStyle = '#d97706';
+            ctx.fillRect(lx + 8, y + 16, log.w - 16, 8);
+          }
+        }
+      }
+
+      // Poulet pixel art détaillé avec arc de saut
+      const hopArc = Math.sin(chicken.hopT * Math.PI) * 18;
+      const cx = Math.round(chicken.x);
+      const cy = Math.round(H - (chicken.row - cameraRow) * TILE - TILE / 2);
+
+      // Ombre au sol
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(cx - 14, cy + 12, 28, 8);
+
+      const py = Math.round(cy - hopArc);
+      // Pattes
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(cx - 8, py + 12, 5, 8);
+      ctx.fillRect(cx + 3, py + 12, 5, 8);
+      // Corps blanc + aile
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(cx - 15, py - 10, 30, 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 13, py - 16, 26, 26);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(cx - 16, py - 2, 6, 12);
+      // Crête rouge
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(cx - 6, py - 22, 12, 7);
+      // Bec orange + œil
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(chicken.facing > 0 ? cx + 12 : cx - 20, py - 10, 8, 6);
+      ctx.fillStyle = '#090b1c';
+      ctx.fillRect(chicken.facing > 0 ? cx + 6 : cx - 10, py - 12, 4, 4);
+
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 6, 6);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.code === 'KeyP') { togglePause(); return; }
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ' || e.code === 'Space') hop(0, 1);
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') hop(0, -1);
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') hop(-1, 0);
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') hop(1, 0);
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button === 0) hop(0, 1);
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame(true);
+      });
+    });
+
+    btnStart.addEventListener('click', () => {
+      if (gameOver) resetGame(true);
+      else if (paused) togglePause();
+      else { running = true; overlay.classList.add('hidden'); }
+    });
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(true));
+
+    resetGame(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

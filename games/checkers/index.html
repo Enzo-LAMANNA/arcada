@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Les Dames — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ LES DAMES</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>LES DAMES</h1>
+      <p>Catégorie PUZZLE — Prises obligatoires, rafales et Dames couronnées</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnMode1P" class="ctrl-btn active">1J (VS IA)</button>
+      <button type="button" id="btnMode2P" class="ctrl-btn">2 JOUEURS</button>
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">IA :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar" style="max-width: 720px;">
+      <div class="hud-item">
+        <span class="hud-label">TOUR</span>
+        <span class="hud-value" style="color: var(--cyan); font-size: 1.05rem;" id="turnEl">CYAN (TOI)</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">PIONS CYAN</span>
+        <span class="hud-value" style="color: var(--cyan)" id="cyanCountEl">12</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">PIONS ROSE</span>
+        <span class="hud-value" style="color: var(--pink)" id="pinkCountEl">12</span>
+      </div>
+    </div>
+
+    <div class="game-stage" style="max-width: 640px;">
+      <canvas id="gameCanvas" width="640" height="640"></canvas>
+      <div class="overlay hidden" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">FIN DE PARTIE</h2>
+        <p class="overlay-sub" id="overlaySub"></p>
+        <button type="button" class="btn-start" id="btnStart">REJOUER</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 720px;">
+      <span><strong>JOUER :</strong> Clic gauche sur un pion puis sur une case verte</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const turnEl = document.getElementById('turnEl');
+    const cyanCountEl = document.getElementById('cyanCountEl');
+    const pinkCountEl = document.getElementById('pinkCountEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnMode1P = document.getElementById('btnMode1P');
+    const btnMode2P = document.getElementById('btnMode2P');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const N = 8;
+    const TILE = canvas.width / N;
+    // 1 = cyan (bas, monte), 2 = cyan dame, -1 = rose (haut, descend), -2 = rose dame
+    let board = [];
+    let turn = 1;
+    let mode = '1P';
+    let diff = 'medium';
+    let selected = null;
+    let legalMoves = [];
+    let lockedPiece = null;
+    let gameOver = false;
+    let aiThinking = false;
+    let activeAnim = null; // { piece, fr, fc, tr, tc, move, t }
+    let particles = [];
+    let lastTime = 0;
+
+    function cloneBoard(b) { return b.map(r => [...r]); }
+    function inBounds(r, c) { return r >= 0 && r < N && c >= 0 && c < N; }
+
+    function getPieceMoves(b, r, c) {
+      const p = b[r][c];
+      if (!p) return { caps: [], normals: [] };
+      const side = Math.sign(p);
+      const isKing = Math.abs(p) === 2;
+      const dirs = isKing ? [[-1,-1],[-1,1],[1,-1],[1,1]] : (side === 1 ? [[-1,-1],[-1,1]] : [[1,-1],[1,1]]);
+      const caps = [];
+      const normals = [];
+
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr, nc = c + dc;
+        if (!inBounds(nr, nc)) continue;
+        if (b[nr][nc] === 0) {
+          normals.push({ fr: r, fc: c, tr: nr, tc: nc, cap: null });
+        } else if (Math.sign(b[nr][nc]) === -side) {
+          const jr = r + dr * 2, jc = c + dc * 2;
+          if (inBounds(jr, jc) && b[jr][jc] === 0) {
+            caps.push({ fr: r, fc: c, tr: jr, tc: jc, cap: { r: nr, c: nc } });
+          }
+        }
+      }
+      return { caps, normals };
+    }
+
+    function getAllMoves(b, side, mustPiece = null) {
+      let caps = [];
+      let normals = [];
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          if (Math.sign(b[r][c]) !== side) continue;
+          if (mustPiece && (mustPiece.r !== r || mustPiece.c !== c)) continue;
+          const m = getPieceMoves(b, r, c);
+          caps.push(...m.caps);
+          normals.push(...m.normals);
+        }
+      }
+      return caps.length > 0 ? caps : normals;
+    }
+
+    function applyMove(b, m) {
+      const nb = cloneBoard(b);
+      let p = nb[m.fr][m.fc];
+      nb[m.fr][m.fc] = 0;
+      if (m.cap) nb[m.cap.r][m.cap.c] = 0;
+      if (p === 1 && m.tr === 0) p = 2;
+      if (p === -1 && m.tr === N - 1) p = -2;
+      nb[m.tr][m.tc] = p;
+      return nb;
+    }
+
+    function evalBoard(b) {
+      let s = 0;
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const p = b[r][c];
+          if (!p) continue;
+          const side = Math.sign(p);
+          const val = Math.abs(p) === 2 ? 50 : 20 + (side === -1 ? r : (7 - r));
+          const centerBonus = (c >= 2 && c <= 5) ? 2 : 0;
+          s += (-side) * (val + centerBonus); // positif pour l'IA (-1)
+        }
+      }
+      return s;
+    }
+
+    function minimax(b, depth, alpha, beta, side) {
+      const moves = getAllMoves(b, side);
+      if (moves.length === 0) return { score: side === -1 ? -9999 : 9999, move: null };
+      if (depth === 0) return { score: evalBoard(b), move: null };
+
+      let bestMove = moves[0];
+      if (side === -1) {
+        let maxEval = -Infinity;
+        for (const m of moves) {
+          const nb = applyMove(b, m);
+          const chain = m.cap ? getPieceMoves(nb, m.tr, m.tc).caps : [];
+          const res = chain.length > 0
+            ? minimax(nb, depth, alpha, beta, -1)
+            : minimax(nb, depth - 1, alpha, beta, 1);
+          if (res.score > maxEval) { maxEval = res.score; bestMove = m; }
+          alpha = Math.max(alpha, res.score);
+          if (beta <= alpha) break;
+        }
+        return { score: maxEval, move: bestMove };
+      } else {
+        let minEval = Infinity;
+        for (const m of moves) {
+          const nb = applyMove(b, m);
+          const chain = m.cap ? getPieceMoves(nb, m.tr, m.tc).caps : [];
+          const res = chain.length > 0
+            ? minimax(nb, depth, alpha, beta, 1)
+            : minimax(nb, depth - 1, alpha, beta, -1);
+          if (res.score < minEval) { minEval = res.score; bestMove = m; }
+          beta = Math.min(beta, res.score);
+          if (beta <= alpha) break;
+        }
+        return { score: minEval, move: bestMove };
+      }
+    }
+
+    function resetGame() {
+      board = Array.from({ length: N }, () => Array(N).fill(0));
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < N; c++) if ((r + c) % 2 === 1) board[r][c] = -1;
+      }
+      for (let r = 5; r < N; r++) {
+        for (let c = 0; c < N; c++) if ((r + c) % 2 === 1) board[r][c] = 1;
+      }
+      turn = 1;
+      selected = null;
+      lockedPiece = null;
+      gameOver = false;
+      aiThinking = false;
+      activeAnim = null;
+      particles = [];
+      overlay.classList.add('hidden');
+      refreshState();
+    }
+
+    function refreshState() {
+      let cCount = 0, pCount = 0;
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          if (board[r][c] > 0) cCount++;
+          if (board[r][c] < 0) pCount++;
+        }
+      }
+      cyanCountEl.textContent = cCount;
+      pinkCountEl.textContent = pCount;
+
+      legalMoves = getAllMoves(board, turn, lockedPiece);
+      if (cCount === 0 || pCount === 0 || legalMoves.length === 0) {
+        gameOver = true;
+        const winner = (pCount === 0 || (turn === -1 && legalMoves.length === 0))
+          ? 'CYAN GAGNE !'
+          : (mode === '1P' ? "L'IA ROSE GAGNE !" : 'ROSE GAGNE !');
+        overlayTitle.textContent = winner;
+        overlaySub.textContent = `Cyan : ${cCount} — Rose : ${pCount} • ENTRÉE pour rejouer`;
+        overlay.classList.remove('hidden');
+      } else {
+        turnEl.textContent = turn === 1 ? (mode === '1P' ? 'CYAN (TOI)' : 'JOUEUR CYAN') : (mode === '1P' ? 'IA ROSE...' : 'JOUEUR ROSE');
+        turnEl.style.color = turn === 1 ? 'var(--cyan)' : 'var(--pink)';
+      }
+
+      draw();
+
+      if (!gameOver && mode === '1P' && turn === -1 && !aiThinking) {
+        aiThinking = true;
+        setTimeout(runAiTurn, 260);
+      }
+    }
+
+    function executeMove(m) {
+      if (activeAnim) return;
+      selected = null;
+      activeAnim = { piece: board[m.fr][m.fc], fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, move: m, t: 0 };
+    }
+
+    function finishMoveAnim() {
+      const m = activeAnim.move;
+      activeAnim = null;
+      if (m.cap) {
+        const cx = m.cap.c * TILE + TILE / 2, cy = m.cap.r * TILE + TILE / 2;
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2;
+          particles.push({ x: cx, y: cy, vx: Math.cos(a) * 140, vy: Math.sin(a) * 140, life: 0.35, maxLife: 0.35, color: '#facc15' });
+        }
+      }
+      board = applyMove(board, m);
+      if (m.cap) {
+        const more = getPieceMoves(board, m.tr, m.tc).caps;
+        if (more.length > 0) {
+          lockedPiece = { r: m.tr, c: m.tc };
+          selected = lockedPiece;
+          aiThinking = false;
+          refreshState();
+          return;
+        }
+      }
+      lockedPiece = null;
+      turn = -turn;
+      aiThinking = false;
+      refreshState();
+    }
+
+    function runAiTurn() {
+      const moves = getAllMoves(board, -1, lockedPiece);
+      if (moves.length === 0) { aiThinking = false; refreshState(); return; }
+      let chosen;
+      if (diff === 'easy') {
+        chosen = moves[Math.floor(Math.random() * moves.length)];
+      } else {
+        const depth = diff === 'medium' ? 3 : 5;
+        chosen = minimax(board, depth, -Infinity, Infinity, -1).move || moves[0];
+      }
+      executeMove(chosen);
+    }
+
+    function draw() {
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const dark = (r + c) % 2 === 1;
+          ctx.fillStyle = dark ? '#161b38' : '#293263';
+          ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+          if (dark) {
+            ctx.fillStyle = '#11152e';
+            ctx.fillRect(c * TILE + 3, r * TILE + 3, TILE - 6, TILE - 6);
+          }
+        }
+      }
+
+      if (selected) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+        ctx.fillRect(selected.c * TILE, selected.r * TILE, TILE, TILE);
+        const selMoves = legalMoves.filter(m => m.fr === selected.r && m.fc === selected.c);
+        for (const m of selMoves) {
+          ctx.fillStyle = m.cap ? 'rgba(255, 27, 124, 0.35)' : 'rgba(110, 231, 27, 0.28)';
+          ctx.fillRect(m.tc * TILE + 4, m.tr * TILE + 4, TILE - 8, TILE - 8);
+          ctx.fillStyle = '#6ee71b';
+          ctx.fillRect(m.tc * TILE + TILE / 2 - 6, m.tr * TILE + TILE / 2 - 6, 12, 12);
+        }
+      }
+
+      function drawDisc(p, px, py, lift = 0) {
+        const x = Math.round(px) + 12;
+        const y = Math.round(py) + 12;
+        const s = TILE - 24;
+        const isCyan = p > 0;
+        const isKing = Math.abs(p) === 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(x + 3 + lift * 0.4, y + 6 + lift * 0.6, s, s);
+        const ly = Math.round(y - lift);
+        ctx.fillStyle = isCyan ? '#0e7490' : '#9d174d';
+        ctx.fillRect(x + 4, ly, s - 8, s);
+        ctx.fillRect(x, ly + 4, s, s - 8);
+        ctx.fillStyle = isCyan ? '#06b6d4' : '#ff1b7c';
+        ctx.fillRect(x + 6, ly + 4, s - 12, s - 8);
+        ctx.fillRect(x + 4, ly + 6, s - 8, s - 12);
+        ctx.fillStyle = isCyan ? '#67e8f9' : '#fda4af';
+        ctx.fillRect(x + 10, ly + 8, s - 22, 6);
+        if (isKing) {
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 14, ly + 20, s - 28, 14);
+          ctx.fillRect(x + 14, ly + 14, 6, 6);
+          ctx.fillRect(x + s / 2 - 3, ly + 12, 6, 8);
+          ctx.fillRect(x + s - 20, ly + 14, 6, 6);
+        }
+      }
+
+      // Pièces pixel art (sauf celle en cours d'animation fluide)
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const p = board[r][c];
+          if (!p) continue;
+          if (activeAnim && activeAnim.fr === r && activeAnim.fc === c) continue;
+          drawDisc(p, c * TILE, r * TILE, 0);
+        }
+      }
+
+      if (activeAnim) {
+        const ease = 1 - Math.pow(1 - activeAnim.t, 3);
+        const ax = (activeAnim.fc + (activeAnim.tc - activeAnim.fc) * ease) * TILE;
+        const ay = (activeAnim.fr + (activeAnim.tr - activeAnim.fr) * ease) * TILE;
+        const lift = Math.sin(activeAnim.t * Math.PI) * 14;
+        drawDisc(activeAnim.piece, ax, ay, lift);
+      }
+
+      for (const pt of particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 5, 5);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function animLoop(ts) {
+      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      lastTime = ts;
+      for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].x += particles[i].vx * dt;
+        particles[i].y += particles[i].vy * dt;
+        particles[i].life -= dt;
+        if (particles[i].life <= 0) particles.splice(i, 1);
+      }
+      if (activeAnim) {
+        activeAnim.t = Math.min(1, activeAnim.t + dt * 4.6);
+        if (activeAnim.t >= 1) finishMoveAnim();
+      }
+      draw();
+      requestAnimationFrame(animLoop);
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || gameOver || aiThinking || activeAnim) return;
+      if (mode === '1P' && turn === -1) return;
+      const rect = canvas.getBoundingClientRect();
+      const c = Math.floor(((e.clientX - rect.left) / rect.width) * N);
+      const r = Math.floor(((e.clientY - rect.top) / rect.height) * N);
+      if (!inBounds(r, c)) return;
+
+      if (selected) {
+        const mv = legalMoves.find(m => m.fr === selected.r && m.fc === selected.c && m.tr === r && m.tc === c);
+        if (mv) { executeMove(mv); return; }
+      }
+
+      if (Math.sign(board[r][c]) === turn && (!lockedPiece || (lockedPiece.r === r && lockedPiece.c === c))) {
+        if (legalMoves.some(m => m.fr === r && m.fc === c)) {
+          selected = { r, c };
+          draw();
+        }
+      }
+    });
+
+    btnMode1P.addEventListener('click', () => { mode = '1P'; btnMode1P.classList.add('active'); btnMode2P.classList.remove('active'); resetGame(); });
+    btnMode2P.addEventListener('click', () => { mode = '2P'; btnMode2P.classList.add('active'); btnMode1P.classList.remove('active'); resetGame(); });
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        diff = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        resetGame();
+      });
+    });
+    btnStart.addEventListener('click', resetGame);
+    btnRestart.addEventListener('click', resetGame);
+
+    resetGame();
+    requestAnimationFrame(animLoop);
+  </script>
+</body>
+</html>
