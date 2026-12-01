@@ -1,0 +1,2870 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Missile Command — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    #gameCanvas.aim-active {
+      cursor: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ MISSILE COMMAND</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>MISSILE COMMAND</h1>
+      <p>Catégorie ACTION — Protège les 6 villes et 3 bases contre la pluie de missiles</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VAGUE</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VILLES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">6/6</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">MISSILES</span>
+        <span class="hud-value" style="color: var(--orange)" id="ammoEl">30</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">MISSILE COMMAND</h2>
+        <p class="overlay-sub" id="overlaySub">Vise à la SOURIS ou au CLAVIER (←↑↓→ / ZQSD) et tire avec CLIC GAUCHE ou ESPACE. Intercepte les missiles MIRV, bombardiers, satellites et bombes intelligentes avant qu'ils n'atteignent tes 6 villes !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>VISER :</strong> SOURIS ou ← ↑ ↓ → / Z Q S D</span>
+      <span><strong>TIRER :</strong> CLIC GAUCHE ou ESPACE</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const ammoEl = document.getElementById('ammoEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+
+      const W = canvas.width;   // 840
+      const H = canvas.height;  // 520
+      const GROUND_Y = 468;
+      const AIM_MIN_X = 14;
+      const AIM_MAX_X = W - 14;
+      const AIM_MIN_Y = 22;
+      const AIM_MAX_Y = 432;
+      const BEST_KEY = 'arcada_best_missile-command';
+      const BONUS_CITY_STEP = 10000;
+
+      // Matrice Bayer 4x4 pour tramage rétro authentique du ciel
+      const BAYER4 = [
+        [0, 8, 2, 10],
+        [12, 4, 14, 6],
+        [3, 11, 1, 9],
+        [15, 7, 13, 5]
+      ];
+
+      // 3 niveaux de difficulté influençant vitesse, rayon, IA et densité
+      const DIFFS = {
+        easy: {
+          label: 'FACILE',
+          enemySpd: 44,
+          waveSpdAdd: 6.2,
+          baseCount: 10,
+          waveCountAdd: 2,
+          maxRadius: 51,
+          playerSpd: 560,
+          centerSpd: 720,
+          mirvChance: 0.14,
+          bomberStart: 3,
+          smartStart: 5,
+          smartEvade: 0.78,
+          spawnMin: 0.92,
+          spawnMax: 1.85
+        },
+        medium: {
+          label: 'MOYEN',
+          enemySpd: 58,
+          waveSpdAdd: 8.2,
+          baseCount: 13,
+          waveCountAdd: 3,
+          maxRadius: 43,
+          playerSpd: 525,
+          centerSpd: 680,
+          mirvChance: 0.25,
+          bomberStart: 2,
+          smartStart: 4,
+          smartEvade: 1.08,
+          spawnMin: 0.70,
+          spawnMax: 1.48
+        },
+        hard: {
+          label: 'DIFFICILE',
+          enemySpd: 74,
+          waveSpdAdd: 10.2,
+          baseCount: 17,
+          waveCountAdd: 4,
+          maxRadius: 37,
+          playerSpd: 500,
+          centerSpd: 645,
+          mirvChance: 0.37,
+          bomberStart: 2,
+          smartStart: 3,
+          smartEvade: 1.42,
+          spawnMin: 0.52,
+          spawnMax: 1.15
+        }
+      };
+
+      // 5 atmosphères célestes évolutives selon la vague
+      const SKY_THEMES = [
+        {
+          name: 'NUIT ÉTOILÉE',
+          celestial: 'moon',
+          skyStops: ['#040714', '#09102a', '#111d45', '#1c2f5e', '#2c4272'],
+          mtFar: '#162447',
+          mtMidLit: '#2b3f6b',
+          mtMidDark: '#121c38',
+          mtSnow: '#93c5fd',
+          mtNear: '#0d152b',
+          mtNearHi: '#1f2f54',
+          groundTop: '#33486e',
+          groundMid: '#1c2640',
+          groundDeep: '#101628',
+          rockLit: '#3c5178',
+          rockDark: '#0b0f1e',
+          bunkerLit: '#4b5e82',
+          bunkerMid: '#2a3754',
+          bunkerDark: '#161e33',
+          cityGlow: 'rgba(96, 165, 250, 0.14)',
+          hasAurora: false,
+          hasClouds: false
+        },
+        {
+          name: 'AURORE BORÉALE',
+          celestial: 'aurora',
+          skyStops: ['#030a12', '#061a24', '#0b2d38', '#14444a', '#1d5857'],
+          mtFar: '#0f2c36',
+          mtMidLit: '#235963',
+          mtMidDark: '#0d222b',
+          mtSnow: '#a7f3d0',
+          mtNear: '#091821',
+          mtNearHi: '#193b47',
+          groundTop: '#2b5861',
+          groundMid: '#162d36',
+          groundDeep: '#0c1a21',
+          rockLit: '#3a7078',
+          rockDark: '#071117',
+          bunkerLit: '#446d75',
+          bunkerMid: '#243f47',
+          bunkerDark: '#122229',
+          cityGlow: 'rgba(52, 211, 153, 0.14)',
+          hasAurora: true,
+          hasClouds: false
+        },
+        {
+          name: 'CRÉPUSCULE POURPRE',
+          celestial: 'sunset',
+          skyStops: ['#120621', '#280d40', '#4f1859', '#8a2b5e', '#d6684b'],
+          mtFar: '#3d1747',
+          mtMidLit: '#7a3159',
+          mtMidDark: '#260d33',
+          mtSnow: '#fda4af',
+          mtNear: '#1c0a26',
+          mtNearHi: '#4a1b47',
+          groundTop: '#5c2c4f',
+          groundMid: '#2d162e',
+          groundDeep: '#170b1a',
+          rockLit: '#7d3e62',
+          rockDark: '#100714',
+          bunkerLit: '#6b4263',
+          bunkerMid: '#3d223b',
+          bunkerDark: '#211124',
+          cityGlow: 'rgba(251, 146, 60, 0.16)',
+          hasAurora: false,
+          hasClouds: true,
+          cloudHi: '#f9a8d4',
+          cloudMid: '#9d3b6b'
+        },
+        {
+          name: 'ORAGE SOLAIRE',
+          celestial: 'bloodmoon',
+          skyStops: ['#12040a', '#290a14', '#4d1320', '#7c2224', '#b84b2a'],
+          mtFar: '#3b121c',
+          mtMidLit: '#782b2e',
+          mtMidDark: '#240b12',
+          mtSnow: '#fdba74',
+          mtNear: '#1a090e',
+          mtNearHi: '#4a1c22',
+          groundTop: '#5e2c2a',
+          groundMid: '#2e1518',
+          groundDeep: '#180a0d',
+          rockLit: '#824038',
+          rockDark: '#110609',
+          bunkerLit: '#6e4444',
+          bunkerMid: '#3d2326',
+          bunkerDark: '#211114',
+          cityGlow: 'rgba(248, 113, 113, 0.15)',
+          hasAurora: false,
+          hasClouds: true,
+          cloudHi: '#fb923c',
+          cloudMid: '#7f1d1d'
+        },
+        {
+          name: 'AUBE COBALT',
+          celestial: 'dawn',
+          skyStops: ['#050a1c', '#0c1c47', '#1a3875', '#5d5285', '#d98952'],
+          mtFar: '#223666',
+          mtMidLit: '#546694',
+          mtMidDark: '#172347',
+          mtSnow: '#fde68a',
+          mtNear: '#111a36',
+          mtNearHi: '#344775',
+          groundTop: '#455478',
+          groundMid: '#212b45',
+          groundDeep: '#12182b',
+          rockLit: '#617299',
+          rockDark: '#0b101f',
+          bunkerLit: '#57688c',
+          bunkerMid: '#313d5c',
+          bunkerDark: '#192136',
+          cityGlow: 'rgba(253, 224, 71, 0.14)',
+          hasAurora: false,
+          hasClouds: true,
+          cloudHi: '#fde68a',
+          cloudMid: '#7c6fa3'
+        }
+      ];
+
+      // Définition des 3 batteries et 6 villes
+      const BASE_DEFS = [
+        { id: 0, code: 'ALPHA', x: 58, launchY: 444, isCenter: false },
+        { id: 1, code: 'DELTA', x: 420, launchY: 444, isCenter: true },
+        { id: 2, code: 'OMEGA', x: 782, launchY: 444, isCenter: false }
+      ];
+
+      const CITY_DEFS = [
+        { id: 0, name: 'NÉO-MANHATTAN', x: 152, style: 0 },
+        { id: 1, name: 'PORT-ARCHE',    x: 240, style: 1 },
+        { id: 2, name: 'ASTRO-DÔME',    x: 328, style: 2 },
+        { id: 3, name: 'CITÉ-FORGE',    x: 512, style: 3 },
+        { id: 4, name: 'NÉBULA SPIRE',  x: 600, style: 4 },
+        { id: 5, name: 'CITADELLE EST', x: 688, style: 5 }
+      ];
+
+      // Pyramide des 10 missiles dans chaque silo (1-2-3-4)
+      const PYRAMID_SLOTS = [];
+      for (let row = 0; row < 4; row++) {
+        const cols = row + 1;
+        for (let col = 0; col < cols; col++) {
+          const ox = (col - (cols - 1) / 2) * 10;
+          const oy = row * 9;
+          PYRAMID_SLOTS.push({ ox, oy });
+        }
+      }
+
+      // Canvas hors-écran pré-rendu pour le ciel, les montagnes et le sol texturé
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = W;
+      bgCanvas.height = H;
+      const bgCtx = bgCanvas.getContext('2d');
+      bgCtx.imageSmoothingEnabled = false;
+
+      // Étoiles persistantes + étoiles filantes occasionnelles
+      const stars = [];
+      for (let i = 0; i < 115; i++) {
+        const yNorm = Math.pow(Math.random(), 1.35);
+        stars.push({
+          x: Math.floor(Math.random() * (W / 2)) * 2,
+          y: Math.floor(yNorm * 356 / 2) * 2 + 4,
+          size: Math.random() < 0.14 ? 4 : 2,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.4 + Math.random() * 2.6,
+          tint: Math.random() < 0.2 ? '#93c5fd' : (Math.random() < 0.16 ? '#fde68a' : '#f8fafc')
+        });
+      }
+
+      // Profils de montagnes déterministes (3 plans de profondeur)
+      function seededNoise(seed) {
+        const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+        return s - Math.floor(s);
+      }
+
+      function buildMountainProfile(step, baseH, amp, freq1, freq2, phase, jagged) {
+        const pts = [];
+        for (let x = 0; x <= W; x += step) {
+          const t = x / W;
+          let h = Math.sin(t * Math.PI * freq1 + phase) * 0.55
+                + Math.sin(t * Math.PI * freq2 + phase * 1.9) * 0.30
+                + Math.cos(t * Math.PI * (freq2 * 1.8) - phase) * 0.15;
+          const jag = (seededNoise(Math.floor(x / (step * 3)) + phase * 10) - 0.5) * jagged;
+          // Abaisse légèrement les sommets au-dessus du centre pour encadrer la vallée
+          const valleyDip = Math.sin(t * Math.PI) * 14;
+          const y = Math.round((baseH - (h * 0.5 + 0.5) * amp + jag + valleyDip) / 2) * 2;
+          pts.push(y);
+        }
+        return pts;
+      }
+
+      const MT_FAR  = buildMountainProfile(4, 398, 66, 3.2, 7.5, 0.7, 14);
+      const MT_MID  = buildMountainProfile(4, 424, 58, 4.1, 9.2, 2.3, 18);
+      const MT_NEAR = buildMountainProfile(4, 448, 30, 5.5, 13.0, 4.1, 10);
+
+      // État global du jeu
+      const keys = {};
+      let diff = 'medium';
+      let bestScore = loadBestScore();
+      let score = 0;
+      let wave = 1;
+      let waveMultiplier = 1;
+      let nextBonusCityAt = BONUS_CITY_STEP;
+      let bankedBonusCities = 0;
+
+      let running = false;
+      let paused = false;
+      let gameOver = false;
+      let state = 'menu'; // 'menu' | 'waveIntro' | 'playing' | 'tally' | 'doom' | 'gameover'
+
+      let time = 0;
+      let lastTime = 0;
+      let shake = 0;
+      let redFlash = 0;
+      let emptyWarnTimer = 0;
+      let fastForward = false;
+
+      let aimX = W / 2;
+      let aimY = 230;
+      const AIM_KEY_SPEED = 470;
+
+      let bases = [];
+      let cities = [];
+      let playerMissiles = [];
+      let enemyMissiles = [];
+      let smartBombs = [];
+      let aircraft = [];
+      let explosions = [];
+      let particles = [];
+      let popups = [];
+      let mirvTrunks = [];
+      let shootingStar = null;
+      let shootingStarTimer = 4;
+
+      let spawnQueue = [];
+      let waveBannerTimer = 0;
+      let doomTimer = 0;
+
+      // État de l'écran de décompte de fin de vague
+      let tally = null;
+      let currentThemeIdx = 0;
+
+      // ==================== UTILITAIRES COULEUR & PIXEL ART ====================
+      function loadBestScore() {
+        try {
+          const val = parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
+          return Number.isFinite(val) && val > 0 ? val : 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function saveBestScore(val) {
+        try {
+          localStorage.setItem(BEST_KEY, String(val));
+        } catch (_) {}
+      }
+
+      function fillPixelUpperDome(c, cx, baseY, r, step, color) {
+        if (r <= 0) return;
+        c.fillStyle = color;
+        const icx = Math.round(cx / step) * step;
+        const iby = Math.round(baseY / step) * step;
+        const r2 = r * r;
+        const maxDy = Math.floor(r / step) * step;
+        for (let dy = -maxDy; dy < 0; dy += step) {
+          const dxSq = r2 - dy * dy;
+          if (dxSq <= 0) continue;
+          const dx = Math.floor(Math.sqrt(dxSq) / step) * step;
+          c.fillRect(icx - dx, iby + dy, dx * 2 + step, step);
+        }
+      }
+
+      function fillPixelCircle(c, cx, cy, r, step, color) {
+        if (r <= 0) return;
+        c.fillStyle = color;
+        const icx = Math.round(cx / step) * step;
+        const icy = Math.round(cy / step) * step;
+        const r2 = r * r;
+        const maxDy = Math.floor(r / step) * step;
+        for (let dy = -maxDy; dy <= maxDy; dy += step) {
+          const dxSq = r2 - dy * dy;
+          if (dxSq <= 0) continue;
+          const dx = Math.floor(Math.sqrt(dxSq) / step) * step;
+          c.fillRect(icx - dx, icy + dy, dx * 2 + step, step);
+        }
+      }
+
+      function strokePixelRing(c, cx, cy, r, thickness, step, color) {
+        if (r <= 1) return;
+        c.fillStyle = color;
+        const icx = Math.round(cx / step) * step;
+        const icy = Math.round(cy / step) * step;
+        const rOut2 = r * r;
+        const rIn = Math.max(0, r - thickness);
+        const rIn2 = rIn * rIn;
+        const maxDy = Math.floor(r / step) * step;
+        for (let dy = -maxDy; dy <= maxDy; dy += step) {
+          const dy2 = dy * dy;
+          if (dy2 > rOut2) continue;
+          const dxOut = Math.floor(Math.sqrt(rOut2 - dy2) / step) * step;
+          if (dy2 >= rIn2) {
+            c.fillRect(icx - dxOut, icy + dy, dxOut * 2 + step, step);
+          } else {
+            const dxIn = Math.ceil(Math.sqrt(rIn2 - dy2) / step) * step;
+            const span = Math.max(step, dxOut - dxIn + step);
+            c.fillRect(icx - dxOut, icy + dy, span, step);
+            c.fillRect(icx + dxIn, icy + dy, span, step);
+          }
+        }
+      }
+
+      // ==================== PRÉ-RENDU HORS-ÉCRAN DU DÉCOR ====================
+      function buildBackdrop(themeIndex) {
+        currentThemeIdx = ((themeIndex % SKY_THEMES.length) + SKY_THEMES.length) % SKY_THEMES.length;
+        const theme = SKY_THEMES[currentThemeIdx];
+        const stops = theme.skyStops;
+        const px = 2;
+
+        // 1. Ciel dégradé avec tramage Bayer 4x4 (jusqu'à GROUND_Y)
+        const bands = stops.length - 1;
+        const skyH = GROUND_Y;
+        for (let y = 0; y < skyH; y += px) {
+          const t = (y / skyH) * bands;
+          const idx = Math.min(bands - 1, Math.floor(t));
+          const frac = t - idx;
+          const cA = stops[idx];
+          const cB = stops[idx + 1];
+          if (frac < 0.06) {
+            bgCtx.fillStyle = cA;
+            bgCtx.fillRect(0, y, W, px);
+          } else if (frac > 0.94) {
+            bgCtx.fillStyle = cB;
+            bgCtx.fillRect(0, y, W, px);
+          } else {
+            const row = (y / px) & 3;
+            bgCtx.fillStyle = cA;
+            bgCtx.fillRect(0, y, W, px);
+            bgCtx.fillStyle = cB;
+            const threshold = frac * 16;
+            for (let x = 0; x < W; x += px) {
+              const col = (x / px) & 3;
+              if (BAYER4[row][col] < threshold) {
+                bgCtx.fillRect(x, y, px, px);
+              }
+            }
+          }
+        }
+
+        // 2. Corps céleste selon le thème
+        if (theme.celestial === 'moon') {
+          const mx = 682, my = 96;
+          fillPixelCircle(bgCtx, mx, my, 46, 2, 'rgba(147, 197, 253, 0.08)');
+          fillPixelCircle(bgCtx, mx, my, 32, 2, 'rgba(191, 219, 254, 0.12)');
+          fillPixelCircle(bgCtx, mx, my, 22, 2, '#e2e8f0');
+          fillPixelCircle(bgCtx, mx + 2, my - 2, 20, 2, '#f8fafc');
+          // Cratères lunaires pixel-art
+          fillPixelCircle(bgCtx, mx - 6, my - 4, 5, 2, '#cbd5e1');
+          fillPixelCircle(bgCtx, mx + 6, my + 6, 4, 2, '#cbd5e1');
+          fillPixelCircle(bgCtx, mx + 8, my - 8, 3, 2, '#94a3b8');
+          fillPixelCircle(bgCtx, mx - 10, my + 8, 3, 2, '#94a3b8');
+          // Croissant d'ombre subtil
+          fillPixelCircle(bgCtx, mx - 14, my - 6, 16, 2, 'rgba(15, 23, 52, 0.28)');
+        } else if (theme.celestial === 'aurora') {
+          const mx = 166, my = 86;
+          fillPixelCircle(bgCtx, mx, my, 34, 2, 'rgba(167, 243, 208, 0.09)');
+          fillPixelCircle(bgCtx, mx, my, 16, 2, '#d1fae5');
+          fillPixelCircle(bgCtx, mx + 6, my - 2, 13, 2, '#061a24');
+        } else if (theme.celestial === 'sunset') {
+          const sx = 420, sy = 342;
+          fillPixelCircle(bgCtx, sx, sy, 96, 2, 'rgba(251, 146, 60, 0.10)');
+          fillPixelCircle(bgCtx, sx, sy, 68, 2, 'rgba(251, 113, 133, 0.16)');
+          fillPixelCircle(bgCtx, sx, sy, 46, 2, '#fb923c');
+          fillPixelCircle(bgCtx, sx, sy - 6, 36, 2, '#fde047');
+          // Bandes rétro crépusculaires sur le disque solaire
+          bgCtx.fillStyle = '#8a2b5e';
+          bgCtx.fillRect(sx - 48, sy + 10, 96, 4);
+          bgCtx.fillRect(sx - 48, sy + 20, 96, 6);
+          bgCtx.fillRect(sx - 48, sy + 32, 96, 8);
+        } else if (theme.celestial === 'bloodmoon') {
+          const mx = 640, my = 112;
+          fillPixelCircle(bgCtx, mx, my, 54, 2, 'rgba(220, 38, 38, 0.10)');
+          fillPixelCircle(bgCtx, mx, my, 36, 2, 'rgba(239, 68, 68, 0.16)');
+          fillPixelCircle(bgCtx, mx, my, 24, 2, '#dc2626');
+          fillPixelCircle(bgCtx, mx - 2, my - 2, 20, 2, '#ef4444');
+          fillPixelCircle(bgCtx, mx - 6, my - 6, 6, 2, '#991b1b');
+          fillPixelCircle(bgCtx, mx + 8, my + 4, 5, 2, '#991b1b');
+          fillPixelCircle(bgCtx, mx + 4, my - 10, 3, 2, '#7f1d1d');
+        } else if (theme.celestial === 'dawn') {
+          const sx = 240, sy = 368;
+          fillPixelCircle(bgCtx, sx, sy, 110, 2, 'rgba(253, 224, 71, 0.08)');
+          fillPixelCircle(bgCtx, sx, sy, 64, 2, 'rgba(251, 191, 36, 0.14)');
+          fillPixelCircle(bgCtx, sx, sy, 34, 2, '#fef08a');
+        }
+
+        // 3. Nuages stratifiés pixel-art (pour crépuscule, orage, aube)
+        if (theme.hasClouds) {
+          const clouds = [
+            { x: 90, y: 120, w: 110, h: 12 },
+            { x: 270, y: 82, w: 130, h: 10 },
+            { x: 520, y: 144, w: 140, h: 12 },
+            { x: 690, y: 76, w: 106, h: 10 },
+            { x: 140, y: 236, w: 96, h: 8 },
+            { x: 600, y: 254, w: 118, h: 8 }
+          ];
+          for (const cl of clouds) {
+            bgCtx.fillStyle = theme.cloudMid;
+            bgCtx.fillRect(cl.x, cl.y, cl.w, cl.h);
+            bgCtx.fillRect(cl.x + 12, cl.y - 4, cl.w - 28, 4);
+            bgCtx.fillRect(cl.x - 10, cl.y + 4, cl.w + 20, cl.h - 4);
+            bgCtx.fillStyle = theme.cloudHi;
+            bgCtx.fillRect(cl.x + 8, cl.y + cl.h - 2, cl.w - 16, 2);
+            bgCtx.fillRect(cl.x + 16, cl.y - 4, cl.w - 40, 2);
+          }
+        }
+
+        // 4. Chaîne de montagnes texturées en 3 plans
+        // Plan 1 : Pics lointains
+        bgCtx.fillStyle = theme.mtFar;
+        for (let i = 0; i < MT_FAR.length - 1; i++) {
+          const x = i * 4;
+          const y = MT_FAR[i];
+          bgCtx.fillRect(x, y, 4, GROUND_Y - y);
+        }
+
+        // Plan 2 : Chaîne principale facettée (versant éclairé / versant ombré + cimes enneigées)
+        for (let i = 0; i < MT_MID.length - 1; i++) {
+          const x = i * 4;
+          const y = MT_MID[i];
+          const yNext = MT_MID[i + 1];
+          const isLitSlope = yNext < y; // Pente montante vers la droite éclairée
+          bgCtx.fillStyle = isLitSlope ? theme.mtMidLit : theme.mtMidDark;
+          bgCtx.fillRect(x, y, 4, GROUND_Y - y);
+
+          // Texture rocheuse pixelisée sur les flancs
+          if ((i % 3 === 0) && y < GROUND_Y - 24) {
+            bgCtx.fillStyle = isLitSlope ? theme.mtMidDark : theme.mtMidLit;
+            const rockY = y + 12 + (i % 5) * 6;
+            bgCtx.fillRect(x, rockY, 2, 10);
+          }
+
+          // Neige / reflet lunaire sur les crêtes les plus hautes
+          if (y < 386) {
+            bgCtx.fillStyle = theme.mtSnow;
+            const capH = Math.min(14, Math.max(4, Math.round((388 - y) * 0.45 / 2) * 2));
+            bgCtx.fillRect(x, y, 4, capH);
+            if (!isLitSlope && capH > 4) {
+              bgCtx.fillStyle = theme.mtMidLit;
+              bgCtx.fillRect(x + 2, y + 2, 2, capH - 2);
+            }
+          }
+        }
+
+        // Plan 3 : Contreforts proches
+        for (let i = 0; i < MT_NEAR.length - 1; i++) {
+          const x = i * 4;
+          const y = MT_NEAR[i];
+          bgCtx.fillStyle = theme.mtNear;
+          bgCtx.fillRect(x, y, 4, GROUND_Y - y);
+          bgCtx.fillStyle = theme.mtNearHi;
+          bgCtx.fillRect(x, y, 4, 2);
+        }
+
+        // 5. Sol & strates géologiques souterraines (y = GROUND_Y .. H)
+        bgCtx.fillStyle = theme.groundTop;
+        bgCtx.fillRect(0, GROUND_Y, W, 6);
+        bgCtx.fillStyle = theme.groundMid;
+        bgCtx.fillRect(0, GROUND_Y + 6, W, 18);
+        bgCtx.fillStyle = theme.groundDeep;
+        bgCtx.fillRect(0, GROUND_Y + 24, W, H - (GROUND_Y + 24));
+
+        // Bordure supérieure texturée + rochers enfouis
+        for (let x = 0; x < W; x += 4) {
+          const n = seededNoise(x * 0.37 + 19);
+          if (n > 0.52) {
+            bgCtx.fillStyle = theme.rockLit;
+            bgCtx.fillRect(x, GROUND_Y, 4, 2);
+          }
+          if (n < 0.32) {
+            bgCtx.fillStyle = theme.rockDark;
+            bgCtx.fillRect(x, GROUND_Y + 8 + Math.floor(n * 30) * 2, 6, 4);
+          } else if (n > 0.78) {
+            bgCtx.fillStyle = theme.groundTop;
+            bgCtx.fillRect(x, GROUND_Y + 12 + Math.floor((n - 0.75) * 40) * 2, 6, 2);
+          }
+        }
+
+        // Dallages asphaltés & fondations sous les 6 villes
+        for (const cDef of CITY_DEFS) {
+          bgCtx.fillStyle = '#1e293b';
+          bgCtx.fillRect(cDef.x - 34, GROUND_Y - 2, 68, 6);
+          bgCtx.fillStyle = '#475569';
+          bgCtx.fillRect(cDef.x - 32, GROUND_Y - 2, 64, 2);
+          // Ligne de fondation souterraine
+          bgCtx.fillStyle = '#0f172a';
+          bgCtx.fillRect(cDef.x - 30, GROUND_Y + 4, 60, 4);
+        }
+
+        // Collines fortifiées des 3 bases de lancement
+        for (const bDef of BASE_DEFS) {
+          drawBaseHillOnBg(bDef.x, theme);
+        }
+      }
+
+      function drawBaseHillOnBg(bx, theme) {
+        // Colline trapézoïdale blindée (hauteur de GROUND_Y à 448)
+        for (let dy = 0; dy < 22; dy += 2) {
+          const halfW = 24 + Math.floor(dy * 1.15);
+          const y = 446 + dy;
+          bgCtx.fillStyle = dy < 4 ? theme.bunkerLit : theme.bunkerMid;
+          bgCtx.fillRect(bx - halfW, y, halfW * 2, 2);
+          // Versant ombré côté droit
+          bgCtx.fillStyle = theme.bunkerDark;
+          bgCtx.fillRect(bx + Math.floor(halfW * 0.35), y, Math.ceil(halfW * 0.65), 2);
+          // Reflet crête côté gauche
+          bgCtx.fillStyle = theme.bunkerLit;
+          bgCtx.fillRect(bx - halfW, y, 6, 2);
+        }
+
+        // Plaque d'acier supérieure du silo
+        bgCtx.fillStyle = '#64748b';
+        bgCtx.fillRect(bx - 22, 446, 44, 4);
+        bgCtx.fillStyle = '#94a3b8';
+        bgCtx.fillRect(bx - 18, 446, 36, 2);
+
+        // Soute souterraine encastrée pour la pyramide de 10 missiles
+        bgCtx.fillStyle = '#090d1c';
+        bgCtx.fillRect(bx - 28, 464, 56, 46);
+        // Cadre blindé de la soute
+        bgCtx.fillStyle = '#334155';
+        bgCtx.fillRect(bx - 30, 462, 60, 2);
+        bgCtx.fillRect(bx - 30, 510, 60, 2);
+        bgCtx.fillRect(bx - 30, 462, 2, 50);
+        bgCtx.fillRect(bx + 28, 462, 2, 50);
+        // Rivets métalliques
+        bgCtx.fillStyle = '#64748b';
+        bgCtx.fillRect(bx - 28, 464, 2, 2);
+        bgCtx.fillRect(bx + 26, 464, 2, 2);
+        bgCtx.fillRect(bx - 28, 508, 2, 2);
+        bgCtx.fillRect(bx + 26, 508, 2, 2);
+      }
+
+      function stampCrater(x, y, radius) {
+        const cy = Math.max(GROUND_Y - 2, Math.min(H - 6, y));
+        fillPixelCircle(bgCtx, x, cy, radius, 2, 'rgba(10, 8, 14, 0.85)');
+        fillPixelCircle(bgCtx, x, cy + 2, Math.max(4, radius - 4), 2, '#07060b');
+        // Éclats carbonisés autour du cratère
+        bgCtx.fillStyle = '#1f161b';
+        for (let i = 0; i < 6; i++) {
+          const sx = Math.round((x + (Math.random() - 0.5) * radius * 2.4) / 2) * 2;
+          const sy = Math.round((cy + (Math.random() - 0.3) * radius) / 2) * 2;
+          if (sy >= GROUND_Y - 4 && sy < H - 2) {
+            bgCtx.fillRect(sx, sy, 4, 2);
+          }
+        }
+      }
+
+      // ==================== INITIALISATION DES ENTITÉS ====================
+      function createCities() {
+        return CITY_DEFS.map((def) => {
+          const winPhases = [];
+          for (let i = 0; i < 24; i++) {
+            winPhases.push(Math.random() * Math.PI * 2);
+          }
+          return {
+            id: def.id,
+            name: def.name,
+            x: def.x,
+            y: GROUND_Y,
+            style: def.style,
+            alive: true,
+            smokeTimer: Math.random() * 0.3,
+            rebuiltFlash: 0,
+            winPhases
+          };
+        });
+      }
+
+      function createBases() {
+        return BASE_DEFS.map((def) => ({
+          id: def.id,
+          code: def.code,
+          x: def.x,
+          launchY: def.launchY,
+          isCenter: def.isCenter,
+          alive: true,
+          ammo: 10,
+          recoil: 0,
+          muzzleFlash: 0,
+          sparkTimer: 0.4 + Math.random() * 0.8
+        }));
+      }
+
+      function updateHUD() {
+        scoreEl.textContent = String(score);
+        bestEl.textContent = String(bestScore);
+        levelEl.textContent = String(wave);
+        const aliveCities = cities.reduce((n, c) => n + (c.alive ? 1 : 0), 0);
+        livesEl.textContent = aliveCities + '/6';
+        const totalAmmo = bases.reduce((n, b) => n + (b.alive ? b.ammo : 0), 0);
+        ammoEl.textContent = String(totalAmmo);
+        if (totalAmmo === 0) {
+          ammoEl.style.color = 'var(--pink)';
+        } else if (totalAmmo <= 9) {
+          ammoEl.style.color = 'var(--yellow)';
+        } else {
+          ammoEl.style.color = 'var(--orange)';
+        }
+      }
+
+      function addScore(pts) {
+        if (pts <= 0) return;
+        score += pts;
+        if (score > bestScore) {
+          bestScore = score;
+          saveBestScore(bestScore);
+        }
+        while (score >= nextBonusCityAt) {
+          bankedBonusCities++;
+          nextBonusCityAt += BONUS_CITY_STEP;
+          addPopup(W / 2, 130, '★ VILLE BONUS (+10 000) ! ★', '#facc15', 1.9);
+        }
+        updateHUD();
+      }
+
+      function addPopup(x, y, text, color, life) {
+        popups.push({
+          x: Math.max(66, Math.min(W - 66, x)),
+          y: Math.max(36, y),
+          text,
+          color: color || '#fef08a',
+          life: life || 1.15,
+          maxLife: life || 1.15
+        });
+      }
+
+      // ==================== GESTION DES VAGUES ====================
+      function startWave(w) {
+        wave = w;
+        waveMultiplier = Math.min(6, Math.ceil(wave / 2));
+        const cfg = DIFFS[diff];
+
+        // Répare et recharge les 3 bases au début de chaque vague
+        for (const b of bases) {
+          b.alive = true;
+          b.ammo = 10;
+          b.recoil = 0;
+          b.muzzleFlash = 0;
+        }
+
+        // Construit le ciel & décor de la vague
+        buildBackdrop(wave - 1);
+
+        playerMissiles = [];
+        enemyMissiles = [];
+        smartBombs = [];
+        aircraft = [];
+        explosions = [];
+        mirvTrunks = [];
+        fastForward = false;
+        tally = null;
+
+        // Planification des salves variées + éléments aléatoires
+        spawnQueue = [];
+        const totalBallistic = cfg.baseCount + (wave - 1) * cfg.waveCountAdd;
+        let tCursor = 0.45;
+        let remaining = totalBallistic;
+        const mirvProb = Math.min(0.62, cfg.mirvChance + (wave - 1) * 0.045);
+
+        while (remaining > 0) {
+          // Salve de 2 à 5 missiles simultanés ou décalés
+          const maxSalvo = Math.min(remaining, 2 + Math.floor(Math.random() * (2 + Math.min(3, Math.floor(wave / 2)))));
+          const salvoSize = Math.max(1, maxSalvo);
+          const isHighSpeedBarrage = wave >= 3 && Math.random() < 0.22;
+
+          for (let i = 0; i < salvoSize; i++) {
+            const allowMirv = (wave >= 2) || (diff === 'hard' && remaining <= 4);
+            const isMirv = allowMirv && Math.random() < mirvProb;
+            spawnQueue.push({
+              time: tCursor + i * (0.08 + Math.random() * 0.14),
+              kind: isMirv ? 'mirv' : 'icbm',
+              speedMult: isHighSpeedBarrage ? 1.18 : (0.90 + Math.random() * 0.24)
+            });
+          }
+          remaining -= salvoSize;
+          const gap = cfg.spawnMin + Math.random() * (cfg.spawnMax - cfg.spawnMin);
+          tCursor += Math.max(0.45, gap - Math.min(0.32, (wave - 1) * 0.03));
+        }
+
+        // Bombardiers & Satellites
+        if (wave >= cfg.bomberStart) {
+          const airCount = Math.min(4, 1 + Math.floor((wave - cfg.bomberStart) / 2) + (Math.random() < 0.4 ? 1 : 0));
+          for (let i = 0; i < airCount; i++) {
+            const at = 2.4 + (tCursor - 2.0) * ((i + 0.5) / airCount) + (Math.random() - 0.5) * 1.2;
+            spawnQueue.push({
+              time: Math.max(1.8, at),
+              kind: (i + wave) % 2 === 0 ? 'bomber' : 'satellite'
+            });
+          }
+        }
+
+        // Bombes intelligentes
+        if (wave >= cfg.smartStart) {
+          const smartCount = Math.min(6, 1 + Math.floor((wave - cfg.smartStart) * 0.85) + (diff === 'hard' ? 1 : 0));
+          for (let i = 0; i < smartCount; i++) {
+            const at = 2.0 + (tCursor - 1.5) * ((i + 0.45) / smartCount) + (Math.random() - 0.5) * 1.1;
+            spawnQueue.push({
+              time: Math.max(1.6, at),
+              kind: 'smart'
+            });
+          }
+        }
+
+        spawnQueue.sort((a, b) => a.time - b.time);
+
+        state = 'playing';
+        waveBannerTimer = 1.75;
+        updateHUD();
+      }
+
+      function pickEnemyTarget() {
+        const aliveCities = cities.filter((c) => c.alive);
+        const aliveBases = bases.filter((b) => b.alive);
+
+        if (aliveCities.length > 0 && (aliveBases.length === 0 || Math.random() < 0.72)) {
+          const c = aliveCities[Math.floor(Math.random() * aliveCities.length)];
+          return { x: c.x + (Math.random() - 0.5) * 18, y: GROUND_Y - 2 };
+        }
+        if (aliveBases.length > 0) {
+          const b = aliveBases[Math.floor(Math.random() * aliveBases.length)];
+          return { x: b.x + (Math.random() - 0.5) * 12, y: 452 };
+        }
+        return { x: 80 + Math.random() * (W - 160), y: GROUND_Y };
+      }
+
+      function spawnBallisticMissile(startX, startY, isMirv, speedMult, customColor) {
+        const cfg = DIFFS[diff];
+        const target = pickEnemyTarget();
+        const dx = target.x - startX;
+        const dy = target.y - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        const spd = (cfg.enemySpd + (wave - 1) * cfg.waveSpdAdd) * (speedMult || 1);
+
+        enemyMissiles.push({
+          startX,
+          startY,
+          x: startX,
+          y: startY,
+          tx: target.x,
+          ty: target.y,
+          vx: (dx / dist) * spd,
+          vy: (dy / dist) * spd,
+          speed: spd,
+          isMirv: Boolean(isMirv),
+          splitY: isMirv ? (115 + Math.random() * 125) : 9999,
+          color: customColor || (isMirv ? '#e879f9' : '#ff3b6b'),
+          smokeTick: 0
+        });
+      }
+
+      function spawnAircraft(kind) {
+        const fromLeft = Math.random() < 0.5;
+        const isSat = kind === 'satellite';
+        const y = isSat ? (48 + Math.random() * 52) : (105 + Math.random() * 78);
+        const spd = (isSat ? 72 : 96) + Math.min(48, wave * 5);
+        const drops = 2 + Math.floor(Math.random() * (isSat ? 2 : 3));
+        aircraft.push({
+          kind,
+          x: fromLeft ? -28 : W + 28,
+          y,
+          vx: fromLeft ? spd : -spd,
+          dir: fromLeft ? 1 : -1,
+          dropsLeft: drops,
+          dropTimer: 1.0 + Math.random() * 1.1,
+          dropInterval: 1.2 + Math.random() * 0.9,
+          bobPhase: Math.random() * Math.PI * 2,
+          flash: 0
+        });
+      }
+
+      function spawnSmartBomb() {
+        const cfg = DIFFS[diff];
+        const startX = 60 + Math.random() * (W - 120);
+        const target = pickEnemyTarget();
+        const spd = (cfg.enemySpd + (wave - 1) * cfg.waveSpdAdd) * 1.12;
+        const dx = target.x - startX;
+        const dy = target.y - 6;
+        const dist = Math.hypot(dx, dy) || 1;
+        smartBombs.push({
+          x: startX,
+          y: 6,
+          tx: target.x,
+          ty: target.y,
+          vx: (dx / dist) * spd,
+          vy: (dy / dist) * spd,
+          speed: spd,
+          evading: false,
+          trail: [{ x: startX, y: 6 }],
+          trailTick: 0
+        });
+      }
+
+      function executeSpawnItem(item) {
+        if (item.kind === 'icbm' || item.kind === 'mirv') {
+          const sx = 24 + Math.random() * (W - 48);
+          spawnBallisticMissile(sx, 2, item.kind === 'mirv', item.speedMult);
+        } else if (item.kind === 'bomber' || item.kind === 'satellite') {
+          spawnAircraft(item.kind);
+        } else if (item.kind === 'smart') {
+          spawnSmartBomb();
+        }
+      }
+
+      // ==================== TIR DU JOUEUR & EXPLOSIONS ====================
+      function getBestBaseFor(tx, ty) {
+        let best = null;
+        let bestDist = Infinity;
+        for (const b of bases) {
+          if (!b.alive || b.ammo <= 0) continue;
+          const d = Math.hypot(b.x - tx, b.launchY - ty);
+          if (d < bestDist) {
+            bestDist = d;
+            best = b;
+          }
+        }
+        return best;
+      }
+
+      function fireAt(tx, ty) {
+        if (!running || paused || gameOver) return;
+        if (state !== 'playing' && state !== 'waveIntro') return;
+
+        const clampedX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, tx));
+        const clampedY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, ty));
+
+        const base = getBestBaseFor(clampedX, clampedY);
+        if (!base) {
+          emptyWarnTimer = 0.55;
+          return;
+        }
+
+        const cfg = DIFFS[diff];
+        base.ammo -= 1;
+        base.recoil = 1;
+        base.muzzleFlash = 0.14;
+
+        const dx = clampedX - base.x;
+        const dy = clampedY - base.launchY;
+        const dist = Math.hypot(dx, dy) || 1;
+        const spd = base.isCenter ? cfg.centerSpd : cfg.playerSpd;
+
+        playerMissiles.push({
+          startX: base.x,
+          startY: base.launchY,
+          x: base.x,
+          y: base.launchY,
+          tx: clampedX,
+          ty: clampedY,
+          vx: (dx / dist) * spd,
+          vy: (dy / dist) * spd,
+          speed: spd,
+          isCenter: base.isCenter,
+          smokeTick: 0
+        });
+
+        // Bouffée de lancement au sommet du silo
+        for (let i = 0; i < 8; i++) {
+          const ang = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.4;
+          const pSpd = 28 + Math.random() * 68;
+          particles.push({
+            x: base.x + (Math.random() - 0.5) * 6,
+            y: base.launchY,
+            vx: Math.cos(ang) * pSpd,
+            vy: Math.sin(ang) * pSpd,
+            life: 0.25 + Math.random() * 0.25,
+            maxLife: 0.5,
+            size: Math.random() < 0.5 ? 2 : 4,
+            color: i < 4 ? '#fef08a' : '#94a3b8',
+            gravity: 35
+          });
+        }
+
+        updateHUD();
+      }
+
+      function spawnExplosion(x, y, maxRadius, isChain, chainGroup) {
+        const group = chainGroup || { kills: 0 };
+        explosions.push({
+          x,
+          y,
+          maxRadius,
+          r: 4,
+          age: 0,
+          expandDur: isChain ? 0.36 : 0.42,
+          holdDur: isChain ? 0.18 : 0.22,
+          fadeDur: isChain ? 0.36 : 0.42,
+          isChain: Boolean(isChain),
+          chainGroup: group
+        });
+
+        // Étincelles rayonnantes
+        const count = isChain ? 10 : 14;
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+          const pSpd = 45 + Math.random() * 115;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * pSpd,
+            vy: Math.sin(ang) * pSpd,
+            life: 0.35 + Math.random() * 0.35,
+            maxLife: 0.7,
+            size: Math.random() < 0.45 ? 4 : 2,
+            color: i % 3 === 0 ? '#ffffff' : (i % 3 === 1 ? '#facc15' : (isChain ? '#ff1b7c' : '#38bdf8')),
+            gravity: 40
+          });
+        }
+      }
+
+      function spawnGroundImpact(x, y) {
+        stampCrater(x, y, 16);
+        shake = Math.max(shake, 8);
+        redFlash = Math.max(redFlash, 0.38);
+
+        // Explosion massive au sol (non-létale pour les ennemis, purement destructive)
+        explosions.push({
+          x,
+          y: Math.min(GROUND_Y, y),
+          maxRadius: 34,
+          r: 6,
+          age: 0,
+          expandDur: 0.28,
+          holdDur: 0.14,
+          fadeDur: 0.48,
+          isChain: true,
+          isEnemyImpact: true,
+          chainGroup: { kills: 0 }
+        });
+
+        // Colonne de débris et braises
+        for (let i = 0; i < 24; i++) {
+          const ang = -Math.PI * (0.1 + Math.random() * 0.8);
+          const pSpd = 40 + Math.random() * 155;
+          particles.push({
+            x: x + (Math.random() - 0.5) * 16,
+            y: Math.min(GROUND_Y - 2, y),
+            vx: Math.cos(ang) * pSpd,
+            vy: Math.sin(ang) * pSpd,
+            life: 0.5 + Math.random() * 0.65,
+            maxLife: 1.15,
+            size: Math.random() < 0.45 ? 4 : 2,
+            color: i < 8 ? '#fef08a' : (i < 16 ? '#fb923c' : '#64748b'),
+            gravity: 170
+          });
+        }
+
+        // Vérifie destruction de villes
+        for (const c of cities) {
+          if (c.alive && Math.abs(x - c.x) <= 34) {
+            c.alive = false;
+            addPopup(c.x, GROUND_Y - 46, 'VILLE DÉTRUITE !', '#ff1b7c', 1.5);
+            updateHUD();
+          }
+        }
+
+        // Vérifie destruction de batteries
+        for (const b of bases) {
+          if (b.alive && Math.abs(x - b.x) <= 34) {
+            b.alive = false;
+            b.ammo = 0;
+            addPopup(b.x, 424, 'BASE ' + b.code + ' H.S. !', '#fb923c', 1.4);
+            updateHUD();
+          }
+        }
+
+        // Si toutes les villes sont détruites -> séquence dramatique Game Over
+        const aliveCities = cities.reduce((n, c) => n + (c.alive ? 1 : 0), 0);
+        if (aliveCities === 0 && state !== 'doom' && state !== 'gameover') {
+          state = 'doom';
+          doomTimer = 1.25;
+        }
+      }
+
+      // ==================== DÉCOMPTE DE FIN DE VAGUE ====================
+      function beginWaveTally() {
+        const remainingAmmo = bases.reduce((n, b) => n + (b.alive ? b.ammo : 0), 0);
+        const survivingCityIndices = [];
+        for (let i = 0; i < cities.length; i++) {
+          if (cities[i].alive) survivingCityIndices.push(i);
+        }
+
+        tally = {
+          phase: 'missiles', // 'missiles' | 'cities' | 'rebuild' | 'done'
+          timer: 0.35,
+          missilesLeft: remainingAmmo,
+          missilesCounted: 0,
+          missilePts: 0,
+          cityQueue: survivingCityIndices,
+          citiesCounted: 0,
+          cityPts: 0,
+          highlightCityIdx: -1,
+          rebuiltCityName: ''
+        };
+        state = 'tally';
+        fastForward = false;
+      }
+
+      function updateTally(dt) {
+        if (!tally) return;
+        tally.timer -= dt;
+        if (tally.timer > 0) return;
+
+        if (tally.phase === 'missiles') {
+          if (tally.missilesLeft > 0) {
+            // Retire un missile d'une base vivante pour l'animation
+            for (const b of bases) {
+              if (b.alive && b.ammo > 0) {
+                b.ammo -= 1;
+                break;
+              }
+            }
+            tally.missilesLeft -= 1;
+            tally.missilesCounted += 1;
+            const pts = 5 * waveMultiplier;
+            tally.missilePts += pts;
+            addScore(pts);
+            tally.timer = 0.045;
+          } else {
+            tally.phase = 'cities';
+            tally.timer = 0.32;
+          }
+        } else if (tally.phase === 'cities') {
+          if (tally.citiesCounted < tally.cityQueue.length) {
+            const cIdx = tally.cityQueue[tally.citiesCounted];
+            tally.highlightCityIdx = cIdx;
+            tally.citiesCounted += 1;
+            const pts = 100 * waveMultiplier;
+            tally.cityPts += pts;
+            addScore(pts);
+            const c = cities[cIdx];
+            addPopup(c.x, GROUND_Y - 52, '+' + pts, '#6ee71b', 0.9);
+            for (let i = 0; i < 10; i++) {
+              particles.push({
+                x: c.x + (Math.random() - 0.5) * 44,
+                y: GROUND_Y - 12 - Math.random() * 24,
+                vx: (Math.random() - 0.5) * 35,
+                vy: -45 - Math.random() * 55,
+                life: 0.65,
+                maxLife: 0.65,
+                size: 2,
+                color: i % 2 === 0 ? '#6ee71b' : '#fef08a',
+                gravity: 25
+              });
+            }
+            tally.timer = 0.24;
+          } else {
+            tally.highlightCityIdx = -1;
+            tally.phase = 'rebuild';
+            tally.timer = 0.35;
+          }
+        } else if (tally.phase === 'rebuild') {
+          const deadCity = cities.find((c) => !c.alive);
+          if (bankedBonusCities > 0 && deadCity) {
+            bankedBonusCities -= 1;
+            deadCity.alive = true;
+            deadCity.rebuiltFlash = 2.0;
+            tally.rebuiltCityName = deadCity.name;
+            tally.highlightCityIdx = deadCity.id;
+            updateHUD();
+            addPopup(deadCity.x, GROUND_Y - 60, 'VILLE RECONSTRUITE !', '#facc15', 1.6);
+            for (let i = 0; i < 24; i++) {
+              const ang = Math.random() * Math.PI * 2;
+              const spd = 30 + Math.random() * 90;
+              particles.push({
+                x: deadCity.x + (Math.random() - 0.5) * 36,
+                y: GROUND_Y - 18,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 45,
+                life: 0.85,
+                maxLife: 0.85,
+                size: 4,
+                color: i % 3 === 0 ? '#facc15' : (i % 3 === 1 ? '#38bdf8' : '#ffffff'),
+                gravity: 65
+              });
+            }
+            tally.timer = 0.85;
+          } else {
+            tally.phase = 'done';
+            tally.timer = 0.72;
+          }
+        } else if (tally.phase === 'done') {
+          startWave(wave + 1);
+        }
+      }
+
+      // ==================== BOUCLE DE MISE À JOUR ====================
+      function update(dt) {
+        time += dt;
+
+        // Étoile filante d'ambiance (active même sur le menu)
+        shootingStarTimer -= dt;
+        if (shootingStarTimer <= 0 && !shootingStar) {
+          shootingStar = {
+            x: 80 + Math.random() * (W - 220),
+            y: 20 + Math.random() * 110,
+            vx: 240 + Math.random() * 140,
+            vy: 65 + Math.random() * 55,
+            life: 0.55,
+            maxLife: 0.55
+          };
+          shootingStarTimer = 7 + Math.random() * 11;
+        }
+        if (shootingStar) {
+          shootingStar.x += shootingStar.vx * dt;
+          shootingStar.y += shootingStar.vy * dt;
+          shootingStar.life -= dt;
+          if (shootingStar.life <= 0) shootingStar = null;
+        }
+
+        // Fumée des villes détruites et étincelles des silos détruits
+        for (const c of cities) {
+          if (c.rebuiltFlash > 0) c.rebuiltFlash = Math.max(0, c.rebuiltFlash - dt);
+          if (!c.alive) {
+            c.smokeTimer -= dt;
+            if (c.smokeTimer <= 0) {
+              c.smokeTimer = 0.16 + Math.random() * 0.22;
+              particles.push({
+                x: c.x + (Math.random() - 0.5) * 38,
+                y: GROUND_Y - 6 - Math.random() * 6,
+                vx: 8 + Math.random() * 10,
+                vy: -16 - Math.random() * 16,
+                life: 1.1 + Math.random() * 0.6,
+                maxLife: 1.7,
+                size: Math.random() < 0.5 ? 4 : 2,
+                color: Math.random() < 0.18 ? '#f97316' : '#475569',
+                gravity: -4
+              });
+            }
+          }
+        }
+
+        for (const b of bases) {
+          if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 5.5);
+          if (b.muzzleFlash > 0) b.muzzleFlash = Math.max(0, b.muzzleFlash - dt);
+          if (!b.alive) {
+            b.sparkTimer -= dt;
+            if (b.sparkTimer <= 0) {
+              b.sparkTimer = 0.55 + Math.random() * 0.9;
+              for (let i = 0; i < 4; i++) {
+                particles.push({
+                  x: b.x + (Math.random() - 0.5) * 20,
+                  y: 448,
+                  vx: (Math.random() - 0.5) * 70,
+                  vy: -30 - Math.random() * 55,
+                  life: 0.25 + Math.random() * 0.2,
+                  maxLife: 0.45,
+                  size: 2,
+                  color: i % 2 === 0 ? '#38bdf8' : '#facc15',
+                  gravity: 160
+                });
+              }
+            }
+          }
+        }
+
+        if (!running || paused) {
+          updateParticles(dt);
+          return;
+        }
+
+        if (shake > 0) shake = Math.max(0, shake - dt * 24);
+        if (redFlash > 0) redFlash = Math.max(0, redFlash - dt * 1.6);
+        if (emptyWarnTimer > 0) emptyWarnTimer = Math.max(0, emptyWarnTimer - dt);
+
+        // Déplacement fluide du viseur au clavier (Flèches + ZQSD/WASD simultanément)
+        let moveX = 0;
+        let moveY = 0;
+        if (keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']) moveX -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) moveX += 1;
+        if (keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW']) moveY -= 1;
+        if (keys['ArrowDown'] || keys['KeyS']) moveY += 1;
+        if (moveX !== 0 || moveY !== 0) {
+          const len = Math.hypot(moveX, moveY);
+          aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, aimX + (moveX / len) * AIM_KEY_SPEED * dt));
+          aimY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, aimY + (moveY / len) * AIM_KEY_SPEED * dt));
+        }
+
+        if (waveBannerTimer > 0) {
+          waveBannerTimer = Math.max(0, waveBannerTimer - dt);
+        }
+
+        for (let i = mirvTrunks.length - 1; i >= 0; i--) {
+          mirvTrunks[i].life -= dt;
+          if (mirvTrunks[i].life <= 0) mirvTrunks.splice(i, 1);
+        }
+
+        if (state === 'tally') {
+          updateTally(dt);
+          updateParticles(dt);
+          updatePopups(dt);
+          return;
+        }
+
+        if (state === 'doom') {
+          doomTimer -= dt;
+          updateExplosions(dt);
+          updateParticles(dt);
+          updatePopups(dt);
+          if (doomTimer <= 0) {
+            triggerGameOver();
+          }
+          return;
+        }
+
+        if (state !== 'playing') {
+          updateParticles(dt);
+          return;
+        }
+
+        // Accélération automatique si le joueur n'a plus aucun missile ni explosion active
+        const totalAmmo = bases.reduce((n, b) => n + (b.alive ? b.ammo : 0), 0);
+        fastForward = (
+          totalAmmo === 0 &&
+          playerMissiles.length === 0 &&
+          explosions.length === 0 &&
+          (enemyMissiles.length > 0 || smartBombs.length > 0 || aircraft.length > 0 || spawnQueue.length > 0)
+        );
+        const enemyDt = fastForward ? dt * 2.35 : dt;
+
+        // Déclenchement de la file de spawn
+        for (let i = 0; i < spawnQueue.length; i++) {
+          spawnQueue[i].time -= enemyDt;
+        }
+        while (spawnQueue.length > 0 && spawnQueue[0].time <= 0) {
+          executeSpawnItem(spawnQueue.shift());
+        }
+
+        updatePlayerMissiles(dt);
+        updateEnemyMissiles(enemyDt);
+        updateAircraft(enemyDt);
+        updateSmartBombs(enemyDt);
+        updateExplosions(dt);
+        resolveExplosionHits();
+        updateParticles(dt);
+        updatePopups(dt);
+
+        // Vérification de fin de vague
+        if (
+          state === 'playing' &&
+          spawnQueue.length === 0 &&
+          enemyMissiles.length === 0 &&
+          smartBombs.length === 0 &&
+          aircraft.length === 0 &&
+          playerMissiles.length === 0 &&
+          explosions.length === 0
+        ) {
+          const aliveCities = cities.reduce((n, c) => n + (c.alive ? 1 : 0), 0);
+          if (aliveCities === 0) {
+            triggerGameOver();
+          } else {
+            beginWaveTally();
+          }
+        }
+      }
+
+      function updatePlayerMissiles(dt) {
+        const cfg = DIFFS[diff];
+        for (let i = playerMissiles.length - 1; i >= 0; i--) {
+          const pm = playerMissiles[i];
+          const stepDist = pm.speed * dt;
+          const rem = Math.hypot(pm.tx - pm.x, pm.ty - pm.y);
+
+          if (rem <= stepDist) {
+            spawnExplosion(pm.tx, pm.ty, cfg.maxRadius, false, { kills: 0 });
+            playerMissiles.splice(i, 1);
+            continue;
+          }
+
+          pm.x += pm.vx * dt;
+          pm.y += pm.vy * dt;
+          pm.smokeTick -= dt;
+          if (pm.smokeTick <= 0) {
+            pm.smokeTick = 0.025;
+            particles.push({
+              x: pm.x + (Math.random() - 0.5) * 2,
+              y: pm.y + (Math.random() - 0.5) * 2,
+              vx: (Math.random() - 0.5) * 14,
+              vy: (Math.random() - 0.5) * 14,
+              life: 0.28,
+              maxLife: 0.28,
+              size: 2,
+              color: pm.isCenter ? '#67e8f9' : '#bae6fd',
+              gravity: 0
+            });
+          }
+        }
+      }
+
+      function updateEnemyMissiles(dt) {
+        for (let i = enemyMissiles.length - 1; i >= 0; i--) {
+          const em = enemyMissiles[i];
+          em.x += em.vx * dt;
+          em.y += em.vy * dt;
+
+          // Division en vol des missiles MIRV
+          if (em.isMirv && em.y >= em.splitY) {
+            em.isMirv = false;
+            mirvTrunks.push({
+              x0: em.startX,
+              y0: em.startY,
+              x1: em.x,
+              y1: em.y,
+              life: 3.4,
+              maxLife: 3.4
+            });
+            const splitCount = wave >= 6 || diff === 'hard' ? 3 : 2;
+            for (let s = 0; s < splitCount; s++) {
+              spawnBallisticMissile(em.x, em.y, false, 1.05 + Math.random() * 0.14, '#fb923c');
+            }
+            // Flash de séparation MIRV
+            for (let p = 0; p < 10; p++) {
+              const ang = (Math.PI * 2 * p) / 10;
+              particles.push({
+                x: em.x,
+                y: em.y,
+                vx: Math.cos(ang) * 75,
+                vy: Math.sin(ang) * 75,
+                life: 0.35,
+                maxLife: 0.35,
+                size: 2,
+                color: '#f0abfc',
+                gravity: 0
+              });
+            }
+            enemyMissiles.splice(i, 1);
+            continue;
+          }
+
+          // Traînée de fumée subtile
+          em.smokeTick -= dt;
+          if (em.smokeTick <= 0) {
+            em.smokeTick = 0.09;
+            particles.push({
+              x: em.x,
+              y: em.y,
+              vx: (Math.random() - 0.5) * 8,
+              vy: -4 - Math.random() * 8,
+              life: 0.55,
+              maxLife: 0.55,
+              size: 2,
+              color: em.isMirv ? 'rgba(232, 121, 249, 0.55)' : 'rgba(203, 213, 225, 0.38)',
+              gravity: 0
+            });
+          }
+
+          // Impact au sol
+          if (em.y >= em.ty) {
+            spawnGroundImpact(em.x, em.ty);
+            enemyMissiles.splice(i, 1);
+          }
+        }
+      }
+
+      function updateAircraft(dt) {
+        for (let i = aircraft.length - 1; i >= 0; i--) {
+          const ac = aircraft[i];
+          ac.x += ac.vx * dt;
+          if (ac.flash > 0) ac.flash = Math.max(0, ac.flash - dt);
+
+          // Largage de missiles dans la zone active
+          if (ac.dropsLeft > 0 && ac.x > 64 && ac.x < W - 64) {
+            ac.dropTimer -= dt;
+            if (ac.dropTimer <= 0) {
+              ac.dropsLeft -= 1;
+              ac.dropTimer = ac.dropInterval;
+              ac.flash = 0.22;
+              const dropMirv = ac.kind === 'satellite' && wave >= 4 && Math.random() < 0.38;
+              spawnBallisticMissile(ac.x, ac.y + 8, dropMirv, 1.06, ac.kind === 'satellite' ? '#38bdf8' : '#fb923c');
+            }
+          }
+
+          if ((ac.dir > 0 && ac.x > W + 44) || (ac.dir < 0 && ac.x < -44)) {
+            aircraft.splice(i, 1);
+          }
+        }
+      }
+
+      function updateSmartBombs(dt) {
+        const cfg = DIFFS[diff];
+        for (let i = smartBombs.length - 1; i >= 0; i--) {
+          const sb = smartBombs[i];
+
+          // Direction de base vers la cible
+          const toX = sb.tx - sb.x;
+          const toY = sb.ty - sb.y;
+          const toDist = Math.hypot(toX, toY) || 1;
+          let dirX = toX / toDist;
+          let dirY = toY / toDist;
+
+          // IA d'esquive des explosions actives
+          let evadeX = 0;
+          let evadeY = 0;
+          sb.evading = false;
+
+          for (const exp of explosions) {
+            if (exp.isEnemyImpact) continue;
+            const totalDur = exp.expandDur + exp.holdDur + exp.fadeDur;
+            if (exp.age > totalDur - exp.fadeDur * 0.35) continue;
+
+            const dx = sb.x - exp.x;
+            const dy = sb.y - exp.y;
+            const dist = Math.hypot(dx, dy) || 0.01;
+            const dangerZone = exp.maxRadius + 52;
+
+            if (dist < dangerZone) {
+              sb.evading = true;
+              const weight = Math.pow(1 - dist / dangerZone, 1.15) * 3.4 * cfg.smartEvade;
+              // Poussée radiale + léger contournement latéral pour éviter de rester bloqué
+              const sideSign = dx >= 0 ? 1 : -1;
+              evadeX += (dx / dist + sideSign * 0.55) * weight;
+              evadeY += (dy / dist - 0.35) * weight;
+            }
+          }
+
+          let desiredX = dirX + evadeX;
+          let desiredY = dirY + evadeY;
+          const desLen = Math.hypot(desiredX, desiredY) || 1;
+          desiredX /= desLen;
+          desiredY /= desLen;
+
+          // Empêche de sortir du haut de l'écran ou des bords
+          if (sb.y < 28 && desiredY < 0.15) desiredY = 0.25;
+          if (sb.x < 24 && desiredX < 0) desiredX = 0.5;
+          if (sb.x > W - 24 && desiredX > 0) desiredX = -0.5;
+
+          const steer = sb.evading ? 8.5 : 4.2;
+          const curSpeed = sb.speed * (sb.evading ? 1.24 : 1.0);
+          sb.vx += (desiredX * curSpeed - sb.vx) * Math.min(1, steer * dt);
+          sb.vy += (desiredY * curSpeed - sb.vy) * Math.min(1, steer * dt);
+
+          sb.x = Math.max(12, Math.min(W - 12, sb.x + sb.vx * dt));
+          sb.y += sb.vy * dt;
+
+          // Sillage plasma court
+          sb.trailTick -= dt;
+          if (sb.trailTick <= 0) {
+            sb.trailTick = 0.03;
+            sb.trail.push({ x: sb.x, y: sb.y });
+            if (sb.trail.length > 16) sb.trail.shift();
+            if (sb.evading) {
+              particles.push({
+                x: sb.x,
+                y: sb.y,
+                vx: -sb.vx * 0.25 + (Math.random() - 0.5) * 28,
+                vy: -sb.vy * 0.25 + (Math.random() - 0.5) * 28,
+                life: 0.22,
+                maxLife: 0.22,
+                size: 2,
+                color: '#22d3ee',
+                gravity: 0
+              });
+            }
+          }
+
+          if (sb.y >= sb.ty) {
+            spawnGroundImpact(sb.x, sb.ty);
+            smartBombs.splice(i, 1);
+          }
+        }
+      }
+
+      function updateExplosions(dt) {
+        for (let i = explosions.length - 1; i >= 0; i--) {
+          const exp = explosions[i];
+          exp.age += dt;
+          const total = exp.expandDur + exp.holdDur + exp.fadeDur;
+          if (exp.age >= total) {
+            explosions.splice(i, 1);
+            continue;
+          }
+
+          if (exp.age < exp.expandDur) {
+            const t = exp.age / exp.expandDur;
+            exp.r = Math.max(4, exp.maxRadius * (1 - Math.pow(1 - t, 2.4)));
+          } else if (exp.age < exp.expandDur + exp.holdDur) {
+            exp.r = exp.maxRadius + Math.sin(exp.age * 45) * 1.2;
+          } else {
+            const t = (exp.age - exp.expandDur - exp.holdDur) / exp.fadeDur;
+            exp.r = Math.max(2, exp.maxRadius * (1 - t * 0.72));
+          }
+        }
+      }
+
+      function isExplosionLethal(exp) {
+        if (exp.isEnemyImpact) return false;
+        const fadeStart = exp.expandDur + exp.holdDur;
+        if (exp.age < fadeStart) return true;
+        const fadeProg = (exp.age - fadeStart) / exp.fadeDur;
+        return fadeProg < 0.65 && exp.r >= 8;
+      }
+
+      function registerKill(x, y, basePts, label, exp) {
+        const cfg = DIFFS[diff];
+        const grp = exp.chainGroup;
+        grp.kills += 1;
+
+        let earned = basePts * waveMultiplier;
+        let comboText = '';
+        if (grp.kills >= 2) {
+          const comboBonus = 25 * (grp.kills - 1) * waveMultiplier;
+          earned += comboBonus;
+          comboText = ' x' + grp.kills;
+        }
+        addScore(earned);
+
+        const text = (label ? label + ' ' : '') + '+' + earned + comboText;
+        const color = grp.kills >= 3 ? '#facc15' : (label ? '#38bdf8' : '#fef08a');
+        addPopup(x, y - 10, text, color, grp.kills >= 2 ? 1.25 : 0.9);
+
+        // Réaction en chaîne !
+        spawnExplosion(x, y, Math.max(26, cfg.maxRadius * 0.84), true, grp);
+      }
+
+      function resolveExplosionHits() {
+        const snapshotLen = explosions.length;
+        for (let eIdx = 0; eIdx < snapshotLen; eIdx++) {
+          const exp = explosions[eIdx];
+          if (!isExplosionLethal(exp)) continue;
+
+          // Missiles ennemis & MIRVs
+          for (let i = enemyMissiles.length - 1; i >= 0; i--) {
+            const em = enemyMissiles[i];
+            if (Math.hypot(em.x - exp.x, em.y - exp.y) <= exp.r + 3) {
+              const pts = em.isMirv ? 50 : 25;
+              const lbl = em.isMirv ? 'MIRV' : '';
+              enemyMissiles.splice(i, 1);
+              registerKill(em.x, em.y, pts, lbl, exp);
+            }
+          }
+
+          // Bombes intelligentes
+          for (let i = smartBombs.length - 1; i >= 0; i--) {
+            const sb = smartBombs[i];
+            if (Math.hypot(sb.x - exp.x, sb.y - exp.y) <= exp.r + 5) {
+              smartBombs.splice(i, 1);
+              registerKill(sb.x, sb.y, 125, 'SMART', exp);
+            }
+          }
+
+          // Bombardiers & Satellites
+          for (let i = aircraft.length - 1; i >= 0; i--) {
+            const ac = aircraft[i];
+            if (Math.hypot(ac.x - exp.x, ac.y - exp.y) <= exp.r + 14) {
+              const lbl = ac.kind === 'satellite' ? 'SAT' : 'BOMBARDIER';
+              aircraft.splice(i, 1);
+              registerKill(ac.x, ac.y, 100, lbl, exp);
+            }
+          }
+        }
+      }
+
+      function updateParticles(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.vy += p.gravity * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+        }
+      }
+
+      function updatePopups(dt) {
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pp = popups[i];
+          pp.life -= dt;
+          pp.y -= 24 * dt;
+          if (pp.life <= 0) popups.splice(i, 1);
+        }
+      }
+
+      // ==================== RENDU DES 6 VILLES EN PIXEL ART ====================
+      function drawCityGlow(cx, cy, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(cx - 34, cy - 34, 68, 34);
+        ctx.fillRect(cx - 24, cy - 44, 48, 10);
+      }
+
+      function drawWindowPixel(x, y, phase, warmColor, coolColor) {
+        const blink = Math.sin(time * 1.4 + phase);
+        if (blink < -0.78) return; // Fenêtre éteinte par moments
+        ctx.fillStyle = (phase % 2 < 1.15) ? warmColor : coolColor;
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      function drawCityRuins(city) {
+        const x = city.x;
+        const y = city.y;
+        // Décombres sombres
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x - 28, y - 6, 56, 6);
+        ctx.fillRect(x - 24, y - 12, 14, 6);
+        ctx.fillRect(x - 6, y - 10, 12, 4);
+        ctx.fillRect(x + 10, y - 14, 14, 8);
+        // Silhouettes brisées + poutres métalliques
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x - 22, y - 14, 6, 4);
+        ctx.fillRect(x - 16, y - 10, 4, 4);
+        ctx.fillRect(x + 12, y - 16, 4, 4);
+        ctx.fillRect(x + 18, y - 12, 6, 4);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x - 18, y - 18, 2, 6);
+        ctx.fillRect(x + 14, y - 20, 2, 6);
+        // Braises rougeoyantes pulsantes
+        const pulse = Math.sin(time * 5.2 + city.id * 2) > -0.2;
+        ctx.fillStyle = pulse ? '#fb923c' : '#b91c1c';
+        ctx.fillRect(x - 14, y - 6, 4, 2);
+        ctx.fillRect(x + 2, y - 4, 4, 2);
+        ctx.fillRect(x + 14, y - 8, 2, 2);
+        if (pulse) {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(x - 12, y - 6, 2, 2);
+          ctx.fillRect(x + 4, y - 4, 2, 2);
+        }
+      }
+
+      function drawCity(city, theme, isHighlighted) {
+        if (!city.alive) {
+          drawCityRuins(city);
+          return;
+        }
+
+        const x = city.x;
+        const y = city.y;
+        const wp = city.winPhases;
+
+        // Halo lumineux du décompte ou de reconstruction
+        if (isHighlighted || city.rebuiltFlash > 0) {
+          const alpha = isHighlighted ? 0.25 : Math.min(0.4, city.rebuiltFlash * 0.25);
+          ctx.fillStyle = 'rgba(250, 204, 21, ' + alpha.toFixed(2) + ')';
+          ctx.fillRect(x - 32, y - 68, 64, 68);
+        }
+
+        drawCityGlow(x, y, theme.cityGlow);
+        const beaconOn = Math.floor(time * 2.6 + city.id) % 2 === 0;
+
+        if (city.style === 0) {
+          // 0 : NÉO-MANHATTAN — Gratte-ciels art-déco & haute flèche centrale
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 28, y - 22, 12, 22);
+          ctx.fillRect(x - 16, y - 34, 14, 34);
+          ctx.fillRect(x - 2, y - 42, 12, 42);
+          ctx.fillRect(x + 10, y - 28, 12, 28);
+          ctx.fillRect(x + 22, y - 16, 8, 16);
+          // Façades éclairées côté gauche
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 28, y - 22, 4, 22);
+          ctx.fillRect(x - 16, y - 34, 6, 34);
+          ctx.fillRect(x - 2, y - 42, 6, 42);
+          ctx.fillRect(x + 10, y - 28, 4, 28);
+          // Sommet en gradins & antenne
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x, y - 46, 8, 4);
+          ctx.fillRect(x + 2, y - 50, 4, 4);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x + 3, y - 56, 2, 6);
+          if (beaconOn) {
+            ctx.fillStyle = '#ff1b7c';
+            ctx.fillRect(x + 3, y - 58, 2, 2);
+          }
+          // Fenêtres illuminées
+          let wi = 0;
+          for (let wy = y - 18; wy <= y - 6; wy += 4) {
+            drawWindowPixel(x - 24, wy, wp[wi++ % 24], '#fde047', '#7dd3fc');
+            drawWindowPixel(x - 20, wy, wp[wi++ % 24], '#fde047', '#7dd3fc');
+          }
+          for (let wy = y - 30; wy <= y - 6; wy += 4) {
+            drawWindowPixel(x - 12, wy, wp[wi++ % 24], '#fde047', '#38bdf8');
+            drawWindowPixel(x - 6, wy, wp[wi++ % 24], '#fef08a', '#7dd3fc');
+          }
+          for (let wy = y - 38; wy <= y - 6; wy += 4) {
+            drawWindowPixel(x, wy, wp[wi++ % 24], '#fde047', '#38bdf8');
+            drawWindowPixel(x + 6, wy, wp[wi++ % 24], '#fb923c', '#7dd3fc');
+          }
+          for (let wy = y - 24; wy <= y - 6; wy += 4) {
+            drawWindowPixel(x + 14, wy, wp[wi++ % 24], '#fde047', '#7dd3fc');
+            drawWindowPixel(x + 18, wy, wp[wi++ % 24], '#fde047', '#38bdf8');
+          }
+        } else if (city.style === 1) {
+          // 1 : PORT-ARCHE — Pont suspendu rouge/acier & phare côtier
+          // Bâtiments des deux rives
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 30, y - 24, 10, 24);
+          ctx.fillRect(x + 20, y - 28, 10, 28);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 30, y - 24, 4, 24);
+          ctx.fillRect(x + 20, y - 28, 4, 28);
+          // Eau du canal au ras du quai
+          ctx.fillStyle = '#0c4a6e';
+          ctx.fillRect(x - 20, y - 4, 40, 4);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x - 14 + (Math.floor(time * 3) % 4) * 2, y - 4, 6, 2);
+          ctx.fillRect(x + 4 - (Math.floor(time * 2) % 3) * 2, y - 2, 8, 2);
+          // Tablier du pont
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(x - 26, y - 14, 52, 4);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x - 26, y - 14, 52, 2);
+          // Pylônes rouges du pont suspendu
+          ctx.fillStyle = '#e11d48';
+          ctx.fillRect(x - 14, y - 36, 4, 34);
+          ctx.fillRect(x + 10, y - 36, 4, 34);
+          ctx.fillStyle = '#fb7185';
+          ctx.fillRect(x - 14, y - 36, 2, 34);
+          ctx.fillRect(x + 10, y - 36, 2, 34);
+          // Traverses & câbles caténaires
+          ctx.fillStyle = '#f43f5e';
+          ctx.fillRect(x - 12, y - 30, 2, 2);
+          ctx.fillRect(x - 10, y - 26, 2, 2);
+          ctx.fillRect(x - 8, y - 22, 4, 2);
+          ctx.fillRect(x - 4, y - 20, 8, 2);
+          ctx.fillRect(x + 4, y - 22, 4, 2);
+          ctx.fillRect(x + 8, y - 26, 2, 2);
+          ctx.fillRect(x + 10, y - 30, 2, 2);
+          // Haubans extérieurs
+          ctx.fillRect(x - 18, y - 26, 4, 2);
+          ctx.fillRect(x - 22, y - 20, 4, 2);
+          ctx.fillRect(x + 14, y - 26, 4, 2);
+          ctx.fillRect(x + 18, y - 20, 4, 2);
+          // Lumières du tablier & phares
+          for (let lx = x - 20; lx <= x + 20; lx += 8) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(lx, y - 16, 2, 2);
+          }
+          if (beaconOn) {
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(x - 13, y - 38, 2, 2);
+            ctx.fillRect(x + 11, y - 38, 2, 2);
+          }
+          drawWindowPixel(x - 26, y - 20, wp[1], '#fde047', '#38bdf8');
+          drawWindowPixel(x - 26, y - 12, wp[2], '#fde047', '#38bdf8');
+          drawWindowPixel(x + 24, y - 24, wp[3], '#fde047', '#38bdf8');
+          drawWindowPixel(x + 24, y - 16, wp[4], '#fde047', '#38bdf8');
+          drawWindowPixel(x + 24, y - 8,  wp[5], '#fde047', '#38bdf8');
+        } else if (city.style === 2) {
+          // 2 : ASTRO-DÔME — Biodôme futuriste en verre cyan & observatoire
+          // Tours latérales blanches/bleues
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 28, y - 30, 10, 30);
+          ctx.fillRect(x + 18, y - 24, 10, 24);
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(x - 28, y - 30, 4, 30);
+          ctx.fillRect(x + 18, y - 24, 4, 24);
+          // Antenne radar observatoire gauche
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(x - 24, y - 36, 2, 6);
+          ctx.fillRect(x - 26, y - 38, 6, 2);
+          if (beaconOn) {
+            ctx.fillStyle = '#22d3ee';
+            ctx.fillRect(x - 24, y - 40, 2, 2);
+          }
+          // Socle du biodôme
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 18, y - 8, 36, 8);
+          // Coupole de verre cyan (demi-dôme supérieur uniquement)
+          fillPixelUpperDome(ctx, x, y - 8, 16, 2, '#0284c7');
+          fillPixelUpperDome(ctx, x - 2, y - 8, 12, 2, '#0ea5e9');
+          fillPixelUpperDome(ctx, x - 4, y - 10, 6, 2, '#7dd3fc');
+          // Nervures structurelles + verdure intérieure
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(x - 1, y - 24, 2, 16);
+          ctx.fillRect(x - 14, y - 10, 28, 2);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(x - 10, y - 12, 6, 4);
+          ctx.fillRect(x + 4, y - 14, 6, 6);
+          // Fenêtres tours
+          for (let i = 0; i < 4; i++) {
+            drawWindowPixel(x - 24, y - 26 + i * 6, wp[i], '#38bdf8', '#fef08a');
+            drawWindowPixel(x + 22, y - 20 + i * 4, wp[i + 5], '#38bdf8', '#fde047');
+          }
+        } else if (city.style === 3) {
+          // 3 : CITÉ-FORGE — Tours jumelles industrielles + passerelle aérienne
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 26, y - 38, 14, 38);
+          ctx.fillRect(x + 12, y - 38, 14, 38);
+          ctx.fillRect(x - 10, y - 18, 20, 18);
+          ctx.fillStyle = '#3f3f46';
+          ctx.fillRect(x - 26, y - 38, 6, 38);
+          ctx.fillRect(x + 12, y - 38, 6, 38);
+          // Passerelle lumineuse reliant les tours jumelles
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - 12, y - 28, 24, 6);
+          ctx.fillStyle = '#fb923c';
+          ctx.fillRect(x - 10, y - 26, 20, 2);
+          // Mâts & toits industriels
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(x - 22, y - 44, 2, 6);
+          ctx.fillRect(x + 18, y - 46, 2, 8);
+          if (beaconOn) {
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(x + 18, y - 48, 2, 2);
+          }
+          // Fenêtres ambrées
+          let wi = 0;
+          for (let wy = y - 34; wy <= y - 6; wy += 4) {
+            drawWindowPixel(x - 22, wy, wp[wi++ % 24], '#fb923c', '#fde047');
+            drawWindowPixel(x - 16, wy, wp[wi++ % 24], '#fde047', '#fb923c');
+            drawWindowPixel(x + 16, wy, wp[wi++ % 24], '#fb923c', '#fde047');
+            drawWindowPixel(x + 22, wy, wp[wi++ % 24], '#fde047', '#fb923c');
+          }
+          drawWindowPixel(x - 4, y - 12, wp[14], '#fde047', '#38bdf8');
+          drawWindowPixel(x + 2, y - 12, wp[15], '#fde047', '#38bdf8');
+        } else if (city.style === 4) {
+          // 4 : NÉBULA SPIRE — Aiguille d'observation futuriste & pyramides
+          // Arcologies pyramidales latérales
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 28, y - 16, 18, 16);
+          ctx.fillRect(x - 24, y - 22, 12, 6);
+          ctx.fillRect(x + 10, y - 18, 18, 18);
+          ctx.fillRect(x + 14, y - 24, 10, 6);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 28, y - 16, 6, 16);
+          ctx.fillRect(x + 10, y - 18, 6, 18);
+          // Aiguille centrale élancée (Space Needle)
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - 4, y - 34, 8, 34);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x - 2, y - 34, 4, 34);
+          // Soucoupe d'observation panoramique
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 14, y - 40, 28, 6);
+          ctx.fillStyle = '#22d3ee';
+          ctx.fillRect(x - 12, y - 38, 24, 2);
+          ctx.fillStyle = '#f472b6';
+          ctx.fillRect(x - 8, y - 42, 16, 2);
+          // Flèche sommitale
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(x - 1, y - 52, 2, 10);
+          if (beaconOn) {
+            ctx.fillStyle = '#e879f9';
+            ctx.fillRect(x - 1, y - 54, 2, 2);
+          }
+          // Bandes néon sur les pyramides
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x - 24, y - 14, 10, 2);
+          ctx.fillRect(x + 14, y - 16, 10, 2);
+          drawWindowPixel(x - 20, y - 8, wp[2], '#f472b6', '#38bdf8');
+          drawWindowPixel(x + 18, y - 10, wp[7], '#f472b6', '#fde047');
+        } else {
+          // 5 : CITADELLE EST — Viaduc en pierre, beffroi horloge & maisons en terrasses
+          // Viaduc en arches à gauche
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - 30, y - 16, 26, 16);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(x - 26, y - 10, 6, 10);
+          ctx.fillRect(x - 16, y - 10, 6, 10);
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(x - 30, y - 18, 26, 2);
+          // Maisons en terrasses à droite
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x + 10, y - 22, 18, 22);
+          ctx.fillStyle = '#9f1239';
+          ctx.fillRect(x + 8, y - 24, 22, 4);
+          // Tour horloge centrale (beffroi)
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 4, y - 40, 14, 40);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - 4, y - 40, 6, 40);
+          // Toit pointu du beffroi
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(x - 2, y - 44, 10, 4);
+          ctx.fillRect(x, y - 48, 6, 4);
+          ctx.fillRect(x + 2, y - 52, 2, 4);
+          // Cadran doré illuminé de l'horloge
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(x, y - 34, 6, 6);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x + 2, y - 32, 2, 2);
+          // Fenêtres chaudes
+          drawWindowPixel(x + 14, y - 16, wp[1], '#fde047', '#fb923c');
+          drawWindowPixel(x + 20, y - 16, wp[2], '#fde047', '#fb923c');
+          drawWindowPixel(x + 14, y - 10, wp[3], '#fde047', '#fb923c');
+          drawWindowPixel(x + 20, y - 10, wp[4], '#fde047', '#fb923c');
+          drawWindowPixel(x + 2, y - 20, wp[5], '#fde047', '#fb923c');
+          drawWindowPixel(x + 2, y - 12, wp[6], '#fde047', '#fb923c');
+        }
+      }
+
+      // ==================== RENDU DES 3 BATTERIES & PYRAMIDES ====================
+      function drawBase(base, isSelectedBase) {
+        const bx = base.x;
+
+        if (!base.alive) {
+          // Base détruite : brèche fumante dans la colline blindée
+          ctx.fillStyle = '#090b12';
+          ctx.fillRect(bx - 16, 446, 32, 8);
+          ctx.fillRect(bx - 12, 454, 24, 6);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(bx - 20, 446, 6, 6);
+          ctx.fillRect(bx + 14, 446, 6, 6);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(bx - 14, 444, 4, 2);
+          ctx.fillRect(bx + 10, 444, 4, 2);
+          // Étiquette H.S. dans la soute
+          ctx.fillStyle = '#ef4444';
+          ctx.font = 'bold 10px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('H.S.', bx, 491);
+          return;
+        }
+
+        // Tourelle lance-missiles orientée vers le viseur
+        const ang = Math.atan2(aimY - base.launchY, aimX - bx);
+        const clampedAng = Math.max(-Math.PI + 0.22, Math.min(-0.22, ang));
+        const recoilOff = base.recoil * 3;
+        const barrelLen = 12 - recoilOff;
+        const tipX = Math.round(bx + Math.cos(clampedAng) * barrelLen);
+        const tipY = Math.round(base.launchY + Math.sin(clampedAng) * barrelLen);
+
+        // Socle blindé de la tourelle
+        ctx.fillStyle = base.isCenter ? '#0284c7' : '#475569';
+        ctx.fillRect(bx - 12, 442, 24, 6);
+        ctx.fillStyle = base.isCenter ? '#38bdf8' : '#94a3b8';
+        ctx.fillRect(bx - 8, 440, 16, 4);
+
+        // Tube de lancement pixelisé
+        if (base.ammo > 0) {
+          ctx.strokeStyle = base.isCenter ? '#e0f2fe' : '#f1f5f9';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(bx, base.launchY);
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+
+          ctx.strokeStyle = base.isCenter ? '#06b6d4' : '#ef4444';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(bx + Math.cos(clampedAng) * (barrelLen - 3), base.launchY + Math.sin(clampedAng) * (barrelLen - 3));
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+        }
+
+        // Flash de tir
+        if (base.muzzleFlash > 0) {
+          fillPixelCircle(ctx, tipX, tipY, 8, 2, '#fef08a');
+          fillPixelCircle(ctx, tipX, tipY, 4, 2, '#ffffff');
+        }
+
+        // Indicateur visuel sur la base active qui tirera le prochain missile
+        if (isSelectedBase && running && !paused && !gameOver && (state === 'playing' || state === 'waveIntro')) {
+          const pulse = Math.sin(time * 9) > 0 ? '#6ee71b' : '#22d3ee';
+          ctx.fillStyle = pulse;
+          ctx.fillRect(bx - 16, 444, 4, 2);
+          ctx.fillRect(bx + 12, 444, 4, 2);
+          ctx.fillRect(bx - 2, 452, 4, 2);
+        }
+
+        // Pyramide des 10 missiles dans la soute (de bas en haut ou haut en bas : sommet tiré en premier)
+        const startSlot = 10 - base.ammo;
+        for (let i = 0; i < 10; i++) {
+          const slot = PYRAMID_SLOTS[i];
+          const mx = Math.round(bx + slot.ox);
+          const my = Math.round(468 + slot.oy);
+          if (i < startSlot) {
+            // Emplacement vide discret
+            ctx.fillStyle = '#182038';
+            ctx.fillRect(mx - 1, my + 2, 2, 4);
+          } else {
+            // Ogive
+            ctx.fillStyle = base.isCenter ? '#22d3ee' : '#ff1b7c';
+            ctx.fillRect(mx - 1, my, 2, 2);
+            // Corps blanc-argent
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(mx - 1, my + 2, 2, 4);
+            // Ailerons
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(mx - 2, my + 5, 4, 2);
+          }
+        }
+
+        // Voyant / statut bas de soute
+        if (base.ammo === 0) {
+          ctx.fillStyle = '#ef4444';
+          ctx.font = 'bold 9px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('VIDE', bx, 492);
+        } else if (base.ammo <= 3) {
+          const blink = Math.floor(time * 5) % 2 === 0;
+          ctx.fillStyle = blink ? '#facc15' : '#f59e0b';
+          ctx.fillRect(bx - 24, 466, 4, 4);
+          ctx.fillRect(bx + 20, 466, 4, 4);
+        } else {
+          ctx.fillStyle = base.isCenter ? '#22d3ee' : '#6ee71b';
+          ctx.fillRect(bx - 24, 466, 4, 4);
+        }
+      }
+
+      // ==================== RENDU DES MENACES & EXPLOSIONS ====================
+      function drawAurora() {
+        const bands = 3;
+        for (let b = 0; b < bands; b++) {
+          const baseY = 64 + b * 32;
+          const color = b === 0 ? 'rgba(52, 211, 153, 0.14)' : (b === 1 ? 'rgba(34, 211, 238, 0.11)' : 'rgba(168, 85, 247, 0.09)');
+          ctx.fillStyle = color;
+          for (let x = 0; x < W; x += 8) {
+            const wave1 = Math.sin(x * 0.011 + time * (0.7 + b * 0.25) + b * 2.1) * 22;
+            const wave2 = Math.cos(x * 0.023 - time * 0.55 + b) * 10;
+            const y = Math.round((baseY + wave1 + wave2) / 2) * 2;
+            const h = 24 + Math.round((Math.sin(x * 0.018 + time * 1.1) + 1) * 14);
+            ctx.fillRect(x, y, 8, h);
+          }
+        }
+      }
+
+      function drawAircraft(ac) {
+        const x = Math.round(ac.x);
+        const y = Math.round(ac.y + Math.sin(time * 3 + ac.bobPhase) * 2);
+        const d = ac.dir;
+
+        if (ac.kind === 'bomber') {
+          // Bombardier furtif pixel-art
+          // Flamme réacteur arrière
+          const flameLen = 6 + (Math.floor(time * 24) % 3) * 2;
+          ctx.fillStyle = '#fb923c';
+          ctx.fillRect(x - d * (14 + flameLen), y - 2, flameLen, 4);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(x - d * (14 + Math.floor(flameLen / 2)), y - 1, Math.floor(flameLen / 2), 2);
+
+          // Fuselage & ailes delta
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x - 14, y - 2, 28, 6);
+          ctx.fillRect(x - 8, y - 6, 16, 4);
+          ctx.fillRect(x - 6, y + 4, 12, 4);
+          // Dérive arrière
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - d * 12 - 2, y - 8, 6, 6);
+          // Reflet supérieur fuselage
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x - 10, y - 2, 20, 2);
+          // Cockpit cyan
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x + d * 6 - 2, y - 2, 6, 2);
+          // Feu de navigation clignotant
+          if (Math.floor(time * 6) % 2 === 0) {
+            ctx.fillStyle = '#ff1b7c';
+            ctx.fillRect(x + d * 12, y - 2, 2, 2);
+          }
+          if (ac.flash > 0) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(x - 3, y + 6, 6, 4);
+          }
+        } else {
+          // Satellite orbital pixel-art avec panneaux solaires
+          // Panneaux solaires bleus à droite et à gauche
+          ctx.fillStyle = '#1d4ed8';
+          ctx.fillRect(x - 18, y - 6, 10, 12);
+          ctx.fillRect(x + 8, y - 6, 10, 12);
+          ctx.fillStyle = '#60a5fa';
+          ctx.fillRect(x - 16, y - 4, 6, 2);
+          ctx.fillRect(x - 16, y, 6, 2);
+          ctx.fillRect(x + 10, y - 4, 6, 2);
+          ctx.fillRect(x + 10, y, 6, 2);
+          // Bras de liaison
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(x - 8, y - 1, 16, 2);
+          // Module central doré
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(x - 5, y - 5, 10, 10);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(x - 3, y - 3, 6, 6);
+          // Lentille laser rouge pulsante dessous
+          ctx.fillStyle = (Math.floor(time * 8) % 2 === 0 || ac.flash > 0) ? '#ff1b7c' : '#991b1b';
+          ctx.fillRect(x - 2, y + 5, 4, 3);
+        }
+      }
+
+      function drawSmartBomb(sb) {
+        // Sillage plasma ondulant
+        for (let i = 0; i < sb.trail.length; i++) {
+          const pt = sb.trail[i];
+          const frac = (i + 1) / sb.trail.length;
+          ctx.globalAlpha = frac * 0.65;
+          ctx.fillStyle = sb.evading ? '#22d3ee' : '#f43f5e';
+          const sz = frac > 0.6 ? 4 : 2;
+          ctx.fillRect(Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
+        }
+        ctx.globalAlpha = 1;
+
+        const x = Math.round(sb.x);
+        const y = Math.round(sb.y);
+        const pulse = Math.floor(time * 14) % 2 === 0;
+
+        // Enveloppe octogonale brillante
+        ctx.fillStyle = sb.evading ? '#06b6d4' : '#ff1b7c';
+        ctx.fillRect(x - 6, y - 2, 12, 4);
+        ctx.fillRect(x - 2, y - 6, 4, 12);
+        ctx.fillRect(x - 4, y - 4, 8, 8);
+        // Noyau incandescent pulsant
+        ctx.fillStyle = pulse ? '#ffffff' : '#fef08a';
+        ctx.fillRect(x - 2, y - 2, 4, 4);
+      }
+
+      function drawExplosion(exp) {
+        const total = exp.expandDur + exp.holdDur + exp.fadeDur;
+        const fadeStart = exp.expandDur + exp.holdDur;
+        let alpha = 1;
+        if (exp.age > fadeStart) {
+          alpha = Math.max(0, 1 - (exp.age - fadeStart) / exp.fadeDur);
+        }
+
+        // Onde de choc circulaire fine en expansion rapide
+        if (exp.age < exp.expandDur + exp.holdDur * 0.7) {
+          const shockT = exp.age / (exp.expandDur + exp.holdDur * 0.7);
+          const shockR = exp.maxRadius * (0.4 + shockT * 1.05);
+          ctx.globalAlpha = Math.max(0, (1 - shockT) * 0.65);
+          strokePixelRing(
+            ctx,
+            exp.x,
+            exp.y,
+            shockR,
+            2,
+            2,
+            exp.isEnemyImpact ? '#fb923c' : (exp.isChain ? '#f472b6' : '#67e8f9')
+          );
+        }
+
+        // Strates lumineuses concentriques (pixel-art)
+        ctx.globalAlpha = alpha;
+        const r = exp.r;
+        const flicker = Math.floor(time * 28 + exp.x) % 2 === 0;
+
+        if (exp.isEnemyImpact) {
+          fillPixelCircle(ctx, exp.x, exp.y, r, 2, '#b91c1c');
+          fillPixelCircle(ctx, exp.x, exp.y, r * 0.76, 2, '#f97316');
+          fillPixelCircle(ctx, exp.x, exp.y, r * 0.50, 2, '#facc15');
+          fillPixelCircle(ctx, exp.x, exp.y, r * 0.25, 2, '#ffffff');
+        } else {
+          const outerCol = exp.isChain
+            ? (flicker ? '#ff1b7c' : '#e11d48')
+            : (flicker ? '#ec4899' : '#06b6d4');
+          const midCol = flicker ? '#fb923c' : '#f59e0b';
+          const innerCol = flicker ? '#fef08a' : '#facc15';
+
+          fillPixelCircle(ctx, exp.x, exp.y, r, 2, outerCol);
+          fillPixelCircle(ctx, exp.x, exp.y, r * 0.78, 2, midCol);
+          fillPixelCircle(ctx, exp.x, exp.y, r * 0.54, 2, innerCol);
+          fillPixelCircle(ctx, exp.x, exp.y, r * 0.28, 2, '#ffffff');
+        }
+
+        ctx.globalAlpha = 1;
+      }
+
+      function drawCrosshair(selectedBase) {
+        if (!running || paused || gameOver || state === 'tally' || state === 'doom') return;
+        const x = Math.round(aimX);
+        const y = Math.round(aimY);
+        const noAmmo = !selectedBase;
+        const lowAmmo = selectedBase && selectedBase.ammo <= 3;
+
+        const mainCol = noAmmo
+          ? (Math.floor(time * 12) % 2 === 0 ? '#ef4444' : '#7f1d1d')
+          : (lowAmmo ? '#facc15' : '#22d3ee');
+
+        const spread = 9 + Math.round(Math.sin(time * 6) * 1.2);
+
+        // 4 coins tactiques pixel-art
+        ctx.fillStyle = mainCol;
+        // Haut-gauche
+        ctx.fillRect(x - spread, y - spread, 6, 2);
+        ctx.fillRect(x - spread, y - spread, 2, 6);
+        // Haut-droite
+        ctx.fillRect(x + spread - 4, y - spread, 6, 2);
+        ctx.fillRect(x + spread, y - spread, 2, 6);
+        // Bas-gauche
+        ctx.fillRect(x - spread, y + spread, 6, 2);
+        ctx.fillRect(x - spread, y + spread - 4, 2, 6);
+        // Bas-droite
+        ctx.fillRect(x + spread - 4, y + spread, 6, 2);
+        ctx.fillRect(x + spread, y + spread - 4, 2, 6);
+
+        // Traits de visée cardinaux
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+        ctx.fillStyle = mainCol;
+        ctx.fillRect(x - spread - 5, y - 1, 4, 2);
+        ctx.fillRect(x + spread + 3, y - 1, 4, 2);
+        ctx.fillRect(x - 1, y - spread - 5, 2, 4);
+        ctx.fillRect(x - 1, y + spread + 3, 2, 4);
+
+        if (emptyWarnTimer > 0) {
+          ctx.fillStyle = '#ff1b7c';
+          ctx.font = 'bold 10px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('VIDE !', x, y - 18);
+        }
+      }
+
+      // ==================== RENDU DES BANNIÈRES & DÉCOMPTE ====================
+      function drawWaveBanner(theme) {
+        if (waveBannerTimer <= 0 || state !== 'playing') return;
+        const alpha = Math.min(1, waveBannerTimer * 2.2, (1.75 - waveBannerTimer) * 4 + 0.25);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+        const bw = 420;
+        const bh = 86;
+        const bx = (W - bw) / 2;
+        const by = 148;
+
+        ctx.fillStyle = 'rgba(7, 10, 26, 0.86)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 22px Silkscreen, monospace';
+        ctx.fillText('VAGUE ' + wave, W / 2, by + 34);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '12px Silkscreen, monospace';
+        ctx.fillText(theme.name + '  •  BONUS x' + waveMultiplier, W / 2, by + 56);
+
+        ctx.fillStyle = '#6ee71b';
+        ctx.font = '10px Silkscreen, monospace';
+        ctx.fillText('TOUTES LES BASES RECHARGÉES (30 MISSILES)', W / 2, by + 74);
+
+        ctx.restore();
+      }
+
+      function drawTallyPanel() {
+        if (state !== 'tally' || !tally) return;
+        const pw = 490;
+        const ph = 204;
+        const px = (W - pw) / 2;
+        const py = 86;
+
+        ctx.fillStyle = 'rgba(7, 10, 26, 0.90)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 18px Silkscreen, monospace';
+        ctx.fillText('VAGUE ' + wave + ' REPOUSSÉE !', W / 2, py + 32);
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '11px Silkscreen, monospace';
+        ctx.fillText('MULTIPLICATEUR DE SCORE : x' + waveMultiplier, W / 2, py + 52);
+
+        // Ligne Missiles restants
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '12px Silkscreen, monospace';
+        ctx.fillText('MISSILES RESTANTS :', px + 26, py + 86);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillText(tally.missilesCounted + '  (+' + tally.missilePts + ')', px + pw - 26, py + 86);
+
+        // Petites icônes missiles comptées
+        const maxIcons = Math.min(30, tally.missilesCounted);
+        for (let i = 0; i < maxIcons; i++) {
+          const ix = px + 30 + i * 14;
+          const iy = py + 95;
+          ctx.fillStyle = '#ff1b7c';
+          ctx.fillRect(ix + 1, iy, 2, 2);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(ix + 1, iy + 2, 2, 6);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(ix, iy + 6, 4, 2);
+        }
+
+        // Ligne Villes sauvées
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '12px Silkscreen, monospace';
+        ctx.fillText('VILLES SAUVÉES :', px + 26, py + 136);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#6ee71b';
+        ctx.fillText(tally.citiesCounted + '/6  (+' + tally.cityPts + ')', px + pw - 26, py + 136);
+
+        // Icônes villes sauvées
+        for (let i = 0; i < tally.citiesCounted; i++) {
+          const ix = px + 34 + i * 32;
+          const iy = py + 144;
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(ix, iy + 4, 6, 10);
+          ctx.fillRect(ix + 6, iy, 6, 14);
+          ctx.fillRect(ix + 12, iy + 6, 6, 8);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(ix + 8, iy + 3, 2, 2);
+          ctx.fillRect(ix + 8, iy + 7, 2, 2);
+        }
+
+        // Reconstruction éventuelle
+        if (tally.rebuiltCityName) {
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#facc15';
+          ctx.font = 'bold 12px Silkscreen, monospace';
+          ctx.fillText('★ VILLE RECONSTRUITE : ' + tally.rebuiltCityName + ' ★', W / 2, py + 186);
+        } else {
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#94a3c4';
+          ctx.font = '10px Silkscreen, monospace';
+          ctx.fillText('PROCHAINE VILLE BONUS À ' + nextBonusCityAt + ' PTS', W / 2, py + 186);
+        }
+      }
+
+      // ==================== RENDU PRINCIPAL ====================
+      function draw() {
+        const theme = SKY_THEMES[currentThemeIdx];
+
+        ctx.save();
+        if (shake > 0) {
+          const sx = Math.round((Math.random() - 0.5) * shake);
+          const sy = Math.round((Math.random() - 0.5) * shake);
+          ctx.translate(sx, sy);
+        }
+
+        // 1. Fond pré-rendu (Ciel tramé + Corps céleste + 3 plans de montagnes + Sol & Cratères)
+        ctx.drawImage(bgCanvas, 0, 0);
+
+        // 2. Étoiles scintillantes
+        for (const s of stars) {
+          const tw = 0.45 + 0.55 * Math.sin(time * s.speed + s.phase);
+          if (tw < 0.25) continue;
+          ctx.globalAlpha = tw;
+          ctx.fillStyle = s.tint;
+          if (s.size === 4 && tw > 0.72) {
+            ctx.fillRect(s.x, s.y - 2, 2, 6);
+            ctx.fillRect(s.x - 2, s.y, 6, 2);
+          } else {
+            ctx.fillRect(s.x, s.y, 2, 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+
+        // Étoile filante
+        if (shootingStar) {
+          const a = shootingStar.life / shootingStar.maxLife;
+          ctx.strokeStyle = 'rgba(226, 232, 240, ' + (a * 0.7).toFixed(2) + ')';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(shootingStar.x, shootingStar.y);
+          ctx.lineTo(shootingStar.x - shootingStar.vx * 0.09, shootingStar.y - shootingStar.vy * 0.09);
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(shootingStar.x), Math.round(shootingStar.y), 2, 2);
+        }
+
+        // 3. Aurore boréale animée si thème boréal
+        if (theme.hasAurora) {
+          drawAurora();
+        }
+
+        // Flash rouge discret lors d'un impact au sol
+        if (redFlash > 0) {
+          ctx.fillStyle = 'rgba(239, 68, 68, ' + (redFlash * 0.35).toFixed(3) + ')';
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        // 4. Troncs MIRV en dissipation + traînées & missiles ennemis
+        for (const tr of mirvTrunks) {
+          const a = Math.max(0, tr.life / tr.maxLife);
+          ctx.strokeStyle = 'rgba(232, 121, 249, ' + (a * 0.55).toFixed(2) + ')';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(tr.x0, tr.y0);
+          ctx.lineTo(tr.x1, tr.y1);
+          ctx.stroke();
+        }
+        for (const em of enemyMissiles) {
+          // Halo doux autour de la traînée
+          ctx.strokeStyle = em.isMirv ? 'rgba(232, 121, 249, 0.28)' : 'rgba(255, 59, 107, 0.25)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(em.startX, em.startY);
+          ctx.lineTo(em.x, em.y);
+          ctx.stroke();
+
+          // Ligne de trajectoire nette
+          ctx.strokeStyle = em.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(em.startX, em.startY);
+          ctx.lineTo(em.x, em.y);
+          ctx.stroke();
+
+          // Tête de missile brillante
+          const hx = Math.round(em.x);
+          const hy = Math.round(em.y);
+          if (em.isMirv) {
+            // Indicateur MIRV pulsant
+            const pulse = Math.floor(time * 14) % 2 === 0;
+            ctx.fillStyle = pulse ? '#f0abfc' : '#d946ef';
+            ctx.fillRect(hx - 4, hy - 4, 8, 8);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(hx - 2, hy - 2, 4, 4);
+          } else {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(hx - 2, hy - 2, 4, 4);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(hx - 1, hy - 1, 2, 2);
+          }
+        }
+
+        // 5. Bombardiers & Satellites
+        for (const ac of aircraft) {
+          drawAircraft(ac);
+        }
+
+        // 6. Bombes intelligentes
+        for (const sb of smartBombs) {
+          drawSmartBomb(sb);
+        }
+
+        // 7. Contre-missiles du joueur + marqueurs cibles
+        for (const pm of playerMissiles) {
+          // Marqueur cible (X pixel-art)
+          const tx = Math.round(pm.tx);
+          const ty = Math.round(pm.ty);
+          ctx.fillStyle = pm.isCenter ? '#67e8f9' : '#fde047';
+          ctx.fillRect(tx - 4, ty - 4, 2, 2);
+          ctx.fillRect(tx + 2, ty - 4, 2, 2);
+          ctx.fillRect(tx - 2, ty - 2, 4, 4);
+          ctx.fillRect(tx - 4, ty + 2, 2, 2);
+          ctx.fillRect(tx + 2, ty + 2, 2, 2);
+
+          // Traînée lumineuse
+          ctx.strokeStyle = pm.isCenter ? 'rgba(34, 211, 238, 0.35)' : 'rgba(186, 230, 253, 0.30)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(pm.startX, pm.startY);
+          ctx.lineTo(pm.x, pm.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = pm.isCenter ? '#67e8f9' : '#e0f2fe';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(pm.startX, pm.startY);
+          ctx.lineTo(pm.x, pm.y);
+          ctx.stroke();
+
+          // Ogive brillante
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(pm.x) - 2, Math.round(pm.y) - 2, 4, 4);
+        }
+
+        // 8. Villes & Batteries
+        const selectedBase = getBestBaseFor(aimX, aimY);
+        const hiCity = (state === 'tally' && tally) ? tally.highlightCityIdx : -1;
+
+        for (const c of cities) {
+          drawCity(c, theme, c.id === hiCity);
+        }
+        for (const b of bases) {
+          drawBase(b, selectedBase && b.id === selectedBase.id);
+        }
+
+        // 9. Explosions lumineuses multi-strates + ondes de choc
+        for (const exp of explosions) {
+          drawExplosion(exp);
+        }
+
+        // 10. Particules (fumées, débris, étincelles)
+        for (const p of particles) {
+          ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+          ctx.fillStyle = p.color;
+          ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // 11. Textes flottants de score & alertes
+        ctx.textAlign = 'center';
+        for (const pp of popups) {
+          ctx.globalAlpha = Math.max(0, Math.min(1, (pp.life / pp.maxLife) * 1.35));
+          ctx.font = 'bold 11px Silkscreen, monospace';
+          ctx.fillStyle = '#070917';
+          ctx.fillText(pp.text, Math.round(pp.x) + 1, Math.round(pp.y) + 1);
+          ctx.fillStyle = pp.color;
+          ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
+        }
+        ctx.globalAlpha = 1;
+
+        // 12. Indicateur discret de multiplicateur & accélération en haut du ciel
+        if (running && !gameOver) {
+          ctx.textAlign = 'left';
+          ctx.font = '10px Silkscreen, monospace';
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+          ctx.fillText('BONUS x' + waveMultiplier + '  •  ' + theme.name, 12, 18);
+
+          if (fastForward && Math.floor(time * 5) % 2 === 0) {
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#facc15';
+            ctx.font = 'bold 11px Silkscreen, monospace';
+            ctx.fillText('PLUS DE MISSILES — ACCÉLÉRATION >>', W / 2, 28);
+          }
+        }
+
+        // 13. Bannière de vague / Panneau de décompte / Viseur tactique
+        drawWaveBanner(theme);
+        drawTallyPanel();
+        drawCrosshair(selectedBase);
+
+        ctx.restore();
+      }
+
+      // ==================== CONTRÔLE DU FLUX DE PARTIE ====================
+      function syncCanvasCursor() {
+        const activeAim = running && !paused && !gameOver && (state === 'playing' || state === 'waveIntro');
+        canvas.classList.toggle('aim-active', activeAim);
+      }
+
+      function clearKeys() {
+        for (const k in keys) keys[k] = false;
+      }
+
+      function triggerGameOver() {
+        running = false;
+        paused = false;
+        gameOver = true;
+        state = 'gameover';
+        btnPause.classList.remove('active');
+        btnPause.textContent = 'PAUSE';
+        syncCanvasCursor();
+
+        overlayTitle.textContent = 'FIN DE PARTIE';
+        overlaySub.textContent =
+          'Toutes les villes ont été détruites à la Vague ' + wave +
+          '. Score final : ' + score + ' pts (Record : ' + bestScore + ' pts).';
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+      }
+
+      function togglePause() {
+        if (!running || gameOver) return;
+        paused = !paused;
+        clearKeys();
+        btnPause.classList.toggle('active', paused);
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        if (paused) {
+          overlayTitle.textContent = 'PAUSE';
+          overlaySub.textContent = 'Défense en pause — Appuie sur P ou clique pour reprendre la partie.';
+          btnStart.textContent = 'REPRENDRE';
+          overlay.classList.remove('hidden');
+        } else {
+          overlay.classList.add('hidden');
+          lastTime = performance.now();
+        }
+        syncCanvasCursor();
+      }
+
+      function resetGame(autoStart) {
+        score = 0;
+        wave = 1;
+        waveMultiplier = 1;
+        nextBonusCityAt = BONUS_CITY_STEP;
+        bankedBonusCities = 0;
+        shake = 0;
+        redFlash = 0;
+        emptyWarnTimer = 0;
+        fastForward = false;
+        doomTimer = 0;
+        tally = null;
+
+        aimX = W / 2;
+        aimY = 230;
+        clearKeys();
+
+        cities = createCities();
+        bases = createBases();
+        playerMissiles = [];
+        enemyMissiles = [];
+        smartBombs = [];
+        aircraft = [];
+        explosions = [];
+        particles = [];
+        popups = [];
+        mirvTrunks = [];
+        spawnQueue = [];
+        waveBannerTimer = 0;
+
+        paused = false;
+        gameOver = false;
+        btnPause.classList.remove('active');
+        btnPause.textContent = 'PAUSE';
+
+        if (autoStart) {
+          running = true;
+          overlay.classList.add('hidden');
+          startWave(1);
+        } else {
+          running = false;
+          state = 'menu';
+          buildBackdrop(0);
+          overlayTitle.textContent = 'MISSILE COMMAND';
+          overlaySub.textContent =
+            'Vise à la SOURIS ou au CLAVIER (←↑↓→ / ZQSD) et tire avec CLIC GAUCHE ou ESPACE. ' +
+            'Intercepte les missiles MIRV, bombardiers, satellites et bombes intelligentes avant qu\'ils n\'atteignent tes 6 villes !';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          overlay.classList.remove('hidden');
+        }
+
+        updateHUD();
+        syncCanvasCursor();
+      }
+
+      // ==================== ÉVÉNEMENTS CLAVIER, SOURIS & UI ====================
+      function getCanvasPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = rect.width > 0 ? W / rect.width : 1;
+        const scaleY = rect.height > 0 ? H / rect.height : 1;
+        return {
+          x: (e.clientX - rect.left) * scaleX,
+          y: (e.clientY - rect.top) * scaleY
+        };
+      }
+
+      canvas.addEventListener('mousemove', (e) => {
+        const pos = getCanvasPos(e);
+        aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, pos.x));
+        aimY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, pos.y));
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        const pos = getCanvasPos(e);
+        aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, pos.x));
+        aimY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, pos.y));
+        fireAt(aimX, aimY);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+        const wasDown = Boolean(keys[e.code]);
+        keys[e.code] = true;
+
+        if (e.code === 'Space' && !wasDown) {
+          fireAt(aimX, aimY);
+        } else if (e.code === 'KeyP' && !wasDown) {
+          togglePause();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+      });
+
+      window.addEventListener('blur', clearKeys);
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diff = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach((b) => {
+            b.classList.toggle('diff-active', b === btn);
+          });
+          resetGame(true);
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (paused) {
+          togglePause();
+        } else {
+          resetGame(true);
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      // ==================== BOUCLE PRINCIPALE 60 FPS ====================
+      function loop(now) {
+        const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 0.016;
+        lastTime = now;
+        update(dt);
+        syncCanvasCursor();
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      resetGame(false);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

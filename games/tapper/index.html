@@ -1,0 +1,2681 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tapper — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ TAPPER</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>TAPPER</h1>
+      <p>Catégorie ACTION — Sers les chopes sur les 4 comptoirs et rattrape les verres vides</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--cyan)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--green)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">CLIENTS</span>
+        <span class="hud-value" style="color: var(--orange)" id="clientsEl">10</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">TAPPER</h2>
+        <p class="overlay-sub" id="overlaySub">Sers des chopes bien mousseuses sur les 4 comptoirs avant que les clients n'atteignent le bout ! Rattrape les verres vides, évite de casser une chope contre le mur et ramasse les pourboires pour lancer le spectacle !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>CHANGER DE COMPTOIR :</strong> ↑ / ↓ ou Z / S</span>
+      <span><strong>COURIR SUR LE BAR :</strong> ← / → ou Q / D</span>
+      <span><strong>SERVIR UNE CHOPE :</strong> Espace ou Clic gauche</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = 840;
+      const H = 520;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const clientsEl = document.getElementById('clientsEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+
+      const BEST_KEY = 'arcada_best_tapper';
+      const urlParams = new URLSearchParams(window.location.search);
+      const duoTheme = urlParams.get('theme'); // 'blue' | 'red' | null
+
+      // ==================== GÉOMÉTRIE DES 4 COMPTOIRS EN PERSPECTIVE ====================
+      const LANES = [
+        { id: 0, barY: 184, barH: 20, leftX: 156, rightX: 626, tapX: 656, kegX: 690, scale: 0.84 },
+        { id: 1, barY: 274, barH: 22, leftX: 128, rightX: 662, tapX: 692, kegX: 726, scale: 0.92 },
+        { id: 2, barY: 368, barH: 24, leftX: 98,  rightX: 698, tapX: 728, kegX: 762, scale: 1.00 },
+        { id: 3, barY: 468, barH: 26, leftX: 68,  rightX: 734, tapX: 766, kegX: 800, scale: 1.08 }
+      ];
+
+      LANES.forEach((l) => {
+        l.width = l.rightX - l.leftX;
+        l.doorX = l.leftX - 36;
+        l.floorY = l.barY + l.barH;
+      });
+
+      // ==================== DIFFICULTÉS ====================
+      const DIFF_CONFIG = {
+        easy: {
+          label: 'FACILE',
+          startLives: 4,
+          customerSpeedMul: 0.78,
+          emptySpeedMul: 0.78,
+          pushMul: 1.18,
+          spawnRateMul: 0.80,
+          maxConcurrentBase: 4,
+          baseWaveClients: 9,
+          tipChance: 0.34,
+          tipLife: 11.5,
+          showDuration: 7.5,
+          fullMugSpeed: 375,
+          pourTime: 0.13
+        },
+        medium: {
+          label: 'MOYEN',
+          startLives: 3,
+          customerSpeedMul: 1.00,
+          emptySpeedMul: 1.00,
+          pushMul: 1.00,
+          spawnRateMul: 1.00,
+          maxConcurrentBase: 5,
+          baseWaveClients: 11,
+          tipChance: 0.28,
+          tipLife: 9.5,
+          showDuration: 6.5,
+          fullMugSpeed: 355,
+          pourTime: 0.14
+        },
+        hard: {
+          label: 'DIFFICILE',
+          startLives: 3,
+          customerSpeedMul: 1.24,
+          emptySpeedMul: 1.22,
+          pushMul: 0.86,
+          spawnRateMul: 1.26,
+          maxConcurrentBase: 6,
+          baseWaveClients: 14,
+          tipChance: 0.24,
+          tipLife: 8.0,
+          showDuration: 5.2,
+          fullMugSpeed: 345,
+          pourTime: 0.145
+        }
+      };
+
+      // ==================== 4 DÉCORS DE BARS (NIVEAUX INFINIS) ====================
+      const VENUES = [
+        {
+          id: 'saloon',
+          name: 'GOLDEN SALOON',
+          subtitle: 'Saloon Western',
+          wallDark: '#23110c',
+          wallMid: '#3a1b12',
+          wallAccent: '#5c2618',
+          wainscot: '#492513',
+          wainscotTrim: '#7a4222',
+          floorA: '#331c10',
+          floorB: '#28150c',
+          floorSeam: '#1b0d06',
+          barTop: '#a65e2e',
+          barTopHi: '#cf8245',
+          barTopDark: '#7a3f1a',
+          barLip: '#643214',
+          barFront: '#4e2410',
+          barPanel: '#3b190a',
+          barTrim: '#8b4e24',
+          brass: '#e6b43c',
+          brassHi: '#fff0a0',
+          brassDark: '#9a6d14',
+          curtain: '#8f1622',
+          curtainHi: '#c42434',
+          curtainDark: '#570a12',
+          lampGlow: 'rgba(255, 196, 94, 0.18)',
+          lampCore: '#ffe694',
+          signBg: '#2e160a',
+          signBorder: '#d9a134',
+          signText: '#ffe285',
+          doorWood: '#7a4420',
+          doorDark: '#4a260f',
+          neon: null,
+          weights: { cowboy: 44, habitue: 26, sportif: 16, punk: 14 },
+          dancerStyle: 'cancan'
+        },
+        {
+          id: 'pub',
+          name: 'SHAMROCK PUB',
+          subtitle: 'Pub Irlandais',
+          wallDark: '#0c1f16',
+          wallMid: '#133524',
+          wallAccent: '#1c4d34',
+          wainscot: '#311d11',
+          wainscotTrim: '#59361e',
+          floorA: '#241b13',
+          floorB: '#1b140e',
+          floorSeam: '#100c08',
+          barTop: '#7c4523',
+          barTopHi: '#a46134',
+          barTopDark: '#552c13',
+          barLip: '#42200d',
+          barFront: '#2f180b',
+          barPanel: '#173826',
+          barTrim: '#c59632',
+          brass: '#eab844',
+          brassHi: '#fff3a8',
+          brassDark: '#926715',
+          curtain: '#126e3c',
+          curtainHi: '#1ea35a',
+          curtainDark: '#0a4022',
+          lampGlow: 'rgba(255, 212, 118, 0.17)',
+          lampCore: '#ffeb9e',
+          signBg: '#0c2919',
+          signBorder: '#34d399',
+          signText: '#fde047',
+          doorWood: '#4f2c17',
+          doorDark: '#2c170b',
+          neon: '#34d399',
+          weights: { habitue: 34, sportif: 28, cowboy: 20, punk: 18 },
+          dancerStyle: 'irish'
+        },
+        {
+          id: 'sports',
+          name: 'STADIUM BAR',
+          subtitle: 'Bar Sportif',
+          wallDark: '#1b1318',
+          wallMid: '#3d1e20',
+          wallAccent: '#632d2b',
+          wainscot: '#1c2b4a',
+          wainscotTrim: '#3b5998',
+          floorA: '#422a18',
+          floorB: '#362112',
+          floorSeam: '#211309',
+          barTop: '#c48342',
+          barTopHi: '#e4a761',
+          barTopDark: '#925b26',
+          barLip: '#1e3562',
+          barFront: '#162647',
+          barPanel: '#0f1b33',
+          barTrim: '#e8b63a',
+          brass: '#d8dee9',
+          brassHi: '#ffffff',
+          brassDark: '#7b879c',
+          curtain: '#1d4ed8',
+          curtainHi: '#3b82f6',
+          curtainDark: '#1e3a8a',
+          lampGlow: 'rgba(255, 236, 170, 0.16)',
+          lampCore: '#fff7d6',
+          signBg: '#101d3b',
+          signBorder: '#f59e0b',
+          signText: '#ffffff',
+          doorWood: '#223d70',
+          doorDark: '#132342',
+          neon: '#38bdf8',
+          weights: { sportif: 40, punk: 28, habitue: 18, cowboy: 14 },
+          dancerStyle: 'cheer'
+        },
+        {
+          id: 'space',
+          name: 'NEBULA LOUNGE',
+          subtitle: 'Bar Spatial Néon',
+          wallDark: '#070918',
+          wallMid: '#101433',
+          wallAccent: '#1c2154',
+          wainscot: '#13173a',
+          wainscotTrim: '#2e387a',
+          floorA: '#0e132c',
+          floorB: '#090d20',
+          floorSeam: '#1d2754',
+          barTop: '#2a3366',
+          barTopHi: '#4a5ba6',
+          barTopDark: '#1a2045',
+          barLip: '#06b6d4',
+          barFront: '#13193b',
+          barPanel: '#0b0f26',
+          barTrim: '#ec4899',
+          brass: '#22d3ee',
+          brassHi: '#cffafe',
+          brassDark: '#0e7490',
+          curtain: '#6d28d9',
+          curtainHi: '#a855f7',
+          curtainDark: '#3b0764',
+          lampGlow: 'rgba(56, 189, 248, 0.17)',
+          lampCore: '#7dd3fc',
+          signBg: '#090c22',
+          signBorder: '#ec4899',
+          signText: '#67e8f9',
+          doorWood: '#283364',
+          doorDark: '#151b38',
+          neon: '#f472b6',
+          weights: { punk: 36, sportif: 24, habitue: 22, cowboy: 18 },
+          dancerStyle: 'holo'
+        }
+      ];
+
+      // ==================== TYPES DE CLIENTS ====================
+      const CUSTOMER_TYPES = {
+        cowboy: {
+          name: 'Cowboy',
+          baseSpeed: 42,
+          pushFrac: 0.56,
+          drinkTime: 0.72,
+          tipBonus: 0.04,
+          hats: ['#8c5428', '#5e3517', '#b4743c', '#3c2e28'],
+          shirts: ['#c83e37', '#2f6ea8', '#3c8045', '#c87e28'],
+          vests: ['#5a3418', '#3b2412', '#6b4423'],
+          skins: ['#f2c29b', '#e3aa7f', '#c9885b']
+        },
+        punk: {
+          name: 'Rocker',
+          baseSpeed: 55,
+          pushFrac: 0.48,
+          drinkTime: 0.64,
+          tipBonus: 0.0,
+          mohawks: ['#ff2a85', '#6ee71b', '#00d4ff', '#facc15', '#c084fc'],
+          shirts: ['#e11d48', '#7c3aed', '#0891b2', '#ea580c'],
+          jackets: ['#181c28', '#221d2d', '#1c262e'],
+          skins: ['#f5ccb0', '#e6b18a', '#c98d64']
+        },
+        sportif: {
+          name: 'Sportif',
+          baseSpeed: 37,
+          pushFrac: 0.36,
+          drinkTime: 0.78,
+          tipBonus: 0.08,
+          jerseys: ['#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed'],
+          stripes: ['#fde047', '#ffffff', '#67e8f9'],
+          numbers: ['7', '9', '12', '23', '44'],
+          skins: ['#e8b38c', '#b7744c', '#f2c7a4', '#8d5534']
+        },
+        habitue: {
+          name: 'Habitué',
+          baseSpeed: 44,
+          pushFrac: 0.50,
+          drinkTime: 0.70,
+          tipBonus: 0.22,
+          hats: ['#262a3b', '#3f342c', '#1c3b2c', '#452436'],
+          vests: ['#6b2139', '#1e4e5f', '#4c5c2e', '#6d4c1d'],
+          skins: ['#f0c19d', '#dfaa82', '#c78c62']
+        }
+      };
+
+      // ==================== PRNG DÉTERMINISTE POUR DÉCORS ====================
+      function makeRng(seed) {
+        let s = (seed >>> 0) || 1;
+        return function () {
+          s |= 0;
+          s = (s + 0x6d2b79f5) | 0;
+          let t = Math.imul(s ^ (s >>> 15), 1 | s);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // ==================== CANVAS HORS-ÉCRAN (DÉCORS & COMPTOIRS) ====================
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = W;
+      bgCanvas.height = H;
+      const bgCtx = bgCanvas.getContext('2d');
+      bgCtx.imageSmoothingEnabled = false;
+
+      const barCanvases = LANES.map((l) => {
+        const c = document.createElement('canvas');
+        c.width = l.width + 24;
+        c.height = l.barH + 22;
+        return c;
+      });
+
+      function px(c, x, y, w, h, color) {
+        c.fillStyle = color;
+        c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      }
+
+      function toRoman(num) {
+        if (num <= 1) return '';
+        const vals = [10, 9, 5, 4, 1];
+        const syms = ['X', 'IX', 'V', 'IV', 'I'];
+        let n = num;
+        let out = '';
+        for (let i = 0; i < vals.length; i++) {
+          while (n >= vals[i]) {
+            out += syms[i];
+            n -= vals[i];
+          }
+        }
+        return ' ' + out;
+      }
+
+      function drawBottleOnShelf(c, x, baseY, style, bodyColor, labelColor, isSpace) {
+        const bx = Math.round(x);
+        const by = Math.round(baseY);
+        if (style === 0) {
+          // Grande bouteille de whisky / liqueur
+          px(c, bx + 2, by - 22, 4, 3, isSpace ? '#67e8f9' : '#d6b26d');
+          px(c, bx + 3, by - 19, 2, 5, bodyColor);
+          px(c, bx + 1, by - 14, 6, 14, bodyColor);
+          px(c, bx + 2, by - 13, 1, 11, 'rgba(255,255,255,0.38)');
+          px(c, bx + 2, by - 9, 4, 5, labelColor);
+          px(c, bx + 3, by - 7, 2, 1, '#3b2412');
+        } else if (style === 1) {
+          // Bouteille ronde rhum / potion
+          px(c, bx + 3, by - 18, 2, 4, '#c7a05e');
+          px(c, bx + 2, by - 14, 4, 2, bodyColor);
+          px(c, bx, by - 12, 8, 10, bodyColor);
+          px(c, bx + 1, by - 2, 6, 2, bodyColor);
+          px(c, bx + 1, by - 10, 2, 5, 'rgba(255,255,255,0.34)');
+          px(c, bx + 2, by - 8, 4, 4, labelColor);
+        } else if (style === 2) {
+          // Bouteille fine de vin / champagne
+          px(c, bx + 2, by - 25, 2, 5, '#e8c45e');
+          px(c, bx + 2, by - 20, 2, 5, bodyColor);
+          px(c, bx + 1, by - 15, 4, 15, bodyColor);
+          px(c, bx + 1, by - 14, 1, 12, 'rgba(255,255,255,0.35)');
+          px(c, bx + 1, by - 9, 4, 4, labelColor);
+        } else {
+          // Carafe large / pichet
+          px(c, bx + 2, by - 16, 4, 2, '#e2e8f0');
+          px(c, bx + 1, by - 14, 6, 3, bodyColor);
+          px(c, bx, by - 11, 8, 11, bodyColor);
+          px(c, bx + 1, by - 10, 2, 8, 'rgba(255,255,255,0.4)');
+          px(c, bx + 3, by - 7, 4, 3, labelColor);
+        }
+        if (isSpace) {
+          px(c, bx + 1, by - 1, 6, 1, '#67e8f9');
+        }
+      }
+
+      function buildVenueArt(lvl) {
+        const venue = VENUES[(lvl - 1) % VENUES.length];
+        const cycle = Math.floor((lvl - 1) / VENUES.length) + 1;
+        const rng = makeRng(lvl * 9173 + 1337);
+        const c = bgCtx;
+        c.imageSmoothingEnabled = false;
+
+        // 1. Fond principal des murs
+        px(c, 0, 0, W, H, venue.wallDark);
+
+        // 2. Plancher en perspective (y = 122..520)
+        const floorTop = 122;
+        px(c, 0, floorTop, W, H - floorTop, venue.floorB);
+
+        if (venue.id === 'space') {
+          // Pont métallique spatial avec grille perspective lumineuse
+          for (let y = floorTop; y < H; y += 16) {
+            const t = (y - floorTop) / (H - floorTop);
+            const hStep = Math.max(8, Math.round(10 + t * 18));
+            px(c, 0, y, W, 2, venue.floorSeam);
+            if (Math.floor((y - floorTop) / 16) % 2 === 0) {
+              px(c, 0, y + 2, W, hStep - 2, venue.floorA);
+            }
+          }
+          c.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+          c.lineWidth = 2;
+          for (let i = -5; i <= 5; i++) {
+            c.beginPath();
+            c.moveTo(W / 2 + i * 56, floorTop);
+            c.lineTo(W / 2 + i * 116, H);
+            c.stroke();
+          }
+        } else {
+          // Planches de bois / carrelage en perspective
+          let y = floorTop;
+          let row = 0;
+          while (y < H) {
+            const t = (y - floorTop) / (H - floorTop);
+            const rowH = Math.round(10 + t * 14);
+            px(c, 0, y, W, rowH, row % 2 === 0 ? venue.floorA : venue.floorB);
+            // Grain subtil de bois sur les planches
+            for (let g = 0; g < 18; g++) {
+              const gx = Math.floor(rng() * W);
+              const gw = 14 + Math.floor(rng() * 38);
+              const gy = y + 2 + Math.floor(rng() * Math.max(2, rowH - 4));
+              px(c, gx, gy, gw, 2, row % 2 === 0 ? venue.floorB : venue.floorSeam);
+            }
+            px(c, 0, y, W, 2, venue.floorSeam);
+            // Joints verticaux décalés
+            const joints = 6 + Math.floor(t * 4);
+            for (let j = 0; j < joints; j++) {
+              const jx = Math.floor(((j + (row % 2) * 0.5) / joints) * W);
+              px(c, jx, y, 2, rowH, venue.floorSeam);
+              px(c, jx + 3, y + 3, 2, 2, 'rgba(0,0,0,0.35)');
+            }
+            y += rowH;
+            row++;
+          }
+        }
+
+        // 3. Murs latéraux obliques (perspective trapézoïdale de la salle)
+        c.fillStyle = venue.wallMid;
+        // Mur gauche
+        c.beginPath();
+        c.moveTo(0, floorTop);
+        c.lineTo(132, floorTop);
+        c.lineTo(40, H);
+        c.lineTo(0, H);
+        c.closePath();
+        c.fill();
+        // Mur droit
+        c.beginPath();
+        c.moveTo(W, floorTop);
+        c.lineTo(712, floorTop);
+        c.lineTo(816, H);
+        c.lineTo(W, H);
+        c.closePath();
+        c.fill();
+
+        // Plinthes obliques & boiseries latérales
+        c.strokeStyle = venue.wainscotTrim;
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(132, floorTop);
+        c.lineTo(40, H);
+        c.moveTo(712, floorTop);
+        c.lineTo(816, H);
+        c.stroke();
+
+        // 4. Mur arrière / Arrière-bar (y = 0..122)
+        px(c, 0, 0, W, 122, venue.wallMid);
+
+        // Motif du mur arrière selon le bar
+        if (venue.id === 'sports') {
+          // Briques chaleureuses
+          for (let by = 14; by < 120; by += 10) {
+            const offset = ((by / 10) % 2) * 14;
+            for (let bx = -14; bx < W; bx += 28) {
+              const shade = rng() > 0.5 ? '#4c2323' : '#3a1a1c';
+              px(c, bx + offset + 2, by + 2, 24, 7, shade);
+            }
+          }
+        } else if (venue.id === 'space') {
+          // Étoiles et hublots cosmiques
+          px(c, 0, 14, W, 108, '#0b0f29');
+          for (let s = 0; s < 55; s++) {
+            const sx = Math.floor(rng() * W);
+            const sy = 16 + Math.floor(rng() * 98);
+            const col = rng() > 0.7 ? '#67e8f9' : (rng() > 0.5 ? '#f472b6' : '#e2e8f0');
+            px(c, sx, sy, 2, 2, col);
+          }
+          // Bandes néon horizontales
+          px(c, 0, 118, W, 3, '#06b6d4');
+          px(c, 0, 14, W, 2, '#ec4899');
+        } else {
+          // Rayures de papier peint / lambris boisé
+          for (let wx = 0; wx < W; wx += 18) {
+            px(c, wx, 14, 8, 108, venue.wallAccent);
+          }
+          px(c, 0, 96, W, 26, venue.wainscot);
+          px(c, 0, 94, W, 4, venue.wainscotTrim);
+        }
+
+        // Corniche supérieure ouvragée
+        px(c, 0, 0, W, 14, venue.barPanel);
+        px(c, 0, 12, W, 3, venue.brass);
+        px(c, 0, 15, W, 2, 'rgba(0,0,0,0.45)');
+        for (let cx = 8; cx < W; cx += 24) {
+          px(c, cx, 3, 14, 6, venue.barTrim);
+        }
+
+        // 5. Étagères latérales de miroirs et bouteilles (gauche x=24..274, droite x=566..816)
+        const bottleColors = venue.id === 'space'
+          ? ['#06b6d4', '#ec4899', '#a855f7', '#22c55e', '#facc15', '#38bdf8']
+          : ['#b45309', '#15803d', '#991b1b', '#d97706', '#1e40af', '#78350f', '#047857'];
+        const labelColors = ['#fef3c7', '#fde68a', '#f8fafc', '#fecdd3', '#d1fae5'];
+
+        const sideUnits = [
+          { x: 24, w: 246 },
+          { x: 570, w: 246 }
+        ];
+
+        sideUnits.forEach((unit) => {
+          // Cadre boisé de l'armoire à miroirs
+          px(c, unit.x - 4, 22, unit.w + 8, 92, venue.barFront);
+          px(c, unit.x - 2, 24, unit.w + 4, 88, venue.barTrim);
+
+          // Miroir fumé avec reflets obliques
+          const mirrorBg = venue.id === 'space' ? '#0e173a' : '#1b2434';
+          const mirrorHi = venue.id === 'space' ? '#1e3a6e' : '#2e3e57';
+          px(c, unit.x + 2, 28, unit.w - 4, 80, mirrorBg);
+
+          // Reflets brillants diagonaux sur le miroir
+          c.fillStyle = mirrorHi;
+          for (let rx = unit.x + 16; rx < unit.x + unit.w - 28; rx += 64) {
+            c.beginPath();
+            c.moveTo(rx, 28);
+            c.lineTo(rx + 18, 28);
+            c.lineTo(rx - 4, 108);
+            c.lineTo(rx - 22, 108);
+            c.closePath();
+            c.fill();
+          }
+
+          // Séparations verticales de miroir
+          px(c, unit.x + Math.floor(unit.w / 2) - 2, 26, 4, 84, venue.barFront);
+
+          // Deux rangées d'étagères en bois verni
+          const shelfYs = [66, 104];
+          shelfYs.forEach((sy) => {
+            px(c, unit.x, sy, unit.w, 6, venue.barTop);
+            px(c, unit.x, sy, unit.w, 2, venue.barTopHi);
+            px(c, unit.x, sy + 6, unit.w, 3, 'rgba(0,0,0,0.45)');
+
+            // Garnir l'étagère de bouteilles pixel art variées et verres empilés
+            let bx = unit.x + 10;
+            while (bx < unit.x + unit.w - 16) {
+              if (Math.abs(bx - (unit.x + unit.w / 2)) < 10) {
+                bx += 14;
+                continue;
+              }
+              if (rng() < 0.14) {
+                // Pile de 2 verres brillants
+                px(c, bx, sy - 9, 6, 9, '#94a3b8');
+                px(c, bx + 1, sy - 8, 2, 7, '#e2e8f0');
+                px(c, bx + 8, sy - 9, 6, 9, '#94a3b8');
+                px(c, bx + 9, sy - 8, 2, 7, '#e2e8f0');
+                bx += 18;
+              } else {
+                const style = Math.floor(rng() * 4);
+                const col = bottleColors[Math.floor(rng() * bottleColors.length)];
+                const lbl = labelColors[Math.floor(rng() * labelColors.length)];
+                drawBottleOnShelf(c, bx, sy, style, col, lbl, venue.id === 'space');
+                bx += 11 + Math.floor(rng() * 5);
+              }
+            }
+          });
+        });
+
+        // 6. Scène centrale de spectacle (x = 290..550, y = 20..118)
+        px(c, 286, 18, 268, 102, venue.barPanel);
+        px(c, 290, 22, 260, 94, '#100c14');
+        // Fond de scène + plancher de scène
+        px(c, 296, 44, 248, 66, venue.id === 'space' ? '#0d1030' : '#1f1018');
+        // Rideaux drapés sur les côtés de la scène
+        for (let i = 0; i < 4; i++) {
+          px(c, 294 + i * 8, 42, 6, 68, i % 2 === 0 ? venue.curtain : venue.curtainDark);
+          px(c, 296 + i * 8, 42, 2, 68, venue.curtainHi);
+          px(c, 514 + i * 8, 42, 6, 68, i % 2 === 0 ? venue.curtain : venue.curtainDark);
+          px(c, 516 + i * 8, 42, 2, 68, venue.curtainHi);
+        }
+        // Plancher de scène + rampe de lumières
+        px(c, 294, 104, 252, 10, venue.barTop);
+        px(c, 294, 104, 252, 2, venue.barTopHi);
+        for (let fx = 308; fx <= 532; fx += 28) {
+          px(c, fx, 109, 6, 4, venue.brass);
+          px(c, fx + 1, 108, 4, 2, venue.lampCore);
+        }
+
+        // Enseigne lumineuse du bar au-dessus de la scène
+        px(c, 292, 18, 256, 26, venue.signBorder);
+        px(c, 295, 21, 250, 20, venue.signBg);
+        c.fillStyle = venue.signText;
+        c.font = 'bold 13px Silkscreen, monospace';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(venue.name + toRoman(cycle), W / 2, 32);
+
+        // 7. Décors spécifiques à chaque bar (détails réalistes)
+        if (venue.id === 'saloon') {
+          // Étoiles de shérif / médaillons dorés encadrant la scène
+          [279, 561].forEach((mx) => {
+            px(c, mx - 4, 52, 8, 8, venue.brass);
+            px(c, mx - 2, 50, 4, 12, venue.brassHi);
+            px(c, mx - 6, 54, 12, 4, venue.brassHi);
+          });
+        } else if (venue.id === 'pub') {
+          // Trèfles verts lumineux
+          [279, 561].forEach((mx) => {
+            px(c, mx - 4, 52, 4, 4, '#22c55e');
+            px(c, mx, 52, 4, 4, '#4ade80');
+            px(c, mx - 2, 48, 4, 4, '#22c55e');
+            px(c, mx - 1, 56, 2, 5, '#15803d');
+          });
+        } else if (venue.id === 'sports') {
+          // Fanions de championnat suspendus sous la corniche
+          const penColors = ['#ef4444', '#facc15', '#3b82f6', '#22c55e'];
+          for (let i = 0; i < 4; i++) {
+            const pX = 38 + i * 56;
+            c.fillStyle = penColors[i % penColors.length];
+            c.beginPath();
+            c.moveTo(pX, 16);
+            c.lineTo(pX + 24, 16);
+            c.lineTo(pX + 12, 30);
+            c.closePath();
+            c.fill();
+            const pX2 = 584 + i * 56;
+            c.beginPath();
+            c.moveTo(pX2, 16);
+            c.lineTo(pX2 + 24, 16);
+            c.lineTo(pX2 + 12, 30);
+            c.closePath();
+            c.fill();
+          }
+        } else if (venue.id === 'space') {
+          // Tubes néon latéraux
+          px(c, 284, 24, 3, 90, '#22d3ee');
+          px(c, 553, 24, 3, 90, '#ec4899');
+        }
+
+        // 8. Plinthe séparant l'arrière-bar du sol
+        px(c, 0, 118, W, 5, venue.barFront);
+        px(c, 0, 122, W, 3, 'rgba(0,0,0,0.5)');
+
+        // 9. Ombres portées sous les 4 comptoirs
+        LANES.forEach((l) => {
+          px(c, l.leftX - 6, l.barY + l.barH + 1, l.width + 18, 9, 'rgba(0,0,0,0.36)');
+        });
+
+        // 10. Pré-rendu haute précision des 4 comptoirs vernis
+        LANES.forEach((l, idx) => {
+          const bc = barCanvases[idx];
+          const bctx = bc.getContext('2d');
+          bctx.imageSmoothingEnabled = false;
+          bctx.clearRect(0, 0, bc.width, bc.height);
+
+          const ox = 8;
+          const bw = l.width;
+          const topH = Math.round(l.barH * 0.42);
+          const frontH = l.barH - topH;
+
+          // Surface supérieure en bois verni (ou composite chromé)
+          px(bctx, ox, 2, bw, topH, venue.barTop);
+          // Reflet spéculaire verni le long du comptoir
+          px(bctx, ox + 2, 3, bw - 4, 2, venue.barTopHi);
+          px(bctx, ox + 12, 5, bw - 28, 1, 'rgba(255,255,255,0.22)');
+
+          // Grain réaliste du bois sur le dessus
+          for (let g = 0; g < 26; g++) {
+            const gx = ox + 4 + Math.floor(rng() * (bw - 36));
+            const gw = 12 + Math.floor(rng() * 34);
+            const gy = 3 + Math.floor(rng() * Math.max(2, topH - 2));
+            px(bctx, gx, gy, gw, 1, g % 2 === 0 ? venue.barTopDark : venue.barTopHi);
+          }
+
+          // Rebord biseauté avant
+          px(bctx, ox - 2, 2 + topH, bw + 6, 4, venue.barLip);
+          px(bctx, ox - 2, 2 + topH, bw + 6, 1, venue.id === 'space' ? '#67e8f9' : venue.barTopHi);
+          px(bctx, ox - 2, 5 + topH, bw + 6, 2, 'rgba(0,0,0,0.4)');
+
+          // Façade sculptée en caissons boisés
+          const fy = 6 + topH;
+          px(bctx, ox + 2, fy, bw - 2, frontH + 2, venue.barFront);
+
+          const panelCount = 6 + idx;
+          const panelW = Math.floor((bw - 14) / panelCount);
+          for (let p = 0; p < panelCount; p++) {
+            const pxPos = ox + 8 + p * panelW;
+            const pw = panelW - 6;
+            const ph = Math.max(6, frontH - 4);
+            px(bctx, pxPos, fy + 2, pw, ph, venue.barPanel);
+            px(bctx, pxPos, fy + 2, pw, 1, venue.barTrim);
+            px(bctx, pxPos, fy + 2, 1, ph, venue.barTrim);
+            px(bctx, pxPos + 2, fy + 4, Math.max(2, pw - 4), Math.max(2, ph - 4), venue.barFront);
+            if (venue.id === 'space') {
+              px(bctx, pxPos + 3, fy + Math.floor(ph / 2) + 1, Math.max(2, pw - 6), 2, '#ec4899');
+            }
+          }
+
+          // Extrémité droite arrondie / moulurée du comptoir
+          px(bctx, ox + bw, 2, 6, topH + 3, venue.barTopDark);
+          px(bctx, ox + bw + 1, 3, 3, topH, venue.barTopHi);
+          px(bctx, ox + bw, fy, 4, frontH + 2, venue.barTrim);
+
+          // Repose-pied en laiton brillant + supports sous le comptoir
+          const railY = fy + frontH + 5;
+          for (let sx = ox + 26; sx < ox + bw - 20; sx += 90) {
+            px(bctx, sx, fy + frontH + 1, 4, 6, venue.brassDark);
+            px(bctx, sx + 1, fy + frontH + 1, 2, 5, venue.brass);
+          }
+          px(bctx, ox + 6, railY, bw - 6, 4, venue.brassDark);
+          px(bctx, ox + 6, railY, bw - 6, 2, venue.brass);
+          px(bctx, ox + 10, railY, bw - 14, 1, venue.brassHi);
+        });
+      }
+
+      // ==================== ÉTAT DU JEU ====================
+      let difficulty = 'medium';
+      let gameState = 'title'; // 'title' | 'playing' | 'paused' | 'losing' | 'levelClear' | 'gameover'
+      let score = 0;
+      let bestScore = 0;
+      try {
+        bestScore = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+      } catch (_) {
+        bestScore = 0;
+      }
+      let level = 1;
+      let lives = 3;
+      let nextExtraLifeScore = 10000;
+      let totalServed = 0;
+      let combo = 0;
+      let comboTimer = 0;
+      let time = 0;
+      let stateTimer = 0;
+      let shakeTimer = 0;
+      let shakeMag = 0;
+      let failBanner = '';
+      let failSpot = null; // { x, y }
+      let showTimer = 0;
+      let showMax = 6.5;
+
+      // Wave & spawn
+      let spawnQueue = [];
+      let spawnTimer = 0;
+      let totalWaveClients = 10;
+      let exitedWaveClients = 0;
+      let tipCooldown = 0;
+
+      // Entités dynamiques
+      let customers = [];
+      let fullMugs = [];
+      let emptyMugs = [];
+      let tips = [];
+      let particles = [];
+      let popups = [];
+      let afterimages = [];
+
+      // État animé par comptoir
+      const laneState = LANES.map(() => ({
+        doorSwing: 0,
+        doorVel: 0,
+        tapPull: 0,
+        warnFlash: 0
+      }));
+
+      // Joueur (Barman)
+      const player = {
+        lane: 0,
+        x: LANES[0].tapX,
+        facing: -1,
+        pourTimer: 0,
+        pourBuffer: 0,
+        throwAnim: 0,
+        catchAnim: 0,
+        runCycle: 0,
+        isRunning: false
+      };
+
+      const keys = { left: false, right: false };
+
+      // ==================== UTILITAIRES HUD & RECORD ====================
+      function saveBest() {
+        if (score > bestScore) {
+          bestScore = score;
+          try {
+            localStorage.setItem(BEST_KEY, String(bestScore));
+          } catch (_) {}
+        }
+      }
+
+      function addScore(pts, popupX, popupY, label, color) {
+        score += pts;
+        if (score >= nextExtraLifeScore) {
+          nextExtraLifeScore += 10000;
+          if (lives < 5) {
+            lives++;
+            spawnPopup(W / 2, 138, 'VIE BONUS +1 !', '#6ee71b', 1.5);
+          }
+        }
+        saveBest();
+        updateHud();
+        if (popupX !== undefined && popupY !== undefined) {
+          spawnPopup(popupX, popupY, label || ('+' + pts), color || '#fde047', 0.95);
+        }
+      }
+
+      function updateHud() {
+        scoreEl.textContent = score;
+        bestEl.textContent = bestScore;
+        levelEl.textContent = level;
+        livesEl.textContent = lives;
+        const remaining = Math.max(0, totalWaveClients - exitedWaveClients);
+        clientsEl.textContent = remaining;
+      }
+
+      function spawnPopup(x, y, text, color, life) {
+        popups.push({
+          x,
+          y,
+          vy: -34,
+          text,
+          color: color || '#fde047',
+          life: life || 0.95,
+          maxLife: life || 0.95
+        });
+      }
+
+      // ==================== PARTICULES (MOUSSE, ÉCLATS DE VERRE, CONFETTIS) ====================
+      function spawnFoamBurst(x, y, count, dirX) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 25 + Math.random() * 75;
+          particles.push({
+            kind: 'foam',
+            x,
+            y,
+            vx: Math.cos(ang) * spd + (dirX || 0) * 30,
+            vy: Math.sin(ang) * spd - 35,
+            size: 2 + Math.floor(Math.random() * 3),
+            color: Math.random() > 0.35 ? '#fffbeb' : '#fde68a',
+            gravity: 160,
+            life: 0.35 + Math.random() * 0.35,
+            maxLife: 0.7
+          });
+        }
+      }
+
+      function spawnGlassShatter(x, y, isFull) {
+        // Éclats de verre brillants
+        for (let i = 0; i < 22; i++) {
+          const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.75;
+          const spd = 60 + Math.random() * 170;
+          particles.push({
+            kind: 'shard',
+            x: x + (Math.random() - 0.5) * 8,
+            y: y + (Math.random() - 0.5) * 6,
+            vx: Math.cos(ang) * spd * (Math.random() > 0.5 ? 1 : -1),
+            vy: Math.sin(ang) * spd - 20,
+            size: 3 + Math.floor(Math.random() * 4),
+            color: i % 3 === 0 ? '#ffffff' : (i % 2 === 0 ? '#bae6fd' : '#7dd3fc'),
+            gravity: 460,
+            life: 0.7 + Math.random() * 0.5,
+            maxLife: 1.2,
+            floorY: y + 26 + Math.random() * 10
+          });
+        }
+        // Gouttes de bière dorée et mousse si la chope était pleine
+        if (isFull) {
+          for (let i = 0; i < 24; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 45 + Math.random() * 145;
+            particles.push({
+              kind: 'drop',
+              x,
+              y,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 50,
+              size: 2 + Math.floor(Math.random() * 3),
+              color: i % 3 === 0 ? '#fffbeb' : (i % 2 === 0 ? '#f59e0b' : '#fbbf24'),
+              gravity: 380,
+              life: 0.55 + Math.random() * 0.45,
+              maxLife: 1.0,
+              floorY: y + 26 + Math.random() * 10
+            });
+          }
+        }
+      }
+
+      function spawnSparkles(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+          const spd = 40 + Math.random() * 85;
+          particles.push({
+            kind: 'spark',
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 20,
+            size: 3,
+            color: i % 2 === 0 ? color : '#ffffff',
+            gravity: 70,
+            life: 0.4 + Math.random() * 0.3,
+            maxLife: 0.7
+          });
+        }
+      }
+
+      function spawnConfetti() {
+        const cols = ['#fde047', '#ff1b7c', '#38bdf8', '#6ee71b', '#f97316', '#ffffff'];
+        for (let i = 0; i < 48; i++) {
+          particles.push({
+            kind: 'confetti',
+            x: 80 + Math.random() * (W - 160),
+            y: 40 + Math.random() * 90,
+            vx: (Math.random() - 0.5) * 90,
+            vy: -40 - Math.random() * 80,
+            size: 4,
+            color: cols[i % cols.length],
+            gravity: 170,
+            life: 1.6 + Math.random() * 0.8,
+            maxLife: 2.4
+          });
+        }
+      }
+
+      // ==================== GÉNÉRATION DE VAGUE & CLIENTS ====================
+      function pickCustomerType(venue, lvl) {
+        const w = Object.assign({}, venue.weights);
+        // Niveaux avancés : davantage de rockers rapides et sportifs costauds
+        if (lvl >= 3) {
+          w.punk += Math.min(20, (lvl - 2) * 3);
+          w.sportif += Math.min(18, (lvl - 2) * 3);
+        }
+        const keysList = Object.keys(w);
+        const total = keysList.reduce((acc, k) => acc + w[k], 0);
+        let r = Math.random() * total;
+        for (let i = 0; i < keysList.length; i++) {
+          r -= w[keysList[i]];
+          if (r <= 0) return keysList[i];
+        }
+        return 'cowboy';
+      }
+
+      function buildWaveQueue(lvl) {
+        const cfg = DIFF_CONFIG[difficulty];
+        const venue = VENUES[(lvl - 1) % VENUES.length];
+        totalWaveClients = Math.min(34, cfg.baseWaveClients + (lvl - 1) * 3);
+        exitedWaveClients = 0;
+        spawnQueue = [];
+
+        // Rythme aléatoire pour rejouabilité infinie : parfois un rush sur 2 comptoirs
+        let lastLane = -1;
+        for (let i = 0; i < totalWaveClients; i++) {
+          const typeKey = pickCustomerType(venue, lvl);
+          let lane = Math.floor(Math.random() * 4);
+          if (lane === lastLane && Math.random() < 0.72) {
+            lane = (lane + 1 + Math.floor(Math.random() * 3)) % 4;
+          }
+          lastLane = lane;
+          const isSurge = (lvl >= 2 && i > 2 && i % 5 === 0 && Math.random() < 0.55);
+          spawnQueue.push({ typeKey, lane, isSurge });
+        }
+      }
+
+      function createCustomer(typeKey, laneIdx) {
+        const cfg = DIFF_CONFIG[difficulty];
+        const t = CUSTOMER_TYPES[typeKey];
+        const lane = LANES[laneIdx];
+        const lvlSpeedMul = 1 + Math.min(1.15, (level - 1) * 0.085);
+        const laneScaleSpeed = lane.width / 540;
+        const speed = t.baseSpeed * cfg.customerSpeedMul * lvlSpeedMul * laneScaleSpeed * (0.94 + Math.random() * 0.14);
+
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        const appearance = {
+          skin: pick(t.skins),
+          hat: t.hats ? pick(t.hats) : null,
+          mohawk: t.mohawks ? pick(t.mohawks) : null,
+          shirt: t.shirts ? pick(t.shirts) : null,
+          vest: t.vests ? pick(t.vests) : null,
+          jacket: t.jackets ? pick(t.jackets) : null,
+          jersey: t.jerseys ? pick(t.jerseys) : null,
+          stripe: t.stripes ? pick(t.stripes) : null,
+          number: t.numbers ? pick(t.numbers) : null
+        };
+
+        return {
+          typeKey,
+          lane: laneIdx,
+          x: lane.leftX + 4,
+          speed,
+          pushFrac: t.pushFrac * cfg.pushMul * Math.max(0.76, 1 - (level - 1) * 0.022),
+          drinkDuration: t.drinkTime,
+          tipBonus: t.tipBonus,
+          state: 'walking', // 'walking' | 'drinking' | 'exiting'
+          drinkTimer: 0,
+          pushStartX: 0,
+          pushTargetX: 0,
+          stepPhase: Math.random() * Math.PI * 2,
+          dashTimer: 2.2 + Math.random() * 2.5,
+          dashActive: 0,
+          servedCount: 0,
+          appearance
+        };
+      }
+
+      function trySpawnNextCustomer() {
+        if (spawnQueue.length === 0) return false;
+        const entry = spawnQueue[0];
+        // Vérifier si la voie choisie est dégagée près de la porte ; sinon chercher une voie libre
+        let chosenLane = entry.lane;
+        const isLaneBlocked = (li) => customers.some((c) => c.lane === li && c.x < LANES[li].leftX + 54);
+        const countInLane = (li) => customers.filter((c) => c.lane === li).length;
+
+        if (isLaneBlocked(chosenLane) || countInLane(chosenLane) >= 3) {
+          const candidates = [0, 1, 2, 3].filter((li) => !isLaneBlocked(li) && countInLane(li) < 3);
+          if (candidates.length === 0) return false;
+          chosenLane = candidates[Math.floor(Math.random() * candidates.length)];
+        }
+
+        spawnQueue.shift();
+        customers.push(createCustomer(entry.typeKey, chosenLane));
+        laneState[chosenLane].doorSwing = 1.0;
+        laneState[chosenLane].doorVel = 2.4;
+        return entry.isSurge;
+      }
+
+      function loadLevel(lvl, keepQueue) {
+        level = lvl;
+        buildVenueArt(level);
+        customers = [];
+        fullMugs = [];
+        emptyMugs = [];
+        tips = [];
+        particles = [];
+        popups = [];
+        afterimages = [];
+        showTimer = 0;
+        failBanner = '';
+        failSpot = null;
+        tipCooldown = 2.0;
+
+        laneState.forEach((ls) => {
+          ls.doorSwing = 0;
+          ls.doorVel = 0;
+          ls.tapPull = 0;
+          ls.warnFlash = 0;
+        });
+
+        player.lane = 0;
+        player.x = LANES[0].tapX;
+        player.pourTimer = 0;
+        player.pourBuffer = 0;
+        player.throwAnim = 0;
+        player.catchAnim = 0;
+        player.isRunning = false;
+
+        if (!keepQueue) {
+          buildWaveQueue(level);
+        }
+        spawnTimer = 0.45;
+        updateHud();
+      }
+
+      // ==================== ACTIONS DU BARMAN ====================
+      function switchLane(delta) {
+        if (gameState !== 'playing') return;
+        const oldLane = player.lane;
+        player.lane = (player.lane + delta + 4) % 4;
+        if (oldLane !== player.lane) {
+          // Petit effet d'image rémanente fluide lors du saut entre comptoirs
+          afterimages.push({
+            lane: oldLane,
+            x: player.x,
+            life: 0.14,
+            maxLife: 0.14
+          });
+        }
+        // Téléportation immédiate à la tireuse du nouveau comptoir (vrai style Tapper !)
+        player.x = LANES[player.lane].tapX;
+        player.pourTimer = 0;
+        player.pourBuffer = 0;
+        player.isRunning = false;
+        checkImmediateCatchAtTap(player.lane);
+      }
+
+      function checkImmediateCatchAtTap(laneIdx) {
+        const lane = LANES[laneIdx];
+        for (let i = emptyMugs.length - 1; i >= 0; i--) {
+          const m = emptyMugs[i];
+          if (m.lane === laneIdx && m.x >= lane.rightX - 28 && m.x <= lane.rightX + 16) {
+            catchEmptyMug(i, false);
+          }
+        }
+      }
+
+      function triggerPour() {
+        if (gameState !== 'playing') return;
+        const lane = LANES[player.lane];
+
+        // Si le barman était avancé sur le bar, il file immédiatement à la tireuse (en attrapant les chopes vides sur son passage !)
+        if (player.x < lane.tapX - 4) {
+          const oldX = player.x;
+          afterimages.push({
+            lane: player.lane,
+            x: oldX,
+            life: 0.16,
+            maxLife: 0.16
+          });
+          for (let i = emptyMugs.length - 1; i >= 0; i--) {
+            const m = emptyMugs[i];
+            if (m.lane === player.lane && m.x >= oldX - 18 && m.x <= lane.tapX + 8) {
+              catchEmptyMug(i, m.x < lane.rightX - 42);
+            }
+          }
+          player.x = lane.tapX;
+          player.isRunning = false;
+        }
+
+        if (player.pourTimer > 0) {
+          player.pourBuffer = 0.16;
+          return;
+        }
+        startPouring();
+      }
+
+      function startPouring() {
+        const cfg = DIFF_CONFIG[difficulty];
+        player.pourTimer = cfg.pourTime;
+        player.pourBuffer = 0;
+        laneState[player.lane].tapPull = 1.0;
+      }
+
+      function launchFullMug(laneIdx) {
+        const cfg = DIFF_CONFIG[difficulty];
+        const lane = LANES[laneIdx];
+        const scaledSpeed = cfg.fullMugSpeed * (lane.width / 540);
+        fullMugs.push({
+          lane: laneIdx,
+          x: lane.rightX - 8,
+          speed: scaledSpeed,
+          foamPhase: Math.random() * 6.28
+        });
+        player.throwAnim = 0.18;
+        spawnFoamBurst(lane.rightX - 12, lane.barY - 10, 5, -1);
+      }
+
+      function catchEmptyMug(index, isMidBar) {
+        const m = emptyMugs[index];
+        const lane = LANES[m.lane];
+        emptyMugs.splice(index, 1);
+        player.catchAnim = 0.22;
+        combo = Math.min(12, combo + 1);
+        comboTimer = 4.2;
+        const pts = isMidBar ? 150 : 100;
+        spawnSparkles(m.x, lane.barY - 6, '#67e8f9', 10);
+        addScore(
+          pts,
+          m.x,
+          lane.barY - 22,
+          isMidBar ? 'INTERCEPTION +' + pts : '+' + pts,
+          isMidBar ? '#67e8f9' : '#fde047'
+        );
+      }
+
+      function collectTip(index) {
+        const tip = tips[index];
+        const lane = LANES[tip.lane];
+        tips.splice(index, 1);
+        const cfg = DIFF_CONFIG[difficulty];
+        const pts = Math.min(1500, 500 + (level - 1) * 100);
+        showMax = cfg.showDuration;
+        showTimer = cfg.showDuration;
+        spawnSparkles(tip.x, lane.barY - 8, '#fde047', 16);
+        spawnPopup(W / 2, 128, 'SPECTACLE ! CLIENTS DISTRAITS !', '#ff70b8', 1.45);
+        addScore(pts, tip.x, lane.barY - 24, 'POURBOIRE +' + pts, '#6ee71b');
+      }
+
+      function triggerLifeLoss(reason, spotX, spotY) {
+        if (gameState !== 'playing') return;
+        lives--;
+        combo = 0;
+        comboTimer = 0;
+        failBanner = reason;
+        failSpot = { x: spotX, y: spotY };
+        shakeTimer = 0.42;
+        shakeMag = 7;
+        gameState = 'losing';
+        stateTimer = 1.55;
+        updateHud();
+      }
+
+      function maybeDropTip(laneIdx, x, extraChance) {
+        if (tips.length >= 2 || tipCooldown > 0) return;
+        const cfg = DIFF_CONFIG[difficulty];
+        const lane = LANES[laneIdx];
+        const clampedX = Math.max(lane.leftX + 52, Math.min(lane.rightX - 75, x));
+        // Ne pas empiler un pourboire sur la même voie
+        if (tips.some((t) => t.lane === laneIdx)) return;
+        if (Math.random() < cfg.tipChance + extraChance) {
+          tips.push({
+            lane: laneIdx,
+            x: clampedX,
+            life: cfg.tipLife,
+            maxLife: cfg.tipLife,
+            bobPhase: Math.random() * 6.28
+          });
+          tipCooldown = 3.5;
+          spawnSparkles(clampedX, lane.barY - 8, '#fde047', 8);
+        }
+      }
+
+      // ==================== MISE À JOUR LOGIQUE (60 FPS FLUIDE) ====================
+      function update(dt) {
+        time += dt;
+
+        // Mise à jour particules & popups dans tous les états actifs (sauf pause)
+        if (gameState !== 'paused') {
+          updateParticlesAndPopups(dt);
+        }
+
+        if (shakeTimer > 0) {
+          shakeTimer = Math.max(0, shakeTimer - dt);
+        }
+
+        // Ressorts des portes de saloon et tireuses
+        laneState.forEach((ls) => {
+          if (ls.doorSwing > 0 || Math.abs(ls.doorVel) > 0.01) {
+            const spring = -ls.doorSwing * 18 - ls.doorVel * 5.2;
+            ls.doorVel += spring * dt;
+            ls.doorSwing += ls.doorVel * dt;
+            if (ls.doorSwing < 0) {
+              ls.doorSwing = 0;
+              ls.doorVel = Math.abs(ls.doorVel) * 0.25;
+              if (ls.doorVel < 0.08) ls.doorVel = 0;
+            }
+          }
+          if (ls.tapPull > 0) ls.tapPull = Math.max(0, ls.tapPull - dt * 5.2);
+          if (ls.warnFlash > 0) ls.warnFlash = Math.max(0, ls.warnFlash - dt * 2.5);
+        });
+
+        for (let i = afterimages.length - 1; i >= 0; i--) {
+          afterimages[i].life -= dt;
+          if (afterimages[i].life <= 0) afterimages.splice(i, 1);
+        }
+
+        if (gameState === 'title' || gameState === 'paused' || gameState === 'gameover') {
+          return;
+        }
+
+        if (gameState === 'losing') {
+          stateTimer -= dt;
+          if (stateTimer <= 0) {
+            if (lives <= 0) {
+              gameState = 'gameover';
+              saveBest();
+              updateHud();
+              showOverlay(
+                'GAME OVER',
+                `Score final : ${score} pts • Niveau ${level} • ${totalServed} clients servis${score >= bestScore && score > 0 ? ' — NOUVEAU RECORD !' : ''}`,
+                'REJOUER'
+              );
+            } else {
+              // Remettre les clients non sortis dans la file pour garder la progression juste
+              const survivors = customers.map((c) => ({
+                typeKey: c.typeKey,
+                lane: c.lane,
+                isSurge: false
+              }));
+              spawnQueue = survivors.concat(spawnQueue);
+              gameState = 'playing';
+              loadLevel(level, true);
+            }
+          }
+          return;
+        }
+
+        if (gameState === 'levelClear') {
+          stateTimer -= dt;
+          if (stateTimer <= 0) {
+            gameState = 'playing';
+            loadLevel(level + 1, false);
+          }
+          return;
+        }
+
+        // ==================== BOUCLE DE JEU ACTIVE ====================
+        const cfg = DIFF_CONFIG[difficulty];
+        const activeLane = LANES[player.lane];
+
+        if (comboTimer > 0) {
+          comboTimer -= dt;
+          if (comboTimer <= 0) combo = 0;
+        }
+        if (tipCooldown > 0) tipCooldown -= dt;
+        if (showTimer > 0) {
+          showTimer = Math.max(0, showTimer - dt);
+        }
+
+        // 1. Animation de remplissage de chope
+        if (player.pourTimer > 0) {
+          player.pourTimer -= dt;
+          laneState[player.lane].tapPull = 1.0;
+          if (player.pourTimer <= 0) {
+            player.pourTimer = 0;
+            launchFullMug(player.lane);
+            if (player.pourBuffer > 0) {
+              startPouring();
+            }
+          }
+        }
+        if (player.pourBuffer > 0) player.pourBuffer = Math.max(0, player.pourBuffer - dt);
+        if (player.throwAnim > 0) player.throwAnim = Math.max(0, player.throwAnim - dt);
+        if (player.catchAnim > 0) player.catchAnim = Math.max(0, player.catchAnim - dt);
+
+        // 2. Déplacement horizontal du barman le long du comptoir actuel
+        const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+        if (moveDir !== 0 && player.pourTimer <= 0) {
+          const runSpeed = 305 * (activeLane.width / 540);
+          player.x += moveDir * runSpeed * dt;
+          const minX = activeLane.leftX + 24;
+          const maxX = activeLane.tapX;
+          if (player.x < minX) player.x = minX;
+          if (player.x > maxX) player.x = maxX;
+          player.facing = moveDir;
+          player.isRunning = player.x < maxX - 1 || moveDir < 0;
+          player.runCycle += dt * 15;
+        } else {
+          player.isRunning = false;
+        }
+
+        // 3. Ramassage des pourboires (Tips)
+        for (let i = tips.length - 1; i >= 0; i--) {
+          const tip = tips[i];
+          tip.life -= dt;
+          tip.bobPhase += dt * 5;
+          if (tip.lane === player.lane && Math.abs(player.x - tip.x) <= 28) {
+            collectTip(i);
+            continue;
+          }
+          if (tip.life <= 0) {
+            tips.splice(i, 1);
+          }
+        }
+
+        // 4. Apparition progressive des clients
+        const maxConcurrent = Math.min(11, cfg.maxConcurrentBase + Math.floor((level - 1) * 0.75));
+        spawnTimer -= dt;
+        if (spawnQueue.length > 0 && spawnTimer <= 0 && customers.length < maxConcurrent) {
+          const isSurge = trySpawnNextCustomer();
+          const baseInterval = Math.max(0.72, (2.25 - (level - 1) * 0.13) / cfg.spawnRateMul);
+          if (isSurge && spawnQueue.length > 0 && customers.length < maxConcurrent) {
+            spawnTimer = 0.28; // Double entrée rythmique !
+          } else {
+            spawnTimer = baseInterval * (0.72 + Math.random() * 0.52);
+          }
+        }
+
+        // 5. Mise à jour des chopes pleines (glissent de droite à gauche)
+        const waveClearedOfClients = (spawnQueue.length === 0 && customers.length === 0);
+        for (let i = fullMugs.length - 1; i >= 0; i--) {
+          const m = fullMugs[i];
+          const lane = LANES[m.lane];
+          m.x -= m.speed * dt;
+          m.foamPhase += dt * 16;
+
+          if (Math.random() < dt * 18) {
+            particles.push({
+              kind: 'foam',
+              x: m.x + 8,
+              y: lane.barY - 12,
+              vx: 14 + Math.random() * 14,
+              vy: -10 - Math.random() * 18,
+              size: 2,
+              color: '#fffbeb',
+              gravity: 40,
+              life: 0.24,
+              maxLife: 0.24
+            });
+          }
+
+          // Collision avec le client assoiffé le plus à droite sur cette voie
+          let hitCustomer = null;
+          let bestX = -Infinity;
+          for (let j = 0; j < customers.length; j++) {
+            const cust = customers[j];
+            if (cust.lane === m.lane && cust.state === 'walking') {
+              if (Math.abs(m.x - cust.x) <= 24 && cust.x > bestX) {
+                bestX = cust.x;
+                hitCustomer = cust;
+              }
+            }
+          }
+
+          if (hitCustomer) {
+            fullMugs.splice(i, 1);
+            hitCustomer.state = 'drinking';
+            hitCustomer.drinkTimer = hitCustomer.drinkDuration;
+            hitCustomer.pushStartX = hitCustomer.x;
+            hitCustomer.pushTargetX = hitCustomer.x - lane.width * hitCustomer.pushFrac;
+            hitCustomer.servedCount++;
+            totalServed++;
+            combo = Math.min(12, combo + 1);
+            comboTimer = 4.2;
+
+            const mult = Math.min(4, 1 + Math.floor((combo - 1) / 3));
+            const pts = 50 * mult;
+            spawnFoamBurst(hitCustomer.x + 4, lane.barY - 18, 9, -0.5);
+            addScore(
+              pts,
+              hitCustomer.x,
+              lane.barY - 46,
+              mult > 1 ? '+' + pts + ' x' + mult : '+' + pts,
+              mult > 1 ? '#ff70b8' : '#fde047'
+            );
+            continue;
+          }
+
+          // Mur gauche atteint : chope cassée ! (sauf si tous les clients sont déjà partis)
+          if (m.x <= lane.leftX + 4) {
+            fullMugs.splice(i, 1);
+            if (waveClearedOfClients) {
+              spawnFoamBurst(lane.leftX + 8, lane.barY - 10, 10, 0.5);
+            } else {
+              spawnGlassShatter(lane.leftX + 6, lane.barY - 6, true);
+              triggerLifeLoss('CHOPE CASSÉE CONTRE LE MUR !', lane.leftX + 10, lane.barY - 10);
+              return;
+            }
+          }
+        }
+
+        // 6. Mise à jour des clients
+        const emptyBaseSpeed = 122 * cfg.emptySpeedMul * (1 + Math.min(0.75, (level - 1) * 0.06));
+        for (let i = customers.length - 1; i >= 0; i--) {
+          const cust = customers[i];
+          const lane = LANES[cust.lane];
+
+          if (cust.state === 'walking') {
+            let speedFactor = 1.0;
+
+            // Effet du Spectacle (Pourboire) : les clients admirent la scène et ralentissent fortement !
+            if (showTimer > 0) {
+              speedFactor *= 0.32;
+            } else if (cust.typeKey === 'habitue') {
+              // Les habitués tapent sur le bar puis accélèrent brusquement !
+              cust.dashTimer -= dt;
+              if (cust.dashTimer <= 0) {
+                cust.dashActive = 0.85;
+                cust.dashTimer = 3.2 + Math.random() * 2.2;
+              }
+              if (cust.dashActive > 0) {
+                cust.dashActive -= dt;
+                speedFactor *= 1.52;
+              }
+            }
+
+            cust.x += cust.speed * speedFactor * dt;
+            cust.stepPhase += dt * (6.5 + speedFactor * 4.5);
+
+            // Alerte visuelle quand un client approche de la fin du comptoir
+            if (cust.x > lane.rightX - 115) {
+              laneState[cust.lane].warnFlash = 1.0;
+            }
+
+            // Bout droit atteint : défaite sur la manche !
+            if (cust.x >= lane.rightX - 18) {
+              spawnSparkles(lane.rightX - 14, lane.barY - 26, '#ff1b7c', 14);
+              triggerLifeLoss('UN CLIENT A ATTEINT LE BOUT !', lane.rightX - 16, lane.barY - 22);
+              return;
+            }
+          } else if (cust.state === 'drinking') {
+            cust.drinkTimer -= dt;
+            const prog = 1 - Math.max(0, cust.drinkTimer / cust.drinkDuration);
+            // Glissement reculé fluide (ease-out)
+            const eased = 1 - Math.pow(1 - prog, 2);
+            cust.x = cust.pushStartX + (cust.pushTargetX - cust.pushStartX) * eased;
+
+            // Repoussé au-delà de la porte : il sort content du bar !
+            if (cust.x <= lane.leftX + 10) {
+              customers.splice(i, 1);
+              exitedWaveClients++;
+              laneState[cust.lane].doorSwing = 1.0;
+              laneState[cust.lane].doorVel = 3.0;
+              const mult = Math.min(4, 1 + Math.floor((combo - 1) / 3));
+              const pts = 150 * mult;
+              spawnSparkles(lane.leftX + 8, lane.barY - 24, '#6ee71b', 10);
+              addScore(pts, lane.leftX + 26, lane.barY - 40, 'SORTI ! +' + pts, '#6ee71b');
+              // Petite chance de laisser un pourboire juste avant de sortir si servi loin
+              if (cust.pushStartX > lane.leftX + 115) {
+                maybeDropTip(cust.lane, cust.pushStartX - 24, cust.tipBonus * 0.65);
+              }
+              updateHud();
+              continue;
+            }
+
+            // Il finit sa chope à l'intérieur du bar -> renvoie le verre vide !
+            if (cust.drinkTimer <= 0) {
+              cust.state = 'walking';
+              const mugSpeed = emptyBaseSpeed * (lane.width / 540);
+              emptyMugs.push({
+                lane: cust.lane,
+                x: cust.x + 14,
+                speed: mugSpeed,
+                glintPhase: Math.random() * 6.28
+              });
+              maybeDropTip(cust.lane, cust.x + 10, cust.tipBonus);
+            }
+          }
+        }
+
+        // 7. Mise à jour des chopes vides (glissent de gauche à droite)
+        for (let i = emptyMugs.length - 1; i >= 0; i--) {
+          const m = emptyMugs[i];
+          const lane = LANES[m.lane];
+          m.x += m.speed * dt;
+          m.glintPhase += dt * 10;
+
+          if (m.x > lane.rightX - 110) {
+            laneState[m.lane].warnFlash = 1.0;
+          }
+
+          // Attraper la chope vide si le barman est sur la même voie
+          if (m.lane === player.lane) {
+            const atTap = player.x >= lane.tapX - 8;
+            const catchHit = atTap
+              ? (m.x >= lane.rightX - 24 && m.x <= lane.rightX + 18)
+              : (Math.abs(m.x - player.x) <= 26);
+
+            if (catchHit) {
+              catchEmptyMug(i, !atTap && m.x < lane.rightX - 36);
+              continue;
+            }
+          }
+
+          // Chope vide tombée au bout droit du comptoir -> VERRE BRISÉ !
+          if (m.x > lane.rightX + 14) {
+            emptyMugs.splice(i, 1);
+            spawnGlassShatter(lane.rightX + 14, lane.barY + 6, false);
+            triggerLifeLoss('VERRE VIDE BRISÉ !', lane.rightX + 12, lane.barY + 6);
+            return;
+          }
+        }
+
+        // 8. Fin de niveau !
+        if (spawnQueue.length === 0 && customers.length === 0 && emptyMugs.length === 0) {
+          // Dissoudre joyeusement d'éventuelles chopes pleines encore en glisse
+          fullMugs.forEach((m) => {
+            spawnFoamBurst(m.x, LANES[m.lane].barY - 10, 8, 0);
+          });
+          fullMugs = [];
+          const clearBonus = 1000 + level * 250 + lives * 200;
+          addScore(clearBonus, W / 2, 210, 'BONUS NIVEAU +' + clearBonus, '#6ee71b');
+          spawnConfetti();
+          gameState = 'levelClear';
+          stateTimer = 2.3;
+        }
+      }
+
+      function updateParticlesAndPopups(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.vy += p.gravity * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.floorY && p.y >= p.floorY) {
+            p.y = p.floorY;
+            p.vy = -Math.abs(p.vy) * 0.32;
+            p.vx *= 0.65;
+          }
+        }
+
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.life -= dt;
+          pop.y += pop.vy * dt;
+          if (pop.life <= 0) popups.splice(i, 1);
+        }
+      }
+
+      // ==================== RENDU PIXEL ART DES PERSONNAGES & OBJETS ====================
+      function drawStageShow(venue) {
+        const active = showTimer > 0;
+        const beat = Math.floor(time * 7);
+        const bounce = Math.abs(Math.sin(time * 9)) * 4;
+
+        if (!active) {
+          // Scène tamisée au repos : projecteurs éteints et panneau discret
+          ctx.fillStyle = 'rgba(255,255,255,0.18)';
+          ctx.font = 'bold 9px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('POURBOIRE = SPECTACLE', W / 2, 76);
+          return;
+        }
+
+        // Projecteurs de scène balayants
+        const sweep = Math.sin(time * 4.2) * 32;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(294, 42, 252, 64);
+        ctx.clip();
+
+        const spotColors = venue.id === 'space'
+          ? ['rgba(6, 182, 212, 0.28)', 'rgba(236, 72, 153, 0.28)']
+          : ['rgba(253, 224, 71, 0.28)', 'rgba(255, 112, 184, 0.24)'];
+
+        // Faisceau gauche
+        ctx.fillStyle = spotColors[0];
+        ctx.beginPath();
+        ctx.moveTo(334, 42);
+        ctx.lineTo(352, 42);
+        ctx.lineTo(405 + sweep, 106);
+        ctx.lineTo(325 + sweep, 106);
+        ctx.closePath();
+        ctx.fill();
+
+        // Faisceau droit
+        ctx.fillStyle = spotColors[1];
+        ctx.beginPath();
+        ctx.moveTo(488, 42);
+        ctx.lineTo(506, 42);
+        ctx.lineTo(515 - sweep, 106);
+        ctx.lineTo(435 - sweep, 106);
+        ctx.closePath();
+        ctx.fill();
+
+        // Égaliseur lumineux pour le Bar Spatial
+        if (venue.dancerStyle === 'holo') {
+          for (let eq = 0; eq < 12; eq++) {
+            const eh = 8 + Math.round(Math.abs(Math.sin(time * 9 + eq * 0.7)) * 28);
+            px(ctx, 324 + eq * 16, 104 - eh, 10, eh, eq % 2 === 0 ? 'rgba(34,211,238,0.35)' : 'rgba(236,72,153,0.35)');
+          }
+        }
+
+        // Dessin des 2 danseuses / artistes selon le thème du bar
+        const positions = [374, 466];
+        positions.forEach((dx, idx) => {
+          const kick = ((beat + idx) % 2 === 0);
+          const dy = 104 - Math.round(bounce * (idx === 0 ? 1 : 0.75));
+          const dressMain = venue.dancerStyle === 'cancan' ? '#e11d48'
+            : venue.dancerStyle === 'irish' ? '#16a34a'
+            : venue.dancerStyle === 'cheer' ? '#2563eb'
+            : '#ec4899';
+          const dressTrim = venue.dancerStyle === 'holo' ? '#67e8f9' : '#fde047';
+
+          // Ombre sur la scène
+          px(ctx, dx - 10, 102, 20, 3, 'rgba(0,0,0,0.45)');
+
+          // Jambes animées (coup de pied French Cancan / danse !)
+          if (kick) {
+            px(ctx, dx - 4, dy - 14, 4, 14, '#f5ccb0');
+            px(ctx, dx + 2, dy - 18, 12, 4, '#f5ccb0');
+            px(ctx, dx + 12, dy - 20, 4, 5, '#18181b');
+            px(ctx, dx - 5, dy - 3, 6, 3, '#18181b');
+          } else {
+            px(ctx, dx + 1, dy - 14, 4, 14, '#f5ccb0');
+            px(ctx, dx - 13, dy - 18, 12, 4, '#f5ccb0');
+            px(ctx, dx - 16, dy - 20, 4, 5, '#18181b');
+            px(ctx, dx, dy - 3, 6, 3, '#18181b');
+          }
+
+          // Robe / Jupe volantée
+          px(ctx, dx - 11, dy - 24, 22, 11, dressMain);
+          px(ctx, dx - 13, dy - 16, 26, 4, dressTrim);
+          px(ctx, dx - 7, dy - 34, 14, 11, dressMain);
+          px(ctx, dx - 5, dy - 33, 10, 4, dressTrim);
+
+          // Bras levés
+          const armUp = kick ? -4 : 0;
+          px(ctx, dx - 13, dy - 38 + armUp, 6, 4, '#f5ccb0');
+          px(ctx, dx + 7, dy - 38 - armUp, 6, 4, '#f5ccb0');
+
+          // Pom-poms ou éventails / plumes
+          if (venue.dancerStyle === 'cheer') {
+            px(ctx, dx - 17, dy - 42 + armUp, 6, 6, '#fde047');
+            px(ctx, dx + 11, dy - 42 - armUp, 6, 6, '#fde047');
+          } else if (venue.dancerStyle === 'holo') {
+            px(ctx, dx - 16, dy - 42 + armUp, 5, 5, '#67e8f9');
+            px(ctx, dx + 11, dy - 42 - armUp, 5, 5, '#67e8f9');
+          }
+
+          // Tête & coiffure
+          px(ctx, dx - 5, dy - 46, 10, 10, '#f5ccb0');
+          const hairCol = venue.dancerStyle === 'irish' ? '#c2410c'
+            : venue.dancerStyle === 'holo' ? '#38bdf8'
+            : (idx === 0 ? '#facc15' : '#3b1d0c');
+          px(ctx, dx - 6, dy - 49, 12, 5, hairCol);
+          px(ctx, dx - 7, dy - 45, 3, 7, hairCol);
+          px(ctx, dx + 4, dy - 45, 3, 7, hairCol);
+          // Plume de chapeau / serre-tête
+          px(ctx, dx - 2, dy - 54, 4, 5, dressTrim);
+          // Yeux & sourire
+          px(ctx, dx - 3, dy - 42, 2, 2, '#18181b');
+          px(ctx, dx + 1, dy - 42, 2, 2, '#18181b');
+          px(ctx, dx - 2, dy - 38, 4, 1, '#e11d48');
+        });
+
+        // Notes de musique flottantes
+        ctx.font = 'bold 13px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        for (let n = 0; n < 4; n++) {
+          const ny = 96 - ((time * 36 + n * 24) % 52);
+          const nx = 326 + n * 62 + Math.sin(time * 5 + n) * 8;
+          ctx.fillStyle = n % 2 === 0 ? '#fde047' : '#ff70b8';
+          ctx.fillText(n % 2 === 0 ? '♪' : '♫', nx, ny);
+        }
+
+        ctx.restore();
+
+        // Jauge de durée restante du spectacle sous la rampe
+        const frac = Math.max(0, Math.min(1, showTimer / showMax));
+        px(ctx, 310, 114, 220, 4, '#1e1b2e');
+        px(ctx, 310, 114, Math.round(220 * frac), 4, venue.id === 'space' ? '#22d3ee' : '#ff70b8');
+      }
+
+      function drawSaloonDoor(laneIdx, venue) {
+        const lane = LANES[laneIdx];
+        const ls = laneState[laneIdx];
+        const s = lane.scale;
+        const doorH = Math.round(58 * s);
+        const doorTop = lane.barY - Math.round(42 * s);
+        const frameX = lane.leftX - Math.round(36 * s);
+        const frameW = Math.round(36 * s);
+
+        // Encadrement de porte obscur
+        px(ctx, frameX - 4, doorTop - 5, frameW + 8, doorH + 7, venue.barPanel);
+        px(ctx, frameX, doorTop, frameW, doorH, '#070509');
+
+        // Lueur extérieure / couloir derrière les portes quand elles s'ouvrent
+        if (ls.doorSwing > 0.05) {
+          ctx.fillStyle = venue.id === 'space'
+            ? `rgba(56, 189, 248, ${0.3 * ls.doorSwing})`
+            : `rgba(251, 191, 36, ${0.22 * ls.doorSwing})`;
+          ctx.fillRect(frameX + 2, doorTop + 2, frameW - 4, doorH - 4);
+        }
+
+        if (venue.id === 'space') {
+          // Portes pneumatiques coulissantes de vaisseau
+          const slide = Math.round(ls.doorSwing * (frameW * 0.44));
+          const half = Math.floor(frameW / 2);
+          px(ctx, frameX, doorTop + 2, Math.max(2, half - slide), doorH - 4, venue.doorWood);
+          px(ctx, frameX + half + slide, doorTop + 2, Math.max(2, half - slide), doorH - 4, venue.doorWood);
+          px(ctx, frameX + Math.max(2, half - slide) - 2, doorTop + 4, 2, doorH - 8, '#22d3ee');
+          px(ctx, frameX + half + slide, doorTop + 4, 2, doorH - 8, '#22d3ee');
+        } else {
+          // Battants de porte de saloon / pub à persiennes
+          const swingCompress = 1 - ls.doorSwing * 0.68;
+          const leafW = Math.max(4, Math.round((frameW / 2 - 2) * swingCompress));
+          const leafTop = doorTop + Math.round(8 * s);
+          const leafH = Math.round(doorH * 0.72);
+
+          // Battant gauche
+          px(ctx, frameX + 2, leafTop, leafW, leafH, venue.doorWood);
+          px(ctx, frameX + 2, leafTop, leafW, 2, venue.barTopHi);
+          // Battant droit
+          px(ctx, frameX + frameW - 2 - leafW, leafTop, leafW, leafH, venue.doorWood);
+          px(ctx, frameX + frameW - 2 - leafW, leafTop, leafW, 2, venue.barTopHi);
+
+          // Persiennes horizontales
+          for (let ly = leafTop + 6; ly < leafTop + leafH - 4; ly += 6) {
+            px(ctx, frameX + 4, ly, Math.max(2, leafW - 4), 2, venue.doorDark);
+            px(ctx, frameX + frameW - leafW, ly, Math.max(2, leafW - 4), 2, venue.doorDark);
+          }
+          // Gonds en laiton
+          px(ctx, frameX, leafTop + 5, 3, 4, venue.brass);
+          px(ctx, frameX + frameW - 3, leafTop + 5, 3, 4, venue.brass);
+        }
+      }
+
+      function drawKegAndTap(laneIdx, venue) {
+        const lane = LANES[laneIdx];
+        const ls = laneState[laneIdx];
+        const s = lane.scale;
+        const kx = Math.round(lane.kegX);
+        const ky = Math.round(lane.barY);
+        const kw = Math.round(30 * s);
+        const kh = Math.round(44 * s);
+
+        // Socle bois / métal du fût
+        px(ctx, kx - kw / 2 - 2, ky + Math.round(14 * s), kw + 4, Math.round(12 * s), venue.barPanel);
+
+        if (venue.id === 'space') {
+          // Distributeur cylindrique chromé à plasma
+          px(ctx, kx - kw / 2, ky - Math.round(28 * s), kw, kh, '#1e2952');
+          px(ctx, kx - kw / 2 + 3, ky - Math.round(25 * s), kw - 6, kh - 6, '#334178');
+          // Tube lumineux doré de bière spatiale
+          px(ctx, kx - 5, ky - Math.round(20 * s), 10, Math.round(28 * s), '#f59e0b');
+          px(ctx, kx - 3, ky - Math.round(19 * s), 4, Math.round(26 * s), '#fde047');
+          // Cercles néon
+          px(ctx, kx - kw / 2, ky - Math.round(24 * s), kw, 3, '#22d3ee');
+          px(ctx, kx - kw / 2, ky + Math.round(6 * s), kw, 3, '#ec4899');
+        } else {
+          // Fût en bois cerclé de laiton brillant (ou inox en bar sportif)
+          const barrelCol = venue.id === 'sports' ? '#94a3b8' : '#7c431f';
+          const barrelHi = venue.id === 'sports' ? '#e2e8f0' : '#a86132';
+          const barrelDark = venue.id === 'sports' ? '#475569' : '#4f2810';
+
+          px(ctx, kx - kw / 2, ky - Math.round(28 * s), kw, kh, barrelCol);
+          px(ctx, kx - kw / 2 + 3, ky - Math.round(28 * s), Math.round(kw * 0.34), kh, barrelHi);
+          px(ctx, kx + kw / 2 - 5, ky - Math.round(28 * s), 5, kh, barrelDark);
+
+          // Douelles verticales
+          px(ctx, kx - 2, ky - Math.round(28 * s), 2, kh, barrelDark);
+          px(ctx, kx + 5, ky - Math.round(28 * s), 2, kh, barrelDark);
+
+          // Cerclages dorés
+          px(ctx, kx - kw / 2 - 1, ky - Math.round(22 * s), kw + 2, 4, venue.brassDark);
+          px(ctx, kx - kw / 2 - 1, ky - Math.round(22 * s), kw + 2, 2, venue.brassHi);
+          px(ctx, kx - kw / 2 - 1, ky + Math.round(4 * s), kw + 2, 4, venue.brassDark);
+          px(ctx, kx - kw / 2 - 1, ky + Math.round(4 * s), kw + 2, 2, venue.brassHi);
+        }
+
+        // Bec de tireuse en laiton orienté vers la gauche (où se tient le barman)
+        const spoutX = kx - kw / 2 - Math.round(12 * s);
+        const spoutY = ky - Math.round(12 * s);
+        px(ctx, spoutX, spoutY, Math.round(13 * s), 5, venue.brassDark);
+        px(ctx, spoutX, spoutY, Math.round(13 * s), 2, venue.brassHi);
+        px(ctx, spoutX, spoutY + 4, 4, 5, venue.brass);
+
+        // Poignée de tireuse animée (bascule quand on verse !)
+        const pull = ls.tapPull;
+        const handleTopX = spoutX + 5 - Math.round(pull * 8 * s);
+        const handleTopY = spoutY - Math.round((13 - pull * 4) * s);
+        ctx.strokeStyle = venue.brassHi;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(spoutX + 5, spoutY + 1);
+        ctx.lineTo(handleTopX, handleTopY);
+        ctx.stroke();
+        // Pommeau noir / rouge
+        px(ctx, handleTopX - 3, handleTopY - 4, 6, 6, venue.id === 'space' ? '#ec4899' : '#1e1b24');
+        px(ctx, handleTopX - 2, handleTopY - 3, 2, 2, '#ffffff');
+      }
+
+      function drawCustomer(cust) {
+        const lane = LANES[cust.lane];
+        const s = lane.scale;
+        const u = 2 * s; // unité de pixel proportionnelle à la perspective
+        const cx = Math.round(cust.x);
+        const baseY = lane.barY + 3; // juste derrière le rebord du comptoir
+
+        const isWalking = cust.state === 'walking';
+        const isDrinking = cust.state === 'drinking';
+        const distracted = isWalking && showTimer > 0;
+        const bob = isWalking ? Math.round(Math.abs(Math.sin(cust.stepPhase)) * 3 * s) : 0;
+        const y = baseY - bob;
+        const app = cust.appearance;
+
+        // Petite aide locale pour blocs pixels ancrés en (cx, y)
+        const p = (dx, dy, w, h, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(
+            Math.round(cx + dx * u),
+            Math.round(y + dy * u),
+            Math.max(1, Math.round(w * u)),
+            Math.max(1, Math.round(h * u))
+          );
+        };
+
+        const isBroad = cust.typeKey === 'sportif';
+        const torsoW = isBroad ? 14 : 12;
+        const torsoX = -torsoW / 2;
+
+        // Corps / Épaules / Tenue selon l'archétype
+        if (cust.typeKey === 'cowboy') {
+          p(torsoX, -13, torsoW, 13, app.shirt);
+          p(torsoX + 1, -13, 3, 13, app.vest);
+          p(torsoX + torsoW - 4, -13, 3, 13, app.vest);
+          // Bandana noué au cou
+          p(-4, -14, 8, 3, '#dc2626');
+          p(-2, -11, 4, 3, '#b91c1c');
+        } else if (cust.typeKey === 'punk') {
+          p(torsoX, -13, torsoW, 13, app.jacket);
+          p(-2, -13, 4, 12, app.shirt);
+          // Clous métalliques sur le perfecto
+          p(torsoX + 1, -12, 1, 1, '#e2e8f0');
+          p(torsoX + 1, -9, 1, 1, '#e2e8f0');
+          p(torsoX + torsoW - 2, -12, 1, 1, '#e2e8f0');
+          p(torsoX + torsoW - 2, -9, 1, 1, '#e2e8f0');
+        } else if (cust.typeKey === 'sportif') {
+          p(torsoX, -14, torsoW, 14, app.jersey);
+          p(torsoX, -14, torsoW, 2, app.stripe);
+          p(-4, -12, 8, 2, app.stripe);
+          // Numéro de maillot
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `bold ${Math.max(8, Math.round(9 * s))}px Silkscreen, monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText(app.number, cx, Math.round(y - 4 * u));
+        } else {
+          // Habitué chic
+          p(torsoX, -13, torsoW, 13, app.vest);
+          p(-2, -13, 4, 7, '#f8fafc');
+          p(-1, -12, 2, 7, '#dc2626');
+          p(-5, -6, 10, 1, '#facc15'); // chaîne de montre
+        }
+
+        // Bras tendu vers la droite (ou tenant la chope quand il boit)
+        if (isDrinking) {
+          // Bras levé tenant la chope inclinée
+          p(3, -15, 5, 4, app.skin);
+          // Chope en train d'être bue !
+          p(5, -21, 6, 8, '#f59e0b');
+          p(5, -22, 7, 3, '#fffbeb');
+          p(10, -19, 2, 4, '#e2e8f0');
+          // Bulles de gorgée
+          if (Math.floor(time * 12) % 2 === 0) {
+            p(8, -25, 2, 2, '#fffbeb');
+          }
+        } else {
+          const reach = Math.round(Math.sin(cust.stepPhase) * 1.5);
+          const sleeveCol = cust.typeKey === 'punk' ? app.jacket
+            : cust.typeKey === 'sportif' ? app.jersey
+            : (app.shirt || app.vest);
+          p(torsoW / 2 - 1, -11 + reach * 0.4, 5, 4, sleeveCol);
+          p(torsoW / 2 + 3, -10 + reach * 0.4, 4, 3, app.skin);
+        }
+
+        // Tête (légèrement inclinée en arrière quand il boit)
+        const headShiftY = isDrinking ? -1 : 0;
+        p(-5, -23 + headShiftY, 10, 10, app.skin);
+        // Ombre sous le menton
+        p(-4, -14 + headShiftY, 8, 1, 'rgba(0,0,0,0.2)');
+
+        // Visage (yeux regardant à droite, ou vers la scène si distrait)
+        const eyeY = distracted ? -21 : -20 + headShiftY;
+        if (cust.typeKey === 'punk') {
+          // Lunettes noires stylées
+          p(-3, eyeY, 9, 3, '#090b16');
+          p(-2, eyeY, 2, 1, '#38bdf8');
+          p(3, eyeY, 2, 1, '#38bdf8');
+        } else {
+          p(-1, eyeY, 2, 2, '#ffffff');
+          p(0, eyeY + (distracted ? 0 : 1), 1, 1, '#0f172a');
+          p(3, eyeY, 2, 2, '#ffffff');
+          p(4, eyeY + (distracted ? 0 : 1), 1, 1, '#0f172a');
+          if (cust.typeKey === 'habitue') {
+            // Monocle doré
+            p(2, eyeY - 1, 4, 4, 'rgba(250, 204, 21, 0.35)');
+            p(2, eyeY - 1, 4, 1, '#facc15');
+          }
+        }
+
+        // Bouche / Moustache
+        if (isDrinking) {
+          p(0, -16 + headShiftY, 5, 2, '#fffbeb'); // moustache de mousse !
+        } else if (cust.typeKey === 'cowboy') {
+          p(-2, -17, 7, 2, '#4a260f');
+          p(3, -15, 2, 1, '#7f1d1d');
+        } else if (cust.typeKey === 'habitue') {
+          p(-2, -16, 7, 2, '#cbd5e1');
+        } else {
+          p(1, -16, 3, 2, distracted ? '#ec4899' : '#7f1d1d');
+        }
+
+        // Chapeau / Coiffure spécifique
+        if (cust.typeKey === 'cowboy') {
+          p(-8, -24 + headShiftY, 16, 2, app.hat);
+          p(-5, -29 + headShiftY, 10, 5, app.hat);
+          p(-5, -25 + headShiftY, 10, 1, '#1c1917');
+          p(-3, -29 + headShiftY, 6, 1, 'rgba(255,255,255,0.2)');
+        } else if (cust.typeKey === 'punk') {
+          // Crête iroquoise haute et colorée !
+          p(-2, -31 + headShiftY, 4, 8, app.mohawk);
+          p(-4, -28 + headShiftY, 3, 5, app.mohawk);
+          p(2, -29 + headShiftY, 3, 6, app.mohawk);
+          p(-1, -30 + headShiftY, 2, 4, '#ffffff');
+        } else if (cust.typeKey === 'sportif') {
+          p(-5, -25 + headShiftY, 10, 3, '#271a12');
+          // Bandeau de sport rayé
+          p(-5, -23 + headShiftY, 10, 2, app.stripe);
+          p(-5, -22 + headShiftY, 10, 1, app.jersey);
+        } else {
+          // Chapeau melon d'habitué
+          p(-7, -24 + headShiftY, 14, 2, app.hat);
+          p(-5, -29 + headShiftY, 10, 5, app.hat);
+          p(-5, -25 + headShiftY, 10, 1, '#eab308');
+        }
+
+        // Icônes expressives au-dessus de la tête
+        if (distracted) {
+          const floatY = Math.round(Math.sin(time * 7 + cust.stepPhase) * 3);
+          ctx.fillStyle = '#ff70b8';
+          ctx.font = `bold ${Math.round(11 * s)}px Silkscreen, monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText('♪', cx, Math.round(y - 33 * u + floatY));
+        } else if (isWalking && cust.x > lane.rightX - 125) {
+          // Point d'exclamation rouge clignotant si très proche du bout !
+          if (Math.floor(time * 10) % 2 === 0) {
+            ctx.fillStyle = '#ff1b7c';
+            ctx.font = `bold ${Math.round(12 * s)}px Silkscreen, monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillText('!', cx, Math.round(y - 33 * u));
+          }
+        }
+      }
+
+      function drawFullMug(m) {
+        const lane = LANES[m.lane];
+        const s = lane.scale;
+        const x = Math.round(m.x);
+        const y = Math.round(lane.barY + 2);
+        const w = Math.round(14 * s);
+        const h = Math.round(17 * s);
+
+        // Traînée de vitesse & mousse
+        ctx.fillStyle = 'rgba(255, 251, 235, 0.35)';
+        ctx.fillRect(x + w / 2 + 2, y - 5, Math.round(12 * s), 2);
+        ctx.fillRect(x + w / 2 + 5, y - 10, Math.round(8 * s), 2);
+
+        // Ombre sur le bois verni
+        px(ctx, x - w / 2 - 1, y - 1, w + 5, 3, 'rgba(0,0,0,0.35)');
+
+        // Anse droite
+        px(ctx, x + w / 2 - 1, y - h + 4, 5, h - 8, '#cbd5e1');
+        px(ctx, x + w / 2, y - h + 6, 3, h - 12, '#0f172a');
+
+        // Verre & bière dorée ambrée
+        px(ctx, x - w / 2, y - h, w, h, '#e2e8f0');
+        px(ctx, x - w / 2 + 2, y - h + 3, w - 4, h - 5, '#d97706');
+        px(ctx, x - w / 2 + 3, y - h + 4, Math.max(2, Math.round((w - 6) * 0.55)), h - 7, '#fbbf24');
+        // Reflet vertical de verre
+        px(ctx, x - w / 2 + 2, y - h + 4, 2, h - 7, 'rgba(255,255,255,0.65)');
+
+        // Mousse crémeuse qui déborde !
+        const wobble = Math.round(Math.sin(m.foamPhase) * 1.2);
+        px(ctx, x - w / 2 - 2, y - h - 4 + wobble, w + 4, 6, '#fffbeb');
+        px(ctx, x - w / 2, y - h - 7 + wobble, w, 4, '#ffffff');
+        // Coulure de mousse sur le côté
+        px(ctx, x - w / 2 - 1, y - h + 1, 3, 5, '#fffbeb');
+        px(ctx, x + w / 2 - 3, y - h + 1, 3, 3, '#fffbeb');
+      }
+
+      function drawEmptyMug(m) {
+        const lane = LANES[m.lane];
+        const s = lane.scale;
+        const x = Math.round(m.x);
+        const y = Math.round(lane.barY + 2);
+        const w = Math.round(13 * s);
+        const h = Math.round(15 * s);
+        const danger = m.x > lane.rightX - 115;
+
+        // Halo d'alerte clignotant à l'approche du bord !
+        if (danger && Math.floor(time * 12) % 2 === 0) {
+          ctx.strokeStyle = '#ff1b7c';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - w / 2 - 4, y - h - 4, w + 10, h + 6);
+        }
+
+        // Traînée de glisse vers la gauche
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+        ctx.fillRect(x - w / 2 - Math.round(12 * s), y - 4, Math.round(10 * s), 2);
+
+        // Ombre
+        px(ctx, x - w / 2, y - 1, w + 4, 3, 'rgba(0,0,0,0.32)');
+
+        // Anse gauche
+        px(ctx, x - w / 2 - 4, y - h + 4, 4, h - 7, '#bae6fd');
+        px(ctx, x - w / 2 - 2, y - h + 6, 2, h - 11, '#0f172a');
+
+        // Verre vide bleu glacé translucide
+        px(ctx, x - w / 2, y - h, w, h, '#94a3b8');
+        px(ctx, x - w / 2 + 2, y - h + 2, w - 4, h - 4, 'rgba(224, 242, 254, 0.45)');
+        // Reflet oblique brillant
+        px(ctx, x - w / 2 + 2, y - h + 3, 2, h - 6, '#ffffff');
+        // Reste minimal de mousse au fond
+        px(ctx, x - w / 2 + 2, y - 4, w - 4, 2, '#f8fafc');
+        // Scintillement de verre
+        if (Math.sin(m.glintPhase) > 0.35) {
+          px(ctx, x + w / 2 - 2, y - h - 2, 4, 2, '#ffffff');
+          px(ctx, x + w / 2 - 1, y - h - 3, 2, 4, '#ffffff');
+        }
+      }
+
+      function drawTip(tip) {
+        const lane = LANES[tip.lane];
+        const s = lane.scale;
+        if (tip.life < 2.2 && Math.floor(time * 12) % 2 === 0) return;
+
+        const x = Math.round(tip.x);
+        const bob = Math.round(Math.sin(tip.bobPhase) * 2);
+        const y = Math.round(lane.barY + 2 + bob);
+
+        // Lueur dorée attirante
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+        ctx.fillRect(x - 13, y - 14, 26, 15);
+
+        // Liasse de billets verts
+        px(ctx, x - Math.round(10 * s), y - 6, Math.round(20 * s), 6, '#15803d');
+        px(ctx, x - Math.round(9 * s), y - 7, Math.round(18 * s), 4, '#22c55e');
+        px(ctx, x - 3, y - 7, 6, 6, '#fde047'); // bandeau doré
+
+        // Pièces d'or empilées dessus
+        px(ctx, x - 5, y - 11, 6, 4, '#eab308');
+        px(ctx, x - 4, y - 12, 4, 2, '#fef08a');
+        px(ctx, x + 2, y - 10, 6, 4, '#f59e0b');
+        px(ctx, x + 3, y - 11, 4, 2, '#fef08a');
+
+        // Étoile scintillante
+        if (Math.floor(time * 8 + tip.x) % 2 === 0) {
+          px(ctx, x + 8, y - 15, 2, 6, '#ffffff');
+          px(ctx, x + 6, y - 13, 6, 2, '#ffffff');
+        } else {
+          px(ctx, x - 11, y - 14, 2, 6, '#fde047');
+          px(ctx, x - 13, y - 12, 6, 2, '#fde047');
+        }
+      }
+
+      function drawBarman(laneIdx, posX, alpha) {
+        const lane = LANES[laneIdx];
+        const s = lane.scale;
+        const u = 2 * s;
+        const cx = Math.round(posX);
+        const footY = Math.round(lane.barY + lane.barH + 4);
+
+        ctx.save();
+        if (alpha !== undefined) ctx.globalAlpha = alpha;
+
+        const isPouring = player.pourTimer > 0 && alpha === undefined;
+        const isThrowing = player.throwAnim > 0 && alpha === undefined;
+        const isCatching = player.catchAnim > 0 && alpha === undefined;
+        const isVictory = gameState === 'levelClear' && alpha === undefined;
+        const isShocked = gameState === 'losing' && alpha === undefined;
+        const isRunning = player.isRunning && alpha === undefined;
+
+        const stride = isRunning ? Math.sin(player.runCycle) : 0;
+        const bob = isRunning ? Math.round(Math.abs(stride) * 2.5 * s)
+          : isVictory ? Math.round(Math.abs(Math.sin(time * 10)) * 5 * s)
+          : Math.round(Math.sin(time * 4) * 0.8);
+        const y = footY - bob;
+
+        const p = (dx, dy, w, h, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(
+            Math.round(cx + dx * u),
+            Math.round(y + dy * u),
+            Math.max(1, Math.round(w * u)),
+            Math.max(1, Math.round(h * u))
+          );
+        };
+
+        // Couleur de gilet adaptée au mode Duo (Bleu / Rouge) ou bordeaux classique en Solo
+        const vestColor = duoTheme === 'blue' ? '#0284c7'
+          : duoTheme === 'red' ? '#dc2626'
+          : '#7f1d1d';
+        const vestHi = duoTheme === 'blue' ? '#38bdf8'
+          : duoTheme === 'red' ? '#f87171'
+          : '#b91c1c';
+        const bowColor = duoTheme === 'blue' ? '#fde047' : '#ef4444';
+
+        // Ombre au sol
+        ctx.fillStyle = 'rgba(0,0,0,0.42)';
+        ctx.fillRect(Math.round(cx - 12 * s), footY - 2, Math.round(24 * s), 5);
+
+        // Jambes & chaussures vernies
+        const legOff = Math.round(stride * 3.5);
+        p(-4 - legOff * 0.5, -8, 3.5, 7, '#1e2436');
+        p(0.5 + legOff * 0.5, -8, 3.5, 7, '#111624');
+        p(-5 - legOff * 0.5, -2, 5, 2.5, '#090b10');
+        p(0.5 + legOff * 0.5, -2, 5, 2.5, '#090b10');
+
+        // Tablier blanc de barman (flotte légèrement quand il court !)
+        const apronFlutter = isRunning ? Math.round(-player.facing * 1.5) : 0;
+        p(-5 + apronFlutter * 0.4, -13, 10, 9, '#f8fafc');
+        p(-4 + apronFlutter * 0.4, -12, 8, 7, '#e2e8f0');
+        p(-5, -14, 10, 2, '#cbd5e1');
+
+        // Chemise blanche & gilet ajusté
+        p(-6, -22, 12, 9, '#ffffff');
+        p(-5, -22, 10, 9, vestColor);
+        p(-4, -21, 3, 7, vestHi);
+        // Boutons dorés du gilet
+        p(-0.5, -20, 1.5, 1.5, '#fde047');
+        p(-0.5, -17.5, 1.5, 1.5, '#fde047');
+        p(-0.5, -15, 1.5, 1.5, '#fde047');
+        // Col blanc & nœud papillon
+        p(-3, -23, 6, 2, '#ffffff');
+        p(-3, -22.5, 2, 2, bowColor);
+        p(1, -22.5, 2, 2, bowColor);
+        p(-1, -22, 2, 1.5, '#fde047');
+
+        // Bras selon l'action
+        if (isPouring) {
+          // Bras droit tire la poignée, bras gauche tient la chope sous le bec !
+          p(4, -22, 5, 3, '#ffffff');
+          p(8, -23, 3, 3, '#f2c29b');
+          p(3, -17, 5, 3, '#f2c29b');
+
+          // Jet de bière dorée coulant de la tireuse dans la chope !
+          const fillProg = 1 - Math.max(0, player.pourTimer / DIFF_CONFIG[difficulty].pourTime);
+          const streamX = Math.round(lane.kegX - Math.round(15 * s) - Math.round(12 * s));
+          const streamTop = Math.round(lane.barY - Math.round(8 * s));
+          px(ctx, streamX + 1, streamTop, 3, Math.round(9 * s), '#fbbf24');
+          px(ctx, streamX + 2, streamTop, 1, Math.round(9 * s), '#fef08a');
+
+          // Chope en cours de remplissage
+          const mugY = streamTop + Math.round(7 * s);
+          px(ctx, streamX - 4, mugY, 12, 12, '#e2e8f0');
+          const beerH = Math.max(2, Math.round(9 * fillProg));
+          px(ctx, streamX - 2, mugY + 10 - beerH, 8, beerH, '#f59e0b');
+          px(ctx, streamX - 3, mugY + 8 - beerH, 10, 3, '#fffbeb');
+        } else if (isThrowing || isCatching) {
+          // Bras tendu dynamiquement vers le comptoir !
+          p(-11, -20, 6, 3, '#ffffff');
+          p(-14, -20, 4, 3, '#f2c29b');
+          p(5, -20, 3, 5, '#ffffff');
+        } else if (isVictory) {
+          // Bras levé brandissant une chope victorieuse !
+          p(-9, -27, 4, 6, '#ffffff');
+          p(-9, -30, 4, 4, '#f2c29b');
+          p(-12, -39, 8, 10, '#f59e0b');
+          p(-13, -42, 10, 4, '#fffbeb');
+          p(5, -26, 4, 6, '#ffffff');
+        } else {
+          const swing = Math.round(stride * 3);
+          p(-8, -21 + swing * 0.4, 3, 6, '#ffffff');
+          p(-8, -16 + swing * 0.4, 3, 3, '#f2c29b');
+          p(5, -21 - swing * 0.4, 3, 6, '#ffffff');
+          p(5, -16 - swing * 0.4, 3, 3, '#f2c29b');
+        }
+
+        // Tête & visage expressif du barman
+        p(-5, -32, 10, 9, '#f5c69e');
+        p(-4, -33, 8, 2, '#f5c69e');
+
+        // Cheveux noirs coiffés avec raie brillante
+        p(-6, -35, 12, 4, '#18141e');
+        p(-5, -36, 10, 2, '#2d2638');
+        p(-2, -35, 4, 1, '#64748b'); // reflet brillant
+        if (isShocked) {
+          // Cheveux dressés de stupeur !
+          p(-6, -39, 3, 4, '#18141e');
+          p(-1, -40, 3, 5, '#18141e');
+          p(3, -39, 3, 4, '#18141e');
+        }
+
+        // Yeux expressifs
+        const lookLeft = !isPouring;
+        const ex1 = lookLeft ? -4 : -1;
+        const ex2 = lookLeft ? 0 : 3;
+        if (isShocked) {
+          p(ex1, -30, 3, 3, '#ffffff');
+          p(ex2, -30, 3, 3, '#ffffff');
+          p(ex1 + 1, -29, 1, 1, '#090b16');
+          p(ex2 + 1, -29, 1, 1, '#090b16');
+          p(-2, -25, 4, 2, '#7f1d1d');
+        } else {
+          p(ex1, -29, 2, 2, '#ffffff');
+          p(ex1 + (lookLeft ? 0 : 1), -29, 1, 2, '#090b16');
+          p(ex2, -29, 2, 2, '#ffffff');
+          p(ex2 + (lookLeft ? 0 : 1), -29, 1, 2, '#090b16');
+        }
+
+        // Grande moustache en guidon (signature de Tapper !)
+        p(-6, -26, 12, 2, '#261812');
+        p(-7, -27, 2, 2, '#261812');
+        p(5, -27, 2, 2, '#261812');
+        p(-4, -26, 8, 1, '#4a3228');
+
+        ctx.restore();
+      }
+
+      function drawHangingLamps(venue) {
+        const lampXs = [150, 315, 525, 690];
+        const flicker = 0.92 + Math.sin(time * 7.3) * 0.08;
+
+        lampXs.forEach((lx, i) => {
+          const cordLen = i === 1 || i === 2 ? 12 : 18;
+          // Fil & abat-jour
+          px(ctx, lx - 1, 0, 2, cordLen, '#1c1917');
+          const shadeCol = venue.id === 'pub' ? '#15803d'
+            : venue.id === 'sports' ? '#1d4ed8'
+            : venue.id === 'space' ? '#0e7490'
+            : '#b45309';
+          px(ctx, lx - 12, cordLen, 24, 6, shadeCol);
+          px(ctx, lx - 8, cordLen - 3, 16, 4, venue.brass);
+          px(ctx, lx - 14, cordLen + 5, 28, 2, venue.brassHi);
+          // Ampoule chaude
+          px(ctx, lx - 4, cordLen + 7, 8, 3, venue.lampCore);
+
+          // Cône de lumière tamisée douce
+          ctx.save();
+          ctx.globalAlpha = flicker;
+          ctx.fillStyle = venue.lampGlow;
+          ctx.beginPath();
+          ctx.moveTo(lx - 10, cordLen + 8);
+          ctx.lineTo(lx + 10, cordLen + 8);
+          ctx.lineTo(lx + 58, cordLen + 112);
+          ctx.lineTo(lx - 58, cordLen + 112);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+
+      // ==================== RENDU PRINCIPAL ====================
+      function draw() {
+        const venue = VENUES[(level - 1) % VENUES.length];
+
+        ctx.save();
+        if (shakeTimer > 0) {
+          const sx = Math.round((Math.random() - 0.5) * 2 * shakeMag);
+          const sy = Math.round((Math.random() - 0.5) * 2 * shakeMag);
+          ctx.translate(sx, sy);
+        }
+
+        // 1. Décor statique pré-rendu (60 FPS sans ralentissement)
+        ctx.drawImage(bgCanvas, 0, 0);
+
+        // 2. Scène de spectacle / Danseuse
+        drawStageShow(venue);
+
+        // 3. Rendu en ordre de profondeur (du comptoir du haut vers le bas)
+        for (let i = 0; i < 4; i++) {
+          const lane = LANES[i];
+          const ls = laneState[i];
+
+          // Portes de saloon à gauche
+          drawSaloonDoor(i, venue);
+
+          // Clients derrière le comptoir i (triés pour profondeur propre)
+          const laneCusts = customers.filter((c) => c.lane === i);
+          laneCusts.sort((a, b) => a.x - b.x);
+          for (let j = 0; j < laneCusts.length; j++) {
+            drawCustomer(laneCusts[j]);
+          }
+
+          // Comptoir verni pré-rendu (masque naturellement le bas des clients !)
+          ctx.drawImage(barCanvases[i], lane.leftX - 8, lane.barY - 2);
+
+          // Indicateur discret de voie active au bord droit du comptoir
+          if (player.lane === i && gameState === 'playing') {
+            px(ctx, lane.rightX - 5, lane.barY + 1, 5, lane.barH - 4, '#fde047');
+            const pulse = Math.round(Math.sin(time * 8) * 2);
+            const ptrX = Math.round(lane.kegX + 18 * lane.scale) + pulse;
+            const ptrY = Math.round(lane.barY - 6 * lane.scale);
+            px(ctx, ptrX, ptrY - 2, 4, 4, '#fde047');
+            px(ctx, ptrX + 4, ptrY - 4, 3, 8, '#fde047');
+          }
+
+          // Flash d'alerte au bout droit du comptoir si danger imminent
+          if (ls.warnFlash > 0 && Math.floor(time * 12) % 2 === 0) {
+            ctx.fillStyle = 'rgba(255, 27, 124, 0.35)';
+            ctx.fillRect(lane.rightX - 24, lane.barY - 4, 28, lane.barH + 4);
+          }
+
+          // Fût et tireuse dorée à droite
+          drawKegAndTap(i, venue);
+
+          // Pourboires brillants sur le comptoir
+          for (let t = 0; t < tips.length; t++) {
+            if (tips[t].lane === i) drawTip(tips[t]);
+          }
+
+          // Chopes pleines et vides sur le comptoir
+          for (let m = 0; m < fullMugs.length; m++) {
+            if (fullMugs[m].lane === i) drawFullMug(fullMugs[m]);
+          }
+          for (let m = 0; m < emptyMugs.length; m++) {
+            if (emptyMugs[m].lane === i) drawEmptyMug(emptyMugs[m]);
+          }
+
+          // Images rémanentes du barman (saut de comptoir)
+          for (let a = 0; a < afterimages.length; a++) {
+            if (afterimages[a].lane === i) {
+              drawBarman(i, afterimages[a].x, 0.32 * (afterimages[a].life / afterimages[a].maxLife));
+            }
+          }
+
+          // Barman sur le comptoir actif
+          if (player.lane === i) {
+            drawBarman(i, player.x);
+          }
+        }
+
+        // 4. Lampes suspendues & éclairage chaud tamisé par-dessus
+        drawHangingLamps(venue);
+
+        // 5. Particules (mousse, gouttes de bière, éclats de verre, confettis)
+        for (let i = 0; i < particles.length; i++) {
+          const pt = particles[i];
+          ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / pt.maxLife + 0.15));
+          px(ctx, pt.x, pt.y, pt.size, pt.size, pt.color);
+        }
+        ctx.globalAlpha = 1;
+
+        // 6. Textes flottants de score & bonus
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < popups.length; i++) {
+          const pop = popups[i];
+          ctx.globalAlpha = Math.max(0, Math.min(1, pop.life / pop.maxLife * 1.4));
+          ctx.font = 'bold 12px Silkscreen, monospace';
+          ctx.fillStyle = '#070917';
+          ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+        }
+        ctx.globalAlpha = 1;
+
+        // 7. Bandeau discret en bas (Combo & Thème actuel)
+        if (combo >= 3 && gameState === 'playing') {
+          const mult = Math.min(4, 1 + Math.floor((combo - 1) / 3));
+          px(ctx, 14, H - 24, 152, 18, 'rgba(9, 11, 28, 0.82)');
+          ctx.strokeStyle = '#ff1b7c';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(14, H - 24, 152, 18);
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 10px Silkscreen, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(`SÉRIE ${combo} (x${mult})`, 22, H - 15);
+        }
+
+        // 8. Cercle focal et bannière lors d'une perte de vie ou victoire de niveau
+        if (gameState === 'losing') {
+          if (failSpot) {
+            ctx.strokeStyle = Math.floor(time * 14) % 2 === 0 ? '#ff1b7c' : '#fde047';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(failSpot.x, failSpot.y, 26 + Math.sin(time * 16) * 4, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          px(ctx, W / 2 - 225, 224, 450, 56, 'rgba(9, 11, 28, 0.90)');
+          ctx.strokeStyle = '#ff1b7c';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(W / 2 - 225, 224, 450, 56);
+          ctx.fillStyle = '#ff5a96';
+          ctx.font = 'bold 16px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(failBanner, W / 2, 246);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = 'bold 10px Silkscreen, monospace';
+          ctx.fillText(lives > 0 ? `VIES RESTANTES : ${lives}` : 'DERNIÈRE CHANCE PERDUE...', W / 2, 266);
+        } else if (gameState === 'levelClear') {
+          const nextVenue = VENUES[level % VENUES.length];
+          px(ctx, W / 2 - 235, 214, 470, 78, 'rgba(9, 11, 28, 0.90)');
+          ctx.strokeStyle = '#6ee71b';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(W / 2 - 235, 214, 470, 78);
+          ctx.fillStyle = '#6ee71b';
+          ctx.font = 'bold 18px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`NIVEAU ${level} TERMINÉ !`, W / 2, 238);
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 11px Silkscreen, monospace';
+          ctx.fillText(`PROCHAIN BAR : ${nextVenue.name}`, W / 2, 262);
+          ctx.fillStyle = '#94a3c4';
+          ctx.font = 'bold 9px Silkscreen, monospace';
+          ctx.fillText(`(${nextVenue.subtitle})`, W / 2, 279);
+        }
+
+        ctx.restore();
+      }
+
+      // ==================== BOUCLE PRINCIPALE ====================
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // ==================== CONTRÔLES D'ÉTAT & INTERFACE ====================
+      function showOverlay(title, sub, btnLabel) {
+        overlayTitle.textContent = title;
+        overlaySub.textContent = sub;
+        btnStart.textContent = btnLabel;
+        overlay.classList.remove('hidden');
+      }
+
+      function hideOverlay() {
+        overlay.classList.add('hidden');
+      }
+
+      function resetGame(autoStart) {
+        const cfg = DIFF_CONFIG[difficulty];
+        score = 0;
+        nextExtraLifeScore = 10000;
+        level = 1;
+        lives = cfg.startLives;
+        totalServed = 0;
+        combo = 0;
+        comboTimer = 0;
+        keys.left = false;
+        keys.right = false;
+        btnPause.textContent = 'PAUSE';
+
+        loadLevel(1, false);
+
+        if (autoStart) {
+          gameState = 'playing';
+          hideOverlay();
+        } else {
+          gameState = 'title';
+          showOverlay(
+            'TAPPER',
+            'Sers des chopes bien mousseuses sur les 4 comptoirs avant que les clients n\'atteignent le bout ! Rattrape les verres vides, évite de casser une chope contre le mur et ramasse les pourboires pour lancer le spectacle !',
+            'LANCER LA PARTIE'
+          );
+        }
+        updateHud();
+      }
+
+      function togglePause() {
+        if (gameState !== 'playing' && gameState !== 'paused') return;
+        if (gameState === 'playing') {
+          gameState = 'paused';
+          keys.left = false;
+          keys.right = false;
+          btnPause.textContent = 'REPRENDRE';
+          showOverlay('PAUSE', 'Appuie sur P pour reprendre le service au bar.', 'REPRENDRE');
+        } else {
+          gameState = 'playing';
+          btnPause.textContent = 'PAUSE';
+          hideOverlay();
+        }
+      }
+
+      // ==================== ÉVÉNEMENTS CLAVIER, SOURIS & BOUTONS ====================
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+
+        if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') {
+          keys.left = true;
+        }
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          keys.right = true;
+        }
+
+        if (!e.repeat) {
+          if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') {
+            switchLane(-1);
+          } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+            switchLane(1);
+          } else if (e.code === 'Space') {
+            triggerPour();
+          } else if (e.code === 'KeyP') {
+            togglePause();
+          }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') {
+          keys.left = false;
+        }
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          keys.right = false;
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        keys.left = false;
+        keys.right = false;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+          triggerPour();
+        }
+      });
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          difficulty = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach((b) => {
+            b.classList.toggle('diff-active', b === btn);
+          });
+          resetGame(true);
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (gameState === 'paused') {
+          togglePause();
+        } else if (gameState === 'title') {
+          gameState = 'playing';
+          hideOverlay();
+        } else {
+          resetGame(true);
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      // ==================== DÉMARRAGE ====================
+      resetGame(false);
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

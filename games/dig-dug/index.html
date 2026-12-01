@@ -1,0 +1,3121 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dig Dug — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ DIG DUG</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>DIG DUG</h1>
+      <p>Catégorie AVENTURE — Creuse sous terre, gonfle les monstres et fais chuter les rochers</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--cyan)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--green)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">MONSTRES</span>
+        <span class="hud-value" style="color: var(--orange)" id="monstersEl">4</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">DIG DUG</h2>
+        <p class="overlay-sub" id="overlaySub">Creuse des galeries avec les flèches ou ZQSD. Gonfle les Pookas et les Fygars avec ESPACE ou CLIC GAUCHE jusqu'à leur explosion, ou fais chuter les rochers sur eux ! Après 2 rochers tombés, un bonus apparaît au centre.</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>CREUSER / BOUGER :</strong> Flèches ou Z / Q / S / D (WASD)</span>
+      <span><strong>POMPE :</strong> ESPACE ou CLIC GAUCHE</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>REJOUER :</strong> ENTRÉE</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const monstersEl = document.getElementById('monstersEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+
+      const W = canvas.width;   // 840
+      const H = canvas.height;  // 520
+      const TILE = 40;
+      const COLS = 21;          // 21 * 40 = 840
+      const ROWS = 13;          // 13 * 40 = 520
+      const SURFACE_ROW = 1;    // Row 0 = sky, Row 1 = walkable meadow surface, Rows 2..12 = underground
+      const SUB = 4;            // 4x4 px sub-cells for organic tunnel carving & internal shadows
+      const SUB_W = W / SUB;    // 210
+      const SUB_H = H / SUB;    // 130
+      const GROUND_SUB_Y = 2 * TILE / SUB; // 20 (y = 80)
+
+      const STORAGE_KEY = 'arcada_best_dig-dug';
+
+      const DIFFS = {
+        easy: {
+          lives: 5,
+          playerSpeed: 152,
+          digFactor: 0.84,
+          enemySpeedBase: 72,
+          enemySpeedPerLevel: 5,
+          ghostInterval: 11.5,
+          ghostSpeedFactor: 0.56,
+          fireCooldown: 4.8,
+          fireTelegraph: 0.62,
+          fireRange: 2.3,
+          baseMonsters: 3,
+          maxMonsters: 9,
+          deflateDelay: 1.38,
+          aiChaseChance: 0.54,
+          rockCountBase: 3
+        },
+        medium: {
+          lives: 3,
+          playerSpeed: 145,
+          digFactor: 0.78,
+          enemySpeedBase: 88,
+          enemySpeedPerLevel: 6.5,
+          ghostInterval: 8.2,
+          ghostSpeedFactor: 0.64,
+          fireCooldown: 3.4,
+          fireTelegraph: 0.48,
+          fireRange: 2.75,
+          baseMonsters: 4,
+          maxMonsters: 11,
+          deflateDelay: 1.08,
+          aiChaseChance: 0.72,
+          rockCountBase: 4
+        },
+        hard: {
+          lives: 2,
+          playerSpeed: 142,
+          digFactor: 0.74,
+          enemySpeedBase: 106,
+          enemySpeedPerLevel: 8,
+          ghostInterval: 5.5,
+          ghostSpeedFactor: 0.72,
+          fireCooldown: 2.3,
+          fireTelegraph: 0.36,
+          fireRange: 3.1,
+          baseMonsters: 5,
+          maxMonsters: 13,
+          deflateDelay: 0.85,
+          aiChaseChance: 0.88,
+          rockCountBase: 5
+        }
+      };
+
+      const BONUS_ITEMS = [
+        { name: 'CAROTTE', pts: 400, kind: 'carrot' },
+        { name: 'NAVET', pts: 600, kind: 'turnip' },
+        { name: 'CHAMPIGNON', pts: 800, kind: 'mushroom' },
+        { name: 'CONCOMBRE', pts: 1000, kind: 'cucumber' },
+        { name: 'AUBERGINE', pts: 2000, kind: 'eggplant' },
+        { name: 'POIVRON', pts: 3000, kind: 'pepper' },
+        { name: 'TOMATE', pts: 4000, kind: 'tomato' },
+        { name: 'OIGNON', pts: 5000, kind: 'onion' },
+        { name: 'PASTÈQUE', pts: 6000, kind: 'melon' },
+        { name: 'ANANAS D\'OR', pts: 8000, kind: 'pineapple' }
+      ];
+
+      // Offscreen pre-rendered canvases for silky 60 FPS
+      const skyCanvas = document.createElement('canvas');
+      skyCanvas.width = W;
+      skyCanvas.height = TILE * 2;
+      const skyCtx = skyCanvas.getContext('2d');
+      skyCtx.imageSmoothingEnabled = false;
+
+      const soilCanvas = document.createElement('canvas');
+      soilCanvas.width = W;
+      soilCanvas.height = H;
+      const soilCtx = soilCanvas.getContext('2d');
+      soilCtx.imageSmoothingEnabled = false;
+
+      const caveBackCanvas = document.createElement('canvas');
+      caveBackCanvas.width = W;
+      caveBackCanvas.height = H;
+      const caveBackCtx = caveBackCanvas.getContext('2d');
+      caveBackCtx.imageSmoothingEnabled = false;
+
+      const terrainCanvas = document.createElement('canvas');
+      terrainCanvas.width = W;
+      terrainCanvas.height = H;
+      const terrainCtx = terrainCanvas.getContext('2d');
+      terrainCtx.imageSmoothingEnabled = false;
+
+      // State
+      let diff = 'medium';
+      let score = 0;
+      let bestScore = loadBestScore();
+      let levelNum = 1;
+      let lives = 3;
+      let running = false;
+      let paused = false;
+      let gameOver = false;
+      let animTime = 0;
+      let lastTime = 0;
+
+      let grid = [];        // ROWS x COLS: 0 = open/dug, 1 = solid dirt
+      let carveGrid = new Uint8Array(SUB_W * SUB_H); // 2 = sky, 1 = solid, 0 = carved tunnel
+      let surfaceDecor = [];
+      let crystalNodes = [];
+      let magmaNodes = [];
+      let clouds = [];
+
+      let player = null;
+      let pump = null;
+      let enemies = [];
+      let rocks = [];
+      let bonusItem = null;
+      let rocksDroppedThisLevel = 0;
+      let bonusSpawnedThisLevel = false;
+      let initialMonsterCount = 0;
+
+      let particles = [];
+      let popups = [];
+      let shakeTimer = 0;
+      let shakeMag = 0;
+      let levelBannerTimer = 0;
+      let levelBannerText = '';
+      let levelBannerSub = '';
+      let levelClearTimer = 0;
+      let respawnTimer = 0;
+
+      // Input state (supports Arrows + ZQSD/WASD + Space + Left Click simultaneously)
+      const heldDirs = new Set();
+      const dirStack = [];
+      let pumpHeld = false;
+      let pumpJustPressed = false;
+      let pumpHoldCooldown = 0;
+      let pumpTapCooldown = 0;
+
+      function loadBestScore() {
+        try {
+          const val = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+          return Number.isFinite(val) && val > 0 ? val : 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function saveBestScore(val) {
+        try {
+          localStorage.setItem(STORAGE_KEY, String(val));
+        } catch (_) {}
+      }
+
+      function addScore(pts, x, y, label, color) {
+        score += pts;
+        if (score > bestScore) {
+          bestScore = score;
+          saveBestScore(bestScore);
+        }
+        updateHud();
+        if (x !== undefined && y !== undefined) {
+          popups.push({
+            x,
+            y,
+            text: label || `+${pts}`,
+            color: color || '#facc15',
+            life: 1.15,
+            maxLife: 1.15,
+            big: pts >= 800
+          });
+        }
+      }
+
+      function updateHud() {
+        scoreEl.textContent = String(score);
+        bestEl.textContent = String(bestScore);
+        levelEl.textContent = String(levelNum);
+        livesEl.textContent = String(Math.max(0, lives));
+        const alive = enemies.filter(e => !e.dead).length;
+        monstersEl.textContent = String(alive);
+      }
+
+      // Deterministic PRNG for procedural geology
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function hash2(x, y) {
+        let h = (x * 374761393 + y * 668265263) ^ 0x5bd1e995;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+      }
+
+      function getStratum(row) {
+        if (row <= 4) return 0; // Terre arable (rows 2..4)
+        if (row <= 7) return 1; // Argile ocre (rows 5..7)
+        if (row <= 10) return 2; // Roche sédimentaire cuivrée (rows 8..10)
+        return 3; // Basalte volcanique profond (rows 11..12)
+      }
+
+      function getStratumColors(stratum) {
+        if (stratum === 0) return ['#8f552b', '#a36535', '#7b4722', '#b87640'];
+        if (stratum === 1) return ['#b25323', '#c8642d', '#944119', '#db7a3d'];
+        if (stratum === 2) return ['#752e23', '#8a392b', '#5e2219', '#a34a36'];
+        return ['#2f1d36', '#3d2647', '#211428', '#51335c'];
+      }
+
+      // ==================== PRE-RENDERED SKY & 4-STRATA GEOLOGY ====================
+      function buildStaticSky(rng) {
+        skyCtx.imageSmoothingEnabled = false;
+        // Banded crisp pixel sky gradient
+        const bands = [
+          { y: 0, h: 14, c: '#1b47ad' },
+          { y: 14, h: 14, c: '#2963cc' },
+          { y: 28, h: 14, c: '#4085e6' },
+          { y: 42, h: 14, c: '#66acf6' },
+          { y: 56, h: 12, c: '#93cefc' },
+          { y: 68, h: 12, c: '#c4e8ff' }
+        ];
+        for (const b of bands) {
+          skyCtx.fillStyle = b.c;
+          skyCtx.fillRect(0, b.y, W, b.h);
+        }
+
+        // Pixel-art sun
+        const sx = 720, sy = 24;
+        skyCtx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+        skyCtx.fillRect(sx - 22, sy - 20, 44, 40);
+        skyCtx.fillStyle = 'rgba(254, 240, 138, 0.38)';
+        skyCtx.fillRect(sx - 16, sy - 14, 32, 28);
+        skyCtx.fillStyle = '#fde047';
+        skyCtx.fillRect(sx - 10, sy - 10, 20, 20);
+        skyCtx.fillRect(sx - 12, sy - 6, 24, 12);
+        skyCtx.fillRect(sx - 6, sy - 12, 12, 24);
+        skyCtx.fillStyle = '#fef9c3';
+        skyCtx.fillRect(sx - 6, sy - 6, 10, 10);
+
+        // Distant mountain / hill silhouettes (2 layered pixel ridges)
+        for (let x = 0; x < W; x += 4) {
+          const h1 = Math.floor(14 + Math.sin(x * 0.011 + 0.5) * 9 + Math.cos(x * 0.025) * 4);
+          skyCtx.fillStyle = '#387d82';
+          skyCtx.fillRect(x, 80 - h1 - 12, 4, h1 + 12);
+          skyCtx.fillStyle = '#4c999c';
+          skyCtx.fillRect(x, 80 - h1 - 12, 4, 2);
+        }
+        for (let x = 0; x < W; x += 4) {
+          const h2 = Math.floor(10 + Math.sin(x * 0.017 + 2.2) * 6 + Math.sin(x * 0.043) * 3);
+          skyCtx.fillStyle = '#2d824b';
+          skyCtx.fillRect(x, 80 - h2 - 4, 4, h2 + 4);
+          skyCtx.fillStyle = '#48a856';
+          skyCtx.fillRect(x, 80 - h2 - 4, 4, 2);
+        }
+
+        // Tiny distant pine trees on the hills
+        const treeSpots = [62, 92, 148, 232, 284, 520, 566, 638, 780];
+        for (const tx of treeSpots) {
+          const ty = 64 + Math.floor((rng() - 0.5) * 6);
+          skyCtx.fillStyle = '#1f5e3b';
+          skyCtx.fillRect(tx, ty - 10, 4, 2);
+          skyCtx.fillRect(tx - 2, ty - 8, 8, 4);
+          skyCtx.fillRect(tx - 4, ty - 4, 12, 6);
+          skyCtx.fillStyle = '#2f7f4e';
+          skyCtx.fillRect(tx - 2, ty - 8, 4, 2);
+          skyCtx.fillRect(tx - 4, ty - 4, 6, 2);
+        }
+
+        // Initialize animated drifting clouds
+        clouds = [
+          { x: 70, y: 12, w: 68, spd: 8 },
+          { x: 265, y: 20, w: 54, spd: 6 },
+          { x: 470, y: 10, w: 80, spd: 9.5 },
+          { x: 640, y: 26, w: 48, spd: 5.5 }
+        ];
+      }
+
+      // Pixel-art geological stamps
+      function stampRoot(sctx, x, y, rng) {
+        let cx = Math.floor(x / 2) * 2;
+        let cy = Math.floor(y / 2) * 2;
+        const len = 10 + Math.floor(rng() * 14);
+        for (let i = 0; i < len; i++) {
+          const w = i < 4 ? 4 : 2;
+          sctx.fillStyle = i % 2 === 0 ? '#4e2c14' : '#63381a';
+          sctx.fillRect(cx, cy, w, 2);
+          sctx.fillStyle = '#7c4b27';
+          sctx.fillRect(cx, cy, 2, 2);
+          cy += 2;
+          if (rng() < 0.45) cx += rng() < 0.5 ? -2 : 2;
+          if (i === 5 && rng() < 0.7) {
+            // Side rootlet
+            let bx = cx, by = cy;
+            const bdir = rng() < 0.5 ? -2 : 2;
+            for (let j = 0; j < 5; j++) {
+              bx += bdir;
+              by += 2;
+              sctx.fillStyle = '#4e2c14';
+              sctx.fillRect(bx, by, 2, 2);
+            }
+          }
+        }
+      }
+
+      function stampPebble(sctx, x, y, big, palette) {
+        const px = Math.floor(x / 2) * 2;
+        const py = Math.floor(y / 2) * 2;
+        const w = big ? 10 : 6;
+        const h = big ? 6 : 4;
+        sctx.fillStyle = palette[2];
+        sctx.fillRect(px, py + 2, w, h - 2);
+        sctx.fillStyle = palette[0];
+        sctx.fillRect(px + 2, py, w - 4, h);
+        sctx.fillRect(px, py + 2, w, h - 2);
+        sctx.fillStyle = palette[1];
+        sctx.fillRect(px + 2, py, w - 4, 2);
+        sctx.fillStyle = palette[2];
+        sctx.fillRect(px + 2, py + h - 2, w - 4, 2);
+      }
+
+      function stampAmmonite(sctx, x, y, flip) {
+        const ox = Math.floor(x / 2) * 2;
+        const oy = Math.floor(y / 2) * 2;
+        // 11x11 pixel-art spiral shell
+        const pattern = [
+          '   ooooo   ',
+          '  oLLLLLo  ',
+          ' oLLTTLLLo ',
+          'oLLToooLLLo',
+          'oLToLLToLLo',
+          'oLToLToLLTo',
+          'oLToooTLLTo',
+          'oLLTTTLLTo ',
+          ' oLLLLTTo  ',
+          '  oTTTTTo  ',
+          '   ooooo   '
+        ];
+        const colors = { o: '#5b2a13', T: '#b58d5e', L: '#e8d5b2' };
+        for (let r = 0; r < pattern.length; r++) {
+          for (let c = 0; c < pattern[r].length; c++) {
+            const ch = pattern[r][flip ? (10 - c) : c];
+            if (ch === ' ') continue;
+            sctx.fillStyle = colors[ch];
+            sctx.fillRect(ox + c * 2, oy + r * 2, 2, 2);
+          }
+        }
+      }
+
+      function stampBone(sctx, x, y, vertical) {
+        const ox = Math.floor(x / 2) * 2;
+        const oy = Math.floor(y / 2) * 2;
+        const pattern = [
+          ' oo     oo ',
+          'oLLoooooLLo',
+          'oLTTTTTTLLo',
+          'oLLoooooLLo',
+          ' oo     oo '
+        ];
+        const colors = { o: '#5b2a13', T: '#c7b28e', L: '#efe6d5' };
+        for (let r = 0; r < pattern.length; r++) {
+          for (let c = 0; c < pattern[r].length; c++) {
+            const ch = pattern[r][c];
+            if (ch === ' ') continue;
+            sctx.fillStyle = colors[ch];
+            if (vertical) {
+              sctx.fillRect(ox + r * 2, oy + c * 2, 2, 2);
+            } else {
+              sctx.fillRect(ox + c * 2, oy + r * 2, 2, 2);
+            }
+          }
+        }
+      }
+
+      function stampFossilSkull(sctx, x, y) {
+        const ox = Math.floor(x / 2) * 2;
+        const oy = Math.floor(y / 2) * 2;
+        const pattern = [
+          '  oooooo  ',
+          ' oLLLLLLo ',
+          'oLLoLLoLLo',
+          'oLLoLLoLLo',
+          'oLTTLLTTLo',
+          ' oLTToTLo ',
+          '  oLoLoL  ',
+          '   oooo   '
+        ];
+        const colors = { o: '#562412', T: '#c2a984', L: '#ece0c9' };
+        for (let r = 0; r < pattern.length; r++) {
+          for (let c = 0; c < pattern[r].length; c++) {
+            const ch = pattern[r][c];
+            if (ch === ' ') continue;
+            sctx.fillStyle = colors[ch];
+            sctx.fillRect(ox + c * 2, oy + r * 2, 2, 2);
+          }
+        }
+      }
+
+      function stampOreVein(sctx, x, y, rng) {
+        let cx = Math.floor(x / 2) * 2;
+        let cy = Math.floor(y / 2) * 2;
+        const dirX = rng() < 0.5 ? 2 : -2;
+        const steps = 10 + Math.floor(rng() * 10);
+        for (let i = 0; i < steps; i++) {
+          sctx.fillStyle = '#3f1510';
+          sctx.fillRect(cx - 2, cy - 2, 8, 6);
+          sctx.fillStyle = '#d97706';
+          sctx.fillRect(cx, cy, 4, 2);
+          if (i % 2 === 0) {
+            sctx.fillStyle = '#facc15';
+            sctx.fillRect(cx, cy, 2, 2);
+          }
+          if (i % 5 === 0) {
+            sctx.fillStyle = '#fef9c3';
+            sctx.fillRect(cx + 2, cy, 2, 2);
+          }
+          cx += dirX;
+          cy += rng() < 0.6 ? 2 : 0;
+        }
+      }
+
+      function stampCrystal(sctx, x, y, paletteIdx) {
+        const ox = Math.floor(x / 2) * 2;
+        const oy = Math.floor(y / 2) * 2;
+        const palettes = [
+          { dark: '#0369a1', mid: '#0ea5e9', hi: '#7dd3fc', glow: '#38bdf8' }, // Cyan
+          { dark: '#6b21a8', mid: '#a855f7', hi: '#e9d5ff', glow: '#c084fc' }, // Amethyst
+          { dark: '#047857', mid: '#10b981', hi: '#a7f3d0', glow: '#34d399' }  // Emerald
+        ];
+        const pal = palettes[paletteIdx % palettes.length];
+        const pattern = [
+          '    o    ',
+          '   oHo   ',
+          ' o oMo o ',
+          'oHoMMMoHo',
+          'oMoMMMoMo',
+          'oDoDMDoDo',
+          ' oDDDDDo ',
+          '  ooooo  '
+        ];
+        const map = { o: '#160c1f', D: pal.dark, M: pal.mid, H: pal.hi };
+        for (let r = 0; r < pattern.length; r++) {
+          for (let c = 0; c < pattern[r].length; c++) {
+            const ch = pattern[r][c];
+            if (ch === ' ') continue;
+            sctx.fillStyle = map[ch];
+            sctx.fillRect(ox + c * 2, oy + r * 2, 2, 2);
+          }
+        }
+        crystalNodes.push({
+          x: ox + 9,
+          y: oy + 8,
+          color: pal.glow,
+          hi: pal.hi,
+          phase: (ox * 0.13 + oy * 0.07) % 6.28
+        });
+      }
+
+      function buildLevelGeology(seed) {
+        const rng = mulberry32(seed);
+        buildStaticSky(rng);
+
+        surfaceDecor = [];
+        crystalNodes = [];
+        magmaNodes = [];
+
+        soilCtx.clearRect(0, 0, W, H);
+        caveBackCtx.clearRect(0, 0, W, H);
+
+        // Wavy boundaries between the 4 geological strata
+        const b1 = new Int16Array(W / 2); // between Strate 1 & 2 (around y = 200)
+        const b2 = new Int16Array(W / 2); // between Strate 2 & 3 (around y = 320)
+        const b3 = new Int16Array(W / 2); // between Strate 3 & 4 (around y = 440)
+        const p1 = rng() * 6.28, p2 = rng() * 6.28, p3 = rng() * 6.28;
+        for (let ix = 0; ix < W / 2; ix++) {
+          const x = ix * 2;
+          b1[ix] = 200 + Math.round(Math.sin(x * 0.018 + p1) * 6 + Math.cos(x * 0.045) * 3);
+          b2[ix] = 320 + Math.round(Math.sin(x * 0.016 + p2) * 7 + Math.sin(x * 0.05) * 3);
+          b3[ix] = 440 + Math.round(Math.cos(x * 0.02 + p3) * 6 + Math.sin(x * 0.048) * 3);
+        }
+
+        // Paint pixel-textured strata for BOTH intact soil and dark excavated cave background
+        for (let y = 80; y < H; y += 2) {
+          for (let x = 0; x < W; x += 2) {
+            const ix = x >> 1;
+            let st = 0;
+            if (y >= b3[ix]) st = 3;
+            else if (y >= b2[ix]) st = 2;
+            else if (y >= b1[ix]) st = 1;
+
+            const n = hash2(ix + seed * 7, (y >> 1) + seed * 13);
+            const band = Math.sin(y * 0.14 + Math.sin(x * 0.03) * 1.5);
+
+            // Intact soil pixel
+            let cSoil;
+            if (st === 0) {
+              // Terre arable
+              if (n > 0.87) cSoil = '#b0713c';
+              else if (n < 0.14) cSoil = '#75431e';
+              else if (band > 0.35 && n > 0.45) cSoil = '#9e6233';
+              else cSoil = '#8e542a';
+            } else if (st === 1) {
+              // Argile ocre avec strates sédimentaires
+              if (Math.abs(y - b1[ix]) <= 3) cSoil = '#803c1a';
+              else if (band > 0.45) cSoil = n > 0.5 ? '#cc6c33' : '#be5d27';
+              else if (n < 0.15) cSoil = '#8d3e18';
+              else if (n > 0.88) cSoil = '#df8242';
+              else cSoil = '#ad4f20';
+            } else if (st === 2) {
+              // Roche sédimentaire cuivrée
+              if (Math.abs(y - b2[ix]) <= 3) cSoil = '#4c1b15';
+              else if ((y % 14 === 0 && n > 0.35) || (x % 26 === 0 && n < 0.25)) cSoil = '#521e16';
+              else if (n > 0.86) cSoil = '#9e4633';
+              else if (n < 0.18) cSoil = '#5e231a';
+              else cSoil = band > 0.2 ? '#803326' : '#702a20';
+            } else {
+              // Basalte volcanique profond
+              if (Math.abs(y - b3[ix]) <= 3) cSoil = '#1c1122';
+              else if ((x % 20 === 0 && n < 0.45) || (y % 18 === 0 && n < 0.35)) cSoil = '#1c1024';
+              else if (n > 0.88) cSoil = '#4e3159';
+              else if (n < 0.18) cSoil = '#23142b';
+              else cSoil = band > 0.3 ? '#3b2444' : '#301d38';
+            }
+            soilCtx.fillStyle = cSoil;
+            soilCtx.fillRect(x, y, 2, 2);
+
+            // Recessed cave wall background (dark, rich, textured)
+            let cCave;
+            if (st === 0) {
+              cCave = n > 0.85 ? '#3b2212' : (n < 0.18 ? '#231309' : '#2e1a0d');
+            } else if (st === 1) {
+              cCave = n > 0.85 ? '#431f0e' : (n < 0.18 ? '#261006' : '#33170a');
+            } else if (st === 2) {
+              cCave = n > 0.85 ? '#321411' : (n < 0.18 ? '#1b0907' : '#260e0b');
+            } else {
+              cCave = n > 0.85 ? '#201329' : (n < 0.18 ? '#100816' : '#170d1f');
+            }
+            caveBackCtx.fillStyle = cCave;
+            caveBackCtx.fillRect(x, y, 2, 2);
+          }
+        }
+
+        // Subtle recessed cave rock stones on caveBackCanvas
+        for (let i = 0; i < 140; i++) {
+          const rx = Math.floor(rng() * (W - 12));
+          const ry = 86 + Math.floor(rng() * (H - 96));
+          caveBackCtx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+          caveBackCtx.fillRect(rx, ry, 6, 4);
+          caveBackCtx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+          caveBackCtx.fillRect(rx, ry, 4, 2);
+        }
+
+        // Top grass turf overhang along y = 80..90 on soilCanvas
+        for (let x = 0; x < W; x += 2) {
+          const turfDepth = 4 + Math.floor(hash2(x, seed + 99) * 6);
+          soilCtx.fillStyle = '#3ea32e';
+          soilCtx.fillRect(x, 80, 2, 4);
+          soilCtx.fillStyle = '#6fe038';
+          soilCtx.fillRect(x, 80, 2, 2);
+          soilCtx.fillStyle = '#256b24';
+          soilCtx.fillRect(x, 84, 2, Math.max(2, turfDepth - 2));
+          // Dark shadow directly under turf lip
+          soilCtx.fillStyle = '#573116';
+          soilCtx.fillRect(x, 82 + turfDepth, 2, 2);
+        }
+
+        // Surface meadow decor (flowers, grass tufts, tiny stones) sitting right above y = 80
+        for (let x = 10; x < W - 10; x += 14) {
+          if (Math.abs(x - (10 * TILE + TILE / 2)) < 26) continue; // Keep mine entrance clear
+          const roll = rng();
+          if (roll < 0.45) {
+            surfaceDecor.push({ x: x + Math.floor(rng() * 6), kind: 'tuft' });
+          } else if (roll < 0.72) {
+            surfaceDecor.push({ x: x + Math.floor(rng() * 6), kind: 'daisy' });
+          } else if (roll < 0.90) {
+            surfaceDecor.push({ x: x + Math.floor(rng() * 6), kind: 'poppy' });
+          } else {
+            surfaceDecor.push({ x: x + Math.floor(rng() * 6), kind: 'bluebell' });
+          }
+        }
+
+        // Strate 1 details: hanging roots & pebbles
+        for (let i = 0; i < 24; i++) {
+          stampRoot(soilCtx, 12 + rng() * (W - 24), 88 + rng() * 14, rng);
+        }
+        for (let i = 0; i < 42; i++) {
+          stampPebble(soilCtx, 10 + rng() * (W - 22), 96 + rng() * 94, rng() < 0.42, ['#7c736b', '#a3998f', '#4e4238']);
+        }
+
+        // Strate 2 details: ammonite fossils, ancient bones, skulls & clay nodules
+        for (let i = 0; i < 9; i++) {
+          stampAmmonite(soilCtx, 16 + rng() * (W - 44), 210 + rng() * 88, rng() < 0.5);
+        }
+        for (let i = 0; i < 10; i++) {
+          stampBone(soilCtx, 16 + rng() * (W - 40), 210 + rng() * 92, rng() < 0.35);
+        }
+        for (let i = 0; i < 4; i++) {
+          stampFossilSkull(soilCtx, 20 + rng() * (W - 44), 214 + rng() * 84);
+        }
+        for (let i = 0; i < 24; i++) {
+          stampPebble(soilCtx, 12 + rng() * (W - 24), 208 + rng() * 100, rng() < 0.35, ['#9b4c24', '#d87e42', '#642b10']);
+        }
+
+        // Strate 3 details: copper/gold ore veins & sedimentary rock fractures
+        for (let i = 0; i < 14; i++) {
+          stampOreVein(soilCtx, 24 + rng() * (W - 48), 328 + rng() * 96, rng);
+        }
+        for (let i = 0; i < 28; i++) {
+          const fx = Math.floor(rng() * (W - 30));
+          const fy = 330 + Math.floor(rng() * 100);
+          soilCtx.fillStyle = '#471812';
+          soilCtx.fillRect(fx, fy, 12 + Math.floor(rng() * 16), 2);
+          soilCtx.fillStyle = '#a34a35';
+          soilCtx.fillRect(fx, fy + 2, 10 + Math.floor(rng() * 12), 2);
+        }
+
+        // Strate 4 details: volcanic magma fissures & glowing faceted crystals
+        for (let i = 0; i < 11; i++) {
+          let mx = 20 + Math.floor(rng() * (W - 40));
+          let my = 468 + Math.floor(rng() * 44);
+          const mLen = 6 + Math.floor(rng() * 10);
+          for (let k = 0; k < mLen; k++) {
+            soilCtx.fillStyle = '#7c2d12';
+            soilCtx.fillRect(mx - 2, my - 2, 6, 6);
+            soilCtx.fillStyle = k % 2 === 0 ? '#f97316' : '#ea580c';
+            soilCtx.fillRect(mx, my, 2, 2);
+            if (k === Math.floor(mLen / 2)) {
+              magmaNodes.push({ x: mx + 1, y: my + 1, phase: rng() * 6.28 });
+            }
+            mx += rng() < 0.5 ? 2 : -2;
+            my += rng() < 0.65 ? 2 : 0;
+            if (my >= H - 4) break;
+          }
+        }
+        for (let i = 0; i < 13; i++) {
+          const cx = 18 + rng() * (W - 44);
+          const cy = 446 + rng() * 54;
+          stampCrystal(soilCtx, cx, cy, i);
+        }
+      }
+
+      // ==================== DYNAMIC CARVE & INTERNAL TUNNEL SHADOWS ====================
+      function resetCarveGrid() {
+        for (let sy = 0; sy < SUB_H; sy++) {
+          const val = sy < GROUND_SUB_Y ? 2 : 1;
+          for (let sx = 0; sx < SUB_W; sx++) {
+            carveGrid[sy * SUB_W + sx] = val;
+          }
+        }
+      }
+
+      function rebuildTerrainRegion(x0, y0, x1, y1) {
+        const sx0 = Math.max(0, x0);
+        const sy0 = Math.max(GROUND_SUB_Y, y0);
+        const sx1 = Math.min(SUB_W - 1, x1);
+        const sy1 = Math.min(SUB_H - 1, y1);
+
+        terrainCtx.clearRect(sx0 * SUB, sy0 * SUB, (sx1 - sx0 + 1) * SUB, (sy1 - sy0 + 1) * SUB);
+
+        for (let sy = sy0; sy <= sy1; sy++) {
+          const rowOff = sy * SUB_W;
+          const py = sy * SUB;
+          for (let sx = sx0; sx <= sx1; sx++) {
+            const px = sx * SUB;
+            const state = carveGrid[rowOff + sx];
+            if (state === 1) {
+              // Solid terrain pixel block
+              terrainCtx.drawImage(soilCanvas, px, py, SUB, SUB, px, py, SUB, SUB);
+              // Sculpted rim if adjacent to carved tunnel
+              const belowCarved = sy < SUB_H - 1 && carveGrid[(sy + 1) * SUB_W + sx] === 0;
+              const leftCarved = sx > 0 && carveGrid[rowOff + sx - 1] === 0;
+              const rightCarved = sx < SUB_W - 1 && carveGrid[rowOff + sx + 1] === 0;
+              const aboveCarved = sy > GROUND_SUB_Y && carveGrid[(sy - 1) * SUB_W + sx] === 0;
+              if (belowCarved) {
+                terrainCtx.fillStyle = 'rgba(18, 9, 5, 0.45)';
+                terrainCtx.fillRect(px, py + SUB - 2, SUB, 2);
+              }
+              if (aboveCarved) {
+                terrainCtx.fillStyle = 'rgba(255, 224, 180, 0.14)';
+                terrainCtx.fillRect(px, py, SUB, 2);
+              }
+              if (leftCarved) {
+                terrainCtx.fillStyle = 'rgba(18, 9, 5, 0.35)';
+                terrainCtx.fillRect(px, py, 2, SUB);
+              }
+              if (rightCarved) {
+                terrainCtx.fillStyle = 'rgba(18, 9, 5, 0.35)';
+                terrainCtx.fillRect(px + SUB - 2, py, 2, SUB);
+              }
+            } else if (state === 0) {
+              // Dug tunnel: draw recessed cave wall + crisp cast internal shadows
+              terrainCtx.drawImage(caveBackCanvas, px, py, SUB, SUB, px, py, SUB, SUB);
+
+              const solidUp1 = sy > GROUND_SUB_Y && carveGrid[(sy - 1) * SUB_W + sx] === 1;
+              const solidUp2 = sy > GROUND_SUB_Y + 1 && carveGrid[(sy - 2) * SUB_W + sx] === 1;
+              const solidLeft = sx > 0 && carveGrid[rowOff + sx - 1] === 1;
+              const solidRight = sx < SUB_W - 1 && carveGrid[rowOff + sx + 1] === 1;
+              const solidDown = sy < SUB_H - 1 && carveGrid[(sy + 1) * SUB_W + sx] === 1;
+
+              if (solidUp1) {
+                terrainCtx.fillStyle = 'rgba(5, 3, 12, 0.68)';
+                terrainCtx.fillRect(px, py, SUB, SUB);
+              } else if (solidUp2) {
+                terrainCtx.fillStyle = 'rgba(5, 3, 12, 0.28)';
+                terrainCtx.fillRect(px, py, SUB, SUB);
+              }
+              if (solidLeft) {
+                terrainCtx.fillStyle = 'rgba(5, 3, 12, 0.44)';
+                terrainCtx.fillRect(px, py, SUB, SUB);
+              }
+              if (solidRight) {
+                terrainCtx.fillStyle = 'rgba(5, 3, 12, 0.38)';
+                terrainCtx.fillRect(px, py, SUB, SUB);
+              }
+              if (solidDown) {
+                terrainCtx.fillStyle = 'rgba(255, 220, 170, 0.08)';
+                terrainCtx.fillRect(px, py + SUB - 2, SUB, 2);
+              }
+            }
+          }
+        }
+      }
+
+      function carveCircle(cx, cy, radiusPx, spawnDirt) {
+        const rSub = Math.ceil(radiusPx / SUB);
+        const scx = Math.floor(cx / SUB);
+        const scy = Math.floor(cy / SUB);
+        const rSq = (radiusPx / SUB) * (radiusPx / SUB);
+        let changed = false;
+        let newlyCarved = 0;
+
+        const minX = Math.max(0, scx - rSub);
+        const maxX = Math.min(SUB_W - 1, scx + rSub);
+        const minY = Math.max(GROUND_SUB_Y, scy - rSub);
+        const maxY = Math.min(SUB_H - 1, scy + rSub);
+
+        for (let sy = minY; sy <= maxY; sy++) {
+          const dy = sy + 0.5 - cy / SUB;
+          const rowOff = sy * SUB_W;
+          for (let sx = minX; sx <= maxX; sx++) {
+            if (carveGrid[rowOff + sx] !== 1) continue;
+            const dx = sx + 0.5 - cx / SUB;
+            // Slight deterministic edge roughness for natural rocky tunnels
+            const rough = (hash2(sx, sy) - 0.5) * 1.1;
+            if (dx * dx + dy * dy <= rSq + rough) {
+              carveGrid[rowOff + sx] = 0;
+              changed = true;
+              newlyCarved++;
+            }
+          }
+        }
+
+        if (changed) {
+          rebuildTerrainRegion(minX - 2, minY - 2, maxX + 2, maxY + 2);
+          if (spawnDirt && newlyCarved > 0) {
+            const st = getStratum(Math.floor(cy / TILE));
+            const cols = getStratumColors(st);
+            const count = Math.min(5, Math.max(1, Math.ceil(newlyCarved / 3)));
+            for (let i = 0; i < count; i++) {
+              const ang = Math.random() * Math.PI * 2;
+              const spd = 35 + Math.random() * 85;
+              particles.push({
+                x: cx + (Math.random() - 0.5) * 16,
+                y: cy + (Math.random() - 0.5) * 16,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 35,
+                gravity: 260,
+                size: Math.random() < 0.5 ? 4 : 6,
+                color: cols[Math.floor(Math.random() * cols.length)],
+                life: 0.28 + Math.random() * 0.25,
+                maxLife: 0.53
+              });
+            }
+          }
+        }
+        return newlyCarved;
+      }
+
+      function carveTile(c, r) {
+        if (r < 2 || r >= ROWS || c < 0 || c >= COLS) return;
+        grid[r][c] = 0;
+        const cx = c * TILE + TILE / 2;
+        const cy = r * TILE + TILE / 2;
+        carveCircle(cx, cy, TILE * 0.52, false);
+      }
+
+      function carveSegment(c1, r1, c2, r2) {
+        const steps = Math.max(Math.abs(c2 - c1), Math.abs(r2 - r1)) * 4 || 1;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = (c1 + (c2 - c1) * t) * TILE + TILE / 2;
+          const y = (r1 + (r2 - r1) * t) * TILE + TILE / 2;
+          const gc = Math.round(c1 + (c2 - c1) * t);
+          const gr = Math.round(r1 + (r2 - r1) * t);
+          if (gr >= 2 && gr < ROWS && gc >= 0 && gc < COLS) {
+            grid[gr][gc] = 0;
+          }
+          carveCircle(x, y, TILE * 0.49, false);
+        }
+      }
+
+      // ==================== LEVEL GENERATION (INFINITE LEVELS) ====================
+      function initGrid() {
+        grid = [];
+        for (let r = 0; r < ROWS; r++) {
+          const row = new Uint8Array(COLS);
+          row.fill(r >= 2 ? 1 : 0);
+          grid.push(row);
+        }
+      }
+
+      function generateLevel(lvl) {
+        const cfg = DIFFS[diff];
+        const seed = lvl * 9173 + (diff === 'easy' ? 11 : diff === 'hard' ? 73 : 37) + Math.floor(Math.random() * 900);
+        const rng = mulberry32(seed);
+
+        initGrid();
+        resetCarveGrid();
+        buildLevelGeology(seed);
+
+        enemies = [];
+        rocks = [];
+        particles = [];
+        popups = [];
+        bonusItem = null;
+        rocksDroppedThisLevel = 0;
+        bonusSpawnedThisLevel = false;
+        levelClearTimer = 0;
+        respawnTimer = 0;
+
+        // Carve starting vertical shaft from surface (10,1) to central room (10,6)
+        carveSegment(10, 1, 10, 6);
+        carveSegment(9, 6, 11, 6);
+
+        // Reset player at center chamber
+        player = {
+          x: 10 * TILE + TILE / 2,
+          y: 6 * TILE + TILE / 2,
+          facingX: 1,
+          facingY: 0,
+          moveX: 0,
+          moveY: 0,
+          walkPhase: 0,
+          digPhase: 0,
+          isDigging: false,
+          invuln: 1.5,
+          dead: false,
+          deadTimer: 0
+        };
+
+        pump = {
+          state: 'idle', // idle | extending | attached | retracting
+          dirX: 1,
+          dirY: 0,
+          length: 0,
+          maxLen: TILE * 2.65,
+          target: null,
+          pauseTimer: 0,
+          attachGrace: 0,
+          pumpAnim: 0
+        };
+
+        // Determine monster count & distribution
+        const totalMonsters = Math.min(cfg.maxMonsters, cfg.baseMonsters + Math.floor((lvl - 1) * 0.8));
+        initialMonsterCount = totalMonsters;
+
+        // Carve procedural underground caverns across quadrants
+        const caverns = [];
+        const cavernTarget = Math.max(3, Math.min(7, Math.ceil(totalMonsters * 0.72)));
+        let tries = 0;
+
+        while (caverns.length < cavernTarget && tries < 180) {
+          tries++;
+          const horiz = rng() < 0.62;
+          const len = 3 + (rng() < 0.45 ? 1 : 0);
+          let c1, r1, c2, r2;
+          if (horiz) {
+            r1 = 2 + Math.floor(rng() * (ROWS - 3));
+            c1 = 1 + Math.floor(rng() * (COLS - len - 2));
+            c2 = c1 + len - 1;
+            r2 = r1;
+          } else {
+            c1 = 1 + Math.floor(rng() * (COLS - 2));
+            r1 = 3 + Math.floor(rng() * (ROWS - len - 3));
+            c2 = c1;
+            r2 = r1 + len - 1;
+          }
+
+          // Keep safe distance from central shaft & spawn chamber
+          let bad = false;
+          for (let r = r1; r <= r2; r++) {
+            for (let c = c1; c <= c2; c++) {
+              if (Math.abs(c - 10) <= 2 && r <= 7) bad = true;
+              // Avoid merging too tightly with existing caverns
+              for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                  const nr = r + dr, nc = c + dc;
+                  if (nr >= 2 && nr < ROWS && nc >= 0 && nc < COLS && grid[nr][nc] === 0) {
+                    bad = true;
+                  }
+                }
+              }
+            }
+          }
+          if (bad) continue;
+
+          carveSegment(c1, r1, c2, r2);
+          caverns.push({ c1, r1, c2, r2, horiz });
+        }
+
+        // Fallback cavern if tight RNG
+        if (caverns.length === 0) {
+          carveSegment(2, 4, 5, 4);
+          caverns.push({ c1: 2, r1: 4, c2: 5, r2: 4, horiz: true });
+          carveSegment(15, 9, 18, 9);
+          caverns.push({ c1: 15, r1: 9, c2: 18, r2: 9, horiz: true });
+        }
+
+        // Spawn monsters inside caverns
+        const speedBase = cfg.enemySpeedBase + (lvl - 1) * cfg.enemySpeedPerLevel;
+        for (let i = 0; i < totalMonsters; i++) {
+          const cav = caverns[i % caverns.length];
+          const midC = cav.horiz
+            ? Math.min(cav.c2, cav.c1 + (i % (cav.c2 - cav.c1 + 1)))
+            : cav.c1;
+          const midR = cav.horiz
+            ? cav.r1
+            : Math.min(cav.r2, cav.r1 + (i % (cav.r2 - cav.r1 + 1)));
+
+          // Deeper strata & higher levels spawn more Fygars
+          const fygarChance = Math.min(0.62, 0.28 + (midR >= 7 ? 0.16 : 0) + lvl * 0.025);
+          const isFygar = (i === 1) ? true : (i === 0 ? false : rng() < fygarChance);
+
+          const startDir = cav.horiz ? (rng() < 0.5 ? { x: 1, y: 0 } : { x: -1, y: 0 }) : { x: 0, y: 1 };
+          enemies.push({
+            id: i + 1,
+            kind: isFygar ? 'fygar' : 'pooka',
+            x: midC * TILE + TILE / 2,
+            y: midR * TILE + TILE / 2,
+            homeX: midC * TILE + TILE / 2,
+            homeY: midR * TILE + TILE / 2,
+            dx: startDir.x,
+            dy: startDir.y,
+            facingX: startDir.x !== 0 ? startDir.x : (midC < 10 ? 1 : -1),
+            speed: speedBase * (isFygar ? 0.96 : 1.03) * (0.94 + rng() * 0.12),
+            state: 'normal', // normal | ghost | fireCharge | firing | crushed
+            inflate: 0,      // 0..3 (4 = explode)
+            deflateTimer: 0,
+            ghostTimer: cfg.ghostInterval * (0.65 + rng() * 0.8),
+            ghostElapsed: 0,
+            fireCooldown: cfg.fireCooldown * (0.5 + rng() * 0.9),
+            fireTimer: 0,
+            fireLen: 0,
+            animPhase: rng() * 6.28,
+            fleeing: false,
+            crushedBy: null,
+            dead: false
+          });
+        }
+
+        // Place heavy boulders in solid dirt (preferring strategic spots above caverns!)
+        const rockTarget = Math.min(6, cfg.rockCountBase + Math.floor((lvl - 1) / 2));
+        const candidates = [];
+        for (let r = 2; r <= 8; r++) {
+          for (let c = 1; c <= COLS - 2; c++) {
+            if (Math.abs(c - 10) <= 1 && r <= 6) continue; // never directly over spawn
+            if (grid[r][c] !== 1 || grid[r + 1][c] !== 1) continue; // must sit on solid dirt
+            // Prefer spots that have an open cavern 2..5 tiles below
+            let aboveCavern = false;
+            for (let rr = r + 2; rr <= Math.min(ROWS - 1, r + 5); rr++) {
+              if (grid[rr][c] === 0) { aboveCavern = true; break; }
+            }
+            candidates.push({ c, r, weight: aboveCavern ? 4 : 1, jitter: rng() });
+          }
+        }
+        candidates.sort((a, b) => (b.weight + b.jitter * 2.4) - (a.weight + a.jitter * 2.4));
+
+        for (const cand of candidates) {
+          if (rocks.length >= rockTarget) break;
+          let tooClose = false;
+          for (const rk of rocks) {
+            if (Math.abs(rk.c - cand.c) <= 2 && Math.abs(rk.r - cand.r) <= 2) {
+              tooClose = true;
+              break;
+            }
+          }
+          if (tooClose) continue;
+          rocks.push({
+            c: cand.c,
+            r: cand.r,
+            x: cand.c * TILE + TILE / 2,
+            y: cand.r * TILE + TILE / 2,
+            vy: 0,
+            fallDist: 0,
+            state: 'idle', // idle | wobble | falling | cracking | gone
+            timer: 0,
+            crushedList: [],
+            seed: Math.floor(rng() * 1000)
+          });
+        }
+
+        // Full initial terrain composite
+        rebuildTerrainRegion(0, GROUND_SUB_Y, SUB_W - 1, SUB_H - 1);
+
+        levelBannerText = `NIVEAU ${lvl}`;
+        levelBannerSub = `${totalMonsters} MONSTRES • ${rocks.length} ROCHERS`;
+        levelBannerTimer = 2.0;
+        updateHud();
+      }
+
+      // ==================== HELPERS ====================
+      function getRockAt(c, r) {
+        for (const rk of rocks) {
+          if (rk.state === 'idle' || rk.state === 'wobble') {
+            if (rk.c === c && rk.r === r) return rk;
+          }
+        }
+        return null;
+      }
+
+      function isBlockedByRockPx(x, y, margin) {
+        for (const rk of rocks) {
+          if (rk.state === 'idle' || rk.state === 'wobble') {
+            if (Math.abs(x - rk.x) < margin && Math.abs(y - rk.y) < margin) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function triggerShake(duration, magnitude) {
+        shakeTimer = Math.max(shakeTimer, duration);
+        shakeMag = Math.max(shakeMag, magnitude);
+      }
+
+      function spawnBurst(x, y, colors, count, speedMax, grav) {
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+          const spd = 45 + Math.random() * speedMax;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - (grav ? 40 : 0),
+            gravity: grav || 0,
+            size: Math.random() < 0.45 ? 6 : 4,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            life: 0.35 + Math.random() * 0.42,
+            maxLife: 0.77
+          });
+        }
+      }
+
+      function getActiveDirection() {
+        for (let i = dirStack.length - 1; i >= 0; i--) {
+          if (heldDirs.has(dirStack[i])) return dirStack[i];
+        }
+        return null;
+      }
+
+      function dirToVec(dir) {
+        if (dir === 'up') return { x: 0, y: -1 };
+        if (dir === 'down') return { x: 0, y: 1 };
+        if (dir === 'left') return { x: -1, y: 0 };
+        if (dir === 'right') return { x: 1, y: 0 };
+        return { x: 0, y: 0 };
+      }
+
+      // ==================== PLAYER & PUMP UPDATE ====================
+      function triggerPumpAction() {
+        if (!player || player.dead) return;
+        if (pump.state === 'idle') {
+          pump.state = 'extending';
+          pump.dirX = player.facingX;
+          pump.dirY = player.facingY;
+          pump.length = 12;
+          pump.target = null;
+          pump.pauseTimer = 0;
+          pump.pumpAnim = 0.2;
+        } else if (pump.state === 'attached' && pump.target && !pump.target.dead) {
+          inflateTarget(pump.target);
+          pump.pumpAnim = 0.22;
+        }
+      }
+
+      function inflateTarget(e) {
+        const cfg = DIFFS[diff];
+        e.inflate++;
+        e.deflateTimer = cfg.deflateDelay;
+        e.state = 'normal';
+        e.fireLen = 0;
+        e.fireTimer = 0;
+        pump.attachGrace = 0.2;
+
+        // Air puff particles
+        spawnBurst(e.x, e.y, ['#e0f2fe', '#ffffff', '#7dd3fc'], 6, 80, 0);
+
+        if (e.inflate >= 4) {
+          // EXPLOSION!
+          e.dead = true;
+          pump.state = 'idle';
+          pump.target = null;
+          const row = Math.max(1, Math.min(ROWS - 1, Math.floor(e.y / TILE)));
+          const st = getStratum(row);
+          let pts = (st + 2) * 100; // 200, 300, 400, 500
+          let label = `+${pts}`;
+          let col = '#facc15';
+          // Classic Dig Dug bonus: horizontal Fygar pop = x2!
+          if (e.kind === 'fygar' && pump.dirX !== 0) {
+            pts *= 2;
+            label = `DRAGON x2! +${pts}`;
+            col = '#6ee71b';
+          }
+          addScore(pts, e.x, e.y - 12, label, col);
+          triggerShake(0.2, 5);
+          const burstCols = e.kind === 'fygar'
+            ? ['#4ade80', '#22c55e', '#facc15', '#ef4444', '#ffffff']
+            : ['#ef4444', '#f87171', '#facc15', '#38bdf8', '#ffffff'];
+          spawnBurst(e.x, e.y, burstCols, 24, 175, 110);
+          particles.push({
+            ring: true,
+            x: e.x,
+            y: e.y,
+            radius: 10,
+            maxRadius: 42,
+            color: e.kind === 'fygar' ? '#86efac' : '#fca5a5',
+            life: 0.28,
+            maxLife: 0.28
+          });
+          updateHud();
+        }
+      }
+
+      function updatePlayer(dt) {
+        const cfg = DIFFS[diff];
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+
+        if (player.dead) {
+          player.deadTimer -= dt;
+          if (player.deadTimer <= 0) {
+            finishPlayerDeath();
+          }
+          return;
+        }
+
+        // Pump tap & rhythmic hold handling
+        if (pumpTapCooldown > 0) pumpTapCooldown -= dt;
+        if (pumpHoldCooldown > 0) pumpHoldCooldown -= dt;
+
+        if (pumpJustPressed && pumpTapCooldown <= 0) {
+          triggerPumpAction();
+          pumpTapCooldown = 0.11;
+          pumpHoldCooldown = 0.22;
+        } else if (pumpHeld && pump.state === 'attached' && pumpHoldCooldown <= 0) {
+          triggerPumpAction();
+          pumpHoldCooldown = 0.22;
+        }
+        pumpJustPressed = false;
+
+        // Movement input
+        const activeDir = getActiveDirection();
+        const vec = dirToVec(activeDir);
+
+        // Detach pump if player moves intentionally away
+        if (pump.state === 'attached') {
+          if (pump.attachGrace > 0) pump.attachGrace -= dt;
+          const changingDir = activeDir && (vec.x !== pump.dirX || vec.y !== pump.dirY);
+          if (changingDir || (activeDir && !pumpHeld && pump.attachGrace <= 0)) {
+            pump.state = 'idle';
+            pump.target = null;
+          }
+        }
+
+        player.isDigging = false;
+
+        // Player cannot walk while actively shooting or anchored to a pumped enemy
+        if (pump.state === 'extending' || pump.state === 'retracting' || pump.state === 'attached') {
+          player.moveX = 0;
+          player.moveY = 0;
+          return;
+        }
+
+        if (!activeDir) {
+          player.moveX = 0;
+          player.moveY = 0;
+          return;
+        }
+
+        player.facingX = vec.x;
+        player.facingY = vec.y;
+
+        // Check if digging into solid dirt ahead
+        const lookX = player.x + vec.x * 16;
+        const lookY = player.y + vec.y * 16;
+        const lookSubX = Math.max(0, Math.min(SUB_W - 1, Math.floor(lookX / SUB)));
+        const lookSubY = Math.max(0, Math.min(SUB_H - 1, Math.floor(lookY / SUB)));
+        const diggingNow = lookSubY >= GROUND_SUB_Y && carveGrid[lookSubY * SUB_W + lookSubX] === 1;
+        player.isDigging = diggingNow;
+
+        const speed = cfg.playerSpeed * (diggingNow ? cfg.digFactor : 1.0);
+        const step = speed * dt;
+
+        let nx = player.x;
+        let ny = player.y;
+
+        // Smooth classic Dig Dug grid-lane corner assist
+        if (vec.x !== 0) {
+          const nearestRowY = Math.max(SURFACE_ROW, Math.min(ROWS - 1, Math.round((player.y - TILE / 2) / TILE))) * TILE + TILE / 2;
+          const diffY = nearestRowY - player.y;
+          if (Math.abs(diffY) > 1.5) {
+            const align = Math.sign(diffY) * Math.min(Math.abs(diffY), step * 1.15);
+            ny += align;
+            nx += vec.x * step * 0.45;
+          } else {
+            ny = nearestRowY;
+            nx += vec.x * step;
+          }
+        } else if (vec.y !== 0) {
+          const nearestColX = Math.max(0, Math.min(COLS - 1, Math.round((player.x - TILE / 2) / TILE))) * TILE + TILE / 2;
+          const diffX = nearestColX - player.x;
+          if (Math.abs(diffX) > 1.5) {
+            const align = Math.sign(diffX) * Math.min(Math.abs(diffX), step * 1.15);
+            nx += align;
+            ny += vec.y * step * 0.45;
+          } else {
+            nx = nearestColX;
+            ny += vec.y * step;
+          }
+        }
+
+        // Clamp inside playable arena (rows 1..12, cols 0..20)
+        nx = Math.max(TILE / 2, Math.min(W - TILE / 2, nx));
+        ny = Math.max(SURFACE_ROW * TILE + TILE / 2, Math.min((ROWS - 1) * TILE + TILE / 2, ny));
+
+        // Block walking into stationary boulders
+        if (!isBlockedByRockPx(nx, ny, TILE * 0.82)) {
+          player.x = nx;
+          player.y = ny;
+          player.moveX = vec.x;
+          player.moveY = vec.y;
+          player.walkPhase += dt * (diggingNow ? 14 : 11);
+          if (diggingNow) player.digPhase += dt * 18;
+        } else {
+          // Try pure axis-align if near rock edge
+          player.moveX = 0;
+          player.moveY = 0;
+        }
+
+        // Carve tunnel smoothly around Dig Dug when underground
+        if (player.y > TILE * 1.65) {
+          carveCircle(player.x, player.y, 19, true);
+          const gc = Math.floor(player.x / TILE);
+          const gr = Math.floor(player.y / TILE);
+          if (gr >= 2 && gr < ROWS && gc >= 0 && gc < COLS && grid[gr][gc] === 1) {
+            const tileCx = gc * TILE + TILE / 2;
+            const tileCy = gr * TILE + TILE / 2;
+            if (Math.hypot(player.x - tileCx, player.y - tileCy) < TILE * 0.46) {
+              grid[gr][gc] = 0;
+              addScore(10);
+            }
+          }
+        }
+
+        // Collect bonus vegetable if active
+        if (bonusItem && Math.hypot(player.x - bonusItem.x, player.y - bonusItem.y) < 26) {
+          addScore(bonusItem.pts, bonusItem.x, bonusItem.y - 10, `${bonusItem.name} +${bonusItem.pts}`, '#6ee71b');
+          spawnBurst(bonusItem.x, bonusItem.y, ['#facc15', '#6ee71b', '#ffffff', '#38bdf8'], 18, 130, 60);
+          bonusItem = null;
+        }
+      }
+
+      function updatePump(dt) {
+        if (pump.pumpAnim > 0) pump.pumpAnim = Math.max(0, pump.pumpAnim - dt);
+        if (pump.state === 'idle') return;
+
+        if (pump.state === 'extending') {
+          pump.length += 540 * dt;
+          const tipX = player.x + pump.dirX * pump.length;
+          const tipY = player.y + pump.dirY * pump.length;
+
+          // Check hit on any active monster along the active spear segment
+          for (const e of enemies) {
+            if (e.dead || e.state === 'crushed') continue;
+            const hitR = 20 + e.inflate * 4;
+            const dx = e.x - player.x;
+            const dy = e.y - player.y;
+            const proj = dx * pump.dirX + dy * pump.dirY;
+            if (proj >= 4 && proj <= pump.length + 8) {
+              const perp = Math.abs(dx * pump.dirY - dy * pump.dirX);
+              if (perp < hitR) {
+                pump.state = 'attached';
+                pump.target = e;
+                pump.length = Math.max(12, Math.hypot(dx, dy));
+                inflateTarget(e);
+                return;
+              }
+            }
+          }
+
+          // Check bounds, rock, or deep solid dirt (allows piercing up to 24px of thin dirt!)
+          let hitObstacle = tipX < 8 || tipX > W - 8 || tipY < TILE || tipY > H - 8;
+          if (!hitObstacle && isBlockedByRockPx(tipX, tipY, 20)) hitObstacle = true;
+          if (!hitObstacle && tipY >= TILE * 2) {
+            // Measure how much solid dirt the hose has penetrated along its path
+            let dirtDepth = 0;
+            for (let d = 16; d <= pump.length; d += 4) {
+              const sx = Math.max(0, Math.min(SUB_W - 1, Math.floor((player.x + pump.dirX * d) / SUB)));
+              const sy = Math.max(0, Math.min(SUB_H - 1, Math.floor((player.y + pump.dirY * d) / SUB)));
+              if (sy >= GROUND_SUB_Y && carveGrid[sy * SUB_W + sx] === 1) {
+                dirtDepth += 4;
+              }
+            }
+            if (dirtDepth > 26) hitObstacle = true;
+          }
+
+          if (hitObstacle || pump.length >= pump.maxLen) {
+            pump.pauseTimer = 0.06;
+            pump.state = 'retracting';
+          }
+        } else if (pump.state === 'retracting') {
+          if (pump.pauseTimer > 0) {
+            pump.pauseTimer -= dt;
+            return;
+          }
+          pump.length -= 640 * dt;
+          if (pump.length <= 8) {
+            pump.state = 'idle';
+            pump.length = 0;
+          }
+        } else if (pump.state === 'attached') {
+          if (!pump.target || pump.target.dead || pump.target.state === 'crushed') {
+            pump.state = 'idle';
+            pump.target = null;
+          } else {
+            pump.length = Math.hypot(pump.target.x - player.x, pump.target.y - player.y);
+          }
+        }
+      }
+
+      // ==================== ROCKS & MULTI-CRUSH COMBOS ====================
+      function updateRocks(dt) {
+        for (const rk of rocks) {
+          if (rk.state === 'gone') continue;
+
+          if (rk.state === 'idle') {
+            // Check if the dirt directly beneath the boulder has been dug
+            const belowR = rk.r + 1;
+            if (belowR < ROWS) {
+              let dugBelow = grid[belowR][rk.c] === 0;
+              if (!dugBelow) {
+                // Also detect sub-cell carving directly beneath rock center
+                const sx = Math.floor(rk.x / SUB);
+                const sy = Math.floor((rk.y + TILE * 0.58) / SUB);
+                if (sy < SUB_H && carveGrid[sy * SUB_W + sx] === 0) {
+                  dugBelow = true;
+                }
+              }
+              if (dugBelow) {
+                rk.state = 'wobble';
+                rk.timer = 0.72;
+              }
+            }
+          } else if (rk.state === 'wobble') {
+            rk.timer -= dt;
+            // Falling warning dust particles
+            if (Math.random() < dt * 16) {
+              particles.push({
+                x: rk.x + (Math.random() - 0.5) * 24,
+                y: rk.y + 16,
+                vx: (Math.random() - 0.5) * 18,
+                vy: 30 + Math.random() * 40,
+                gravity: 120,
+                size: 4,
+                color: Math.random() < 0.5 ? '#9ca3af' : '#d6b48c',
+                life: 0.35,
+                maxLife: 0.35
+              });
+            }
+            if (rk.timer <= 0) {
+              rk.state = 'falling';
+              rk.vy = 110;
+              rk.fallDist = 0;
+              rk.crushedList = [];
+              // Mark starting rock tile open now that rock leaves it
+              grid[rk.r][rk.c] = 0;
+              carveCircle(rk.x, rk.y, 19, false);
+            }
+          } else if (rk.state === 'falling') {
+            rk.vy = Math.min(390, rk.vy + 780 * dt);
+            const dy = rk.vy * dt;
+            rk.y += dy;
+            rk.fallDist += dy;
+
+            // Visually carve vertical fall chute
+            carveCircle(rk.x, rk.y, 19, false);
+            const curR = Math.min(ROWS - 1, Math.floor(rk.y / TILE));
+            if (curR >= 2) grid[curR][rk.c] = 0;
+
+            // Crush any enemies in the boulder's path!
+            for (const e of enemies) {
+              if (e.dead || e.state === 'crushed') continue;
+              if (Math.abs(e.x - rk.x) < 26 && Math.abs(e.y - rk.y) < 26) {
+                e.state = 'crushed';
+                e.crushedBy = rk;
+                e.inflate = 0;
+                e.fireLen = 0;
+                if (pump.target === e) {
+                  pump.state = 'idle';
+                  pump.target = null;
+                }
+                rk.crushedList.push(e);
+              }
+            }
+
+            // Drag crushed enemies down with the boulder
+            for (const ce of rk.crushedList) {
+              ce.x = rk.x;
+              ce.y = rk.y + 14;
+            }
+
+            // Crush player if caught under falling rock
+            if (!player.dead && player.invuln <= 0) {
+              if (Math.abs(player.x - rk.x) < 22 && Math.abs(player.y - rk.y) < 22) {
+                killPlayer();
+              }
+            }
+
+            // Impact check: solid floor below (after falling at least ~1 tile) or bottom row
+            const bottomR = Math.floor((rk.y + TILE * 0.52) / TILE);
+            const hitFloor = rk.y >= (ROWS - 1) * TILE + TILE / 2;
+            const hitDirt = rk.fallDist >= TILE * 0.9 && bottomR < ROWS && grid[bottomR][rk.c] === 1;
+            const hitOtherRock = rk.fallDist >= TILE * 0.85 && bottomR < ROWS && getRockAt(rk.c, bottomR) !== null;
+
+            if (hitFloor || hitDirt || hitOtherRock) {
+              if (hitFloor) rk.y = (ROWS - 1) * TILE + TILE / 2;
+              else rk.y = (bottomR - 1) * TILE + TILE / 2;
+              rk.state = 'cracking';
+              rk.timer = 0.42;
+              triggerShake(0.26, 6);
+              spawnBurst(rk.x, rk.y + 10, ['#9ca3af', '#6b7280', '#d1d5db', '#4b5563'], 14, 140, 260);
+
+              // Score multi-crush combo!
+              const crushedCount = rk.crushedList.length;
+              if (crushedCount > 0) {
+                const comboPts = [0, 1000, 2500, 4000, 6000, 8000, 10000][Math.min(6, crushedCount)];
+                const comboLabel = crushedCount > 1 ? `COMBO x${crushedCount}! +${comboPts}` : `ÉCRASÉ! +${comboPts}`;
+                addScore(comboPts, rk.x, rk.y - 16, comboLabel, '#38bdf8');
+                for (const ce of rk.crushedList) {
+                  ce.dead = true;
+                }
+                updateHud();
+              }
+
+              // Track fallen rocks -> spawn bonus vegetable after 2nd rock!
+              rocksDroppedThisLevel++;
+              if (rocksDroppedThisLevel === 2 && !bonusSpawnedThisLevel) {
+                spawnBonusVegetable();
+              }
+            }
+          } else if (rk.state === 'cracking') {
+            rk.timer -= dt;
+            if (rk.timer <= 0) {
+              rk.state = 'gone';
+              spawnBurst(rk.x, rk.y, ['#9ca3af', '#6b7280', '#374151'], 10, 95, 220);
+            }
+          }
+        }
+      }
+
+      function spawnBonusVegetable() {
+        bonusSpawnedThisLevel = true;
+        const item = BONUS_ITEMS[Math.min(BONUS_ITEMS.length - 1, levelNum - 1)];
+        bonusItem = {
+          x: 10 * TILE + TILE / 2,
+          y: 6 * TILE + TILE / 2,
+          name: item.name,
+          pts: item.pts,
+          kind: item.kind,
+          timer: 13.0
+        };
+        spawnBurst(bonusItem.x, bonusItem.y, ['#facc15', '#ffffff', '#6ee71b'], 14, 90, 0);
+        popups.push({
+          x: bonusItem.x,
+          y: bonusItem.y - 24,
+          text: `BONUS ${item.name} !`,
+          color: '#6ee71b',
+          life: 1.5,
+          maxLife: 1.5,
+          big: true
+        });
+      }
+
+      // ==================== MONSTER AI (POOKA & FYGAR + GHOST + FIRE) ====================
+      function updateEnemies(dt) {
+        const cfg = DIFFS[diff];
+        const aliveList = enemies.filter(e => !e.dead);
+
+        // Last surviving monster tries to flee to the surface exit (classic Dig Dug!)
+        if (aliveList.length === 1 && initialMonsterCount >= 3 && !aliveList[0].fleeing && aliveList[0].inflate === 0 && aliveList[0].state !== 'crushed') {
+          aliveList[0].fleeing = true;
+          aliveList[0].speed *= 1.15;
+          popups.push({
+            x: aliveList[0].x,
+            y: aliveList[0].y - 22,
+            text: 'FUITE !',
+            color: '#fb923c',
+            life: 1.1,
+            maxLife: 1.1,
+            big: false
+          });
+        }
+
+        for (const e of enemies) {
+          if (e.dead || e.state === 'crushed') continue;
+          e.animPhase += dt * 9;
+
+          // Deflation countdown if inflated
+          if (e.inflate > 0) {
+            e.deflateTimer -= dt;
+            if (e.deflateTimer <= 0) {
+              e.inflate--;
+              e.deflateTimer = cfg.deflateDelay * 0.9;
+              if (e.inflate === 0 && pump.target === e) {
+                pump.state = 'idle';
+                pump.target = null;
+              }
+            }
+            continue;
+          }
+
+          // Fygar Fire Charge & Flame Breath
+          if (e.state === 'fireCharge') {
+            e.fireTimer -= dt;
+            if (Math.random() < dt * 20) {
+              particles.push({
+                x: e.x + e.facingX * 16,
+                y: e.y - 2 + (Math.random() - 0.5) * 6,
+                vx: e.facingX * (30 + Math.random() * 45),
+                vy: (Math.random() - 0.5) * 30,
+                gravity: 0,
+                size: 4,
+                color: Math.random() < 0.5 ? '#facc15' : '#f97316',
+                life: 0.22,
+                maxLife: 0.22
+              });
+            }
+            if (e.fireTimer <= 0) {
+              e.state = 'firing';
+              e.fireTimer = 0.55;
+              e.fireLen = 16;
+            }
+            continue;
+          }
+
+          if (e.state === 'firing') {
+            e.fireTimer -= dt;
+            const maxFire = TILE * cfg.fireRange;
+            const targetLen = Math.min(maxFire, e.fireLen + 360 * dt);
+            // Stop flame if it hits solid dirt or boulder
+            let allowedLen = 12;
+            for (let d = 12; d <= targetLen; d += 4) {
+              const fx = e.x + e.facingX * d;
+              const fy = e.y;
+              if (fx < 6 || fx > W - 6) break;
+              if (isBlockedByRockPx(fx, fy, 18)) break;
+              const sx = Math.max(0, Math.min(SUB_W - 1, Math.floor(fx / SUB)));
+              const sy = Math.max(0, Math.min(SUB_H - 1, Math.floor(fy / SUB)));
+              if (sy >= GROUND_SUB_Y && carveGrid[sy * SUB_W + sx] === 1) {
+                allowedLen = d + 6;
+                break;
+              }
+              allowedLen = d;
+            }
+            e.fireLen = allowedLen;
+
+            // Emit drifting embers
+            if (Math.random() < dt * 28) {
+              const dist = 16 + Math.random() * Math.max(8, e.fireLen - 14);
+              particles.push({
+                x: e.x + e.facingX * dist,
+                y: e.y + (Math.random() - 0.5) * 14,
+                vx: e.facingX * (25 + Math.random() * 45),
+                vy: -25 - Math.random() * 35,
+                gravity: -15,
+                size: 4,
+                color: Math.random() < 0.4 ? '#fef08a' : (Math.random() < 0.7 ? '#f97316' : '#ef4444'),
+                life: 0.25 + Math.random() * 0.2,
+                maxLife: 0.45
+              });
+            }
+
+            // Flame collision with player
+            if (!player.dead && player.invuln <= 0) {
+              const xMin = Math.min(e.x + e.facingX * 12, e.x + e.facingX * e.fireLen);
+              const xMax = Math.max(e.x + e.facingX * 12, e.x + e.facingX * e.fireLen);
+              if (player.x >= xMin - 10 && player.x <= xMax + 10 && Math.abs(player.y - e.y) < 18) {
+                killPlayer();
+              }
+            }
+
+            if (e.fireTimer <= 0) {
+              e.state = 'normal';
+              e.fireLen = 0;
+              e.fireCooldown = cfg.fireCooldown * (0.85 + Math.random() * 0.45);
+            }
+            continue;
+          }
+
+          // Target coordinates: either surface escape or player!
+          const targetX = e.fleeing ? -TILE : player.x;
+          const targetY = e.fleeing ? (SURFACE_ROW * TILE + TILE / 2) : player.y;
+
+          // Ghost Mode phasing through solid earth
+          if (e.state === 'ghost') {
+            e.ghostElapsed += dt;
+            const ang = Math.atan2(targetY - e.y, targetX - e.x);
+            const gSpd = e.speed * cfg.ghostSpeedFactor;
+            e.x += Math.cos(ang) * gSpd * dt;
+            e.y += Math.sin(ang) * gSpd * dt;
+            if (Math.cos(ang) !== 0) e.facingX = Math.cos(ang) > 0 ? 1 : -1;
+
+            e.x = Math.max(TILE / 2, Math.min(W - TILE / 2, e.x));
+            e.y = Math.max(SURFACE_ROW * TILE + TILE / 2, Math.min((ROWS - 1) * TILE + TILE / 2, e.y));
+
+            // Check if ghost can rematerialize inside an open tunnel
+            const gc = Math.max(0, Math.min(COLS - 1, Math.floor(e.x / TILE)));
+            const gr = Math.max(SURFACE_ROW, Math.min(ROWS - 1, Math.floor(e.y / TILE)));
+            const tileCenterDist = Math.hypot(e.x - (gc * TILE + TILE / 2), e.y - (gr * TILE + TILE / 2));
+            const inOpenTile = grid[gr][gc] === 0 && !getRockAt(gc, gr);
+
+            if (e.ghostElapsed >= 0.7 && inOpenTile && tileCenterDist < 12) {
+              e.state = 'normal';
+              e.x = gc * TILE + TILE / 2;
+              e.y = gr * TILE + TILE / 2;
+              e.ghostTimer = cfg.ghostInterval * (0.8 + Math.random() * 0.65);
+              e.ghostElapsed = 0;
+              chooseMonsterDir(e, gc, gr, targetX, targetY, cfg);
+            }
+          } else {
+            // Normal tunnel patrolling / chasing
+            e.ghostTimer -= dt;
+            if (e.kind === 'fygar' && e.fireCooldown > 0) {
+              e.fireCooldown -= dt;
+            }
+
+            // Check if fleeing monster reached the left exit on surface!
+            if (e.fleeing && e.y <= SURFACE_ROW * TILE + TILE / 2 + 6 && e.x <= TILE * 0.6) {
+              e.x -= e.speed * dt;
+              if (e.x < -20) {
+                e.dead = true;
+                updateHud();
+              }
+              continue;
+            }
+
+            // Trigger Fygar Fire Breath if aligned horizontally with player
+            if (
+              e.kind === 'fygar' &&
+              !e.fleeing &&
+              !player.dead &&
+              e.fireCooldown <= 0 &&
+              Math.abs(player.y - e.y) < TILE * 0.95 &&
+              Math.abs(player.x - e.x) < TILE * 4.5 &&
+              Math.abs(player.x - e.x) > TILE * 0.7
+            ) {
+              const wantFacing = player.x > e.x ? 1 : -1;
+              const gc = Math.floor(e.x / TILE);
+              const gr = Math.floor(e.y / TILE);
+              const aheadC = gc + wantFacing;
+              if (aheadC >= 0 && aheadC < COLS && grid[gr][aheadC] === 0 && !getRockAt(aheadC, gr)) {
+                e.facingX = wantFacing;
+                e.state = 'fireCharge';
+                e.fireTimer = cfg.fireTelegraph;
+                continue;
+              }
+            }
+
+            // Trigger ghost mode to traverse solid rock toward player/exit
+            if (e.ghostTimer <= 0 && (e.fleeing || Math.hypot(player.x - e.x, player.y - e.y) > TILE * 1.6)) {
+              e.state = 'ghost';
+              e.ghostElapsed = 0;
+              continue;
+            }
+
+            // Grid-aligned movement through dug tunnels
+            const curC = Math.max(0, Math.min(COLS - 1, Math.floor(e.x / TILE)));
+            const curR = Math.max(SURFACE_ROW, Math.min(ROWS - 1, Math.floor(e.y / TILE)));
+            const cx = curC * TILE + TILE / 2;
+            const cy = curR * TILE + TILE / 2;
+
+            // Check if next tile in current direction is blocked before advancing past center
+            const nextC = curC + e.dx;
+            const nextR = curR + e.dy;
+            const blockedAhead =
+              nextC < 0 || nextC >= COLS || nextR < SURFACE_ROW || nextR >= ROWS ||
+              grid[nextR][nextC] === 1 || getRockAt(nextC, nextR) !== null;
+
+            if (
+              (e.dx === 0 && e.dy === 0) ||
+              (blockedAhead && (
+                (e.dx > 0 && e.x >= cx) ||
+                (e.dx < 0 && e.x <= cx) ||
+                (e.dy > 0 && e.y >= cy) ||
+                (e.dy < 0 && e.y <= cy)
+              ))
+            ) {
+              e.x = cx;
+              e.y = cy;
+              chooseMonsterDir(e, curC, curR, targetX, targetY, cfg);
+            } else {
+              const step = e.speed * dt;
+              const prevDx = cx - e.x;
+              const prevDy = cy - e.y;
+
+              e.x += e.dx * step;
+              e.y += e.dy * step;
+
+              const newDx = cx - e.x;
+              const newDy = cy - e.y;
+              const crossedCenter =
+                (e.dx > 0 && prevDx > 0 && newDx <= 0) ||
+                (e.dx < 0 && prevDx < 0 && newDx >= 0) ||
+                (e.dy > 0 && prevDy > 0 && newDy <= 0) ||
+                (e.dy < 0 && prevDy < 0 && newDy >= 0);
+
+              if (crossedCenter) {
+                e.x = cx;
+                e.y = cy;
+                chooseMonsterDir(e, curC, curR, targetX, targetY, cfg);
+              }
+            }
+
+            if (e.dx !== 0) e.facingX = e.dx;
+          }
+
+          // Contact collision with player (only when monster is NOT inflated)
+          if (!player.dead && player.invuln <= 0 && e.inflate === 0) {
+            if (Math.hypot(player.x - e.x, player.y - e.y) < 23) {
+              killPlayer();
+            }
+          }
+        }
+      }
+
+      function chooseMonsterDir(e, c, r, targetX, targetY, cfg) {
+        const dirs = [
+          { x: 1, y: 0 },
+          { x: -1, y: 0 },
+          { x: 0, y: 1 },
+          { x: 0, y: -1 }
+        ];
+        const valid = [];
+        for (const d of dirs) {
+          const nc = c + d.x;
+          const nr = r + d.y;
+          if (nc < 0 || nc >= COLS || nr < SURFACE_ROW || nr >= ROWS) continue;
+          if (grid[nr][nc] !== 0) continue;
+          if (getRockAt(nc, nr) !== null) continue;
+          valid.push(d);
+        }
+
+        if (valid.length === 0) {
+          // Boxed in -> ghost out shortly!
+          e.dx = 0;
+          e.dy = 0;
+          e.ghostTimer = Math.min(e.ghostTimer, 0.45);
+          return;
+        }
+
+        // Avoid immediate U-turn unless dead-end
+        let choices = valid.filter(d => !(d.x === -e.dx && d.y === -e.dy));
+        if (choices.length === 0) choices = valid;
+
+        const chaseProb = e.fleeing ? 0.92 : cfg.aiChaseChance;
+        if (Math.random() < chaseProb) {
+          choices.sort((a, b) => {
+            const da = Math.hypot((c + a.x) * TILE + TILE / 2 - targetX, (r + a.y) * TILE + TILE / 2 - targetY);
+            const db = Math.hypot((c + b.x) * TILE + TILE / 2 - targetX, (r + b.y) * TILE + TILE / 2 - targetY);
+            return da - db;
+          });
+          e.dx = choices[0].x;
+          e.dy = choices[0].y;
+        } else {
+          const pick = choices[Math.floor(Math.random() * choices.length)];
+          e.dx = pick.x;
+          e.dy = pick.y;
+        }
+      }
+
+      // ==================== LIFE LOSS, RESPAWN & LEVEL PROGRESSION ====================
+      function killPlayer() {
+        if (player.dead) return;
+        player.dead = true;
+        player.deadTimer = 1.05;
+        pump.state = 'idle';
+        pump.target = null;
+        lives--;
+        updateHud();
+        triggerShake(0.32, 7);
+        spawnBurst(player.x, player.y, ['#ffffff', '#38bdf8', '#facc15', '#ff1b7c'], 20, 150, 120);
+      }
+
+      function finishPlayerDeath() {
+        if (lives <= 0) {
+          running = false;
+          gameOver = true;
+          overlayTitle.textContent = 'GAME OVER';
+          overlaySub.textContent = `Score final : ${score} pts (Record : ${bestScore} pts) — Atteint le Niveau ${levelNum}. Clique sur REJOUER ou appuie sur ENTRÉE !`;
+          btnStart.textContent = 'REJOUER';
+          overlay.classList.remove('hidden');
+          return;
+        }
+
+        // Safe respawn at central chamber & push surviving monsters back to their home positions
+        player.dead = false;
+        player.x = 10 * TILE + TILE / 2;
+        player.y = 6 * TILE + TILE / 2;
+        player.facingX = 1;
+        player.facingY = 0;
+        player.invuln = 2.2;
+        pump.state = 'idle';
+        pump.target = null;
+
+        for (const e of enemies) {
+          if (e.dead) continue;
+          e.x = e.homeX;
+          e.y = e.homeY;
+          e.state = 'normal';
+          e.inflate = 0;
+          e.fireLen = 0;
+          e.fireTimer = 0;
+          e.ghostTimer = DIFFS[diff].ghostInterval * (0.7 + Math.random() * 0.6);
+        }
+      }
+
+      function updateParticlesAndPopups(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          if (pt.ring) {
+            const p = 1 - pt.life / pt.maxLife;
+            pt.radius = 10 + (pt.maxRadius - 10) * p;
+          } else {
+            pt.x += pt.vx * dt;
+            pt.y += pt.vy * dt;
+            pt.vy += (pt.gravity || 0) * dt;
+          }
+        }
+
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.life -= dt;
+          pop.y -= 28 * dt;
+          if (pop.life <= 0) popups.splice(i, 1);
+        }
+      }
+
+      function update(dt) {
+        animTime += dt;
+
+        // Ambient clouds always drift
+        for (const cl of clouds) {
+          cl.x += cl.spd * dt;
+          if (cl.x > W + 40) cl.x = -cl.w - 20;
+        }
+
+        if (!running || paused || gameOver) {
+          updateParticlesAndPopups(dt);
+          return;
+        }
+
+        if (shakeTimer > 0) {
+          shakeTimer = Math.max(0, shakeTimer - dt);
+        }
+        if (levelBannerTimer > 0) {
+          levelBannerTimer = Math.max(0, levelBannerTimer - dt);
+        }
+
+        // Handle level clear celebration
+        if (levelClearTimer > 0) {
+          levelClearTimer -= dt;
+          updateParticlesAndPopups(dt);
+          if (levelClearTimer <= 0) {
+            levelNum++;
+            const gainedLife = levelNum % 3 === 1 && lives < 5;
+            if (gainedLife) lives++;
+            generateLevel(levelNum);
+            if (gainedLife) {
+              popups.push({
+                x: W / 2,
+                y: H / 2 - 44,
+                text: '+1 VIE BONUS !',
+                color: '#ff1b7c',
+                life: 1.8,
+                maxLife: 1.8,
+                big: true
+              });
+            }
+          }
+          return;
+        }
+
+        updatePlayer(dt);
+        updatePump(dt);
+        updateRocks(dt);
+        if (!player.dead) {
+          updateEnemies(dt);
+        }
+
+        if (bonusItem) {
+          bonusItem.timer -= dt;
+          if (bonusItem.timer <= 0) bonusItem = null;
+        }
+
+        updateParticlesAndPopups(dt);
+
+        // Check if all monsters are defeated
+        const remaining = enemies.filter(e => !e.dead).length;
+        if (remaining === 0 && !player.dead && levelClearTimer <= 0) {
+          const clearBonus = levelNum * 500;
+          addScore(clearBonus, W / 2, H / 2, `NIVEAU ${levelNum} TERMINÉ ! +${clearBonus}`, '#6ee71b');
+          spawnBurst(W / 2 - 120, H / 2 - 30, ['#facc15', '#6ee71b', '#38bdf8', '#ff1b7c'], 22, 160, 80);
+          spawnBurst(W / 2 + 120, H / 2 - 30, ['#facc15', '#6ee71b', '#38bdf8', '#ff1b7c'], 22, 160, 80);
+          levelClearTimer = 1.55;
+        }
+      }
+
+      // ==================== PIXEL-ART RENDERING ====================
+      function drawCloudsAndSurface() {
+        ctx.drawImage(skyCanvas, 0, 0);
+
+        // Drifting pixel clouds
+        for (const cl of clouds) {
+          const x = Math.round(cl.x);
+          const y = Math.round(cl.y);
+          const w = cl.w;
+          ctx.fillStyle = '#dbeafe';
+          ctx.fillRect(x + 4, y + 10, w - 8, 8);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 8, y + 4, w - 16, 10);
+          ctx.fillRect(x + 16, y, w - 34, 6);
+          ctx.fillRect(x, y + 8, w, 6);
+        }
+
+        // Level progress flags on top-right meadow (classic Dig Dug!)
+        const tens = Math.floor(levelNum / 10);
+        const ones = levelNum % 10;
+        let fx = W - 26;
+        for (let i = 0; i < Math.min(5, tens); i++) {
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(fx, 56, 2, 24);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(fx - 12, 56, 12, 10);
+          ctx.fillStyle = '#fef9c3';
+          ctx.fillRect(fx - 10, 58, 6, 4);
+          fx -= 18;
+        }
+        for (let i = 0; i < ones; i++) {
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(fx, 60, 2, 20);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(fx - 10, 60, 10, 8);
+          ctx.fillStyle = '#fca5a5';
+          ctx.fillRect(fx - 8, 62, 4, 2);
+          fx -= 14;
+        }
+
+        // Surface wooden mine entrance frame at col 10
+        const mx = 10 * TILE + TILE / 2;
+        ctx.fillStyle = '#4a2511';
+        ctx.fillRect(mx - 24, 52, 6, 28);
+        ctx.fillRect(mx + 18, 52, 6, 28);
+        ctx.fillRect(mx - 28, 48, 56, 6);
+        ctx.fillStyle = '#783f1d';
+        ctx.fillRect(mx - 22, 54, 2, 26);
+        ctx.fillRect(mx + 20, 54, 2, 26);
+        ctx.fillRect(mx - 26, 50, 52, 2);
+        // Hanging warm mine lantern
+        const sway = Math.round(Math.sin(animTime * 2.5));
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(mx - 14 + sway, 54, 2, 4);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(mx - 16 + sway, 58, 6, 8);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(mx - 14 + sway, 60, 2, 4);
+
+        // Surface wildflowers & waving grass (only where topsoil beneath is intact!)
+        const wind = Math.sin(animTime * 2.8) > 0.35 ? 2 : 0;
+        for (const dec of surfaceDecor) {
+          const sx = Math.max(0, Math.min(SUB_W - 1, Math.floor(dec.x / SUB)));
+          if (carveGrid[GROUND_SUB_Y * SUB_W + sx] !== 1) continue;
+          const x = dec.x;
+          if (dec.kind === 'tuft') {
+            ctx.fillStyle = '#2d7a2d';
+            ctx.fillRect(x, 74, 2, 6);
+            ctx.fillStyle = '#6ee71b';
+            ctx.fillRect(x - 2 + wind, 72, 2, 6);
+            ctx.fillRect(x + 2 + wind, 74, 2, 6);
+          } else if (dec.kind === 'daisy') {
+            ctx.fillStyle = '#2f852f';
+            ctx.fillRect(x, 74, 2, 6);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x - 2, 70, 6, 4);
+            ctx.fillRect(x, 68, 2, 8);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(x, 70, 2, 2);
+          } else if (dec.kind === 'poppy') {
+            ctx.fillStyle = '#2f852f';
+            ctx.fillRect(x, 74, 2, 6);
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(x - 2, 70, 6, 4);
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(x, 72, 2, 2);
+          } else {
+            ctx.fillStyle = '#2f852f';
+            ctx.fillRect(x, 74, 2, 6);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(x - 2, 70, 4, 4);
+            ctx.fillStyle = '#bae6fd';
+            ctx.fillRect(x, 68, 2, 2);
+          }
+        }
+      }
+
+      function drawStrataSparkles() {
+        // Shimmering crystals & pulsing magma in Strate 4 (only where still intact!)
+        for (const cr of crystalNodes) {
+          const sx = Math.max(0, Math.min(SUB_W - 1, Math.floor(cr.x / SUB)));
+          const sy = Math.max(0, Math.min(SUB_H - 1, Math.floor(cr.y / SUB)));
+          if (carveGrid[sy * SUB_W + sx] !== 1) continue;
+          const pulse = 0.5 + 0.5 * Math.sin(animTime * 3.4 + cr.phase);
+          if (pulse > 0.72) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(Math.round(cr.x) - 1, Math.round(cr.y) - 3, 2, 6);
+            ctx.fillRect(Math.round(cr.x) - 3, Math.round(cr.y) - 1, 6, 2);
+          }
+        }
+        for (const mg of magmaNodes) {
+          const sx = Math.max(0, Math.min(SUB_W - 1, Math.floor(mg.x / SUB)));
+          const sy = Math.max(0, Math.min(SUB_H - 1, Math.floor(mg.y / SUB)));
+          if (carveGrid[sy * SUB_W + sx] !== 1) continue;
+          const pulse = 0.5 + 0.5 * Math.sin(animTime * 2.5 + mg.phase);
+          ctx.fillStyle = pulse > 0.5 ? '#fde047' : '#f97316';
+          ctx.fillRect(Math.round(mg.x), Math.round(mg.y), 2, 2);
+        }
+      }
+
+      function drawRock(rk) {
+        if (rk.state === 'gone') return;
+        const wob = rk.state === 'wobble' ? Math.round(Math.sin(animTime * 52) * 3) : 0;
+        const cx = Math.round(rk.x) + wob;
+        const cy = Math.round(rk.y);
+
+        if (rk.state === 'cracking') {
+          const split = Math.round((1 - rk.timer / 0.42) * 8);
+          // Left broken half
+          ctx.fillStyle = '#1f2937';
+          ctx.fillRect(cx - 16 - split, cy - 12, 16, 26);
+          ctx.fillStyle = '#6b7280';
+          ctx.fillRect(cx - 14 - split, cy - 10, 12, 22);
+          ctx.fillStyle = '#9ca3af';
+          ctx.fillRect(cx - 14 - split, cy - 10, 8, 8);
+          // Right broken half
+          ctx.fillStyle = '#1f2937';
+          ctx.fillRect(cx + split, cy - 12, 16, 26);
+          ctx.fillStyle = '#4b5563';
+          ctx.fillRect(cx + 2 + split, cy - 10, 12, 22);
+          ctx.fillStyle = '#9ca3af';
+          ctx.fillRect(cx + 2 + split, cy - 10, 8, 6);
+          return;
+        }
+
+        // Craggy detailed pixel-art boulder (36x34)
+        // Outer dark outline
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(cx - 12, cy - 18, 24, 36);
+        ctx.fillRect(cx - 16, cy - 14, 32, 28);
+        ctx.fillRect(cx - 18, cy - 8, 36, 18);
+
+        // Main stone body
+        ctx.fillStyle = '#6b7280';
+        ctx.fillRect(cx - 10, cy - 16, 20, 32);
+        ctx.fillRect(cx - 14, cy - 12, 28, 24);
+        ctx.fillRect(cx - 16, cy - 6, 32, 14);
+
+        // Upper-left sunlit facets
+        ctx.fillStyle = '#9ca3af';
+        ctx.fillRect(cx - 10, cy - 16, 16, 8);
+        ctx.fillRect(cx - 14, cy - 12, 14, 10);
+        ctx.fillStyle = '#d1d5db';
+        ctx.fillRect(cx - 10, cy - 14, 10, 4);
+        ctx.fillRect(cx - 12, cy - 10, 6, 4);
+
+        // Lower-right deep shadows
+        ctx.fillStyle = '#4b5563';
+        ctx.fillRect(cx - 6, cy + 6, 18, 8);
+        ctx.fillRect(cx + 6, cy - 4, 8, 16);
+        ctx.fillStyle = '#374151';
+        ctx.fillRect(cx - 8, cy + 10, 18, 6);
+        ctx.fillRect(cx + 10, cy, 6, 10);
+
+        // Surface crevices & mineral speck
+        ctx.fillStyle = '#27272a';
+        ctx.fillRect(cx - 4, cy - 4, 8, 2);
+        ctx.fillRect(cx + 2, cy - 2, 2, 6);
+        ctx.fillRect(cx - 10, cy + 4, 6, 2);
+
+        // Moss speck on upper-strata rocks
+        if (rk.r <= 4) {
+          ctx.fillStyle = '#4d7c0f';
+          ctx.fillRect(cx - 6, cy - 16, 8, 2);
+          ctx.fillStyle = '#84cc16';
+          ctx.fillRect(cx - 4, cy - 16, 4, 2);
+        }
+
+        // Warning cracks when wobbling!
+        if (rk.state === 'wobble') {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(cx - 2, cy - 12, 2, 10);
+          ctx.fillRect(cx, cy - 4, 2, 8);
+          ctx.fillRect(cx - 2, cy + 4, 2, 10);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(cx - 4, cy - 2, 2, 2);
+          ctx.fillRect(cx + 2, cy + 2, 2, 2);
+        }
+      }
+
+      function drawBonusItem() {
+        if (!bonusItem) return;
+        if (bonusItem.timer < 3.0 && Math.floor(animTime * 10) % 2 === 0) return;
+        const cx = Math.round(bonusItem.x);
+        const cy = Math.round(bonusItem.y + Math.sin(animTime * 5) * 3);
+
+        // Golden pulsing aura
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.fillRect(cx - 14, cy - 14, 28, 28);
+
+        const k = bonusItem.kind;
+        if (k === 'carrot') {
+          // Leafy green top + bright orange tapered root
+          ctx.fillStyle = '#16a34a';
+          ctx.fillRect(cx - 6, cy - 14, 4, 6);
+          ctx.fillRect(cx + 2, cy - 14, 4, 6);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(cx - 2, cy - 16, 4, 8);
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(cx - 6, cy - 8, 12, 6);
+          ctx.fillRect(cx - 4, cy - 2, 8, 6);
+          ctx.fillRect(cx - 2, cy + 4, 4, 8);
+          ctx.fillStyle = '#fb923c';
+          ctx.fillRect(cx - 4, cy - 6, 4, 8);
+        } else if (k === 'turnip') {
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(cx - 6, cy - 14, 12, 6);
+          ctx.fillStyle = '#c084fc';
+          ctx.fillRect(cx - 8, cy - 8, 16, 8);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(cx - 8, cy, 16, 6);
+          ctx.fillRect(cx - 4, cy + 6, 8, 4);
+          ctx.fillRect(cx - 2, cy + 10, 4, 4);
+        } else if (k === 'mushroom') {
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(cx - 10, cy - 10, 20, 10);
+          ctx.fillRect(cx - 8, cy - 14, 16, 4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(cx - 6, cy - 10, 4, 4);
+          ctx.fillRect(cx + 2, cy - 8, 4, 4);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(cx - 4, cy, 8, 10);
+        } else if (k === 'eggplant') {
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(cx - 4, cy - 14, 8, 6);
+          ctx.fillStyle = '#7e22ce';
+          ctx.fillRect(cx - 6, cy - 8, 12, 14);
+          ctx.fillRect(cx - 8, cy, 16, 10);
+          ctx.fillStyle = '#c084fc';
+          ctx.fillRect(cx - 4, cy - 4, 4, 8);
+        } else if (k === 'tomato' || k === 'pepper') {
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(cx - 4, cy - 14, 8, 4);
+          ctx.fillStyle = k === 'tomato' ? '#ef4444' : '#dc2626';
+          ctx.fillRect(cx - 10, cy - 8, 20, 16);
+          ctx.fillRect(cx - 8, cy - 10, 16, 20);
+          ctx.fillStyle = '#fca5a5';
+          ctx.fillRect(cx - 6, cy - 6, 4, 4);
+        } else if (k === 'cucumber') {
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(cx - 12, cy - 4, 24, 10);
+          ctx.fillRect(cx - 10, cy - 6, 20, 14);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(cx - 8, cy - 4, 16, 4);
+          ctx.fillStyle = '#166534';
+          ctx.fillRect(cx - 6, cy + 2, 2, 2);
+          ctx.fillRect(cx + 2, cy + 2, 2, 2);
+        } else if (k === 'onion') {
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(cx - 2, cy - 16, 4, 6);
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(cx - 8, cy - 8, 16, 16);
+          ctx.fillRect(cx - 10, cy - 4, 20, 10);
+          ctx.fillStyle = '#fcd34d';
+          ctx.fillRect(cx - 6, cy - 6, 8, 12);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(cx - 4, cy - 4, 4, 6);
+        } else if (k === 'melon') {
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(cx - 12, cy + 2, 24, 6);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(cx - 10, cy, 20, 4);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(cx - 8, cy - 8, 16, 10);
+          ctx.fillRect(cx - 4, cy - 12, 8, 4);
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(cx - 4, cy - 4, 2, 2);
+          ctx.fillRect(cx + 2, cy - 4, 2, 2);
+        } else {
+          // Golden pineapple / cucumber / onion treasure
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(cx - 6, cy - 16, 4, 6);
+          ctx.fillRect(cx + 2, cy - 16, 4, 6);
+          ctx.fillRect(cx - 2, cy - 18, 4, 8);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(cx - 8, cy - 10, 16, 20);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(cx - 6, cy - 8, 12, 16);
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(cx - 4, cy - 4, 2, 2);
+          ctx.fillRect(cx + 2, cy - 4, 2, 2);
+          ctx.fillRect(cx - 2, cy + 2, 2, 2);
+          ctx.fillRect(cx + 4, cy + 2, 2, 2);
+        }
+
+        // Orbiting pixel sparkles
+        const spA = animTime * 4;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(cx + Math.cos(spA) * 15), Math.round(cy + Math.sin(spA) * 15), 2, 2);
+        ctx.fillRect(Math.round(cx - Math.cos(spA) * 15), Math.round(cy - Math.sin(spA) * 15), 2, 2);
+      }
+
+      function drawPumpHose() {
+        if (pump.state === 'idle' || player.dead) return;
+        const sx = Math.round(player.x + pump.dirX * 10);
+        const sy = Math.round(player.y + pump.dirY * 10);
+        const ex = Math.round(player.x + pump.dirX * pump.length);
+        const ey = Math.round(player.y + pump.dirY * pump.length);
+
+        const horiz = pump.dirX !== 0;
+        const len = Math.max(4, Math.round(Math.hypot(ex - sx, ey - sy)));
+        const pulsePos = pump.state === 'attached' ? ((animTime * 180) % len) : -10;
+
+        // Draw segmented ribbed hose
+        for (let d = 0; d < len; d += 4) {
+          const hx = Math.round(sx + pump.dirX * d);
+          const hy = Math.round(sy + pump.dirY * d);
+          const isPulse = Math.abs(d - pulsePos) < 10;
+          const thick = isPulse ? 8 : 6;
+          ctx.fillStyle = '#0f172a';
+          if (horiz) ctx.fillRect(hx - 2, hy - thick / 2 - 1, 4, thick + 2);
+          else ctx.fillRect(hx - thick / 2 - 1, hy - 2, thick + 2, 4);
+
+          ctx.fillStyle = isPulse ? '#7dd3fc' : ((d % 8 === 0) ? '#e2e8f0' : '#94a3b8');
+          if (horiz) ctx.fillRect(hx - 2, hy - thick / 2, 4, thick);
+          else ctx.fillRect(hx - thick / 2, hy - 2, thick, 4);
+        }
+
+        // Barbed silver spear/nozzle tip
+        ctx.fillStyle = '#ffffff';
+        if (horiz) {
+          ctx.fillRect(ex - 4, ey - 6, 8, 12);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(ex + pump.dirX * 3 - 2, ey - 3, 4, 6);
+        } else {
+          ctx.fillRect(ex - 6, ey - 4, 12, 8);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(ex - 3, ey + pump.dirY * 3 - 2, 6, 4);
+        }
+      }
+
+      function drawPooka(e) {
+        const cx = Math.round(e.x);
+        const cy = Math.round(e.y);
+        const f = e.facingX >= 0 ? 1 : -1;
+
+        if (e.state === 'crushed') {
+          ctx.fillStyle = '#991b1b';
+          ctx.fillRect(cx - 16, cy - 4, 32, 10);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(cx - 14, cy - 2, 28, 6);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(cx - 8, cy - 2, 16, 4);
+          return;
+        }
+
+        const isGhost = e.state === 'ghost';
+        const inf = e.inflate;
+        const jitterX = inf === 3 ? Math.round(Math.sin(animTime * 60) * 2) : (inf === 2 ? Math.round(Math.sin(animTime * 35)) : 0);
+        const bob = isGhost ? Math.round(Math.sin(animTime * 6) * 3) : (inf === 0 ? (Math.sin(e.animPhase) > 0 ? -2 : 0) : 0);
+        const ox = cx + jitterX;
+        const oy = cy + bob;
+
+        if (isGhost) {
+          ctx.save();
+          ctx.globalAlpha = 0.72 + Math.sin(animTime * 12) * 0.14;
+          // Ethereal red-pink ghostly silhouette + bright goggles
+          ctx.fillStyle = '#fb7185';
+          ctx.fillRect(ox - 12, oy - 12, 24, 20);
+          ctx.fillRect(ox - 10, oy - 14, 20, 4);
+          // Undulating ghost tail wisps
+          const w1 = Math.round(Math.sin(animTime * 14) * 3);
+          ctx.fillRect(ox - 12, oy + 8, 6, 6 + w1);
+          ctx.fillRect(ox - 3, oy + 8, 6, 8 - w1);
+          ctx.fillRect(ox + 6, oy + 8, 6, 6 + w1);
+          // Glowing goggles
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(ox - 10, oy - 8, 20, 10);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(ox - 8, oy - 6, 6, 6);
+          ctx.fillRect(ox + 2, oy - 6, 6, 6);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(ox - 6 + f * 2, oy - 4, 2, 4);
+          ctx.fillRect(ox + 4 + f * 2, oy - 4, 2, 4);
+          ctx.restore();
+          return;
+        }
+
+        // Body dimensions swell across inflation stages 0..3
+        const radX = [13, 17, 22, 26][inf];
+        const radY = [12, 16, 20, 24][inf];
+        const flash3 = inf === 3 && Math.floor(animTime * 18) % 2 === 0;
+
+        // Animated feet
+        const step = inf === 0 ? Math.round(Math.sin(e.animPhase) * 3) : 0;
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(ox - 10 + step, oy + radY - 2, 8, 6);
+        ctx.fillRect(ox + 2 - step, oy + radY - 2, 8, 6);
+        ctx.fillStyle = '#fdba74';
+        ctx.fillRect(ox - 8 + step, oy + radY - 2, 4, 2);
+        ctx.fillRect(ox + 4 - step, oy + radY - 2, 4, 2);
+
+        // Dark pixel outline
+        ctx.fillStyle = '#450a0a';
+        ctx.fillRect(ox - radX - 2, oy - radY + 2, (radX + 2) * 2, (radY - 2) * 2);
+        ctx.fillRect(ox - radX + 2, oy - radY - 2, (radX - 2) * 2, (radY + 2) * 2);
+
+        // Plump crimson body
+        ctx.fillStyle = flash3 ? '#fda4af' : (inf >= 2 ? '#f43f5e' : '#ef4444');
+        ctx.fillRect(ox - radX, oy - radY + 2, radX * 2, (radY - 2) * 2);
+        ctx.fillRect(ox - radX + 2, oy - radY, (radX - 2) * 2, radY * 2);
+
+        // Top-left gloss & lower shadow
+        ctx.fillStyle = flash3 ? '#ffffff' : '#fca5a5';
+        ctx.fillRect(ox - radX + 4, oy - radY + 2, Math.max(6, radX - 4), 4);
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(ox - radX + 4, oy + radY - 6, (radX - 4) * 2, 4);
+
+        // Iconic yellow diving goggles
+        const gx = ox + (inf === 0 ? f * 2 : 0);
+        const gy = oy - Math.round(radY * 0.25);
+        ctx.fillStyle = '#ca8a04';
+        ctx.fillRect(ox - radX, gy + 2, radX * 2, 4); // strap
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(gx - 11, gy - 5, 22, 12);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(gx - 9, gy - 5, 18, 2);
+        // Lenses
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(gx - 9, gy - 3, 7, 8);
+        ctx.fillRect(gx + 2, gy - 3, 7, 8);
+        // Pupils
+        ctx.fillStyle = '#0f172a';
+        if (inf > 0) {
+          // Startled wide eyes
+          ctx.fillRect(gx - 6, gy, 3, 3);
+          ctx.fillRect(gx + 4, gy, 3, 3);
+        } else {
+          ctx.fillRect(gx - 6 + f * 2, gy - 1, 3, 4);
+          ctx.fillRect(gx + 4 + f * 2, gy - 1, 3, 4);
+        }
+        // Pressure stress lines at stage 2-3
+        if (inf >= 2) {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(ox - radX + 3, oy + 4, 4, 2);
+          ctx.fillRect(ox + radX - 7, oy + 2, 4, 2);
+        }
+      }
+
+      function drawFygar(e) {
+        const cx = Math.round(e.x);
+        const cy = Math.round(e.y);
+        const f = e.facingX >= 0 ? 1 : -1;
+
+        if (e.state === 'crushed') {
+          ctx.fillStyle = '#14532d';
+          ctx.fillRect(cx - 18, cy - 4, 36, 10);
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(cx - 16, cy - 2, 32, 6);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(cx - 8, cy - 4, 16, 4);
+          return;
+        }
+
+        const isGhost = e.state === 'ghost';
+        const inf = e.inflate;
+        const charging = e.state === 'fireCharge';
+        const jitterX = (inf === 3 || charging) ? Math.round(Math.sin(animTime * 55) * 2) : 0;
+        const bob = isGhost ? Math.round(Math.sin(animTime * 6) * 3) : (inf === 0 ? (Math.sin(e.animPhase) > 0 ? -2 : 0) : 0);
+        const ox = cx + jitterX;
+        const oy = cy + bob;
+
+        if (isGhost) {
+          ctx.save();
+          ctx.globalAlpha = 0.72 + Math.sin(animTime * 12) * 0.14;
+          ctx.fillStyle = '#34d399';
+          ctx.fillRect(ox - 12, oy - 12, 24, 20);
+          ctx.fillRect(ox - 10, oy - 14, 20, 4);
+          const w1 = Math.round(Math.sin(animTime * 14) * 3);
+          ctx.fillRect(ox - 12, oy + 8, 6, 6 + w1);
+          ctx.fillRect(ox - 3, oy + 8, 6, 8 - w1);
+          ctx.fillRect(ox + 6, oy + 8, 6, 6 + w1);
+          // Glowing dragon eyes & spikes
+          ctx.fillStyle = '#f87171';
+          ctx.fillRect(ox - f * 12, oy - 10, 4, 4);
+          ctx.fillRect(ox - f * 12, oy - 2, 4, 4);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(ox + f * 3 - 2, oy - 8, 6, 6);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(ox + f * 5 - 1, oy - 6, 2, 4);
+          ctx.restore();
+          return;
+        }
+
+        if (inf > 0) {
+          // Swollen green dragon balloon!
+          const radX = [14, 18, 23, 27][inf];
+          const radY = [13, 16, 21, 24][inf];
+          const flash3 = inf === 3 && Math.floor(animTime * 18) % 2 === 0;
+
+          // Splayed tiny wings
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(ox - radX - 6, oy - 4, 6, 8);
+          ctx.fillRect(ox + radX, oy - 4, 6, 8);
+
+          ctx.fillStyle = '#052e16';
+          ctx.fillRect(ox - radX - 2, oy - radY + 2, (radX + 2) * 2, (radY - 2) * 2);
+          ctx.fillRect(ox - radX + 2, oy - radY - 2, (radX - 2) * 2, (radY + 2) * 2);
+
+          ctx.fillStyle = flash3 ? '#bbf7d0' : '#22c55e';
+          ctx.fillRect(ox - radX, oy - radY + 2, radX * 2, (radY - 2) * 2);
+          ctx.fillRect(ox - radX + 2, oy - radY, (radX - 2) * 2, radY * 2);
+
+          // Stretched yellow belly
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(ox - Math.round(radX * 0.55), oy + 2, Math.round(radX * 1.1), Math.round(radY * 0.65));
+
+          // Red spikes along top
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(ox - 6, oy - radY - 4, 4, 4);
+          ctx.fillRect(ox + 2, oy - radY - 4, 4, 4);
+
+          // Panicked eyes
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(ox - 9, oy - 8, 7, 7);
+          ctx.fillRect(ox + 2, oy - 8, 7, 7);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(ox - 6, oy - 5, 3, 3);
+          ctx.fillRect(ox + 4, oy - 5, 3, 3);
+          return;
+        }
+
+        // Normal detailed Fygar dragon!
+        const flashCharge = charging && Math.floor(animTime * 22) % 2 === 0;
+        const wingFlap = Math.sin(e.animPhase * 1.4) > 0 ? -4 : 2;
+        const step = Math.round(Math.sin(e.animPhase) * 3);
+
+        // Flapping back wing
+        ctx.fillStyle = '#052e16';
+        ctx.fillRect(ox - f * 10 - 6, oy - 12 + wingFlap, 12, 10);
+        ctx.fillStyle = flashCharge ? '#fb923c' : '#f59e0b';
+        ctx.fillRect(ox - f * 10 - 4, oy - 10 + wingFlap, 8, 6);
+
+        // Red dorsal spikes + tail
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(ox - f * 16 - 2, oy + 4, 6, 4);
+        ctx.fillRect(ox - f * 12 - 2, oy - 10, 4, 4);
+        ctx.fillRect(ox - f * 10 - 2, oy - 4, 4, 4);
+        ctx.fillRect(ox - f * 8 - 2, oy - 16, 4, 4);
+
+        // Feet
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(ox - 9 + step, oy + 12, 7, 5);
+        ctx.fillRect(ox + 2 - step, oy + 12, 7, 5);
+
+        // Outline & green body + protruding dragon snout
+        ctx.fillStyle = '#052e16';
+        ctx.fillRect(ox - 12, oy - 14, 24, 28);
+        ctx.fillRect(ox + (f > 0 ? 8 : -18), oy - 10, 10, 12);
+
+        ctx.fillStyle = flashCharge ? '#fde047' : '#22c55e';
+        ctx.fillRect(ox - 10, oy - 12, 20, 24);
+        ctx.fillRect(ox + (f > 0 ? 8 : -16), oy - 8, 8, 8);
+
+        // Scales highlight
+        ctx.fillStyle = flashCharge ? '#ffffff' : '#4ade80';
+        ctx.fillRect(ox - 8, oy - 12, 12, 4);
+
+        // Segmented yellow belly
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(ox + (f > 0 ? 0 : -8), oy, 8, 10);
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(ox + (f > 0 ? 0 : -8), oy + 4, 8, 2);
+        ctx.fillRect(ox + (f > 0 ? 0 : -8), oy + 8, 8, 2);
+
+        // Eye & nostril
+        ctx.fillStyle = charging ? '#ef4444' : '#ffffff';
+        ctx.fillRect(ox + (f > 0 ? 2 : -8), oy - 10, 6, 6);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(ox + (f > 0 ? 5 : -7), oy - 8, 2, 4);
+        ctx.fillStyle = '#052e16';
+        ctx.fillRect(ox + (f > 0 ? 12 : -14), oy - 6, 2, 2);
+      }
+
+      function drawFygarFlame(e) {
+        if (e.state !== 'firing' || e.fireLen <= 8) return;
+        const startX = e.x + e.facingX * 14;
+        const y = Math.round(e.y - 2);
+        const len = Math.round(e.fireLen - 10);
+        const segs = Math.max(2, Math.floor(len / 8));
+
+        for (let i = 0; i < segs; i++) {
+          const t = i / segs;
+          const fx = Math.round(startX + e.facingX * (i * 8));
+          const wave = Math.round(Math.sin(animTime * 36 + i * 1.1) * (2 + t * 3));
+          const hOuter = Math.round(12 + Math.sin(t * Math.PI) * 14);
+          const hMid = Math.round(hOuter * 0.68);
+          const hCore = Math.round(hOuter * 0.36);
+
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(fx - 4, y + wave - hOuter / 2, 10, hOuter);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(fx - 3, y + wave - hMid / 2, 8, hMid);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(fx - 2, y + wave - hCore / 2 - 1, 6, hCore + 2);
+          if (i < segs - 1) {
+            ctx.fillStyle = '#fef9c3';
+            ctx.fillRect(fx - 1, y + wave - 2, 4, 4);
+          }
+        }
+      }
+
+      function drawPlayer() {
+        if (!player) return;
+        if (player.invuln > 0 && Math.floor(animTime * 16) % 2 === 0 && !player.dead) return;
+
+        const cx = Math.round(player.x);
+        const cy = Math.round(player.y);
+        const f = player.facingX !== 0 ? player.facingX : 1;
+
+        if (player.dead) {
+          // Defeated spin animation
+          const spin = Math.floor(animTime * 16) % 4;
+          ctx.fillStyle = spin % 2 === 0 ? '#ffffff' : '#38bdf8';
+          ctx.fillRect(cx - 10, cy - 10, 20, 20);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(cx - 14 + spin * 4, cy - 16, 4, 4);
+          ctx.fillRect(cx + 10 - spin * 4, cy - 14, 4, 4);
+          return;
+        }
+
+        const moving = player.moveX !== 0 || player.moveY !== 0;
+        const bob = moving ? (Math.sin(player.walkPhase) > 0 ? -2 : 0) : 0;
+        const step = moving ? Math.round(Math.sin(player.walkPhase) * 4) : 0;
+        const oy = cy + bob;
+
+        // Air tank backpack on back
+        if (player.facingY === 0) {
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(cx - f * 12 - 3, oy - 4, 6, 14);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(cx - f * 12 - 2, oy - 2, 4, 10);
+        }
+
+        // Boots
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(cx - 9 + step, oy + 11, 7, 6);
+        ctx.fillRect(cx + 2 - step, oy + 11, 7, 6);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(cx - 9 + step, oy + 11, 7, 2);
+        ctx.fillRect(cx + 2 - step, oy + 11, 7, 2);
+
+        // Suit torso (white & royal blue miner jumpsuit)
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(cx - 10, oy - 3, 20, 16);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(cx - 8, oy - 1, 16, 12);
+        // Blue overalls / chest harness
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(cx - 6, oy + 1, 12, 10);
+        ctx.fillStyle = '#60a5fa';
+        ctx.fillRect(cx - 6, oy + 1, 4, 6);
+        // Utility belt & brass buckle
+        ctx.fillStyle = '#7c2d12';
+        ctx.fillRect(cx - 8, oy + 7, 16, 3);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(cx - 2, oy + 7, 4, 3);
+
+        // Helmet (white dome + cobalt blue crest + visor + glowing headlamp)
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(cx - 11, oy - 17, 22, 16);
+        ctx.fillRect(cx - 9, oy - 19, 18, 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(cx - 9, oy - 17, 18, 14);
+        // Blue helmet racing stripe
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(cx - 3, oy - 18, 6, 6);
+        ctx.fillRect(cx - 9, oy - 13, 18, 3);
+
+        // Face / Visor & directional headlamp
+        if (player.facingY < 0) {
+          // Looking UP: back of helmet + upward headlamp glow
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(cx - 7, oy - 10, 14, 6);
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(cx - 4, oy - 20, 8, 4);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(cx - 2, oy - 21, 4, 3);
+        } else if (player.facingY > 0) {
+          // Looking DOWN: front face + bright headlamp facing down
+          ctx.fillStyle = '#fed7aa';
+          ctx.fillRect(cx - 6, oy - 10, 12, 7);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(cx - 4, oy - 8, 2, 3);
+          ctx.fillRect(cx + 2, oy - 8, 2, 3);
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(cx - 4, oy - 15, 8, 4);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(cx - 2, oy - 14, 4, 3);
+        } else {
+          // Looking LEFT or RIGHT
+          ctx.fillStyle = '#fed7aa';
+          ctx.fillRect(cx + (f > 0 ? 1 : -8), oy - 10, 7, 7);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(cx + (f > 0 ? 5 : -7), oy - 8, 2, 3);
+          // Brass headlamp mounted on helmet front
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(cx + (f > 0 ? 7 : -12), oy - 16, 5, 5);
+          ctx.fillStyle = '#fef9c3';
+          ctx.fillRect(cx + (f > 0 ? 10 : -13), oy - 15, 3, 3);
+        }
+
+        // Digging pickaxe animation when actively carving earth!
+        if (player.isDigging) {
+          const swing = Math.sin(player.digPhase) > 0 ? -3 : 3;
+          const px = cx + player.facingX * 14;
+          const py = oy + player.facingY * 14;
+          ctx.fillStyle = '#92400e';
+          ctx.fillRect(px - 2, py - 2 + swing, 4, 10);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(px - 6, py - 4 + swing, 12, 4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(px - 4, py - 4 + swing, 6, 2);
+        }
+
+        // Hand-held air pump animation when pumping!
+        if (pump.state !== 'idle') {
+          const push = pump.pumpAnim > 0 ? 3 : 0;
+          const px = cx + pump.dirX * 10;
+          const py = oy + pump.dirY * 6;
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(px - 3, py - 2, 6, 10);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(px - 5, py - 5 + push, 10, 3);
+        }
+      }
+
+      // ==================== DYNAMIC LIGHTING (HEADLAMP HALO + FLAME GLOW) ====================
+      function drawDynamicLighting() {
+        // Subtle depth-based underground atmosphere (keeps everything crisp & super readable!)
+        const depthGrad = ctx.createLinearGradient(0, 80, 0, H);
+        depthGrad.addColorStop(0, 'rgba(5, 8, 24, 0.02)');
+        depthGrad.addColorStop(0.55, 'rgba(6, 7, 22, 0.14)');
+        depthGrad.addColorStop(1, 'rgba(8, 4, 20, 0.28)');
+        ctx.fillStyle = depthGrad;
+        ctx.fillRect(0, 80, W, H - 80);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Warm headlamp halo + directional beam around Dig Dug
+        if (player && !player.dead) {
+          const depthFactor = Math.max(0.25, Math.min(1, (player.y - 60) / 340));
+          const haloR = 108;
+          const halo = ctx.createRadialGradient(player.x, player.y - 6, 8, player.x, player.y - 6, haloR);
+          halo.addColorStop(0, `rgba(255, 232, 155, ${0.22 * depthFactor})`);
+          halo.addColorStop(0.45, `rgba(255, 190, 95, ${0.11 * depthFactor})`);
+          halo.addColorStop(1, 'rgba(255, 160, 60, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(player.x, player.y - 6, haloR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Focused headlamp beam in facing direction
+          const bx = player.x + player.facingX * 48;
+          const by = player.y - 6 + player.facingY * 48;
+          const beam = ctx.createRadialGradient(bx, by, 4, bx, by, 72);
+          beam.addColorStop(0, `rgba(254, 249, 195, ${0.17 * depthFactor})`);
+          beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          ctx.fillStyle = beam;
+          ctx.beginPath();
+          ctx.arc(bx, by, 72, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Dynamic flame glow around firing/charging Fygars
+        for (const e of enemies) {
+          if (e.dead) continue;
+          if (e.state === 'firing' && e.fireLen > 8) {
+            const gx = e.x + e.facingX * (e.fireLen * 0.55);
+            const gy = e.y;
+            const gr = 56 + e.fireLen * 0.4;
+            const fg = ctx.createRadialGradient(gx, gy, 6, gx, gy, gr);
+            fg.addColorStop(0, 'rgba(255, 160, 40, 0.36)');
+            fg.addColorStop(0.5, 'rgba(239, 68, 68, 0.16)');
+            fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (e.state === 'fireCharge') {
+            const cg = ctx.createRadialGradient(e.x + e.facingX * 12, e.y, 4, e.x + e.facingX * 12, e.y, 38);
+            cg.addColorStop(0, 'rgba(251, 146, 60, 0.28)');
+            cg.addColorStop(1, 'rgba(251, 146, 60, 0)');
+            ctx.fillStyle = cg;
+            ctx.beginPath();
+            ctx.arc(e.x + e.facingX * 12, e.y, 38, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Subtle glow around surface mine lantern
+        const lmx = 10 * TILE + TILE / 2 - 14;
+        const lg = ctx.createRadialGradient(lmx, 62, 2, lmx, 62, 30);
+        lg.addColorStop(0, 'rgba(254, 240, 138, 0.25)');
+        lg.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(lmx, 62, 30, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle crystal glow in Strate 4
+        for (const cr of crystalNodes) {
+          const sx = Math.max(0, Math.min(SUB_W - 1, Math.floor(cr.x / SUB)));
+          const sy = Math.max(0, Math.min(SUB_H - 1, Math.floor(cr.y / SUB)));
+          if (carveGrid[sy * SUB_W + sx] !== 1) continue;
+          const cg = ctx.createRadialGradient(cr.x, cr.y, 2, cr.x, cr.y, 22);
+          cg.addColorStop(0, 'rgba(165, 243, 252, 0.14)');
+          cg.addColorStop(1, 'rgba(165, 243, 252, 0)');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(cr.x, cr.y, 22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function drawParticlesAndPopups() {
+        for (const pt of particles) {
+          const alpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          if (pt.ring) {
+            ctx.strokeStyle = pt.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(Math.round(pt.x), Math.round(pt.y), Math.round(pt.radius), 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), pt.size, pt.size);
+          }
+          ctx.restore();
+        }
+
+        ctx.textAlign = 'center';
+        for (const pop of popups) {
+          const alpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = pop.big ? '700 15px Silkscreen, monospace' : '700 12px Silkscreen, monospace';
+          ctx.fillStyle = '#070917';
+          ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+          ctx.restore();
+        }
+      }
+
+      function drawLevelBanner() {
+        if (levelBannerTimer <= 0 || !running) return;
+        const alpha = Math.min(1, levelBannerTimer * 1.4);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(7, 9, 23, 0.78)';
+        ctx.fillRect(W / 2 - 170, 96, 340, 56);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(W / 2 - 170, 96, 340, 56);
+        ctx.textAlign = 'center';
+        ctx.font = '700 18px Silkscreen, monospace';
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(levelBannerText, W / 2, 122);
+        ctx.font = '400 11px Silkscreen, monospace';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(levelBannerSub, W / 2, 142);
+        ctx.restore();
+      }
+
+      function draw() {
+        ctx.save();
+        if (shakeTimer > 0) {
+          const sx = Math.round((Math.random() - 0.5) * shakeMag * 2);
+          const sy = Math.round((Math.random() - 0.5) * shakeMag * 2);
+          ctx.translate(sx, sy);
+        }
+
+        drawCloudsAndSurface();
+        ctx.drawImage(terrainCanvas, 0, 0);
+        drawStrataSparkles();
+        drawBonusItem();
+
+        for (const rk of rocks) drawRock(rk);
+        drawPumpHose();
+
+        // Draw enemies (ghosts slightly on top of dirt, flames above)
+        for (const e of enemies) {
+          if (e.dead) continue;
+          if (e.kind === 'pooka') drawPooka(e);
+          else drawFygar(e);
+        }
+        for (const e of enemies) {
+          if (!e.dead && e.kind === 'fygar') drawFygarFlame(e);
+        }
+
+        drawPlayer();
+        drawDynamicLighting();
+        drawParticlesAndPopups();
+        drawLevelBanner();
+
+        ctx.restore();
+      }
+
+      // ==================== GAME LIFECYCLE & CONTROLS ====================
+      function resetGame(autoStart) {
+        const cfg = DIFFS[diff];
+        score = 0;
+        levelNum = 1;
+        lives = cfg.lives;
+        gameOver = false;
+        paused = false;
+        heldDirs.clear();
+        dirStack.length = 0;
+        pumpHeld = false;
+        pumpJustPressed = false;
+        btnPause.textContent = 'PAUSE';
+
+        generateLevel(1);
+
+        if (autoStart) {
+          running = true;
+          overlay.classList.add('hidden');
+        } else {
+          running = false;
+          overlayTitle.textContent = 'DIG DUG';
+          overlaySub.textContent = 'Creuse des galeries avec les flèches ou ZQSD. Gonfle les Pookas et les Fygars avec ESPACE ou CLIC GAUCHE jusqu\'à leur explosion, ou fais chuter les rochers sur eux ! Après 2 rochers tombés, un bonus apparaît au centre.';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          overlay.classList.remove('hidden');
+        }
+        updateHud();
+      }
+
+      function togglePause() {
+        if (!running || gameOver) return;
+        paused = !paused;
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        if (paused) {
+          heldDirs.clear();
+          dirStack.length = 0;
+          pumpHeld = false;
+          overlayTitle.textContent = 'PAUSE';
+          overlaySub.textContent = 'Appuie sur P pour reprendre la partie souterraine.';
+          btnStart.textContent = 'REPRENDRE';
+          overlay.classList.remove('hidden');
+        } else {
+          overlay.classList.add('hidden');
+        }
+      }
+
+      function codeToDir(code) {
+        if (code === 'ArrowUp' || code === 'KeyZ' || code === 'KeyW') return 'up';
+        if (code === 'ArrowDown' || code === 'KeyS') return 'down';
+        if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA') return 'left';
+        if (code === 'ArrowRight' || code === 'KeyD') return 'right';
+        return null;
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const dir = codeToDir(e.code);
+        if (dir) {
+          e.preventDefault();
+          if (!heldDirs.has(dir)) {
+            heldDirs.add(dir);
+            const idx = dirStack.indexOf(dir);
+            if (idx !== -1) dirStack.splice(idx, 1);
+            dirStack.push(dir);
+          }
+          return;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (!pumpHeld) pumpJustPressed = true;
+          pumpHeld = true;
+          return;
+        }
+        if (e.code === 'KeyP' && !e.repeat) {
+          e.preventDefault();
+          togglePause();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const dir = codeToDir(e.code);
+        if (dir) {
+          heldDirs.delete(dir);
+          const idx = dirStack.indexOf(dir);
+          if (idx !== -1) dirStack.splice(idx, 1);
+          return;
+        }
+        if (e.code === 'Space') {
+          pumpHeld = false;
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        heldDirs.clear();
+        dirStack.length = 0;
+        pumpHeld = false;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        if (!running || paused || gameOver) return;
+        pumpJustPressed = true;
+        pumpHeld = true;
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (e.button === 0) pumpHeld = false;
+      });
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diff = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach((b) => b.classList.toggle('diff-active', b === btn));
+          resetGame(true);
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (gameOver) {
+          resetGame(true);
+        } else if (paused) {
+          togglePause();
+        } else {
+          running = true;
+          overlay.classList.add('hidden');
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000 || 0.016, 0.05);
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      resetGame(false);
+      requestAnimationFrame((ts) => {
+        lastTime = ts;
+        loop(ts);
+      });
+    })();
+  </script>
+</body>
+</html>

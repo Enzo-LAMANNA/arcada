@@ -306,6 +306,226 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.font = '700 11px Silkscreen, monospace'; ctx.fillStyle = '#fef08a'; ctx.textAlign = 'center';
     ctx.fillText('★ MIEUX NOTÉ ★', 160, 104);
     ctx.textAlign = 'left';
+  } else if (gameId === 'dig-dug') {
+    // Ciel + herbe + 4 strates souterraines riches
+    px(0, 0, W, 32, '#38bdf8'); px(0, 26, W, 8, '#22c55e');
+    px(0, 34, W, 38, '#b45309'); px(0, 72, W, 40, '#9a3412'); px(0, 112, W, 40, '#7c2d12'); px(0, 152, W, 38, '#451a03');
+    // Tunnels creusés + ombres internes
+    px(138, 34, 40, 96, '#140b06'); px(44, 88, 234, 42, '#140b06');
+    px(142, 34, 32, 92, '#21130b'); px(48, 92, 226, 34, '#21130b');
+    // Fossile & cristaux dans la terre
+    px(26, 158, 12, 12, '#e2e8f0'); px(29, 161, 6, 6, '#94a3b8');
+    px(270, 154, 10, 16, '#38bdf8'); px(282, 160, 8, 12, '#7dd3fc');
+    // Rocher fissuré
+    px(64, 42, 34, 28, '#64748b'); px(68, 46, 22, 18, '#94a3b8'); px(74, 52, 10, 3, '#334155');
+    // Dig Dug + lampe halo + pompe
+    ctx.fillStyle = 'rgba(250,204,21,0.16)'; ctx.beginPath(); ctx.arc(158, 108, 36, 0, Math.PI * 2); ctx.fill();
+    px(148, 92, 18, 14, '#f8fafc'); px(152, 96, 12, 6, '#fed7aa'); px(160, 97, 3, 3, '#090b1c');
+    px(146, 106, 22, 16, '#38bdf8'); px(148, 122, 7, 6, '#e11d48'); px(159, 122, 7, 6, '#e11d48');
+    px(168, 108, 46, 4, '#facc15'); // tuyau de pompe
+    // Pooka gonflé rouge à lunettes
+    px(214, 90, 32, 32, '#ef4444'); px(218, 86, 24, 40, '#ef4444'); px(210, 96, 40, 20, '#ef4444');
+    px(218, 98, 24, 10, '#facc15'); px(222, 100, 6, 6, '#fff'); px(232, 100, 6, 6, '#fff');
+    px(224, 102, 3, 3, '#090b1c'); px(234, 102, 3, 3, '#090b1c');
+    // Fygar vert à gauche
+    px(62, 98, 28, 22, '#22c55e'); px(66, 92, 14, 8, '#4ade80'); px(90, 104, 18, 8, '#f97316'); px(102, 106, 12, 4, '#fef08a');
+  } else if (gameId === 'qbert') {
+    for (let i = 0; i < 45; i++) px((i * 67) % W, (i * 37) % H, 2, 2, i % 3 ? '#e2e8f0' : '#a855f7');
+    const drawCube = (cx, cy, topCol) => {
+      ctx.fillStyle = topCol;
+      ctx.beginPath(); ctx.moveTo(cx, cy - 14); ctx.lineTo(cx + 24, cy); ctx.lineTo(cx, cy + 14); ctx.lineTo(cx - 24, cy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath(); ctx.moveTo(cx - 24, cy); ctx.lineTo(cx, cy + 14); ctx.lineTo(cx, cy + 36); ctx.lineTo(cx - 24, cy + 22); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1e3a8a';
+      ctx.beginPath(); ctx.moveTo(cx + 24, cy); ctx.lineTo(cx, cy + 14); ctx.lineTo(cx, cy + 36); ctx.lineTo(cx + 24, cy + 22); ctx.closePath(); ctx.fill();
+    };
+    const rows = 4;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c <= r; c++) {
+        const cx = 160 + (c - r / 2) * 48;
+        const cy = 44 + r * 32;
+        drawCube(cx, cy, (r < 2 || (r === 2 && c === 1)) ? '#facc15' : '#3b82f6');
+      }
+    }
+    // Disques volants arc-en-ciel
+    px(44, 86, 26, 8, '#ff1b7c'); px(48, 88, 18, 4, '#facc15');
+    px(250, 86, 26, 8, '#06b6d4'); px(254, 88, 18, 4, '#6ee71b');
+    // Q*bert orange avec trompe
+    px(148, 18, 22, 20, '#f97316'); px(166, 24, 12, 8, '#fb923c');
+    px(153, 22, 5, 6, '#fff'); px(161, 22, 5, 6, '#fff');
+    px(155, 24, 2, 3, '#090b1c'); px(163, 24, 2, 3, '#090b1c');
+    px(152, 38, 4, 8, '#ea580c'); px(162, 38, 4, 8, '#ea580c');
+    // Coily violet en bas à droite
+    px(200, 118, 18, 18, '#a855f7'); px(204, 122, 4, 4, '#fff'); px(211, 122, 4, 4, '#fff');
+    px(204, 136, 10, 12, '#7e22ce');
+  } else if (gameId === 'burgertime') {
+    // Carrelage de cuisine
+    for (let y = 0; y < H; y += 16) for (let x = 0; x < W; x += 16) px(x, y, 15, 15, ((x + y) / 16) % 2 ? '#1e293b' : '#243247');
+    // Plateformes + échelles
+    [52, 108, 162].forEach(y => { px(16, y, 288, 8, '#06b6d4'); px(16, y, 288, 3, '#67e8f9'); });
+    [36, 146, 266].forEach(x => {
+      px(x, 52, 4, 110, '#cbd5e1'); px(x + 14, 52, 4, 110, '#cbd5e1');
+      for (let ry = 60; ry < 160; ry += 12) px(x + 4, ry, 10, 3, '#94a3b8');
+    });
+    // Burger géant empilé (pain sésame, salade, fromage, steak, pain bas)
+    px(174, 34, 78, 16, '#f59e0b'); px(180, 30, 66, 8, '#fbbf24');
+    px(188, 34, 4, 3, '#fef3c7'); px(208, 32, 4, 3, '#fef3c7'); px(228, 35, 4, 3, '#fef3c7');
+    px(172, 90, 82, 10, '#22c55e'); px(176, 98, 74, 8, '#facc15');
+    px(174, 142, 78, 12, '#7c2d12'); px(178, 154, 70, 8, '#f59e0b');
+    // Assiette
+    px(164, 172, 98, 8, '#f8fafc');
+    // Chef Peter Pepper à gauche
+    px(78, 72, 22, 12, '#ffffff'); px(82, 64, 14, 10, '#f8fafc');
+    px(81, 84, 16, 10, '#fed7aa'); px(80, 94, 18, 14, '#ffffff');
+    // M. Saucisse en bas
+    px(84, 134, 16, 26, '#ef4444'); px(80, 140, 24, 12, '#facc15'); px(87, 138, 4, 4, '#fff'); px(93, 138, 4, 4, '#fff');
+  } else if (gameId === 'joust') {
+    const gj = ctx.createLinearGradient(0, 0, 0, H);
+    gj.addColorStop(0, '#12081a'); gj.addColorStop(0.75, '#3b0d14'); gj.addColorStop(1, '#ea580c');
+    ctx.fillStyle = gj; ctx.fillRect(0, 0, W, H);
+    // Fosse de lave bouillonnante
+    px(0, 162, W, 28, '#ea580c'); px(0, 162, W, 8, '#facc15');
+    [34, 108, 198, 272].forEach(x => px(x, 158, 14, 6, '#fef08a'));
+    // Plateformes rocheuses
+    px(18, 118, 110, 16, '#57534e'); px(18, 118, 110, 5, '#a8a29e');
+    px(192, 108, 110, 16, '#57534e'); px(192, 108, 110, 5, '#a8a29e');
+    // Chevalier joueur sur autruche (plus haut à gauche)
+    px(64, 58, 28, 16, '#facc15'); px(86, 44, 8, 18, '#fef08a'); px(92, 44, 8, 6, '#f59e0b');
+    px(70, 44, 16, 16, '#38bdf8'); px(74, 38, 10, 8, '#e0f2fe');
+    px(86, 52, 42, 4, '#f8fafc'); // lance
+    // Chevalier ennemi rouge (plus bas à droite)
+    px(214, 72, 28, 16, '#22c55e'); px(208, 60, 8, 16, '#4ade80');
+    px(218, 58, 16, 16, '#ef4444'); px(220, 52, 10, 8, '#fca5a5');
+    px(178, 66, 42, 4, '#fda4af');
+    // Étincelles au choc
+    px(148, 54, 10, 10, '#fef08a'); px(140, 46, 6, 6, '#f97316'); px(162, 62, 6, 6, '#facc15');
+  } else if (gameId === 'missile-command') {
+    const gm = ctx.createLinearGradient(0, 0, 0, H);
+    gm.addColorStop(0, '#05081a'); gm.addColorStop(0.7, '#1e1b4b'); gm.addColorStop(1, '#311b47');
+    ctx.fillStyle = gm; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 40; i++) px((i * 71) % W, (i * 29) % 105, 2, 2, '#e2e8f0');
+    // Traînées de missiles ennemis
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(136, 78); ctx.moveTo(234, 0); ctx.lineTo(192, 92); ctx.moveTo(180, 0); ctx.lineTo(258, 128); ctx.stroke();
+    // Contre-missile cyan + explosions lumineuses
+    ctx.strokeStyle = '#38bdf8'; ctx.beginPath(); ctx.moveTo(160, 162); ctx.lineTo(136, 78); ctx.stroke();
+    ctx.fillStyle = 'rgba(250,204,21,0.3)'; ctx.beginPath(); ctx.arc(136, 78, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(136, 78, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef9c3'; ctx.beginPath(); ctx.arc(136, 78, 10, 0, Math.PI * 2); ctx.fill();
+    // Viseur
+    ctx.strokeStyle = '#6ee71b'; ctx.lineWidth = 2;
+    ctx.strokeRect(182, 82, 20, 20); px(191, 76, 2, 32, '#6ee71b'); px(176, 91, 32, 2, '#6ee71b');
+    // Sol + 6 villes + 3 bases
+    px(0, 162, W, 28, '#4c1d95'); px(0, 162, W, 4, '#a855f7');
+    [42, 78, 114, 204, 240, 276].forEach(cx => {
+      px(cx - 10, 148, 8, 14, '#38bdf8'); px(cx - 2, 142, 8, 20, '#0ea5e9'); px(cx + 6, 150, 6, 12, '#7dd3fc');
+    });
+    [14, 160, 306].forEach(bx => { px(bx - 14, 154, 28, 10, '#facc15'); px(bx - 6, 148, 12, 8, '#fef08a'); });
+  } else if (gameId === 'tempest') {
+    px(0, 0, W, H, '#040615');
+    for (let i = 0; i < 40; i++) px((i * 83) % W, (i * 47) % H, 2, 2, '#94a3b8');
+    // Tunnel 3D octogonal en perspective néon
+    const cx = 160, cy = 95, n = 12;
+    const outer = [], inner = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      outer.push([cx + Math.cos(a) * 118, cy + Math.sin(a) * 78]);
+      inner.push([cx + Math.cos(a) * 28, cy + Math.sin(a) * 18]);
+    }
+    ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 2;
+    for (let i = 0; i < n; i++) {
+      ctx.beginPath(); ctx.moveTo(outer[i][0], outer[i][1]); ctx.lineTo(inner[i][0], inner[i][1]); ctx.stroke();
+    }
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
+    ctx.beginPath(); outer.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke();
+    ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 2;
+    ctx.beginPath(); inner.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke();
+    // Couloir actif + laser + Flipper rouge
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(160, 173); ctx.lineTo(160, 113); ctx.stroke();
+    px(146, 160, 28, 16, '#facc15'); px(152, 152, 16, 10, '#fef08a');
+    px(150, 118, 20, 12, '#ff1b7c'); px(208, 86, 16, 14, '#6ee71b');
+  } else if (gameId === 'paperboy') {
+    // Pelouse, trottoir, route en diagonale/bandes propres
+    px(0, 0, 120, H, '#22c55e'); px(120, 0, 48, H, '#cbd5e1'); px(168, 0, 152, H, '#334155');
+    for (let y = 12; y < H; y += 34) px(240, y, 6, 18, '#facc15');
+    // Maison abonné lumineuse + boîte aux lettres
+    px(12, 22, 86, 76, '#fef3c7'); px(6, 14, 98, 18, '#dc2626');
+    px(26, 44, 24, 24, '#38bdf8'); px(60, 48, 22, 48, '#92400e');
+    px(108, 66, 16, 12, '#ef4444'); px(114, 78, 4, 18, '#78350f');
+    // Journal lancé en arc vers la boîte aux lettres
+    px(130, 74, 16, 10, '#ffffff'); px(133, 77, 10, 3, '#334155');
+    // Cycliste Paperboy
+    px(146, 114, 10, 28, '#090b1c'); px(140, 104, 22, 18, '#2563eb');
+    px(144, 92, 14, 12, '#fed7aa'); px(142, 88, 18, 6, '#ef4444');
+    // Voiture sur la route
+    px(208, 116, 54, 48, '#f59e0b'); px(216, 124, 38, 16, '#0ea5e9');
+    px(212, 160, 12, 6, '#fef08a'); px(246, 160, 12, 6, '#fef08a');
+  } else if (gameId === 'tapper') {
+    // Saloon boiseries chaleureuses + étagère bouteilles
+    px(0, 0, W, H, '#2b150c'); px(18, 10, 284, 34, '#451a03');
+    [34, 52, 70, 96, 114, 140, 160, 190, 212, 240, 264].forEach((bx, i) => px(bx, 18, 10, 22, i % 3 === 0 ? '#22c55e' : (i % 3 === 1 ? '#f59e0b' : '#ef4444')));
+    // 3 comptoirs bois vernis en perspective
+    [64, 112, 160].forEach(y => {
+      px(24, y, 250, 14, '#b45309'); px(24, y, 250, 4, '#fbbf24');
+      px(274, y - 16, 26, 30, '#78350f'); px(282, y - 22, 8, 12, '#facc15');
+    });
+    // Barman à droite
+    px(250, 82, 18, 28, '#f8fafc'); px(252, 70, 14, 12, '#fed7aa'); px(254, 77, 10, 3, '#451a03');
+    px(254, 86, 10, 4, '#ef4444');
+    // Chopes de bière mousseuses glissant sur les comptoirs
+    [[148, 48], [192, 96], [108, 144]].forEach(([mx, my]) => {
+      px(mx, my, 16, 18, '#f59e0b'); px(mx, my - 4, 16, 6, '#ffffff'); px(mx + 16, my + 4, 4, 10, '#fde68a');
+    });
+    // Clients à gauche
+    px(44, 34, 22, 30, '#38bdf8'); px(48, 22, 14, 12, '#fed7aa');
+    px(56, 82, 22, 30, '#ff1b7c'); px(60, 70, 14, 12, '#fed7aa');
+  } else if (gameId === 'bubble-bobble') {
+    // Caverne de cristal & ruines moussues
+    const gb = ctx.createLinearGradient(0, 0, 0, H);
+    gb.addColorStop(0, '#0c1438'); gb.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = gb; ctx.fillRect(0, 0, W, H);
+    px(0, 0, 18, H, '#312e81'); px(W - 18, 0, 18, H, '#312e81');
+    px(18, 162, 284, 28, '#3730a3'); px(18, 162, 284, 6, '#4ade80');
+    px(64, 114, 192, 14, '#4338ca'); px(64, 114, 192, 4, '#4ade80');
+    // Petit dragon vert Bub
+    px(54, 128, 30, 32, '#22c55e'); px(46, 134, 10, 18, '#4ade80'); px(80, 136, 12, 14, '#86efac');
+    px(66, 134, 6, 6, '#fff'); px(69, 136, 3, 3, '#090b1c');
+    px(56, 122, 6, 6, '#facc15'); px(64, 122, 6, 6, '#facc15');
+    // Bulles translucides irisées avec ennemi capturé + cerise
+    const bubble = (bx, by, r, innerCol) => {
+      ctx.fillStyle = 'rgba(56,189,248,0.28)'; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 3; ctx.stroke();
+      px(bx - r / 2, by - r / 2, 6, 6, '#ffffff');
+      if (innerCol) { px(bx - 8, by - 8, 16, 16, innerCol); px(bx - 4, by - 4, 3, 3, '#fff'); px(bx + 2, by - 4, 3, 3, '#fff'); }
+    };
+    bubble(154, 72, 22, '#ff1b7c');
+    bubble(218, 56, 22, '#f59e0b');
+    bubble(122, 134, 14, null);
+    // Fruits bonus
+    px(252, 136, 14, 14, '#ef4444'); px(262, 140, 14, 14, '#dc2626'); px(260, 124, 4, 14, '#4ade80');
+  } else if (gameId === 'pang') {
+    // Ciel coucher de soleil + Tour Eiffel
+    const gp = ctx.createLinearGradient(0, 0, 0, H);
+    gp.addColorStop(0, '#1d4ed8'); gp.addColorStop(0.65, '#f97316'); gp.addColorStop(1, '#facc15');
+    ctx.fillStyle = gp; ctx.fillRect(0, 0, W, H);
+    // Tour Eiffel silhouette détaillée
+    px(154, 18, 12, 54, '#334155'); px(142, 72, 36, 32, '#334155'); px(124, 104, 72, 58, '#1e293b');
+    px(144, 126, 32, 36, '#f97316'); // arche
+    // Sol pierre
+    px(0, 162, W, 28, '#57534e'); px(0, 162, W, 6, '#a8a29e');
+    // Grappin vertical
+    px(158, 54, 4, 108, '#f8fafc'); px(152, 54, 16, 6, '#facc15');
+    // Ballons brillants de tailles différentes
+    const ball = (bx, by, r, col, hi) => {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = hi; ctx.beginPath(); ctx.arc(bx - r * 0.3, by - r * 0.3, r * 0.32, 0, Math.PI * 2); ctx.fill();
+    };
+    ball(84, 72, 32, '#ef4444', '#fca5a5');
+    ball(236, 86, 22, '#06b6d4', '#a5f3fc');
+    ball(204, 52, 13, '#22c55e', '#bbf7d0');
+    // Explorateur en bas
+    px(148, 134, 22, 28, '#2563eb'); px(150, 122, 18, 12, '#fed7aa'); px(146, 118, 26, 6, '#ef4444');
   }
 
   // Subtiles scanlines arcade pour l'aspect pixel art soigné

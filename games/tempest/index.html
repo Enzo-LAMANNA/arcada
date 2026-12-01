@@ -1,0 +1,2924 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tempest — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ TEMPEST</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>TEMPEST</h1>
+      <p>Catégorie ACTION — Défends le bord du tunnel 3D contre les vagues cybernétiques</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">ZAPPER</span>
+        <span class="hud-value" style="color: var(--purple-title)" id="zapperEl">MAX</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">TEMPEST</h2>
+        <p class="overlay-sub" id="overlaySub">Glisse sur le bord du tunnel 3D avec ← / → (Q / D), pulvérise Flippers, Tankers, Spikers et Fuseballs avec ESPACE / CLIC GAUCHE, et déchaîne le Super-Zapper avec ↑ / Z / CLIC DROIT !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>GLISSER :</strong> ← / → (ou Q / D)</span>
+      <span><strong>TIRER :</strong> ESPACE ou CLIC GAUCHE</span>
+      <span><strong>SUPER-ZAPPER :</strong> ↑ / Z ou CLIC DROIT</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      // ==================== CANVAS & BUFFERS PIXEL ART ====================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const DISPLAY_W = canvas.width;  // 840
+      const DISPLAY_H = canvas.height; // 520
+      const PW = 420;                  // Résolution logique pixel art (scale x2 exact)
+      const PH = 260;
+      const CX = PW / 2;
+      const CY = PH / 2 + 2;
+
+      const sceneCanvas = document.createElement('canvas');
+      sceneCanvas.width = PW;
+      sceneCanvas.height = PH;
+      const sctx = sceneCanvas.getContext('2d');
+      sctx.imageSmoothingEnabled = false;
+
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = PW;
+      bgCanvas.height = PH;
+      const bctx = bgCanvas.getContext('2d');
+      bctx.imageSmoothingEnabled = false;
+
+      const tunnelCanvas = document.createElement('canvas');
+      tunnelCanvas.width = PW;
+      tunnelCanvas.height = PH;
+      const tctx = tunnelCanvas.getContext('2d');
+      tctx.imageSmoothingEnabled = false;
+
+      // ==================== ÉLÉMENTS DOM ====================
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const zapperEl = document.getElementById('zapperEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+
+      const BEST_KEY = 'arcada_best_tempest';
+      let bestScore = 0;
+      try {
+        bestScore = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+      } catch (e) {
+        bestScore = 0;
+      }
+      bestEl.textContent = bestScore;
+
+      // ==================== DIFFICULTÉS & CONSTANTES ====================
+      const DIFFS = {
+        easy: {
+          label: 'FACILE',
+          lives: 4,
+          enemySpeed: 0.78,
+          spawnInterval: 1.28,
+          fireRateMult: 0.55,
+          countMult: 0.82,
+          flipChance: 0.72,
+          extraLifeStep: 15000,
+          earlySpecials: false
+        },
+        medium: {
+          label: 'MOYEN',
+          lives: 3,
+          enemySpeed: 1.0,
+          spawnInterval: 1.0,
+          fireRateMult: 1.0,
+          countMult: 1.0,
+          flipChance: 1.0,
+          extraLifeStep: 20000,
+          earlySpecials: false
+        },
+        hard: {
+          label: 'DIFFICILE',
+          lives: 2,
+          enemySpeed: 1.3,
+          spawnInterval: 0.72,
+          fireRateMult: 1.55,
+          countMult: 1.24,
+          flipChance: 1.38,
+          extraLifeStep: 25000,
+          earlySpecials: true
+        }
+      };
+
+      const PALETTES = [
+        {
+          name: 'CYBER AZUR',
+          nebulaA: [12, 34, 88],
+          nebulaB: [48, 18, 86],
+          neon: '#00d4ff',
+          neonBright: '#ccf7ff',
+          neonMid: '#0284c7',
+          neonDark: '#0c3b66',
+          panelNear: [22, 38, 72],
+          panelFar: [7, 13, 30],
+          trim: '#38bdf8',
+          core: '#22d3ee'
+        },
+        {
+          name: 'NÉON ÉMERAUDE',
+          nebulaA: [10, 56, 48],
+          nebulaB: [18, 28, 76],
+          neon: '#22e58b',
+          neonBright: '#d1fae5',
+          neonMid: '#059669',
+          neonDark: '#0c3f34',
+          panelNear: [18, 52, 48],
+          panelFar: [6, 18, 20],
+          trim: '#34d399',
+          core: '#4ade80'
+        },
+        {
+          name: 'SYNTHWAVE MAGENTA',
+          nebulaA: [82, 16, 68],
+          nebulaB: [28, 16, 78],
+          neon: '#ff2a85',
+          neonBright: '#ffd1e8',
+          neonMid: '#be185d',
+          neonDark: '#521238',
+          panelNear: [54, 20, 54],
+          panelFar: [18, 8, 24],
+          trim: '#f472b6',
+          core: '#ff4da6'
+        },
+        {
+          name: 'SOLAIRE AMBRE',
+          nebulaA: [78, 42, 12],
+          nebulaB: [56, 16, 46],
+          neon: '#fbbf24',
+          neonBright: '#fef3c7',
+          neonMid: '#d97706',
+          neonDark: '#572c08',
+          panelNear: [58, 38, 22],
+          panelFar: [20, 12, 10],
+          trim: '#fcd34d',
+          core: '#f59e0b'
+        },
+        {
+          name: 'PLASMA VIOLET',
+          nebulaA: [54, 20, 96],
+          nebulaB: [18, 44, 82],
+          neon: '#a855f7',
+          neonBright: '#f3e8ff',
+          neonMid: '#7c3aed',
+          neonDark: '#361563',
+          panelNear: [40, 24, 68],
+          panelFar: [13, 8, 26],
+          trim: '#c084fc',
+          core: '#c084fc'
+        },
+        {
+          name: 'CRIMSON OVERDRIVE',
+          nebulaA: [84, 16, 28],
+          nebulaB: [42, 14, 54],
+          neon: '#ff4757',
+          neonBright: '#ffe0e3',
+          neonMid: '#dc2626',
+          neonDark: '#57121b',
+          panelNear: [58, 22, 30],
+          panelFar: [20, 8, 14],
+          trim: '#fb7185',
+          core: '#ff5e78'
+        },
+        {
+          name: 'GLACE QUANTIQUE',
+          nebulaA: [12, 62, 74],
+          nebulaB: [28, 32, 86],
+          neon: '#2dd4bf',
+          neonBright: '#ccfbf1',
+          neonMid: '#0d9488',
+          neonDark: '#104448',
+          panelNear: [20, 50, 60],
+          panelFar: [7, 16, 24],
+          trim: '#5eead4',
+          core: '#67e8f9'
+        },
+        {
+          name: 'HYPER CORAIL',
+          nebulaA: [86, 36, 22],
+          nebulaB: [24, 30, 82],
+          neon: '#fb923c',
+          neonBright: '#ffedd5',
+          neonMid: '#ea580c',
+          neonDark: '#59230b',
+          panelNear: [56, 32, 34],
+          panelFar: [18, 10, 18],
+          trim: '#fdba74',
+          core: '#fb923c'
+        }
+      ];
+
+      const BAYER4 = [
+        [0, 8, 2, 10],
+        [12, 4, 14, 6],
+        [3, 11, 1, 9],
+        [15, 7, 13, 5]
+      ];
+
+      const PERSP_K = 4.65;
+      const RING_DEPTHS = [0.0, 0.17, 0.34, 0.51, 0.68, 0.84, 1.0];
+
+      // ==================== GÉOMÉTRIE 3D DES FORMES DE TUBES ====================
+      function ensureCCWScreen(pts) {
+        let cx = 0;
+        let cy = 0;
+        for (let i = 0; i < pts.length; i++) {
+          cx += pts[i].x;
+          cy += pts[i].y;
+        }
+        cx /= pts.length;
+        cy /= pts.length;
+        let signedArea2 = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          signedArea2 += (a.x - cx) * (b.y - cy) - (b.x - cx) * (a.y - cy);
+        }
+        // En repère écran (+X droite, +Y bas), le sens anti-horaire a une aire signée NÉGATIVE
+        if (signedArea2 > 0) pts.reverse();
+        return pts;
+      }
+
+      function subdividePolygon(corners, segsPerEdge) {
+        const out = [];
+        for (let i = 0; i < corners.length; i++) {
+          const a = corners[i];
+          const b = corners[(i + 1) % corners.length];
+          for (let s = 0; s < segsPerEdge; s++) {
+            const t = s / segsPerEdge;
+            out.push({
+              x: a.x + (b.x - a.x) * t,
+              y: a.y + (b.y - a.y) * t
+            });
+          }
+        }
+        return out;
+      }
+
+      function fitAndOrderShape(rawPts, name, innerOffsetX, innerOffsetY, maxW, maxH) {
+        let pts = ensureCCWScreen(rawPts.map((p) => ({ x: p.x, y: p.y })));
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        const bw = Math.max(0.001, maxX - minX);
+        const bh = Math.max(0.001, maxY - minY);
+        const scale = Math.min(maxW / bw, maxH / bh);
+        const midX = (minX + maxX) * 0.5;
+        const midY = (minY + maxY) * 0.5;
+
+        pts = pts.map((p) => ({
+          x: CX + (p.x - midX) * scale,
+          y: CY + (p.y - midY) * scale
+        }));
+
+        // Choisir l'indice de départ pour que le couloir 0 soit tout en bas au centre
+        const N = pts.length;
+        let bestLane = 0;
+        let bestScore = -Infinity;
+        for (let i = 0; i < N; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % N];
+          const mx = (a.x + b.x) * 0.5;
+          const my = (a.y + b.y) * 0.5;
+          const score = my - Math.abs(mx - CX) * 0.55;
+          if (score > bestScore) {
+            bestScore = score;
+            bestLane = i;
+          }
+        }
+        const ordered = [];
+        for (let i = 0; i < N; i++) {
+          ordered.push(pts[(bestLane + i) % N]);
+        }
+
+        // Calcul du centre intérieur sécurisé
+        let ix = CX + (innerOffsetX || 0);
+        let iy = CY + (innerOffsetY || 0);
+
+        // Pré-calcul des infos de couloir sur le rebord
+        const lanes = [];
+        for (let i = 0; i < N; i++) {
+          const v0 = ordered[i];
+          const v1 = ordered[(i + 1) % N];
+          const dx = v1.x - v0.x;
+          const dy = v1.y - v0.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const tx = dx / len;
+          const ty = dy / len;
+          lanes.push({
+            v0,
+            v1,
+            mx: (v0.x + v1.x) * 0.5,
+            my: (v0.y + v1.y) * 0.5,
+            len,
+            tx,
+            ty,
+            nx: -ty,
+            ny: tx,
+            angle: Math.atan2(ty, tx)
+          });
+        }
+
+        return {
+          name,
+          N,
+          outer: ordered,
+          lanes,
+          ix,
+          iy
+        };
+      }
+
+      function buildTubeShape(levelNum) {
+        const shapeIdx = (levelNum - 1) % 8;
+        const cycle = Math.floor((levelNum - 1) / 8);
+        const extraRot = cycle > 0 ? ((levelNum * 0.39) % (Math.PI * 2)) * (shapeIdx === 3 || shapeIdx === 1 ? 0 : 0.35) : 0;
+
+        if (shapeIdx === 0) {
+          // 1. Cercle / Octogone cyber (16 couloirs)
+          const pts = [];
+          const N = 16;
+          for (let i = 0; i < N; i++) {
+            const a = Math.PI / 2 - (Math.PI * 2 * i) / N + extraRot;
+            const octo = 1 + (i % 2 === 0 ? 0.032 : -0.022);
+            pts.push({ x: Math.cos(a) * 1.15 * octo, y: Math.sin(a) * 0.98 * octo });
+          }
+          return fitAndOrderShape(pts, 'CERCLE OCTOGONE', 0, -5, 240, 200);
+        }
+
+        if (shapeIdx === 1) {
+          // 2. Carré forteresse (16 couloirs, 4 par face)
+          const corners = [
+            { x: -1.12, y: 0.96 },
+            { x: 1.12, y: 0.96 },
+            { x: 1.12, y: -0.96 },
+            { x: -1.12, y: -0.96 }
+          ];
+          const pts = subdividePolygon(corners, 4);
+          return fitAndOrderShape(pts, 'CARRÉ FORTERESSE', 0, -4, 224, 192);
+        }
+
+        if (shapeIdx === 2) {
+          // 3. Étoile Nova 8 branches (16 couloirs)
+          const pts = [];
+          const N = 16;
+          for (let i = 0; i < N; i++) {
+            const a = Math.PI / 2 - (Math.PI * 2 * i) / N + extraRot;
+            const r = i % 2 === 0 ? 1.0 : 0.62;
+            pts.push({ x: Math.cos(a) * r * 1.16, y: Math.sin(a) * r * 0.98 });
+          }
+          return fitAndOrderShape(pts, 'ÉTOILE NOVA', 0, -3, 246, 204);
+        }
+
+        if (shapeIdx === 3) {
+          // 4. Croix Citadelle (12 couloirs)
+          const a = 0.42;
+          const b = 1.0;
+          const pts = [
+            { x: -a * 1.12, y: b },
+            { x: a * 1.12, y: b },
+            { x: a * 1.12, y: a },
+            { x: b * 1.12, y: a },
+            { x: b * 1.12, y: -a },
+            { x: a * 1.12, y: -a },
+            { x: a * 1.12, y: -b },
+            { x: -a * 1.12, y: -b },
+            { x: -a * 1.12, y: -a },
+            { x: -b * 1.12, y: -a },
+            { x: -b * 1.12, y: a },
+            { x: -a * 1.12, y: a }
+          ];
+          return fitAndOrderShape(pts, 'CROIX CITADELLE', 0, -3, 232, 198);
+        }
+
+        if (shapeIdx === 4) {
+          // 5. Trèfle Quadrifolium (16 couloirs)
+          const pts = [];
+          const N = 16;
+          for (let i = 0; i < N; i++) {
+            const a = Math.PI / 2 - (Math.PI * 2 * i) / N;
+            const lobe = Math.pow(0.5 + 0.5 * Math.cos(4 * a), 0.55);
+            const r = 0.58 + 0.44 * lobe;
+            pts.push({ x: Math.cos(a + extraRot) * r * 1.14, y: Math.sin(a + extraRot) * r * 0.98 });
+          }
+          return fitAndOrderShape(pts, 'TRÈFLE QUADRIFOLIUM', 0, -3, 242, 200);
+        }
+
+        if (shapeIdx === 5) {
+          // 6. Triangle Pyramide (15 couloirs, 5 par face)
+          const corners = [
+            { x: -1.16, y: 0.78 },
+            { x: 1.16, y: 0.78 },
+            { x: 0, y: -1.04 }
+          ];
+          const pts = subdividePolygon(corners, 5);
+          return fitAndOrderShape(pts, 'TRIANGLE PYRAMIDE', 0, 14, 244, 196);
+        }
+
+        if (shapeIdx === 6) {
+          // 7. Prisme Diamant (16 couloirs, 4 par face)
+          const corners = [
+            { x: 0, y: 1.0 },
+            { x: 1.24, y: 0 },
+            { x: 0, y: -1.0 },
+            { x: -1.24, y: 0 }
+          ];
+          const pts = subdividePolygon(corners, 4);
+          return fitAndOrderShape(pts, 'PRISME DIAMANT', 0, -3, 248, 200);
+        }
+
+        // 8. Hexagone Ruche (12 couloirs, 2 par face)
+        const hexCorners = [];
+        for (let i = 0; i < 6; i++) {
+          const a = Math.PI / 2 - Math.PI / 6 - (Math.PI * 2 * i) / 6 + extraRot;
+          hexCorners.push({ x: Math.cos(a) * 1.14, y: Math.sin(a) * 1.0 });
+        }
+        const hexPts = subdividePolygon(hexCorners, 2);
+        return fitAndOrderShape(hexPts, 'HEXAGONE RUCHE', 0, -4, 236, 200);
+      }
+
+      // ==================== PROJECTION PERSPECTIVE ====================
+      function depthScale(z) {
+        const denom = Math.max(0.16, 1 + PERSP_K * (1 - z));
+        return 1 / denom;
+      }
+
+      function mod(n, m) {
+        return ((n % m) + m) % m;
+      }
+
+      function shortestLaneDiff(from, to, N) {
+        let d = to - from;
+        while (d > N / 2) d -= N;
+        while (d < -N / 2) d += N;
+        return d;
+      }
+
+      function projectPoint(tubeObj, lane, u, z, zoom) {
+        const zm = zoom === undefined ? 1 : zoom;
+        const idx = mod(lane, tubeObj.N);
+        const l = tubeObj.lanes[idx];
+        const ox = l.v0.x + (l.v1.x - l.v0.x) * u;
+        const oy = l.v0.y + (l.v1.y - l.v0.y) * u;
+        const s = depthScale(z) * zm;
+        return {
+          x: tubeObj.ix + (ox - tubeObj.ix) * s,
+          y: tubeObj.iy + (oy - tubeObj.iy) * s,
+          s
+        };
+      }
+
+      function projectVertex(tubeObj, vIdx, z, zoom) {
+        const zm = zoom === undefined ? 1 : zoom;
+        const v = tubeObj.outer[mod(vIdx, tubeObj.N)];
+        const s = depthScale(z) * zm;
+        return {
+          x: tubeObj.ix + (v.x - tubeObj.ix) * s,
+          y: tubeObj.iy + (v.y - tubeObj.iy) * s,
+          s
+        };
+      }
+
+      function getLaneMetrics(tubeObj, lane, z, zoom) {
+        const zm = zoom === undefined ? 1 : zoom;
+        const idx = mod(lane, tubeObj.N);
+        const l = tubeObj.lanes[idx];
+        const s = depthScale(z) * zm;
+        const p0x = tubeObj.ix + (l.v0.x - tubeObj.ix) * s;
+        const p0y = tubeObj.iy + (l.v0.y - tubeObj.iy) * s;
+        const p1x = tubeObj.ix + (l.v1.x - tubeObj.ix) * s;
+        const p1y = tubeObj.iy + (l.v1.y - tubeObj.iy) * s;
+        return {
+          x: (p0x + p1x) * 0.5,
+          y: (p0y + p1y) * 0.5,
+          p0x, p0y, p1x, p1y,
+          width: l.len * s,
+          tx: l.tx,
+          ty: l.ty,
+          nx: l.nx,
+          ny: l.ny,
+          angle: l.angle,
+          s
+        };
+      }
+
+      function lerpAngle(a, b, t) {
+        let d = b - a;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        return a + d * t;
+      }
+
+      // ==================== PRÉ-RENDU DÉCOR SPATIAL & TUNNEL CYBER ====================
+      const dynamicStars = [];
+      for (let i = 0; i < 64; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 95 + Math.random() * 140;
+        dynamicStars.push({
+          x: CX + Math.cos(ang) * dist * 1.32,
+          y: CY + Math.sin(ang) * dist,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.8 + Math.random() * 3.5,
+          big: Math.random() < 0.28,
+          color: Math.random() < 0.3 ? '#67e8f9' : (Math.random() < 0.3 ? '#fde68a' : '#f8fafc')
+        });
+      }
+
+      const warpStars = [];
+      for (let i = 0; i < 80; i++) {
+        warpStars.push({
+          angle: Math.random() * Math.PI * 2,
+          r: 0.1 + Math.random() * 0.9,
+          speed: 0.9 + Math.random() * 1.4,
+          color: i % 3 === 0 ? '#67e8f9' : (i % 3 === 1 ? '#facc15' : '#f472b6')
+        });
+      }
+
+      function renderBackgroundOffscreen(pal, seed) {
+        // Fond spatial profond avec nébuleuses pixel art ditherées (Bayer 4x4)
+        const img = bctx.createImageData(PW, PH);
+        const data = img.data;
+        const n1x = 68 + ((seed * 37) % 60);
+        const n1y = 48 + ((seed * 23) % 50);
+        const n2x = PW - 72 - ((seed * 29) % 55);
+        const n2y = PH - 56 - ((seed * 19) % 45);
+        const n3x = CX + ((seed % 2 === 0 ? 1 : -1) * 95);
+        const n3y = 55 + ((seed * 41) % 140);
+
+        for (let y = 0; y < PH; y++) {
+          const bRow = BAYER4[y & 3];
+          for (let x = 0; x < PW; x++) {
+            const dx1 = (x - n1x) / 135;
+            const dy1 = (y - n1y) / 90;
+            const g1 = Math.max(0, 1 - (dx1 * dx1 + dy1 * dy1));
+
+            const dx2 = (x - n2x) / 145;
+            const dy2 = (y - n2y) / 100;
+            const g2 = Math.max(0, 1 - (dx2 * dx2 + dy2 * dy2));
+
+            const dx3 = (x - n3x) / 110;
+            const dy3 = (y - n3y) / 80;
+            const g3 = Math.max(0, 1 - (dx3 * dx3 + dy3 * dy3));
+
+            const bayer = (bRow[x & 3] + 0.5) / 16 - 0.5;
+            const k1 = Math.max(0, Math.min(1, g1 * g1 * 0.92 + g3 * 0.35 + bayer * 0.14));
+            const k2 = Math.max(0, Math.min(1, g2 * g2 * 0.92 + bayer * 0.14));
+
+            // Quantization douce pour un look pixel-art rétro-moderne riche
+            const q1 = Math.floor(k1 * 6) / 6;
+            const q2 = Math.floor(k2 * 6) / 6;
+
+            const r = Math.min(255, Math.round(5 + pal.nebulaA[0] * q1 + pal.nebulaB[0] * q2));
+            const g = Math.min(255, Math.round(7 + pal.nebulaA[1] * q1 + pal.nebulaB[1] * q2));
+            const b = Math.min(255, Math.round(18 + pal.nebulaA[2] * q1 + pal.nebulaB[2] * q2));
+
+            const idx = (y * PW + x) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+          }
+        }
+        bctx.putImageData(img, 0, 0);
+
+        // Petite planète pixel art discrète dans un coin périphérique
+        const planetX = seed % 2 === 0 ? 44 : PW - 44;
+        const planetY = seed % 3 === 0 ? 42 : PH - 42;
+        const pr = 14;
+        for (let py = -pr; py <= pr; py++) {
+          for (let px = -pr; px <= pr; px++) {
+            const d2 = px * px + py * py;
+            if (d2 <= pr * pr) {
+              const shade = (px * -0.6 + py * -0.5) / pr + 0.4;
+              const band = Math.sin((py + px * 0.25) * 0.55) * 0.15;
+              const v = shade + band;
+              if (v > 0.55) bctx.fillStyle = pal.trim;
+              else if (v > 0.15) bctx.fillStyle = pal.neonMid;
+              else bctx.fillStyle = pal.neonDark;
+              bctx.globalAlpha = 0.32;
+              bctx.fillRect(planetX + px, planetY + py, 1, 1);
+            }
+          }
+        }
+        // Anneau autour de la planète
+        bctx.globalAlpha = 0.26;
+        bctx.strokeStyle = pal.neonBright;
+        bctx.lineWidth = 1;
+        bctx.beginPath();
+        bctx.ellipse(planetX, planetY, 24, 6, -0.35, 0, Math.PI * 2);
+        bctx.stroke();
+        bctx.globalAlpha = 1;
+
+        // Étoiles statiques pixelisées (avec légère exclusion du centre du tube)
+        let sRand = (seed * 9301 + 49297) % 233280;
+        const nextRand = () => {
+          sRand = (sRand * 9301 + 49297) % 233280;
+          return sRand / 233280;
+        };
+        for (let i = 0; i < 150; i++) {
+          const sx = Math.floor(nextRand() * PW);
+          const sy = Math.floor(nextRand() * PH);
+          const distCenter = Math.hypot((sx - CX) * 0.85, sy - CY);
+          if (distCenter < 85 && nextRand() < 0.72) continue;
+          const bright = nextRand();
+          if (bright > 0.88) {
+            bctx.fillStyle = pal.neonBright;
+            bctx.fillRect(sx, sy, 1, 1);
+            bctx.globalAlpha = 0.45;
+            bctx.fillRect(sx - 1, sy, 1, 1);
+            bctx.fillRect(sx + 1, sy, 1, 1);
+            bctx.fillRect(sx, sy - 1, 1, 1);
+            bctx.fillRect(sx, sy + 1, 1, 1);
+            bctx.globalAlpha = 1;
+          } else if (bright > 0.5) {
+            bctx.fillStyle = '#cbd5e1';
+            bctx.globalAlpha = 0.55;
+            bctx.fillRect(sx, sy, 1, 1);
+            bctx.globalAlpha = 1;
+          } else {
+            bctx.fillStyle = '#64748b';
+            bctx.globalAlpha = 0.45;
+            bctx.fillRect(sx, sy, 1, 1);
+            bctx.globalAlpha = 1;
+          }
+        }
+
+        // Grille cybernétique ultra-discrète aux 4 coins façon viseur de cockpit
+        bctx.strokeStyle = pal.neon;
+        bctx.globalAlpha = 0.16;
+        bctx.lineWidth = 1;
+        // Coin Haut-Gauche
+        bctx.beginPath();
+        bctx.moveTo(8, 22); bctx.lineTo(8, 8); bctx.lineTo(28, 8);
+        // Coin Haut-Droit
+        bctx.moveTo(PW - 28, 8); bctx.lineTo(PW - 8, 8); bctx.lineTo(PW - 8, 22);
+        // Coin Bas-Gauche
+        bctx.moveTo(8, PH - 22); bctx.lineTo(8, PH - 8); bctx.lineTo(28, PH - 8);
+        // Coin Bas-Droit
+        bctx.moveTo(PW - 28, PH - 8); bctx.lineTo(PW - 8, PH - 8); bctx.lineTo(PW - 8, PH - 22);
+        bctx.stroke();
+        bctx.globalAlpha = 1;
+      }
+
+      function mixRGB(a, b, t) {
+        return `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+      }
+
+      function renderTunnelStructure(targetCtx, tubeObj, pal, zoom, ringScroll, isStaticBake) {
+        const N = tubeObj.N;
+        const zm = zoom === undefined ? 1 : zoom;
+        const scroll = ringScroll || 0;
+
+        // 1. Halo profond derrière le tunnel pour le détacher de l'espace
+        const outerGrad = targetCtx.createRadialGradient(tubeObj.ix, tubeObj.iy, 12 * zm, tubeObj.ix, tubeObj.iy, 132 * zm);
+        outerGrad.addColorStop(0, 'rgba(6, 10, 26, 0.96)');
+        outerGrad.addColorStop(0.75, 'rgba(6, 10, 26, 0.72)');
+        outerGrad.addColorStop(1, 'rgba(6, 10, 26, 0)');
+        targetCtx.fillStyle = outerGrad;
+        targetCtx.fillRect(0, 0, PW, PH);
+
+        // 2. Panneaux métalliques trapézoïdaux en perspective (du fond vers le rebord)
+        const rings = [];
+        if (scroll === 0) {
+          for (let i = 0; i < RING_DEPTHS.length; i++) rings.push(RING_DEPTHS[i]);
+        } else {
+          // Mode Warp / Dynamique : anneaux qui défilent
+          const count = 8;
+          rings.push(0.0);
+          for (let i = 0; i < count; i++) {
+            const z = ((i / count) + scroll) % 1.0;
+            rings.push(z);
+          }
+          rings.push(1.0);
+          rings.sort((a, b) => a - b);
+        }
+
+        for (let r = 0; r < rings.length - 1; r++) {
+          const z0 = rings[r];
+          const z1 = rings[r + 1];
+          if (z1 - z0 < 0.01) continue;
+          const zMid = (z0 + z1) * 0.5;
+          const depthT = Math.pow(zMid, 1.15);
+
+          for (let lane = 0; lane < N; lane++) {
+            const a0 = projectVertex(tubeObj, lane, z0, zm);
+            const b0 = projectVertex(tubeObj, lane + 1, z0, zm);
+            const b1 = projectVertex(tubeObj, lane + 1, z1, zm);
+            const a1 = projectVertex(tubeObj, lane, z1, zm);
+
+            // Variation subtile de luminance entre panneaux pairs/impairs + orientation 3D
+            const laneInfo = tubeObj.lanes[lane];
+            const lightFactor = 0.86 + 0.22 * (-laneInfo.ny * 0.65 + laneInfo.nx * 0.35);
+            const alt = ((lane + r) & 1) === 0 ? 1.05 : 0.88;
+            const shadeT = Math.max(0, Math.min(1, depthT * lightFactor * alt));
+
+            targetCtx.fillStyle = mixRGB(pal.panelFar, pal.panelNear, shadeT);
+            targetCtx.beginPath();
+            targetCtx.moveTo(a0.x, a0.y);
+            targetCtx.lineTo(b0.x, b0.y);
+            targetCtx.lineTo(b1.x, b1.y);
+            targetCtx.lineTo(a1.x, a1.y);
+            targetCtx.closePath();
+            targetCtx.fill();
+
+            // Détails cybernétiques : plaque blindée encastrée et micro-rivets sur les panneaux proches
+            if (isStaticBake && zMid > 0.25) {
+              const inset = 0.14;
+              const iz0 = z0 + (z1 - z0) * 0.18;
+              const iz1 = z1 - (z1 - z0) * 0.18;
+              const pA = projectPoint(tubeObj, lane, inset, iz0, zm);
+              const pB = projectPoint(tubeObj, lane, 1 - inset, iz0, zm);
+              const pC = projectPoint(tubeObj, lane, 1 - inset, iz1, zm);
+              const pD = projectPoint(tubeObj, lane, inset, iz1, zm);
+
+              targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+              targetCtx.lineWidth = 1;
+              targetCtx.beginPath();
+              targetCtx.moveTo(pA.x, pA.y);
+              targetCtx.lineTo(pB.x, pB.y);
+              targetCtx.lineTo(pC.x, pC.y);
+              targetCtx.lineTo(pD.x, pD.y);
+              targetCtx.closePath();
+              targetCtx.stroke();
+
+              // Bande de guidage centrale en perspective (aide visuelle pour viser)
+              const m0 = projectPoint(tubeObj, lane, 0.5, z0 + (z1 - z0) * 0.25, zm);
+              const m1 = projectPoint(tubeObj, lane, 0.5, z0 + (z1 - z0) * 0.72, zm);
+              targetCtx.strokeStyle = pal.neon;
+              targetCtx.globalAlpha = 0.08 + depthT * 0.12;
+              targetCtx.beginPath();
+              targetCtx.moveTo(m0.x, m0.y);
+              targetCtx.lineTo(m1.x, m1.y);
+              targetCtx.stroke();
+              targetCtx.globalAlpha = 1;
+
+              // Micro-LED tech aux coins des plaques sur les anneaux externes
+              if (r >= rings.length - 3) {
+                targetCtx.fillStyle = (lane + r) % 2 === 0 ? pal.trim : '#facc15';
+                targetCtx.globalAlpha = 0.35;
+                targetCtx.fillRect(Math.round(pC.x), Math.round(pC.y), 1, 1);
+                targetCtx.fillRect(Math.round(pD.x), Math.round(pD.y), 1, 1);
+                targetCtx.globalAlpha = 1;
+              }
+            }
+          }
+        }
+
+        // 3. Puits central (cœur du tunnel) + brouillard atmosphérique de profondeur
+        targetCtx.fillStyle = '#040612';
+        targetCtx.beginPath();
+        for (let i = 0; i < N; i++) {
+          const p = projectVertex(tubeObj, i, 0, zm);
+          if (i === 0) targetCtx.moveTo(p.x, p.y);
+          else targetCtx.lineTo(p.x, p.y);
+        }
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        const fogGrad = targetCtx.createRadialGradient(tubeObj.ix, tubeObj.iy, 3 * zm, tubeObj.ix, tubeObj.iy, 56 * zm);
+        fogGrad.addColorStop(0, pal.core);
+        fogGrad.addColorStop(0.28, 'rgba(8, 14, 34, 0.58)');
+        fogGrad.addColorStop(0.7, 'rgba(6, 10, 26, 0.28)');
+        fogGrad.addColorStop(1, 'rgba(6, 10, 26, 0)');
+        targetCtx.globalAlpha = 0.55;
+        targetCtx.fillStyle = fogGrad;
+        targetCtx.beginPath();
+        targetCtx.arc(tubeObj.ix, tubeObj.iy, 56 * zm, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.globalAlpha = 1;
+
+        // 4. Anneaux de profondeur avec double halo néon
+        for (let r = 0; r < rings.length; r++) {
+          const z = rings[r];
+          const isRim = z >= 0.99;
+          const isCore = z <= 0.01;
+          const alpha = isRim ? 1 : (isCore ? 0.65 : 0.16 + Math.pow(z, 1.35) * 0.52);
+
+          // Halo externe large
+          targetCtx.strokeStyle = pal.neon;
+          targetCtx.globalAlpha = alpha * (isRim ? 0.34 : 0.22);
+          targetCtx.lineWidth = isRim ? 4 : 2.2;
+          targetCtx.beginPath();
+          for (let i = 0; i < N; i++) {
+            const p = projectVertex(tubeObj, i, z, zm);
+            if (i === 0) targetCtx.moveTo(p.x, p.y);
+            else targetCtx.lineTo(p.x, p.y);
+          }
+          targetCtx.closePath();
+          targetCtx.stroke();
+
+          // Cœur lumineux net
+          targetCtx.strokeStyle = isRim ? pal.neonBright : pal.neon;
+          targetCtx.globalAlpha = alpha;
+          targetCtx.lineWidth = isRim ? 1.5 : 1;
+          targetCtx.stroke();
+        }
+        targetCtx.globalAlpha = 1;
+
+        // 5. Rails longitudinaux convergents (double halo néon)
+        for (let i = 0; i < N; i++) {
+          const pIn = projectVertex(tubeObj, i, 0, zm);
+          const pOut = projectVertex(tubeObj, i, 1, zm);
+
+          // Halo externe
+          targetCtx.strokeStyle = pal.neon;
+          targetCtx.globalAlpha = 0.24;
+          targetCtx.lineWidth = 3;
+          targetCtx.beginPath();
+          targetCtx.moveTo(pIn.x, pIn.y);
+          targetCtx.lineTo(pOut.x, pOut.y);
+          targetCtx.stroke();
+
+          // Fil néon principal avec dégradé de profondeur
+          const railGrad = targetCtx.createLinearGradient(pIn.x, pIn.y, pOut.x, pOut.y);
+          railGrad.addColorStop(0, pal.neonDark);
+          railGrad.addColorStop(0.55, pal.neon);
+          railGrad.addColorStop(1, pal.neonBright);
+          targetCtx.strokeStyle = railGrad;
+          targetCtx.globalAlpha = 0.95;
+          targetCtx.lineWidth = 1;
+          targetCtx.beginPath();
+          targetCtx.moveTo(pIn.x, pIn.y);
+          targetCtx.lineTo(pOut.x, pOut.y);
+          targetCtx.stroke();
+        }
+        targetCtx.globalAlpha = 1;
+
+        // 6. Pylônes / Connecteurs pixelisés à chaque sommet du rebord extérieur
+        for (let i = 0; i < N; i++) {
+          const pOut = projectVertex(tubeObj, i, 1, zm);
+          const rx = Math.round(pOut.x);
+          const ry = Math.round(pOut.y);
+          targetCtx.fillStyle = pal.neonDark;
+          targetCtx.fillRect(rx - 2, ry - 2, 5, 5);
+          targetCtx.fillStyle = pal.neon;
+          targetCtx.fillRect(rx - 1, ry - 1, 3, 3);
+          targetCtx.fillStyle = '#ffffff';
+          targetCtx.fillRect(rx, ry, 1, 1);
+        }
+      }
+
+      function bakeLevelGraphics() {
+        renderBackgroundOffscreen(palette, level * 17 + 3);
+        tctx.clearRect(0, 0, PW, PH);
+        renderTunnelStructure(tctx, tube, palette, 1, 0, true);
+      }
+
+      // ==================== ÉTAT GLOBAL DU JEU ====================
+      let diff = 'medium';
+      let running = false;
+      let paused = false;
+      let gameOver = false;
+
+      let score = 0;
+      let level = 1;
+      let lives = 3;
+      let nextExtraLifeScore = 20000;
+      let zapperCharges = 2; // 2 = MAX (charge pleine + demi-charge), 1 = 1/2 (demi-charge), 0 = VIDE
+
+      let tube = buildTubeShape(1);
+      let palette = PALETTES[0];
+
+      // Phases de niveau : 'intro' | 'play' | 'clear_wait' | 'warp' | 'respawn_pause'
+      let phase = 'play';
+      let phaseTimer = 0;
+      let warpScroll = 0;
+      let warpDistance = 0;
+      let introZoom = 1;
+      let animTime = 0;
+      let screenShake = 0;
+      let zapperFlash = 0;
+      let damageFlash = 0;
+
+      // Vague / Spawn
+      let spawnQueue = [];
+      let spawnTimer = 0;
+      let waveEventName = '';
+      let levelBannerTimer = 0;
+      let levelBannerTitle = '';
+      let levelBannerSub = '';
+
+      // Joueur (Blaster)
+      const player = {
+        lane: 0,
+        visualLane: 0,
+        fireCooldown: 0,
+        recoil: 0,
+        invuln: 0,
+        moveHoldDir: 0,
+        moveRepeatTimer: 0,
+        tilt: 0,
+        alive: true
+      };
+
+      // Entités dynamiques
+      let playerBullets = [];
+      let enemyBullets = [];
+      let enemies = [];
+      let spikes = []; // indexed by lane: { lane, z, flash }
+      let particles = [];
+      let shockwaves = [];
+      let lightningBolts = [];
+      let popups = [];
+
+      // Entrées
+      const keys = {};
+      let lastDirKey = 0;
+      let mouseFire = false;
+      let lastTime = 0;
+
+      // ==================== UTILITAIRES HUD & SCORE ====================
+      function updateHUD() {
+        scoreEl.textContent = score;
+        if (score > bestScore) {
+          bestScore = score;
+          try {
+            localStorage.setItem(BEST_KEY, String(bestScore));
+          } catch (e) {
+            // Ignorer si stockage indisponible
+          }
+        }
+        bestEl.textContent = bestScore;
+        levelEl.textContent = level;
+        livesEl.textContent = lives;
+
+        if (zapperCharges >= 2) {
+          zapperEl.textContent = 'MAX';
+          zapperEl.style.color = '#c084fc';
+        } else if (zapperCharges === 1) {
+          zapperEl.textContent = '1/2';
+          zapperEl.style.color = '#facc15';
+        } else {
+          zapperEl.textContent = 'VIDE';
+          zapperEl.style.color = '#64748b';
+        }
+      }
+
+      function addScore(pts, x, y, color, customLabel) {
+        score += pts;
+        if (x !== undefined && y !== undefined) {
+          popups.push({
+            x: x * 2,
+            y: y * 2,
+            text: customLabel || `+${pts}`,
+            color: color || '#facc15',
+            life: 0.9,
+            maxLife: 0.9
+          });
+        }
+        const cfg = DIFFS[diff];
+        if (score >= nextExtraLifeScore) {
+          nextExtraLifeScore += cfg.extraLifeStep;
+          if (lives < 6) {
+            lives++;
+            popups.push({
+              x: DISPLAY_W / 2,
+              y: DISPLAY_H * 0.34,
+              text: 'VIE BONUS +1 !',
+              color: '#6ee71b',
+              life: 1.6,
+              maxLife: 1.6,
+              big: true
+            });
+          }
+        }
+        updateHUD();
+      }
+
+      // ==================== PARTICULES & EFFETS VISUELS ====================
+      function spawnExplosion(x, y, colorA, colorB, count, speedScale) {
+        const sc = speedScale || 1;
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = (24 + Math.random() * 92) * sc;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            color: i % 3 === 0 ? '#ffffff' : (i % 2 === 0 ? colorA : colorB),
+            size: Math.random() < 0.35 ? 2 : 1,
+            life: 0.25 + Math.random() * 0.42,
+            maxLife: 0.65,
+            drag: 0.94
+          });
+        }
+        shockwaves.push({
+          x,
+          y,
+          r: 2,
+          maxR: 16 + count * 0.8,
+          color: colorA,
+          life: 0.28,
+          maxLife: 0.28
+        });
+      }
+
+      function spawnRailSparks(lane, count, color) {
+        const m = getLaneMetrics(tube, lane, 1.0, 1);
+        for (let i = 0; i < count; i++) {
+          const spread = (Math.random() - 0.5) * 28;
+          particles.push({
+            x: m.x + m.tx * (Math.random() - 0.5) * 8,
+            y: m.y + m.ty * (Math.random() - 0.5) * 8,
+            vx: m.nx * (18 + Math.random() * 34) + m.tx * spread,
+            vy: m.ny * (18 + Math.random() * 34) + m.ty * spread,
+            color: color || '#67e8f9',
+            size: 1,
+            life: 0.16 + Math.random() * 0.18,
+            maxLife: 0.34,
+            drag: 0.9
+          });
+        }
+      }
+
+      function addLightning(x1, y1, x2, y2, color) {
+        const pts = [{ x: x1, y: y1 }];
+        const segs = 7;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy) || 1;
+        const px = -dy / len;
+        const py = dx / len;
+        for (let i = 1; i < segs; i++) {
+          const t = i / segs;
+          const jitter = (Math.random() - 0.5) * Math.min(26, len * 0.24);
+          pts.push({
+            x: x1 + dx * t + px * jitter,
+            y: y1 + dy * t + py * jitter
+          });
+        }
+        pts.push({ x: x2, y: y2 });
+        lightningBolts.push({
+          pts,
+          color: color || '#67e8f9',
+          life: 0.36,
+          maxLife: 0.36
+        });
+      }
+
+      // ==================== CONSTRUCTION DES VAGUES ====================
+      function buildWaveQueue(lvl) {
+        const cfg = DIFFS[diff];
+        const baseCount = Math.min(54, Math.round((15 + lvl * 3.6) * cfg.countMult));
+        const queue = [];
+        waveEventName = '';
+
+        // Événements aléatoires à partir du niveau 4+
+        let eventType = 'normal';
+        if (lvl >= 4) {
+          const roll = Math.random();
+          if (roll < 0.22) {
+            eventType = 'flipper_rush';
+            waveEventName = 'ASSAUT DE FLIPPERS';
+          } else if (roll < 0.42) {
+            eventType = 'spiker_nest';
+            waveEventName = 'CHAMPS DE SPIKERS';
+          } else if (roll < 0.60) {
+            eventType = 'fuse_storm';
+            waveEventName = 'ORAGE FUSEBALL';
+          } else if (roll < 0.76) {
+            eventType = 'tanker_squad';
+            waveEventName = 'ESCADRON TANKER';
+          }
+        }
+
+        const allowSpiker = lvl >= 2 || cfg.earlySpecials;
+        const allowFuse = lvl >= 3 || (lvl >= 2 && cfg.earlySpecials);
+
+        for (let i = 0; i < baseCount; i++) {
+          const r = Math.random();
+          let type = 'flipper';
+
+          if (eventType === 'flipper_rush') {
+            if (r < 0.68) type = 'flipper';
+            else if (r < 0.85) type = 'tanker';
+            else if (allowSpiker && r < 0.94) type = 'spiker';
+            else if (allowFuse) type = 'fuseball';
+          } else if (eventType === 'spiker_nest') {
+            if (r < 0.44) type = 'spiker';
+            else if (r < 0.78) type = 'flipper';
+            else if (r < 0.90) type = 'tanker';
+            else type = 'fuseball';
+          } else if (eventType === 'fuse_storm') {
+            if (r < 0.38) type = 'fuseball';
+            else if (r < 0.75) type = 'flipper';
+            else if (r < 0.90) type = 'tanker';
+            else type = 'spiker';
+          } else if (eventType === 'tanker_squad') {
+            if (r < 0.42) type = 'tanker';
+            else if (r < 0.72) type = 'flipper';
+            else if (r < 0.88) type = 'spiker';
+            else type = 'fuseball';
+          } else {
+            // Progression naturelle
+            if (lvl === 1 && !cfg.earlySpecials) {
+              type = r < 0.78 ? 'flipper' : 'tanker';
+            } else if (!allowFuse) {
+              if (r < 0.56) type = 'flipper';
+              else if (r < 0.78) type = 'tanker';
+              else type = 'spiker';
+            } else {
+              const fuseShare = Math.min(0.24, 0.1 + (lvl - 3) * 0.02);
+              const spikerShare = Math.min(0.24, 0.14 + (lvl - 2) * 0.015);
+              const tankerShare = Math.min(0.24, 0.18 + (lvl - 1) * 0.01);
+              if (r < fuseShare) type = 'fuseball';
+              else if (r < fuseShare + spikerShare) type = 'spiker';
+              else if (r < fuseShare + spikerShare + tankerShare) type = 'tanker';
+              else type = 'flipper';
+            }
+          }
+
+          queue.push(type);
+        }
+
+        // Toujours commencer par un Flipper pour une ouverture dynamique
+        if (queue.length > 0) queue[0] = 'flipper';
+        return queue;
+      }
+
+      function createEnemy(type, laneOverride, zOverride) {
+        const cfg = DIFFS[diff];
+        const lvlSpeed = Math.min(2.25, 1 + (level - 1) * 0.085);
+        const speedMult = cfg.enemySpeed * lvlSpeed;
+        const N = tube.N;
+        const lane = laneOverride !== undefined ? mod(laneOverride, N) : Math.floor(Math.random() * N);
+        const z = zOverride !== undefined ? zOverride : 0.02;
+
+        if (type === 'flipper') {
+          return {
+            type: 'flipper',
+            lane,
+            z,
+            speed: (0.165 + Math.random() * 0.045) * speedMult,
+            onRim: z >= 0.99,
+            flipping: false,
+            flipFrom: lane,
+            flipTo: lane,
+            flipDir: 1,
+            flipProgress: 0,
+            flipDuration: Math.max(0.18, 0.34 / Math.sqrt(speedMult)),
+            flipCooldown: 0.7 + Math.random() * 1.1,
+            fireCooldown: (1.8 + Math.random() * 2.2) / (cfg.fireRateMult * Math.sqrt(lvlSpeed)),
+            rimHoldTimer: 0.32,
+            anim: Math.random() * 6
+          };
+        }
+
+        if (type === 'tanker') {
+          const isFuseTanker = level >= 5 && Math.random() < 0.32;
+          return {
+            type: 'tanker',
+            lane,
+            z,
+            speed: (0.125 + Math.random() * 0.025) * speedMult,
+            cargo: isFuseTanker ? 'fuse' : 'flipper',
+            fireCooldown: (2.6 + Math.random() * 2.0) / (cfg.fireRateMult * Math.sqrt(lvlSpeed)),
+            anim: Math.random() * 6
+          };
+        }
+
+        if (type === 'spiker') {
+          return {
+            type: 'spiker',
+            lane,
+            z,
+            speed: (0.195 + Math.random() * 0.03) * speedMult,
+            targetZ: 0.44 + Math.random() * 0.40,
+            retreating: false,
+            fireCooldown: (1.4 + Math.random() * 1.5) / (cfg.fireRateMult * Math.sqrt(lvlSpeed)),
+            anim: Math.random() * 6
+          };
+        }
+
+        // Fuseball (sur les arêtes/sommets)
+        return {
+          type: 'fuseball',
+          vertex: lane,
+          fromVertex: lane,
+          toVertex: lane,
+          lane,
+          z,
+          speed: (0.18 + Math.random() * 0.06) * speedMult,
+          shifting: false,
+          shiftProgress: 0,
+          shiftDuration: Math.max(0.22, 0.38 / Math.sqrt(speedMult)),
+          shiftCooldown: 0.45 + Math.random() * 0.85,
+          onRim: false,
+          rimTimer: 0,
+          anim: Math.random() * 6
+        };
+      }
+
+      // ==================== DÉMARRAGE D'UN NIVEAU ====================
+      function startLevel(lvl, isFirst) {
+        level = lvl;
+        tube = buildTubeShape(level);
+        palette = PALETTES[(level - 1) % PALETTES.length];
+        bakeLevelGraphics();
+
+        zapperCharges = 2;
+        player.lane = 0;
+        player.visualLane = 0;
+        player.fireCooldown = 0;
+        player.recoil = 0;
+        player.invuln = isFirst ? 1.2 : 1.5;
+        player.alive = true;
+
+        playerBullets = [];
+        enemyBullets = [];
+        enemies = [];
+        spikes = [];
+        for (let i = 0; i < tube.N; i++) {
+          spikes.push({ lane: i, z: 0, flash: 0 });
+        }
+
+        spawnQueue = buildWaveQueue(level);
+        spawnTimer = 0.45;
+
+        phase = isFirst ? 'play' : 'intro';
+        phaseTimer = isFirst ? 0 : 0.48;
+        introZoom = isFirst ? 1 : 0.14;
+        warpScroll = 0;
+        warpDistance = 0;
+
+        levelBannerTitle = `NIVEAU ${level} — ${tube.name}`;
+        levelBannerSub = waveEventName || `${palette.name} • ${tube.N} COULOIRS`;
+        levelBannerTimer = 2.6;
+
+        updateHUD();
+      }
+
+      function resetGame(autoStart) {
+        const cfg = DIFFS[diff];
+        score = 0;
+        lives = cfg.lives;
+        nextExtraLifeScore = cfg.extraLifeStep;
+        gameOver = false;
+        paused = false;
+        particles = [];
+        shockwaves = [];
+        lightningBolts = [];
+        popups = [];
+        screenShake = 0;
+        zapperFlash = 0;
+        damageFlash = 0;
+        btnPause.textContent = 'PAUSE';
+
+        startLevel(1, true);
+
+        if (autoStart) {
+          running = true;
+          overlay.classList.add('hidden');
+        } else {
+          running = false;
+          overlayTitle.textContent = 'TEMPEST';
+          overlaySub.textContent = 'Glisse sur le bord du tunnel 3D avec ← / → (Q / D), pulvérise Flippers, Tankers, Spikers et Fuseballs avec ESPACE / CLIC GAUCHE, et déchaîne le Super-Zapper avec ↑ / Z / CLIC DROIT !';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          overlay.classList.remove('hidden');
+        }
+      }
+
+      function togglePause() {
+        if (gameOver) return;
+        if (!running && !paused) return;
+        paused = !paused;
+        if (paused) {
+          running = false;
+          btnPause.textContent = 'REPRENDRE';
+          overlayTitle.textContent = 'PAUSE';
+          overlaySub.textContent = `Niveau ${level} (${tube.name}) • Score : ${score}`;
+          btnStart.textContent = 'REPRENDRE';
+          overlay.classList.remove('hidden');
+        } else {
+          running = true;
+          btnPause.textContent = 'PAUSE';
+          overlay.classList.add('hidden');
+        }
+      }
+
+      // ==================== ACTIONS JOUEUR : TIR & SUPER-ZAPPER ====================
+      function firePlayerBullet() {
+        if (!running || paused || gameOver || !player.alive) return;
+        if (phase !== 'play' && phase !== 'warp' && phase !== 'clear_wait') return;
+        if (player.fireCooldown > 0) return;
+        if (playerBullets.length >= 8) return;
+
+        player.fireCooldown = 0.105;
+        player.recoil = 1.0;
+
+        const startZ = phase === 'warp' ? 0.88 : 0.98;
+        playerBullets.push({
+          lane: player.lane,
+          z: startZ,
+          speed: 1.78
+        });
+
+        const m = getLaneMetrics(tube, player.lane, startZ, 1);
+        for (let i = 0; i < 4; i++) {
+          particles.push({
+            x: m.x + m.tx * (Math.random() - 0.5) * 6,
+            y: m.y + m.ty * (Math.random() - 0.5) * 6,
+            vx: -m.nx * (30 + Math.random() * 40) + (Math.random() - 0.5) * 18,
+            vy: -m.ny * (30 + Math.random() * 40) + (Math.random() - 0.5) * 18,
+            color: i % 2 === 0 ? '#fef08a' : '#67e8f9',
+            size: 1,
+            life: 0.12 + Math.random() * 0.1,
+            maxLife: 0.22,
+            drag: 0.88
+          });
+        }
+      }
+
+      function getEnemyPosition(e) {
+        if (e.type === 'fuseball') {
+          if (e.shifting) {
+            const pA = projectVertex(tube, e.fromVertex, e.z, introZoom);
+            const pB = projectVertex(tube, e.toVertex, e.z, introZoom);
+            const t = e.shiftProgress;
+            return {
+              x: pA.x + (pB.x - pA.x) * t,
+              y: pA.y + (pB.y - pA.y) * t,
+              s: pA.s
+            };
+          }
+          return projectVertex(tube, e.vertex, e.z, introZoom);
+        }
+
+        if (e.type === 'flipper' && e.flipping) {
+          const mA = getLaneMetrics(tube, e.flipFrom, e.z, introZoom);
+          const mB = getLaneMetrics(tube, e.flipTo, e.z, introZoom);
+          const pivotV = e.flipDir > 0 ? mod(e.flipFrom + 1, tube.N) : e.flipFrom;
+          const pv = projectVertex(tube, pivotV, e.z, introZoom);
+          const t = e.flipProgress;
+          const inv = 1 - t;
+          // Courbe quadratique passant par l'arête pivot pour un flip authentique
+          const x = inv * inv * mA.x + 2 * inv * t * (pv.x + mA.nx * 5 * mA.s) + t * t * mB.x;
+          const y = inv * inv * mA.y + 2 * inv * t * (pv.y + mA.ny * 5 * mA.s) + t * t * mB.y;
+          return { x, y, s: mA.s };
+        }
+
+        const m = getLaneMetrics(tube, e.lane, e.z, introZoom);
+        return { x: m.x, y: m.y, s: m.s };
+      }
+
+      function destroyEnemy(index, fromZapper) {
+        const e = enemies[index];
+        if (!e) return;
+        const pos = getEnemyPosition(e);
+        enemies.splice(index, 1);
+
+        if (e.type === 'flipper') {
+          spawnExplosion(pos.x, pos.y, '#ff1b7c', '#facc15', 14, 0.9 + pos.s * 0.4);
+          addScore(150, pos.x, pos.y, '#ff77b7');
+        } else if (e.type === 'tanker') {
+          spawnExplosion(pos.x, pos.y, '#c084fc', '#ff1b7c', 18, 1.0 + pos.s * 0.4);
+          addScore(100, pos.x, pos.y, '#d8b4fe');
+          // Si détruit par un tir normal (pas par le Super-Zapper plein), se divise en 2 ennemis !
+          if (!fromZapper) {
+            const leftLane = mod(e.lane - 1, tube.N);
+            const rightLane = mod(e.lane + 1, tube.N);
+            const spawnZ = Math.min(0.92, e.z);
+            if (e.cargo === 'fuse') {
+              enemies.push(createEnemy('fuseball', e.lane, spawnZ));
+              enemies.push(createEnemy('flipper', rightLane, spawnZ));
+            } else {
+              enemies.push(createEnemy('flipper', leftLane, spawnZ));
+              enemies.push(createEnemy('flipper', rightLane, spawnZ));
+            }
+          }
+        } else if (e.type === 'spiker') {
+          spawnExplosion(pos.x, pos.y, '#6ee71b', '#facc15', 14, 0.85 + pos.s * 0.35);
+          addScore(50, pos.x, pos.y, '#86efac');
+        } else if (e.type === 'fuseball') {
+          const pts = e.z > 0.72 ? 750 : (e.z > 0.4 ? 500 : 250);
+          spawnExplosion(pos.x, pos.y, '#22d3ee', '#facc15', 18, 1.05 + pos.s * 0.4);
+          addScore(pts, pos.x, pos.y, '#67e8f9');
+        }
+      }
+
+      function triggerSuperZapper() {
+        if (!running || paused || gameOver || !player.alive) return;
+        if (phase !== 'play') return;
+        if (zapperCharges <= 0) return;
+        if (enemies.length === 0 && enemyBullets.length === 0) return;
+
+        const pPos = getLaneMetrics(tube, player.lane, 1.0, 1);
+
+        if (zapperCharges === 2) {
+          // CHARGE PLEINE : foudroie tous les ennemis et tirs visibles !
+          zapperCharges = 1;
+          zapperFlash = 0.55;
+          screenShake = 8;
+
+          // Chaîne d'éclairs du Blaster vers chaque ennemi
+          let prevX = pPos.x;
+          let prevY = pPos.y;
+          const targets = enemies.slice();
+          for (let i = 0; i < targets.length; i++) {
+            const pos = getEnemyPosition(targets[i]);
+            addLightning(prevX, prevY, pos.x, pos.y, i % 2 === 0 ? '#67e8f9' : '#c084fc');
+            addLightning(pPos.x, pPos.y, pos.x, pos.y, '#f8fafc');
+            prevX = pos.x;
+            prevY = pos.y;
+          }
+          // Éclairs de bordure du tube
+          for (let i = 0; i < tube.N; i += 2) {
+            const vA = tube.outer[i];
+            const vB = tube.outer[(i + 2) % tube.N];
+            addLightning(vA.x, vA.y, vB.x, vB.y, '#a855f7');
+          }
+
+          for (let i = enemies.length - 1; i >= 0; i--) {
+            destroyEnemy(i, true);
+          }
+          for (const eb of enemyBullets) {
+            const m = getLaneMetrics(tube, eb.lane, eb.z, 1);
+            spawnExplosion(m.x, m.y, '#67e8f9', '#ffffff', 5, 0.6);
+          }
+          enemyBullets = [];
+
+          popups.push({
+            x: DISPLAY_W / 2,
+            y: DISPLAY_H * 0.25,
+            text: 'SUPER-ZAPPER MAX !',
+            color: '#c084fc',
+            life: 1.2,
+            maxLife: 1.2,
+            big: true
+          });
+        } else {
+          // DEMI-CHARGE : cible l'ennemi le plus menaçant (plus proche du bord / joueur) + nettoie les tirs
+          zapperCharges = 0;
+          zapperFlash = 0.34;
+          screenShake = 5;
+
+          if (enemies.length > 0) {
+            let bestIdx = 0;
+            let bestThreat = -Infinity;
+            for (let i = 0; i < enemies.length; i++) {
+              const e = enemies[i];
+              const dLane = Math.abs(shortestLaneDiff(player.lane, e.lane, tube.N));
+              const threat = e.z * 10 + (e.onRim ? 6 : 0) - dLane * 0.35;
+              if (threat > bestThreat) {
+                bestThreat = threat;
+                bestIdx = i;
+              }
+            }
+            const pos = getEnemyPosition(enemies[bestIdx]);
+            addLightning(pPos.x, pPos.y, pos.x, pos.y, '#facc15');
+            addLightning(pPos.x, pPos.y, pos.x, pos.y, '#67e8f9');
+            destroyEnemy(bestIdx, true);
+          }
+
+          for (const eb of enemyBullets) {
+            const m = getLaneMetrics(tube, eb.lane, eb.z, 1);
+            addLightning(pPos.x, pPos.y, m.x, m.y, '#facc15');
+            spawnExplosion(m.x, m.y, '#facc15', '#ffffff', 4, 0.5);
+          }
+          enemyBullets = [];
+
+          popups.push({
+            x: DISPLAY_W / 2,
+            y: DISPLAY_H * 0.26,
+            text: 'ZAPPER CIBLÉ !',
+            color: '#facc15',
+            life: 1.0,
+            maxLife: 1.0,
+            big: true
+          });
+        }
+
+        updateHUD();
+      }
+
+      // ==================== PERTE DE VIE & GAME OVER ====================
+      function hitPlayer(reason) {
+        if (player.invuln > 0 || !player.alive) return;
+
+        const pPos = getLaneMetrics(tube, player.lane, phase === 'warp' ? 0.88 : 1.0, 1);
+        spawnExplosion(pPos.x, pPos.y, '#facc15', '#ff1b7c', 28, 1.35);
+        spawnExplosion(pPos.x, pPos.y, '#22d3ee', '#ffffff', 16, 0.9);
+        screenShake = 10;
+        damageFlash = 0.45;
+
+        lives--;
+        updateHUD();
+
+        if (lives <= 0) {
+          player.alive = false;
+          gameOver = true;
+          running = false;
+          overlayTitle.textContent = 'BLASTER DÉTRUIT';
+          overlaySub.textContent = `${reason} • Score : ${score} (Record : ${bestScore}) • Niveau ${level} (${tube.name}) • ENTRÉE pour rejouer`;
+          btnStart.textContent = 'REJOUER';
+          overlay.classList.remove('hidden');
+          return;
+        }
+
+        // Respawn sécurisé : repousser les ennemis collés au rebord pour éviter toute double mort injuste
+        player.invuln = 2.3;
+        enemyBullets = [];
+        for (const e of enemies) {
+          if (e.z > 0.72 || e.onRim) {
+            e.z = 0.42 + Math.random() * 0.16;
+            e.onRim = false;
+            e.flipping = false;
+          }
+        }
+
+        popups.push({
+          x: DISPLAY_W / 2,
+          y: DISPLAY_H * 0.36,
+          text: reason.toUpperCase(),
+          color: '#ff4757',
+          life: 1.25,
+          maxLife: 1.25,
+          big: true
+        });
+      }
+
+      // ==================== DÉPLACEMENT JOUEUR ====================
+      function stepPlayerLane(dir) {
+        player.lane = mod(player.lane + dir, tube.N);
+        player.tilt = dir;
+        spawnRailSparks(player.lane, 3, '#facc15');
+      }
+
+      function updatePlayerInput(dt) {
+        if (!player.alive) return;
+
+        const leftDown = Boolean(keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']);
+        const rightDown = Boolean(keys['ArrowRight'] || keys['KeyD']);
+
+        let desiredDir = 0;
+        if (leftDown && !rightDown) desiredDir = -1;
+        else if (rightDown && !leftDown) desiredDir = 1;
+        else if (leftDown && rightDown) desiredDir = lastDirKey || 1;
+
+        if (desiredDir !== 0) {
+          if (player.moveHoldDir !== desiredDir) {
+            player.moveHoldDir = desiredDir;
+            stepPlayerLane(desiredDir);
+            player.moveRepeatTimer = 0.135;
+          } else {
+            player.moveRepeatTimer -= dt;
+            if (player.moveRepeatTimer <= 0) {
+              stepPlayerLane(desiredDir);
+              player.moveRepeatTimer = 0.076;
+            }
+          }
+        } else {
+          player.moveHoldDir = 0;
+          player.moveRepeatTimer = 0;
+        }
+
+        // Interpolation fluide de la position visuelle autour du tunnel
+        const diffLane = shortestLaneDiff(player.visualLane, player.lane, tube.N);
+        player.visualLane = mod(player.visualLane + diffLane * Math.min(1, dt * 24), tube.N);
+        if (Math.abs(diffLane) < 0.015) player.visualLane = player.lane;
+        player.tilt *= Math.pow(0.01, dt);
+
+        if (player.fireCooldown > 0) player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+        if (player.recoil > 0) player.recoil = Math.max(0, player.recoil - dt * 8);
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+
+        if (keys['Space'] || mouseFire) {
+          firePlayerBullet();
+        }
+      }
+
+      // ==================== MISE À JOUR LOGIQUE PRINCIPALE ====================
+      function updateParticlesAndEffects(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          const drag = Math.pow(p.drag || 0.93, dt * 60);
+          p.vx *= drag;
+          p.vy *= drag;
+          p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const t = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.r = 2 + (sw.maxR - 2) * (1 - Math.pow(1 - t, 2));
+          if (sw.life <= 0) shockwaves.splice(i, 1);
+        }
+
+        for (let i = lightningBolts.length - 1; i >= 0; i--) {
+          lightningBolts[i].life -= dt;
+          if (lightningBolts[i].life <= 0) lightningBolts.splice(i, 1);
+        }
+
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.y -= 28 * dt;
+          pop.life -= dt;
+          if (pop.life <= 0) popups.splice(i, 1);
+        }
+
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 26);
+        if (zapperFlash > 0) zapperFlash = Math.max(0, zapperFlash - dt * 1.6);
+        if (damageFlash > 0) damageFlash = Math.max(0, damageFlash - dt * 1.5);
+        if (levelBannerTimer > 0) levelBannerTimer = Math.max(0, levelBannerTimer - dt);
+
+        for (const sp of spikes) {
+          if (sp.flash > 0) sp.flash = Math.max(0, sp.flash - dt * 6);
+        }
+      }
+
+      function updateBullets(dt) {
+        // Projectiles du joueur
+        for (let i = playerBullets.length - 1; i >= 0; i--) {
+          const b = playerBullets[i];
+          const prevZ = b.z;
+          b.z -= b.speed * dt;
+
+          if (b.z <= 0.01) {
+            playerBullets.splice(i, 1);
+            continue;
+          }
+
+          let consumed = false;
+
+          // 1. Collision avec projectiles ennemis
+          for (let j = enemyBullets.length - 1; j >= 0; j--) {
+            const eb = enemyBullets[j];
+            if (eb.lane === b.lane && Math.abs(eb.z - b.z) < 0.08) {
+              const m = getLaneMetrics(tube, eb.lane, eb.z, 1);
+              spawnExplosion(m.x, m.y, '#fbbf24', '#ffffff', 6, 0.55);
+              addScore(25, m.x, m.y, '#fef08a');
+              enemyBullets.splice(j, 1);
+              consumed = true;
+              break;
+            }
+          }
+          if (consumed) {
+            playerBullets.splice(i, 1);
+            continue;
+          }
+
+          // 2. Collision avec ennemis
+          for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            let laneMatch = false;
+            if (e.type === 'fuseball') {
+              // Touche la Fuseball si elle est sur une des 2 arêtes qui bordent le couloir b.lane
+              const vLeft = b.lane;
+              const vRight = mod(b.lane + 1, tube.N);
+              if (e.shifting) {
+                laneMatch = (e.fromVertex === vLeft || e.fromVertex === vRight || e.toVertex === vLeft || e.toVertex === vRight);
+              } else {
+                laneMatch = (e.vertex === vLeft || e.vertex === vRight);
+              }
+            } else {
+              laneMatch = (e.lane === b.lane);
+            }
+
+            if (laneMatch) {
+              const minZ = Math.min(prevZ, b.z) - 0.055;
+              const maxZ = Math.max(prevZ, b.z) + 0.055;
+              if (e.z >= minZ && e.z <= maxZ) {
+                destroyEnemy(j, false);
+                consumed = true;
+                break;
+              }
+            }
+          }
+          if (consumed) {
+            playerBullets.splice(i, 1);
+            continue;
+          }
+
+          // 3. Grignotage des pointes laser (Spikes)
+          const sp = spikes[b.lane];
+          if (sp && sp.z > 0.03 && b.z <= sp.z + 0.03) {
+            const hitPos = projectPoint(tube, b.lane, 0.5, sp.z, 1);
+            sp.z = Math.max(0, sp.z - 0.12);
+            sp.flash = 1;
+            spawnExplosion(hitPos.x, hitPos.y, '#6ee71b', '#bef264', 5, 0.45);
+            if (sp.z <= 0.03) {
+              sp.z = 0;
+              addScore(phase === 'warp' ? 100 : 15, hitPos.x, hitPos.y, '#6ee71b');
+            } else {
+              addScore(5);
+            }
+            playerBullets.splice(i, 1);
+          }
+        }
+
+        // Projectiles ennemis
+        for (let i = enemyBullets.length - 1; i >= 0; i--) {
+          const eb = enemyBullets[i];
+          eb.z += eb.speed * dt;
+          if (eb.z >= 0.97) {
+            if (eb.lane === player.lane && phase === 'play') {
+              enemyBullets.splice(i, 1);
+              hitPlayer('Touché par un tir plasma !');
+              return;
+            }
+            const m = getLaneMetrics(tube, eb.lane, 1.0, 1);
+            spawnExplosion(m.x, m.y, '#fb923c', '#ffffff', 5, 0.45);
+            enemyBullets.splice(i, 1);
+          }
+        }
+      }
+
+      function updateEnemies(dt) {
+        const cfg = DIFFS[diff];
+        const maxActive = Math.min(15, 5 + Math.floor(level * 0.95) + (diff === 'hard' ? 2 : 0));
+
+        // Apparition des ennemis de la vague
+        if (spawnQueue.length > 0 && enemies.length < maxActive) {
+          spawnTimer -= dt;
+          if (spawnTimer <= 0) {
+            const nextType = spawnQueue.shift();
+            enemies.push(createEnemy(nextType));
+            const baseInterval = Math.max(0.36, (1.18 - level * 0.055) * cfg.spawnInterval);
+            spawnTimer = baseInterval * (0.68 + Math.random() * 0.65);
+          }
+        }
+
+        const bulletSpeed = (0.52 + Math.min(0.45, level * 0.035)) * cfg.enemySpeed;
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          e.anim += dt * 7;
+
+          if (e.type === 'flipper') {
+            if (e.flipping) {
+              e.flipProgress += dt / e.flipDuration;
+              if (e.flipProgress >= 0.5) {
+                e.lane = e.flipTo;
+              }
+              if (e.flipProgress >= 1) {
+                e.flipping = false;
+                e.flipProgress = 0;
+                e.lane = e.flipTo;
+              }
+            }
+
+            if (!e.onRim) {
+              e.z += e.speed * dt;
+              // Flip occasionnel en montant dans le tube (dès le niveau 2, ou parfois niveau 1 en moyen/difficile)
+              e.flipCooldown -= dt;
+              const canMidFlip = level >= 2 || diff !== 'easy';
+              if (canMidFlip && !e.flipping && e.flipCooldown <= 0 && e.z > 0.22 && e.z < 0.88) {
+                e.flipCooldown = (1.1 + Math.random() * 1.4) / cfg.flipChance;
+                if (Math.random() < 0.55 * cfg.flipChance) {
+                  const toPlayer = shortestLaneDiff(e.lane, player.lane, tube.N);
+                  const dir = Math.random() < 0.65 ? (toPlayer >= 0 ? 1 : -1) : (Math.random() < 0.5 ? 1 : -1);
+                  e.flipping = true;
+                  e.flipFrom = e.lane;
+                  e.flipTo = mod(e.lane + dir, tube.N);
+                  e.flipDir = dir;
+                  e.flipProgress = 0;
+                }
+              }
+
+              // Tir ennemi
+              e.fireCooldown -= dt;
+              if (e.fireCooldown <= 0 && e.z > 0.16 && e.z < 0.78 && enemyBullets.length < 7) {
+                e.fireCooldown = (2.1 + Math.random() * 2.1) / cfg.fireRateMult;
+                enemyBullets.push({ lane: e.lane, z: e.z + 0.03, speed: bulletSpeed });
+              }
+
+              if (e.z >= 1.0) {
+                e.z = 1.0;
+                e.onRim = true;
+                e.rimHoldTimer = 0.28;
+              }
+            } else {
+              // Sur le rebord : chasse le joueur en basculant de couloir en couloir !
+              if (!e.flipping) {
+                if (e.lane === player.lane) {
+                  e.rimHoldTimer -= dt;
+                  if (e.rimHoldTimer <= 0) {
+                    hitPlayer('Capturé par un Flipper !');
+                    return;
+                  }
+                } else {
+                  e.rimHoldTimer -= dt;
+                  if (e.rimHoldTimer <= 0) {
+                    const d = shortestLaneDiff(e.lane, player.lane, tube.N);
+                    const dir = d >= 0 ? 1 : -1;
+                    e.flipping = true;
+                    e.flipFrom = e.lane;
+                    e.flipTo = mod(e.lane + dir, tube.N);
+                    e.flipDir = dir;
+                    e.flipProgress = 0;
+                    e.rimHoldTimer = Math.max(0.14, 0.34 / Math.sqrt(cfg.enemySpeed * (1 + level * 0.06)));
+                  }
+                }
+              }
+            }
+          } else if (e.type === 'tanker') {
+            e.z += e.speed * dt;
+            e.fireCooldown -= dt;
+            if (e.fireCooldown <= 0 && e.z > 0.2 && e.z < 0.75 && enemyBullets.length < 7) {
+              e.fireCooldown = (2.6 + Math.random() * 2.2) / cfg.fireRateMult;
+              enemyBullets.push({ lane: e.lane, z: e.z + 0.03, speed: bulletSpeed * 0.92 });
+            }
+            if (e.z >= 0.97) {
+              // Un Tanker arrivé au bord éclate en 2 Flippers adjacents !
+              const pos = getEnemyPosition(e);
+              spawnExplosion(pos.x, pos.y, '#c084fc', '#ff1b7c', 12, 0.85);
+              const l1 = mod(e.lane - 1, tube.N);
+              const l2 = mod(e.lane + 1, tube.N);
+              enemies.splice(i, 1);
+              enemies.push(createEnemy('flipper', l1, 0.96));
+              enemies.push(createEnemy('flipper', l2, 0.96));
+              continue;
+            }
+          } else if (e.type === 'spiker') {
+            if (!e.retreating) {
+              e.z += e.speed * dt;
+              // Déploie la pointe laser derrière lui
+              const sp = spikes[e.lane];
+              if (sp && e.z > sp.z) {
+                sp.z = Math.min(0.92, e.z);
+              }
+              if (e.z >= e.targetZ) {
+                e.retreating = true;
+                if (enemyBullets.length < 7 && Math.random() < 0.7) {
+                  enemyBullets.push({ lane: e.lane, z: e.z + 0.02, speed: bulletSpeed });
+                }
+              }
+            } else {
+              e.z -= e.speed * 0.82 * dt;
+              e.fireCooldown -= dt;
+              if (e.fireCooldown <= 0 && e.z > 0.2 && enemyBullets.length < 7) {
+                e.fireCooldown = (2.0 + Math.random() * 1.8) / cfg.fireRateMult;
+                enemyBullets.push({ lane: e.lane, z: e.z + 0.03, speed: bulletSpeed });
+              }
+              if (e.z <= 0.03) {
+                // Redescendu au fond : se transforme en Flipper sur un autre couloir si la vague continue, sinon repart rallonger
+                if (spawnQueue.length > 0 && Math.random() < 0.45) {
+                  e.lane = Math.floor(Math.random() * tube.N);
+                  e.targetZ = Math.min(0.9, (spikes[e.lane].z || 0.42) + 0.26);
+                  e.retreating = false;
+                } else {
+                  // Disparaît dans le puits en laissant sa pointe
+                  enemies.splice(i, 1);
+                  continue;
+                }
+              }
+            }
+          } else if (e.type === 'fuseball') {
+            if (e.shifting) {
+              e.shiftProgress += dt / e.shiftDuration;
+              if (e.shiftProgress >= 1) {
+                e.shifting = false;
+                e.vertex = e.toVertex;
+                e.lane = e.vertex;
+                e.shiftProgress = 0;
+              }
+            }
+
+            if (!e.onRim) {
+              // Monte avec variations électriques
+              const surge = 0.72 + 0.56 * Math.abs(Math.sin(e.anim * 0.9));
+              e.z += e.speed * surge * dt;
+
+              e.shiftCooldown -= dt;
+              if (!e.shifting && e.shiftCooldown <= 0 && e.z > 0.14 && e.z < 0.93) {
+                e.shiftCooldown = (0.42 + Math.random() * 0.75) / Math.sqrt(cfg.enemySpeed);
+                const d = shortestLaneDiff(e.vertex, player.lane, tube.N);
+                const dir = Math.random() < 0.62 ? (d >= 0 ? 1 : -1) : (Math.random() < 0.5 ? 1 : -1);
+                e.shifting = true;
+                e.fromVertex = e.vertex;
+                e.toVertex = mod(e.vertex + dir, tube.N);
+                e.shiftProgress = 0;
+              }
+
+              if (e.z >= 1.0) {
+                e.z = 1.0;
+                e.onRim = true;
+                e.rimTimer = 2.6;
+              }
+            } else {
+              // Sur le rebord : électrocute si sur une des 2 arêtes du joueur !
+              const touchesPlayer = !e.shifting && (e.vertex === player.lane || e.vertex === mod(player.lane + 1, tube.N));
+              if (touchesPlayer) {
+                hitPlayer('Électrocuté par une Fuseball !');
+                return;
+              }
+              e.rimTimer -= dt;
+              e.shiftCooldown -= dt;
+              if (!e.shifting && e.shiftCooldown <= 0) {
+                const d = shortestLaneDiff(e.vertex, player.lane, tube.N);
+                const dir = d >= 0 ? 1 : -1;
+                e.shifting = true;
+                e.fromVertex = e.vertex;
+                e.toVertex = mod(e.vertex + dir, tube.N);
+                e.shiftProgress = 0;
+                e.shiftCooldown = Math.max(0.24, 0.48 / Math.sqrt(cfg.enemySpeed));
+              }
+              if (e.rimTimer <= 0 && !e.shifting) {
+                // Replonge brièvement dans le tunnel puis remonte
+                e.onRim = false;
+                e.z = 0.65;
+              }
+            }
+          }
+        }
+
+        // Vérifier fin de vague -> transition WARP 3D !
+        if (spawnQueue.length === 0 && enemies.length === 0 && phase === 'play') {
+          phase = 'clear_wait';
+          phaseTimer = 0.75;
+          enemyBullets = [];
+          const clearBonus = level * 500 + zapperCharges * 250;
+          addScore(clearBonus, CX, CY - 24, '#6ee71b', `VAGUE NETTOYÉE +${clearBonus}`);
+          levelBannerTitle = 'SECTEUR SÉCURISÉ';
+          levelBannerSub = hasActiveSpikes() ? 'WARP IMMINENT — ÉVITE OU DÉTRUIS LES POINTES !' : 'PLONGÉE WARP 3D ENGAGÉE !';
+          levelBannerTimer = 2.8;
+        }
+      }
+
+      function hasActiveSpikes() {
+        for (let i = 0; i < spikes.length; i++) {
+          if (spikes[i].z > 0.05) return true;
+        }
+        return false;
+      }
+
+      function update(dt) {
+        animTime += dt;
+
+        // Animation douce des étoiles même sur l'écran d'accueil
+        if (!running || paused || gameOver) {
+          updateParticlesAndEffects(dt * 0.4);
+          return;
+        }
+
+        updateParticlesAndEffects(dt);
+
+        if (phase === 'intro') {
+          phaseTimer -= dt;
+          const t = 1 - Math.max(0, phaseTimer / 0.48);
+          introZoom = 0.14 + 0.86 * (1 - Math.pow(1 - t, 3));
+          updatePlayerInput(dt);
+          if (phaseTimer <= 0) {
+            introZoom = 1;
+            phase = 'play';
+          }
+          return;
+        }
+
+        if (phase === 'clear_wait') {
+          updatePlayerInput(dt);
+          updateBullets(dt);
+          phaseTimer -= dt;
+          if (phaseTimer <= 0) {
+            phase = 'warp';
+            phaseTimer = 2.45;
+            warpScroll = 0;
+            warpDistance = 0;
+          }
+          return;
+        }
+
+        if (phase === 'warp') {
+          updatePlayerInput(dt);
+          updateBullets(dt);
+
+          // Accélération hyperspatiale dans le tunnel !
+          const warpSpeed = 1.15;
+          warpScroll = (warpScroll + dt * 2.2) % 1.0;
+          warpDistance += dt * warpSpeed;
+
+          for (const ws of warpStars) {
+            ws.r += dt * ws.speed * 1.85;
+            if (ws.r > 1.35) {
+              ws.r = 0.08 + Math.random() * 0.15;
+              ws.angle = Math.random() * Math.PI * 2;
+            }
+          }
+
+          // Les pointes restantes foncent vers le Blaster pendant la plongée !
+          for (const sp of spikes) {
+            if (sp.z > 0.03) {
+              sp.z += dt * 0.52;
+              if (sp.z >= 0.86 && sp.z <= 1.02 && sp.lane === player.lane) {
+                // Collision avec une pointe pendant le Warp !
+                sp.z = 0;
+                hitPlayer('Empalé par une pointe laser en Warp !');
+                if (gameOver) return;
+              } else if (sp.z >= 1.12) {
+                sp.z = 0;
+              }
+            }
+          }
+
+          phaseTimer -= dt;
+          if (phaseTimer <= 0) {
+            startLevel(level + 1, false);
+          }
+          return;
+        }
+
+        // Phase 'play' normale
+        updatePlayerInput(dt);
+        updateBullets(dt);
+        updateEnemies(dt);
+      }
+
+      // ==================== RENDU PIXEL ART DES ENTITÉS ====================
+      function drawActiveLaneHighlight() {
+        const lane = player.lane;
+        const p0In = projectVertex(tube, lane, 0, introZoom);
+        const p1In = projectVertex(tube, lane + 1, 0, introZoom);
+        const p1Out = projectVertex(tube, lane + 1, 1, introZoom);
+        const p0Out = projectVertex(tube, lane, 1, introZoom);
+
+        // Faisceau volumétrique doré/cyan parcourant tout le couloir actif
+        const mIn = getLaneMetrics(tube, lane, 0, introZoom);
+        const mOut = getLaneMetrics(tube, lane, 1, introZoom);
+        const beam = sctx.createLinearGradient(mOut.x, mOut.y, mIn.x, mIn.y);
+        beam.addColorStop(0, 'rgba(250, 204, 21, 0.30)');
+        beam.addColorStop(0.45, 'rgba(6, 182, 212, 0.16)');
+        beam.addColorStop(1, 'rgba(6, 182, 212, 0.04)');
+
+        sctx.fillStyle = beam;
+        sctx.beginPath();
+        sctx.moveTo(p0In.x, p0In.y);
+        sctx.lineTo(p1In.x, p1In.y);
+        sctx.lineTo(p1Out.x, p1Out.y);
+        sctx.lineTo(p0Out.x, p0Out.y);
+        sctx.closePath();
+        sctx.fill();
+
+        // Double surbrillance néon dorée sur les deux rails du couloir actif
+        sctx.strokeStyle = '#facc15';
+        sctx.globalAlpha = 0.45;
+        sctx.lineWidth = 3;
+        sctx.beginPath();
+        sctx.moveTo(p0In.x, p0In.y); sctx.lineTo(p0Out.x, p0Out.y);
+        sctx.moveTo(p1In.x, p1In.y); sctx.lineTo(p1Out.x, p1Out.y);
+        sctx.moveTo(p0Out.x, p0Out.y); sctx.lineTo(p1Out.x, p1Out.y);
+        sctx.stroke();
+
+        sctx.strokeStyle = '#fef9c3';
+        sctx.globalAlpha = 0.95;
+        sctx.lineWidth = 1;
+        sctx.stroke();
+        sctx.globalAlpha = 1;
+
+        // Viseur discret au fond du couloir actif
+        const mx = Math.round((p0In.x + p1In.x) * 0.5);
+        const my = Math.round((p0In.y + p1In.y) * 0.5);
+        sctx.fillStyle = '#fef08a';
+        sctx.fillRect(mx - 1, my - 1, 2, 2);
+      }
+
+      function drawVolumetricPulse() {
+        // Ondes d'énergie traversant le tunnel pour un effet cyber vivant
+        const pulseZ = (animTime * 0.34) % 1.0;
+        const alpha = Math.sin(pulseZ * Math.PI) * 0.32;
+        if (alpha > 0.02) {
+          sctx.strokeStyle = palette.neonBright;
+          sctx.globalAlpha = alpha;
+          sctx.lineWidth = 1.5;
+          sctx.beginPath();
+          for (let i = 0; i < tube.N; i++) {
+            const p = projectVertex(tube, i, pulseZ, introZoom);
+            if (i === 0) sctx.moveTo(p.x, p.y);
+            else sctx.lineTo(p.x, p.y);
+          }
+          sctx.closePath();
+          sctx.stroke();
+          sctx.globalAlpha = 1;
+        }
+
+        // Faisceaux volumétriques rotatifs au cœur du tunnel
+        const corePulse = 0.55 + 0.25 * Math.sin(animTime * 4.2);
+        sctx.save();
+        sctx.translate(tube.ix, tube.iy);
+        sctx.rotate(animTime * 0.35);
+        for (let b = 0; b < 4; b++) {
+          sctx.rotate(Math.PI / 2);
+          const rayGrad = sctx.createLinearGradient(0, 0, 52 * introZoom, 0);
+          rayGrad.addColorStop(0, palette.core);
+          rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          sctx.fillStyle = rayGrad;
+          sctx.globalAlpha = 0.14 * corePulse;
+          sctx.beginPath();
+          sctx.moveTo(0, 0);
+          sctx.lineTo(52 * introZoom, -7 * introZoom);
+          sctx.lineTo(52 * introZoom, 7 * introZoom);
+          sctx.closePath();
+          sctx.fill();
+        }
+        sctx.restore();
+        sctx.globalAlpha = 1;
+
+        // Cœur lumineux pulsant au fond
+        const rCore = (5 + Math.sin(animTime * 5) * 1.5) * introZoom;
+        sctx.fillStyle = palette.core;
+        sctx.globalAlpha = 0.4;
+        sctx.beginPath();
+        sctx.arc(tube.ix, tube.iy, rCore * 1.9, 0, Math.PI * 2);
+        sctx.fill();
+        sctx.fillStyle = '#ffffff';
+        sctx.globalAlpha = 0.65;
+        sctx.fillRect(Math.round(tube.ix - 1), Math.round(tube.iy - 1), 2, 2);
+        sctx.globalAlpha = 1;
+      }
+
+      function drawSpikes() {
+        for (let i = 0; i < spikes.length; i++) {
+          const sp = spikes[i];
+          if (sp.z <= 0.03) continue;
+          const p0 = projectPoint(tube, sp.lane, 0.5, 0.01, introZoom);
+          const p1 = projectPoint(tube, sp.lane, 0.5, Math.min(1.04, sp.z), introZoom);
+
+          // Halo externe vert laser
+          sctx.strokeStyle = sp.flash > 0 ? '#ffffff' : '#22c55e';
+          sctx.globalAlpha = 0.45;
+          sctx.lineWidth = 3;
+          sctx.beginPath();
+          sctx.moveTo(p0.x, p0.y);
+          sctx.lineTo(p1.x, p1.y);
+          sctx.stroke();
+
+          // Noyau acide net
+          sctx.strokeStyle = sp.flash > 0 ? '#ffffff' : '#bef264';
+          sctx.globalAlpha = 0.95;
+          sctx.lineWidth = 1;
+          sctx.stroke();
+          sctx.globalAlpha = 1;
+
+          // Pointe acérée brillante à l'extrémité
+          const tx = Math.round(p1.x);
+          const ty = Math.round(p1.y);
+          sctx.fillStyle = '#4ade80';
+          sctx.fillRect(tx - 2, ty - 2, 4, 4);
+          sctx.fillStyle = '#fef08a';
+          sctx.fillRect(tx - 1, ty - 1, 2, 2);
+        }
+      }
+
+      function drawFlipper(e) {
+        const pos = getEnemyPosition(e);
+        const m = getLaneMetrics(tube, e.lane, e.z, introZoom);
+        const fog = Math.max(0.28, Math.min(1, e.z / 0.16));
+        const halfW = Math.max(3.5, m.width * 0.44);
+        const halfH = Math.max(2.5, 7.5 * m.s);
+        let ang = m.angle;
+
+        if (e.flipping) {
+          const mFrom = getLaneMetrics(tube, e.flipFrom, e.z, introZoom);
+          const mTo = getLaneMetrics(tube, e.flipTo, e.z, introZoom);
+          ang = lerpAngle(mFrom.angle, mTo.angle, e.flipProgress) + e.flipDir * Math.PI * e.flipProgress;
+        }
+
+        sctx.save();
+        sctx.globalAlpha = fog;
+        sctx.translate(pos.x, pos.y);
+        sctx.rotate(ang);
+
+        const jaw = Math.sin(e.anim * 1.4) * halfH * 0.28;
+
+        // Halo magenta
+        sctx.fillStyle = 'rgba(255, 27, 124, 0.28)';
+        sctx.fillRect(-halfW - 1, -halfH - 1, halfW * 2 + 2, halfH * 2 + 2);
+
+        // Corps en X / nœud papillon blindé (Flipper iconique)
+        sctx.fillStyle = '#be123c';
+        sctx.beginPath();
+        sctx.moveTo(-halfW, -halfH);
+        sctx.lineTo(0, -halfH * 0.35 + jaw);
+        sctx.lineTo(halfW, -halfH);
+        sctx.lineTo(halfW * 0.72, 0);
+        sctx.lineTo(halfW, halfH);
+        sctx.lineTo(0, halfH * 0.35 - jaw);
+        sctx.lineTo(-halfW, halfH);
+        sctx.lineTo(-halfW * 0.72, 0);
+        sctx.closePath();
+        sctx.fill();
+
+        // Arêtes lumineuses magenta néon
+        sctx.strokeStyle = '#ff3d9a';
+        sctx.lineWidth = 1;
+        sctx.stroke();
+
+        // Reflets internes rose clair
+        sctx.fillStyle = '#fda4af';
+        sctx.fillRect(Math.round(-halfW * 0.75), Math.round(-halfH * 0.7), Math.max(1, Math.round(halfW * 0.35)), Math.max(1, Math.round(halfH * 0.3)));
+        sctx.fillRect(Math.round(halfW * 0.4), Math.round(-halfH * 0.7), Math.max(1, Math.round(halfW * 0.35)), Math.max(1, Math.round(halfH * 0.3)));
+
+        // Noyau œil jaune pulsant
+        const eyeR = Math.max(1, Math.round(2.4 * m.s));
+        sctx.fillStyle = Math.sin(e.anim * 2.5) > 0 ? '#facc15' : '#ffffff';
+        sctx.fillRect(-eyeR, -eyeR, eyeR * 2, eyeR * 2);
+
+        sctx.restore();
+      }
+
+      function drawTanker(e) {
+        const m = getLaneMetrics(tube, e.lane, e.z, introZoom);
+        const fog = Math.max(0.28, Math.min(1, e.z / 0.16));
+        const rW = Math.max(4, m.width * 0.42);
+        const rH = Math.max(3.5, 9 * m.s);
+
+        sctx.save();
+        sctx.globalAlpha = fog;
+        sctx.translate(m.x, m.y);
+        sctx.rotate(m.angle);
+
+        // Carapace losange cyber blindée
+        sctx.fillStyle = '#3b0764';
+        sctx.beginPath();
+        sctx.moveTo(0, -rH);
+        sctx.lineTo(rW, 0);
+        sctx.lineTo(0, rH);
+        sctx.lineTo(-rW, 0);
+        sctx.closePath();
+        sctx.fill();
+
+        sctx.strokeStyle = e.cargo === 'fuse' ? '#38bdf8' : '#c084fc';
+        sctx.lineWidth = 1.2;
+        sctx.stroke();
+
+        // Double losange interne
+        sctx.strokeStyle = '#e9d5ff';
+        sctx.lineWidth = 1;
+        sctx.beginPath();
+        sctx.moveTo(0, -rH * 0.58);
+        sctx.lineTo(rW * 0.58, 0);
+        sctx.lineTo(0, rH * 0.58);
+        sctx.lineTo(-rW * 0.58, 0);
+        sctx.closePath();
+        sctx.stroke();
+
+        // Cœur pulsant (laisse deviner la cargaison interne)
+        const pulse = 0.65 + 0.35 * Math.sin(e.anim * 2.2);
+        const coreS = Math.max(1.5, 3.2 * m.s * pulse);
+        sctx.fillStyle = e.cargo === 'fuse' ? '#22d3ee' : '#ff1b7c';
+        sctx.fillRect(-coreS, -coreS, coreS * 2, coreS * 2);
+        sctx.fillStyle = '#ffffff';
+        sctx.fillRect(-1, -1, 2, 2);
+
+        sctx.restore();
+      }
+
+      function drawSpiker(e) {
+        const m = getLaneMetrics(tube, e.lane, e.z, introZoom);
+        const fog = Math.max(0.28, Math.min(1, e.z / 0.16));
+        const rad = Math.max(3.5, Math.min(m.width * 0.42, 9.5 * m.s));
+
+        sctx.save();
+        sctx.globalAlpha = fog;
+        sctx.translate(m.x, m.y);
+        sctx.rotate(e.anim * 1.8);
+
+        // Halo vert bio-laser
+        sctx.fillStyle = 'rgba(110, 231, 27, 0.25)';
+        sctx.beginPath();
+        sctx.arc(0, 0, rad * 1.25, 0, Math.PI * 2);
+        sctx.fill();
+
+        // Spirale tournoyante pixelisée
+        sctx.strokeStyle = '#6ee71b';
+        sctx.lineWidth = 1.3;
+        sctx.beginPath();
+        const turns = 12;
+        for (let t = 0; t <= turns; t++) {
+          const frac = t / turns;
+          const a = frac * Math.PI * 3.8;
+          const r = rad * frac;
+          const x = Math.cos(a) * r;
+          const y = Math.sin(a) * r;
+          if (t === 0) sctx.moveTo(x, y);
+          else sctx.lineTo(x, y);
+        }
+        sctx.stroke();
+
+        // Centre incandescent jaune/blanc
+        sctx.fillStyle = '#fef08a';
+        sctx.fillRect(-1.5, -1.5, 3, 3);
+
+        sctx.restore();
+      }
+
+      function drawFuseball(e) {
+        const pos = getEnemyPosition(e);
+        const fog = Math.max(0.3, Math.min(1, e.z / 0.15));
+        const rad = Math.max(4, 10.5 * pos.s);
+
+        sctx.save();
+        sctx.globalAlpha = fog;
+        sctx.translate(pos.x, pos.y);
+
+        const colors = ['#22d3ee', '#facc15', '#ff1b7c', '#6ee71b', '#c084fc'];
+        const cIdx = Math.floor(e.anim * 3) % colors.length;
+
+        // Halo électrique crépitant
+        sctx.fillStyle = colors[cIdx];
+        sctx.globalAlpha = fog * 0.28;
+        sctx.beginPath();
+        sctx.arc(0, 0, rad * 1.35, 0, Math.PI * 2);
+        sctx.fill();
+        sctx.globalAlpha = fog;
+
+        // 5 bras électriques en zigzag tournoyants
+        for (let b = 0; b < 5; b++) {
+          const a = e.anim * 2.4 + (b * Math.PI * 2) / 5;
+          const midA = a + Math.sin(e.anim * 5 + b) * 0.55;
+          const x1 = Math.cos(midA) * rad * 0.55;
+          const y1 = Math.sin(midA) * rad * 0.55;
+          const x2 = Math.cos(a) * rad * (0.95 + 0.25 * Math.sin(e.anim * 7 + b));
+          const y2 = Math.sin(a) * rad * (0.95 + 0.25 * Math.sin(e.anim * 7 + b));
+
+          sctx.strokeStyle = colors[(cIdx + b) % colors.length];
+          sctx.lineWidth = 1.2;
+          sctx.beginPath();
+          sctx.moveTo(0, 0);
+          sctx.lineTo(x1, y1);
+          sctx.lineTo(x2, y2);
+          sctx.stroke();
+        }
+
+        // Noyau plasma blanc-or
+        const cr = Math.max(1.5, 2.8 * pos.s);
+        sctx.fillStyle = '#ffffff';
+        sctx.fillRect(-cr, -cr, cr * 2, cr * 2);
+
+        sctx.restore();
+      }
+
+      function drawPlayerBlaster() {
+        if (!player.alive) return;
+        if (player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0) {
+          // Clignote doucement mais reste toujours lisible (alpha 0.35 au lieu de disparaître)
+          sctx.globalAlpha = 0.38;
+        }
+
+        // Calcul interpolé fluide le long du rebord (entre deux couloirs adjacents)
+        const baseZ = phase === 'warp' ? 0.88 : 1.0;
+        const N = tube.N;
+        const vLane = mod(player.visualLane, N);
+        const l0 = Math.floor(vLane);
+        const l1 = mod(l0 + 1, N);
+        const frac = vLane - l0;
+
+        const m0 = getLaneMetrics(tube, l0, baseZ, introZoom);
+        const m1 = getLaneMetrics(tube, l1, baseZ, introZoom);
+        const px = m0.x + (m1.x - m0.x) * frac;
+        const py = m0.y + (m1.y - m0.y) * frac;
+        const ang = lerpAngle(m0.angle, m1.angle, frac) + player.tilt * 0.14;
+        const span = Math.max(10, Math.min(19, (m0.width * (1 - frac) + m1.width * frac) * 0.44));
+        const recoilShift = player.recoil * 3.2;
+
+        sctx.save();
+        sctx.translate(px, py);
+        sctx.rotate(ang);
+        // Dans ce repère : +X = tangente droite, +Y = vers l'extérieur du tube, -Y = vers l'intérieur (direction du tir !)
+        sctx.translate(0, 2 + recoilShift);
+
+        // Bouclier énergétique si invulnérable
+        if (player.invuln > 0) {
+          sctx.strokeStyle = '#67e8f9';
+          sctx.globalAlpha = 0.55;
+          sctx.lineWidth = 1;
+          sctx.beginPath();
+          sctx.arc(0, 2, span + 4, 0, Math.PI * 2);
+          sctx.stroke();
+          sctx.globalAlpha = 1;
+        }
+
+        // Flammes des propulseurs arrière (+Y)
+        const thrust = (phase === 'warp' ? 9 : 4) + Math.abs(player.tilt) * 4 + Math.sin(animTime * 35) * 1.5;
+        sctx.fillStyle = '#06b6d4';
+        sctx.fillRect(-5, 6, 3, thrust);
+        sctx.fillRect(2, 6, 3, thrust);
+        sctx.fillStyle = '#e0f2fe';
+        sctx.fillRect(-4, 6, 1, thrust * 0.65);
+        sctx.fillRect(3, 6, 1, thrust * 0.65);
+
+        // Lueur sous la griffe
+        sctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+        sctx.beginPath();
+        sctx.ellipse(0, 1, span + 3, 7, 0, 0, Math.PI * 2);
+        sctx.fill();
+
+        // Ailettes arrière gris acier
+        sctx.fillStyle = '#334155';
+        sctx.beginPath();
+        sctx.moveTo(-span * 0.85, 2);
+        sctx.lineTo(-span * 0.45, 7);
+        sctx.lineTo(span * 0.45, 7);
+        sctx.lineTo(span * 0.85, 2);
+        sctx.closePath();
+        sctx.fill();
+
+        // Coque principale : GRIIFFE DORÉE (ombre bronze + or vif + arêtes lumineuses)
+        sctx.fillStyle = '#b45309';
+        sctx.beginPath();
+        sctx.moveTo(-span, -4);
+        sctx.lineTo(-span * 0.68, -9);
+        sctx.lineTo(-span * 0.35, -3);
+        sctx.lineTo(0, -6);
+        sctx.lineTo(span * 0.35, -3);
+        sctx.lineTo(span * 0.68, -9);
+        sctx.lineTo(span, -4);
+        sctx.lineTo(span * 0.72, 4);
+        sctx.lineTo(0, 8);
+        sctx.lineTo(-span * 0.72, 4);
+        sctx.closePath();
+        sctx.fill();
+
+        // Couche or brillant supérieure
+        sctx.fillStyle = '#facc15';
+        sctx.beginPath();
+        sctx.moveTo(-span * 0.9, -4);
+        sctx.lineTo(-span * 0.64, -8);
+        sctx.lineTo(-span * 0.32, -2);
+        sctx.lineTo(0, -5);
+        sctx.lineTo(span * 0.32, -2);
+        sctx.lineTo(span * 0.64, -8);
+        sctx.lineTo(span * 0.9, -4);
+        sctx.lineTo(span * 0.56, 3);
+        sctx.lineTo(0, 6);
+        sctx.lineTo(-span * 0.56, 3);
+        sctx.closePath();
+        sctx.fill();
+
+        // Arêtes dorées claires / reflets métal
+        sctx.strokeStyle = '#fef08a';
+        sctx.lineWidth = 1;
+        sctx.beginPath();
+        sctx.moveTo(-span * 0.86, -4);
+        sctx.lineTo(-span * 0.64, -8);
+        sctx.moveTo(span * 0.86, -4);
+        sctx.lineTo(span * 0.64, -8);
+        sctx.moveTo(-span * 0.45, 2);
+        sctx.lineTo(0, 5);
+        sctx.lineTo(span * 0.45, 2);
+        sctx.stroke();
+
+        // Pointes des canons cyan néon
+        sctx.fillStyle = '#22d3ee';
+        sctx.fillRect(Math.round(-span * 0.68), -10, 2, 3);
+        sctx.fillRect(Math.round(span * 0.68) - 2, -10, 2, 3);
+        if (player.recoil > 0.45) {
+          sctx.fillStyle = '#ffffff';
+          sctx.fillRect(Math.round(-span * 0.68) - 1, -12, 4, 3);
+          sctx.fillRect(Math.round(span * 0.68) - 3, -12, 4, 3);
+        }
+
+        // Noyau réacteur central CYAN pulsant
+        sctx.fillStyle = '#0891b2';
+        sctx.fillRect(-4, -2, 8, 5);
+        sctx.fillStyle = '#22d3ee';
+        sctx.fillRect(-3, -1, 6, 3);
+        sctx.fillStyle = Math.sin(animTime * 14) > 0 ? '#ffffff' : '#a5f3fc';
+        sctx.fillRect(-1, -1, 2, 2);
+
+        // Diodes indicatrices du Super-Zapper sur les flancs
+        if (zapperCharges >= 1) {
+          sctx.fillStyle = zapperCharges >= 2 ? '#c084fc' : '#facc15';
+          sctx.fillRect(-6, 1, 2, 2);
+        }
+        if (zapperCharges >= 2) {
+          sctx.fillStyle = '#c084fc';
+          sctx.fillRect(4, 1, 2, 2);
+        }
+
+        sctx.restore();
+        sctx.globalAlpha = 1;
+      }
+
+      function drawProjectiles() {
+        // Projectiles du joueur : double faisceau plasma or/cyan en perspective
+        for (const b of playerBullets) {
+          const zFront = Math.max(0.01, b.z - 0.055);
+          const zBack = Math.min(1.0, b.z + 0.035);
+          const p0L = projectPoint(tube, b.lane, 0.36, zBack, introZoom);
+          const p1L = projectPoint(tube, b.lane, 0.36, zFront, introZoom);
+          const p0R = projectPoint(tube, b.lane, 0.64, zBack, introZoom);
+          const p1R = projectPoint(tube, b.lane, 0.64, zFront, introZoom);
+          const pMid = projectPoint(tube, b.lane, 0.5, b.z, introZoom);
+
+          // Halo cyan
+          sctx.strokeStyle = '#22d3ee';
+          sctx.globalAlpha = 0.55;
+          sctx.lineWidth = Math.max(1.2, 2.8 * pMid.s);
+          sctx.beginPath();
+          sctx.moveTo(p0L.x, p0L.y); sctx.lineTo(p1L.x, p1L.y);
+          sctx.moveTo(p0R.x, p0R.y); sctx.lineTo(p1R.x, p1R.y);
+          sctx.stroke();
+
+          // Cœur or/blanc
+          sctx.strokeStyle = '#fef08a';
+          sctx.globalAlpha = 1;
+          sctx.lineWidth = Math.max(1, 1.4 * pMid.s);
+          sctx.stroke();
+
+          const r = Math.max(1, Math.round(2.1 * pMid.s));
+          sctx.fillStyle = '#ffffff';
+          sctx.fillRect(Math.round(pMid.x - r * 0.5), Math.round(pMid.y - r * 0.5), r, r);
+        }
+
+        // Projectiles ennemis : sphères plasma incandescentes
+        for (const eb of enemyBullets) {
+          const p = projectPoint(tube, eb.lane, 0.5, eb.z, introZoom);
+          const r = Math.max(1.5, 4.2 * p.s);
+
+          sctx.fillStyle = 'rgba(255, 71, 87, 0.45)';
+          sctx.beginPath();
+          sctx.arc(p.x, p.y, r * 1.5, 0, Math.PI * 2);
+          sctx.fill();
+
+          sctx.fillStyle = '#fb923c';
+          sctx.fillRect(Math.round(p.x - r), Math.round(p.y - r), Math.round(r * 2), Math.round(r * 2));
+          sctx.fillStyle = '#ffffff';
+          const cr = Math.max(1, Math.round(r * 0.9));
+          sctx.fillRect(Math.round(p.x - cr * 0.5), Math.round(p.y - cr * 0.5), cr, cr);
+        }
+      }
+
+      function drawEffects() {
+        // Ondes de choc
+        for (const sw of shockwaves) {
+          sctx.strokeStyle = sw.color;
+          sctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.75;
+          sctx.lineWidth = 1.2;
+          sctx.beginPath();
+          sctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+          sctx.stroke();
+        }
+        sctx.globalAlpha = 1;
+
+        // Particules pixelisées
+        for (const p of particles) {
+          sctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+          sctx.fillStyle = p.color;
+          sctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+        }
+        sctx.globalAlpha = 1;
+
+        // Éclairs du Super-Zapper
+        for (const bolt of lightningBolts) {
+          const a = Math.max(0, bolt.life / bolt.maxLife);
+          sctx.strokeStyle = bolt.color;
+          sctx.globalAlpha = a * 0.5;
+          sctx.lineWidth = 3;
+          sctx.beginPath();
+          for (let i = 0; i < bolt.pts.length; i++) {
+            const pt = bolt.pts[i];
+            if (i === 0) sctx.moveTo(pt.x, pt.y);
+            else sctx.lineTo(pt.x, pt.y);
+          }
+          sctx.stroke();
+
+          sctx.strokeStyle = '#ffffff';
+          sctx.globalAlpha = a;
+          sctx.lineWidth = 1;
+          sctx.stroke();
+        }
+        sctx.globalAlpha = 1;
+
+        // Flash Super-Zapper
+        if (zapperFlash > 0) {
+          sctx.fillStyle = `rgba(192, 132, 252, ${Math.min(0.42, zapperFlash * 0.65)})`;
+          sctx.fillRect(0, 0, PW, PH);
+        }
+
+        // Flash dégâts
+        if (damageFlash > 0) {
+          sctx.fillStyle = `rgba(255, 27, 124, ${Math.min(0.45, damageFlash * 0.7)})`;
+          sctx.fillRect(0, 0, PW, PH);
+        }
+      }
+
+      // ==================== RENDU FRAME COMPLÈTE ====================
+      function draw() {
+        // 1. Fond spatial pré-rendu
+        sctx.drawImage(bgCanvas, 0, 0);
+
+        // 2. Étoiles scintillantes ou traînées hyperspatiales en mode Warp
+        if (phase === 'warp') {
+          for (const ws of warpStars) {
+            const x1 = tube.ix + Math.cos(ws.angle) * ws.r * 195;
+            const y1 = tube.iy + Math.sin(ws.angle) * ws.r * 130;
+            const x2 = tube.ix + Math.cos(ws.angle) * (ws.r + 0.14) * 215;
+            const y2 = tube.iy + Math.sin(ws.angle) * (ws.r + 0.14) * 145;
+            sctx.strokeStyle = ws.color;
+            sctx.globalAlpha = Math.min(0.95, ws.r);
+            sctx.lineWidth = 1;
+            sctx.beginPath();
+            sctx.moveTo(x1, y1);
+            sctx.lineTo(x2, y2);
+            sctx.stroke();
+          }
+          sctx.globalAlpha = 1;
+        } else {
+          for (const st of dynamicStars) {
+            const tw = 0.35 + 0.65 * Math.abs(Math.sin(animTime * st.speed + st.phase));
+            sctx.fillStyle = st.color;
+            sctx.globalAlpha = tw;
+            const rx = Math.round(st.x);
+            const ry = Math.round(st.y);
+            sctx.fillRect(rx, ry, 1, 1);
+            if (st.big && tw > 0.72) {
+              sctx.globalAlpha = tw * 0.45;
+              sctx.fillRect(rx - 1, ry, 3, 1);
+              sctx.fillRect(rx, ry - 1, 1, 3);
+            }
+          }
+          sctx.globalAlpha = 1;
+        }
+
+        // 3. Structure 3D du tunnel (pré-rendue en jeu normal, dynamique en Intro / Warp)
+        if (phase === 'warp') {
+          renderTunnelStructure(sctx, tube, palette, 1.0 + Math.sin(animTime * 22) * 0.012, warpScroll, false);
+        } else if (phase === 'intro') {
+          renderTunnelStructure(sctx, tube, palette, introZoom, 0, false);
+        } else {
+          sctx.drawImage(tunnelCanvas, 0, 0);
+        }
+
+        // 4. Éclairages dynamiques du tunnel & couloir actif
+        drawVolumetricPulse();
+        drawActiveLaneHighlight();
+
+        // 5. Pointes laser (Spikes)
+        drawSpikes();
+
+        // 6. Ennemis triés par profondeur (du fond vers le rebord pour un vrai Z-sorting 3D)
+        const sortedEnemies = enemies.slice().sort((a, b) => a.z - b.z);
+        for (let i = 0; i < sortedEnemies.length; i++) {
+          const e = sortedEnemies[i];
+          if (e.type === 'flipper') drawFlipper(e);
+          else if (e.type === 'tanker') drawTanker(e);
+          else if (e.type === 'spiker') drawSpiker(e);
+          else drawFuseball(e);
+        }
+
+        // 7. Projectiles
+        drawProjectiles();
+
+        // 8. Vaisseau Blaster sur le rebord
+        drawPlayerBlaster();
+
+        // 9. Particules, éclairs, flashs
+        drawEffects();
+
+        // 10. Blit x2 crisp sur le canvas principal 840x520 avec tremblement de caméra
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#050712';
+        ctx.fillRect(0, 0, DISPLAY_W, DISPLAY_H);
+
+        const sx = screenShake > 0.2 ? Math.round((Math.random() - 0.5) * screenShake * 2) : 0;
+        const sy = screenShake > 0.2 ? Math.round((Math.random() - 0.5) * screenShake * 2) : 0;
+        ctx.drawImage(sceneCanvas, sx, sy, DISPLAY_W, DISPLAY_H);
+
+        // 11. Surcouche HUD in-canvas nette (Silkscreen) : info secteur, restants, popups & bannière
+        drawCanvasHUD();
+      }
+
+      function drawCanvasHUD() {
+        ctx.save();
+        ctx.textBaseline = 'top';
+
+        // Coin haut-gauche : nom de la forme du tube & ennemis restants
+        ctx.font = '700 11px Silkscreen, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+        ctx.fillText(tube.name, 16, 14);
+
+        const remaining = spawnQueue.length + enemies.length;
+        ctx.font = '400 10px Silkscreen, monospace';
+        ctx.fillStyle = palette.trim;
+        ctx.fillText(phase === 'warp' ? 'WARP 3D ACTIF' : `CIBLES : ${remaining}`, 16, 30);
+
+        // Coin haut-droit : jauge visuelle du Super-Zapper
+        ctx.textAlign = 'right';
+        ctx.font = '700 10px Silkscreen, monospace';
+        ctx.fillStyle = zapperCharges === 2 ? '#c084fc' : (zapperCharges === 1 ? '#facc15' : '#64748b');
+        ctx.fillText('SUPER-ZAPPER [↑/Z]', DISPLAY_W - 16, 14);
+
+        const barW = 92;
+        const barX = DISPLAY_W - 16 - barW;
+        const barY = 30;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(barX, barY, barW, 8);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(barX + 0.5, barY + 0.5, barW - 1, 7);
+        if (zapperCharges >= 1) {
+          ctx.fillStyle = zapperCharges === 2 ? '#a855f7' : '#facc15';
+          ctx.fillRect(barX + 2, barY + 2, (barW - 4) * 0.48, 4);
+        }
+        if (zapperCharges >= 2) {
+          ctx.fillStyle = '#c084fc';
+          ctx.fillRect(barX + 2 + (barW - 4) * 0.52, barY + 2, (barW - 4) * 0.48, 4);
+        }
+
+        // Popups de score flottants
+        ctx.textAlign = 'center';
+        for (const pop of popups) {
+          const alpha = Math.max(0, Math.min(1, pop.life / pop.maxLife));
+          ctx.globalAlpha = alpha;
+          ctx.font = pop.big ? '700 16px Silkscreen, monospace' : '700 11px Silkscreen, monospace';
+          ctx.fillStyle = '#050712';
+          ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+        }
+        ctx.globalAlpha = 1;
+
+        // Bannière de début de niveau / Warp
+        if (levelBannerTimer > 0 && running && !paused) {
+          const alpha = Math.min(1, levelBannerTimer * 1.4);
+          ctx.globalAlpha = alpha;
+          const by = phase === 'warp' ? 62 : 52;
+          ctx.font = '700 18px Silkscreen, monospace';
+          ctx.fillStyle = '#050712';
+          ctx.fillText(levelBannerTitle, DISPLAY_W / 2 + 2, by + 2);
+          ctx.fillStyle = '#facc15';
+          ctx.fillText(levelBannerTitle, DISPLAY_W / 2, by);
+
+          ctx.font = '400 11px Silkscreen, monospace';
+          ctx.fillStyle = '#050712';
+          ctx.fillText(levelBannerSub, DISPLAY_W / 2 + 1, by + 25);
+          ctx.fillStyle = palette.neonBright;
+          ctx.fillText(levelBannerSub, DISPLAY_W / 2, by + 24);
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.restore();
+      }
+
+      // ==================== BOUCLE PRINCIPALE 60 FPS ====================
+      function loop(now) {
+        if (!lastTime) lastTime = now;
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // ==================== ÉVÉNEMENTS CLAVIER, SOURIS & BOUTONS ====================
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') {
+          lastDirKey = -1;
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          lastDirKey = 1;
+        }
+
+        const wasDown = Boolean(keys[e.code]);
+        keys[e.code] = true;
+
+        if (!wasDown) {
+          if (e.code === 'KeyP') {
+            togglePause();
+          } else if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') {
+            triggerSuperZapper();
+          } else if (e.code === 'Space') {
+            firePlayerBullet();
+          }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+      });
+
+      window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+        mouseFire = false;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+          mouseFire = true;
+          firePlayerBullet();
+        } else if (e.button === 2) {
+          triggerSuperZapper();
+        }
+      });
+
+      canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (e.button === 0) mouseFire = false;
+      });
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diff = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach((b) => {
+            b.classList.toggle('diff-active', b === btn);
+          });
+          resetGame(true);
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (gameOver) {
+          resetGame(true);
+        } else if (paused) {
+          togglePause();
+        } else {
+          running = true;
+          overlay.classList.add('hidden');
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      // Initialisation & lancement de la boucle unique
+      resetGame(false);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

@@ -63,8 +63,68 @@ window.ARCADA_GAMES = [
     defaultRating: 4.9,
     description: 'Évade-toi du labo en jetpack ! Lasers, scientifiques paniqués, Gros Robot, Gravité et Flappy.'
   },
+  {
+    id: 'joust',
+    name: 'Joust',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/joust/index.html',
+    defaultRating: 4.8,
+    description: 'Chevauche ton autruche volante au-dessus de la lave, terrasse les chevaliers et ramasse leurs œufs.'
+  },
+  {
+    id: 'missile-command',
+    name: 'Missile Command',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/missile-command/index.html',
+    defaultRating: 4.8,
+    description: 'Défends tes 6 villes et 3 bases en interceptant les vagues de missiles et bombes intelligentes.'
+  },
+  {
+    id: 'tempest',
+    name: 'Tempest',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/tempest/index.html',
+    defaultRating: 4.8,
+    description: 'Défends le bord du tunnel 3D néon et utilise ton Super-Zapper contre les vagues cybernétiques.'
+  },
+  {
+    id: 'tapper',
+    name: 'Tapper',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/tapper/index.html',
+    defaultRating: 4.8,
+    description: 'Sers les chopes de bière sur les 4 comptoirs et rattrape les verres vides avant qu\'ils ne se brisent.'
+  },
+  {
+    id: 'pang',
+    name: 'Pang',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/pang/index.html',
+    defaultRating: 4.9,
+    description: 'Éclate les ballons rebondissants avec ton grappin et des bonus d\'armes autour du monde.'
+  },
 
   // AVENTURE
+  {
+    id: 'dig-dug',
+    name: 'Dig Dug',
+    genre: 'aventure',
+    genreLabel: 'AVENTURE',
+    accent: 'green',
+    url: 'games/dig-dug/index.html',
+    defaultRating: 4.9,
+    description: 'Creuse sous terre, gonfle les Pookas et Fygars à la pompe ou écrase-les sous des rochers.'
+  },
   {
     id: 'horror-terminal',
     name: 'VOID.EXE',
@@ -97,6 +157,16 @@ window.ARCADA_GAMES = [
   },
 
   // PUZZLE
+  {
+    id: 'qbert',
+    name: 'Q*bert',
+    genre: 'puzzle',
+    genreLabel: 'PUZZLE',
+    accent: 'blue',
+    url: 'games/qbert/index.html',
+    defaultRating: 4.8,
+    description: 'Saute de cube en cube sur la pyramide isométrique, évite Coily et utilise les disques volants.'
+  },
   {
     id: 'roboulon',
     name: 'RoBoulon',
@@ -170,6 +240,26 @@ window.ARCADA_GAMES = [
 
   // PLATEFORME
   {
+    id: 'burgertime',
+    name: 'BurgerTime',
+    genre: 'plateforme',
+    genreLabel: 'PLATEFORME',
+    accent: 'yellow',
+    url: 'games/burgertime/index.html',
+    defaultRating: 4.8,
+    description: 'Fais tomber les ingrédients géants des burgers tout en poivrant saucisses, œufs et cornichons.'
+  },
+  {
+    id: 'bubble-bobble',
+    name: 'Bubble Bobble',
+    genre: 'plateforme',
+    genreLabel: 'PLATEFORME',
+    accent: 'yellow',
+    url: 'games/bubble-bobble/index.html',
+    defaultRating: 4.9,
+    description: 'Capture les monstres dans des bulles irisées et éclate-les en chaîne pour récolter les fruits.'
+  },
+  {
     id: 'flappy-bird',
     name: 'Flappy Bird',
     genre: 'plateforme',
@@ -235,6 +325,16 @@ window.ARCADA_GAMES = [
   },
 
   // COURSE
+  {
+    id: 'paperboy',
+    name: 'Paperboy',
+    genre: 'course',
+    genreLabel: 'COURSE',
+    accent: 'cyan',
+    url: 'games/paperboy/index.html',
+    defaultRating: 4.8,
+    description: 'Fais ta tournée à vélo, lance les journaux dans les boîtes aux lettres et esquive les obstacles.'
+  },
   {
     id: 'turbo-dash',
     name: 'Turbo Dash',

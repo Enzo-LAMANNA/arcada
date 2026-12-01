@@ -1,0 +1,3147 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Q*bert — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ Q*BERT</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>Q*BERT</h1>
+      <p>Catégorie PUZZLE — Saute de cube en cube sur la pyramide et évite les ennemis</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">CUBES</span>
+        <span class="hud-value" style="color: var(--purple-title)" id="cubesEl">0/28</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">Q*BERT</h2>
+        <p class="overlay-sub" id="overlaySub">Colore les 28 cubes de la pyramide en sautant en diagonale. Évite les boules rouges et Coily le serpent, attrape les boules vertes (gel) et Slick/Sam, et utilise les disques volants pour piéger Coily !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>DIAGONALES :</strong> ↗ ↑ / Z • ↖ ← / Q • ↙ ↓ / S • ↘ → / D</span>
+      <span><strong>ACTION :</strong> Clic souris sur cube/quadrant ou Espace (saut malin)</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>REJOUER :</strong> Entrée</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = canvas.width;   // 840
+      const H = canvas.height;  // 520
+
+      // DOM HUD & Controls
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const cubesEl = document.getElementById('cubesEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+      const diffBtns = document.querySelectorAll('[data-diff]');
+
+      const BEST_KEY = 'arcada_best_qbert';
+      let bestScore = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+      bestEl.textContent = String(bestScore);
+
+      // ==================== GEOMETRIE PYRAMIDE ISOMETRIQUE (7 RANGEES / 28 CUBES) ====================
+      const ROWS = 7;
+      const TOTAL_CUBES = 28;
+      const HW = 36;            // Demi-largeur losange superieur (pente 2:1 parfaite)
+      const HH = 18;            // Demi-hauteur losange superieur
+      const DEPTH = 32;         // Hauteur des faces verticales
+      const STEP_Y = HH + DEPTH; // 50px par rangee
+      const PYR_CX = 420;       // Centre horizontal du canvas
+      const PYR_TOP_Y = 118;    // Centre du losange du sommet (0, 0)
+
+      const DIRS = {
+        NE: { key: 'NE', dr: -1, dc: 0,  dx:  HW, dy: -STEP_Y }, // ArrowUp / Z / W
+        NW: { key: 'NW', dr: -1, dc: -1, dx: -HW, dy: -STEP_Y }, // ArrowLeft / Q / A
+        SW: { key: 'SW', dr:  1, dc: 0,  dx: -HW, dy:  STEP_Y }, // ArrowDown / S
+        SE: { key: 'SE', dr:  1, dc: 1,  dx:  HW, dy:  STEP_Y }  // ArrowRight / D
+      };
+      const DIR_LIST = ['NE', 'NW', 'SW', 'SE'];
+
+      function cubeCenter(r, c) {
+        return {
+          x: PYR_CX + (2 * c - r) * HW,
+          y: PYR_TOP_Y + r * STEP_Y
+        };
+      }
+
+      function isValidCube(r, c) {
+        return r >= 0 && r < ROWS && c >= 0 && c <= r;
+      }
+
+      // ==================== DIFFICULTES & PALETTES DE NIVEAUX ====================
+      const DIFFS = {
+        easy: {
+          label: 'FACILE',
+          lives: 4,
+          spawnBase: 2.85,
+          hopScale: 1.28,
+          coilyScale: 1.24,
+          coilySmart: 0.76,
+          freezeDur: 7.0,
+          maxEnemiesBase: 3,
+          discBonusCount: 1
+        },
+        medium: {
+          label: 'MOYEN',
+          lives: 3,
+          spawnBase: 2.15,
+          hopScale: 1.0,
+          coilyScale: 1.0,
+          coilySmart: 0.92,
+          freezeDur: 5.5,
+          maxEnemiesBase: 4,
+          discBonusCount: 0
+        },
+        hard: {
+          label: 'DIFFICILE',
+          lives: 3,
+          spawnBase: 1.55,
+          hopScale: 0.77,
+          coilyScale: 0.76,
+          coilySmart: 1.0,
+          freezeDur: 4.0,
+          maxEnemiesBase: 5,
+          discBonusCount: 0
+        }
+      };
+
+      const PALETTES = [
+        {
+          name: 'TEMPLE SOLAIRE',
+          top0: '#2663e8',
+          top1: '#38bdf8',
+          topTarget: '#facc15',
+          left: '#2b7b94',
+          right: '#133d54',
+          glow: '#fde047'
+        },
+        {
+          name: 'SANCTUAIRE ÉMERAUDE',
+          top0: '#49587a',
+          top1: '#06b6d4',
+          topTarget: '#a3e635',
+          left: '#967754',
+          right: '#4d3a28',
+          glow: '#bef264'
+        },
+        {
+          name: 'RUINES AMÉTHYSTE',
+          top0: '#be185d',
+          top1: '#f472b6',
+          topTarget: '#38bdf8',
+          left: '#6e4e9e',
+          right: '#352059',
+          glow: '#7dd3fc'
+        },
+        {
+          name: 'CITADELLE OBSIDIENNE',
+          top0: '#5b21b6',
+          top1: '#f43f5e',
+          topTarget: '#fbbf24',
+          left: '#495e7d',
+          right: '#1f2b3d',
+          glow: '#fcd34d'
+        },
+        {
+          name: 'TEMPLE ASTRAL',
+          top0: '#0f766e',
+          top1: '#d946ef',
+          topTarget: '#4ade80',
+          left: '#a36437',
+          right: '#542e16',
+          glow: '#86efac'
+        },
+        {
+          name: 'PALAIS CÉLESTE',
+          top0: '#1d4ed8',
+          top1: '#f97316',
+          topTarget: '#67e8f9',
+          left: '#7e90a8',
+          right: '#374257',
+          glow: '#a5f3fc'
+        },
+        {
+          name: 'AUTEL DE RUBIS',
+          top0: '#334155',
+          top1: '#eab308',
+          topTarget: '#fb7185',
+          left: '#3f7d6c',
+          right: '#1c4239',
+          glow: '#fda4af'
+        }
+      ];
+
+      const LEVEL_RULES = [
+        { id: 'single',       targetState: 1, label: '1 SAUT',        desc: '1 saut par cube' },
+        { id: 'double',       targetState: 2, label: '2 SAUTS',       desc: '2 sauts par cube' },
+        { id: 'revert1',      targetState: 1, label: 'RÉVERSIBLE',    desc: 'Resauter annule !' },
+        { id: 'doubleRevert', targetState: 2, label: '2 SAUTS REV.',  desc: '2 sauts, 3e recule' },
+        { id: 'cycle2',       targetState: 2, label: 'CYCLE COMPLET', desc: '0 -> 1 -> 2 -> 0 !' }
+      ];
+
+      function getLevelConfig(lvl) {
+        const pal = PALETTES[(lvl - 1) % PALETTES.length];
+        let rule;
+        if (lvl === 1) rule = LEVEL_RULES[0];
+        else if (lvl === 2) rule = LEVEL_RULES[1];
+        else if (lvl === 3) rule = LEVEL_RULES[2];
+        else if (lvl === 4) rule = LEVEL_RULES[3];
+        else if (lvl === 5) rule = LEVEL_RULES[4];
+        else {
+          // Progression infinie variee a partir du niveau 6
+          const cycle = [1, 2, 3, 4];
+          rule = LEVEL_RULES[cycle[(lvl - 6) % cycle.length]];
+        }
+        const speedMult = Math.max(0.56, 1 - (lvl - 1) * 0.055);
+        const allowGremlins = lvl >= 2 || diff === 'hard';
+        const baseDiscs = lvl <= 2 ? 2 : (lvl <= 5 ? 3 : 2 + (lvl % 2));
+        const discCount = Math.min(4, baseDiscs + DIFFS[diff].discBonusCount);
+        return { level: lvl, pal, rule, speedMult, allowGremlins, discCount };
+      }
+
+      // ==================== OUTILS COULEUR & PRNG DETERMINISTE ====================
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function hexToRgb(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function clampByte(v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : (v | 0));
+      }
+
+      function shadeRgb(rgb, f) {
+        return [clampByte(rgb[0] * f), clampByte(rgb[1] * f), clampByte(rgb[2] * f)];
+      }
+
+      function mixRgb(a, b, t) {
+        return [
+          clampByte(a[0] + (b[0] - a[0]) * t),
+          clampByte(a[1] + (b[1] - a[1]) * t),
+          clampByte(a[2] + (b[2] - a[2]) * t)
+        ];
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      // ==================== PRE-RENDU DU DECOR SPATIAL & TEMPLE ANTIQUE ====================
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = W;
+      bgCanvas.height = H;
+      const bgCtx = bgCanvas.getContext('2d');
+      bgCtx.imageSmoothingEnabled = false;
+
+      const stars = [];
+      const dustMotes = [];
+      const floatingShards = [];
+      const torches = [];
+      let shootingStar = null;
+
+      function buildBackground() {
+        const rand = mulberry32(20261201);
+        const img = bgCtx.createImageData(W, H);
+        const data = img.data;
+
+        // Matrice Bayer 4x4 pour dithering pixel-art authentique
+        const bayer = [
+          [ 0,  8,  2, 10],
+          [12,  4, 14,  6],
+          [ 3, 11,  1,  9],
+          [15,  7, 13,  5]
+        ];
+
+        const skyStops = [
+          { y: 0.00, c: [4, 5, 19] },
+          { y: 0.22, c: [8, 10, 34] },
+          { y: 0.48, c: [17, 14, 52] },
+          { y: 0.72, c: [22, 16, 62] },
+          { y: 0.90, c: [11, 13, 38] },
+          { y: 1.00, c: [5, 7, 20] }
+        ];
+
+        // Nuages de nebuleuse doux
+        const nebulae = [
+          { x: 185, y: 120, rx: 195, ry: 95,  c: [88, 28, 135], a: 0.26 },
+          { x: 660, y: 135, rx: 210, ry: 105, c: [14, 90, 128], a: 0.24 },
+          { x: 420, y: 265, rx: 260, ry: 155, c: [64, 24, 122], a: 0.20 },
+          { x: 140, y: 390, rx: 160, ry: 110, c: [130, 28, 96], a: 0.16 },
+          { x: 710, y: 375, rx: 165, ry: 105, c: [22, 82, 130], a: 0.18 },
+          { x: 420, y: 468, rx: 245, ry: 68,  c: [28, 116, 152], a: 0.25 }
+        ];
+
+        for (let y = 0; y < H; y += 2) {
+          const ny = y / H;
+          let s0 = skyStops[0], s1 = skyStops[skyStops.length - 1];
+          for (let i = 0; i < skyStops.length - 1; i++) {
+            if (ny >= skyStops[i].y && ny <= skyStops[i + 1].y) {
+              s0 = skyStops[i];
+              s1 = skyStops[i + 1];
+              break;
+            }
+          }
+          const segT = (ny - s0.y) / Math.max(0.001, s1.y - s0.y);
+
+          for (let x = 0; x < W; x += 2) {
+            const bVal = (bayer[(y >> 1) & 3][(x >> 1) & 3] + 0.5) / 16;
+            const useNext = segT > bVal;
+            const base = useNext ? s1.c : s0.c;
+            let r = base[0], g = base[1], b = base[2];
+
+            for (let n = 0; n < nebulae.length; n++) {
+              const nb = nebulae[n];
+              const dx = (x - nb.x) / nb.rx;
+              const dy = (y - nb.y) / nb.ry;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < 1) {
+                const wave = Math.sin(x * 0.025 + n * 1.7) * Math.cos(y * 0.03 - n) * 0.18;
+                const intensity = Math.max(0, (1 - d2) * nb.a + wave * (1 - d2) * 0.16);
+                if (intensity > bVal * 0.32) {
+                  r = clampByte(r + nb.c[0] * intensity);
+                  g = clampByte(g + nb.c[1] * intensity);
+                  b = clampByte(b + nb.c[2] * intensity);
+                }
+              }
+            }
+
+            // Bloc 2x2 pixel-art net
+            for (let py = 0; py < 2; py++) {
+              for (let px = 0; px < 2; px++) {
+                const idx = ((y + py) * W + (x + px)) * 4;
+                data[idx] = r;
+                data[idx + 1] = g;
+                data[idx + 2] = b;
+                data[idx + 3] = 255;
+              }
+            }
+          }
+        }
+        bgCtx.putImageData(img, 0, 0);
+
+        // Planete lointaine a anneau dans le ciel superieur gauche (degagee du HUD)
+        drawPixelPlanet(bgCtx, 252, 62, 22);
+
+        // Lointaine lune / astre discret en haut a droite
+        drawPixelMoon(bgCtx, 616, 62, 12);
+
+        // Silhouettes de temples flottants tres lointains (parallaxe de fond)
+        drawDistantSpire(bgCtx, 232, 138, '#111538', '#192050');
+        drawDistantSpire(bgCtx, 608, 124, '#111538', '#192050');
+
+        // Ruines de temple antique flottant - GAUCHE
+        drawTempleIslandLeft(bgCtx);
+
+        // Ruines de temple antique flottant - DROITE
+        drawTempleIslandRight(bgCtx);
+
+        // Halo mystique en losange sous la pyramide
+        bgCtx.save();
+        for (let i = 0; i < 6; i++) {
+          const rx = 210 - i * 24;
+          const ry = 36 - i * 4;
+          bgCtx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.045)' : 'rgba(168, 85, 247, 0.045)';
+          bgCtx.beginPath();
+          bgCtx.ellipse(PYR_CX, 474, rx, ry, 0, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+        bgCtx.restore();
+
+        // Peupler etoiles scintillantes, poussieres et roches flottantes
+        stars.length = 0;
+        const starColors = ['#ffffff', '#e0f2fe', '#fef08a', '#e9d5ff', '#bae6fd', '#fbcfe8'];
+        for (let i = 0; i < 95; i++) {
+          stars.push({
+            x: Math.floor(rand() * (W / 2)) * 2,
+            y: Math.floor(rand() * (H / 2)) * 2,
+            size: rand() < 0.16 ? 4 : 2,
+            cross: rand() < 0.12,
+            color: starColors[Math.floor(rand() * starColors.length)],
+            phase: rand() * Math.PI * 2,
+            speed: 1.2 + rand() * 2.8
+          });
+        }
+
+        dustMotes.length = 0;
+        for (let i = 0; i < 28; i++) {
+          dustMotes.push({
+            x: 160 + rand() * 520,
+            y: 340 + rand() * 180,
+            vy: 8 + rand() * 14,
+            phase: rand() * Math.PI * 2,
+            color: rand() < 0.5 ? '#7dd3fc' : (rand() < 0.6 ? '#fde047' : '#d8b4fe'),
+            size: rand() < 0.35 ? 3 : 2
+          });
+        }
+
+        floatingShards.length = 0;
+        const shardSpecs = [
+          { x: 124, y: 196, w: 12, h: 10, p: 0.4 },
+          { x: 46,  y: 238, w: 10, h: 8,  p: 1.8 },
+          { x: 146, y: 422, w: 14, h: 10, p: 3.1 },
+          { x: 702, y: 186, w: 12, h: 10, p: 0.9 },
+          { x: 786, y: 242, w: 10, h: 8,  p: 2.5 },
+          { x: 688, y: 398, w: 14, h: 9,  p: 4.2 }
+        ];
+        for (const s of shardSpecs) floatingShards.push(s);
+
+        torches.length = 0;
+        torches.push({ x: 88, y: 312 }, { x: 742, y: 294 });
+      }
+
+      function drawPixelPlanet(c, cx, cy, r) {
+        // Anneau arriere
+        for (let a = -Math.PI; a < 0; a += 0.06) {
+          const rx = Math.round(cx + Math.cos(a) * (r * 1.9));
+          const ry = Math.round(cy + Math.sin(a) * (r * 0.52) - Math.cos(a) * 8);
+          c.fillStyle = '#4c1d95';
+          c.fillRect(rx & ~1, ry & ~1, 2, 2);
+        }
+        // Disque de la planete (bandes + ombre)
+        for (let dy = -r; dy <= r; dy += 2) {
+          for (let dx = -r; dx <= r; dx += 2) {
+            if (dx * dx + dy * dy <= r * r) {
+              const light = (-dx * 0.6 - dy * 0.5) / r;
+              const band = Math.sin(dy * 0.32 + dx * 0.08);
+              let col = '#1c1747';
+              if (light > 0.45) col = band > 0 ? '#a78bfa' : '#818cf8';
+              else if (light > 0.05) col = band > 0 ? '#6d28d9' : '#4f46e5';
+              else if (light > -0.3) col = '#312e81';
+              c.fillStyle = col;
+              c.fillRect((cx + dx) & ~1, (cy + dy) & ~1, 2, 2);
+            }
+          }
+        }
+        // Anneau avant
+        for (let a = 0; a <= Math.PI; a += 0.045) {
+          const rx = Math.round(cx + Math.cos(a) * (r * 1.9));
+          const ry = Math.round(cy + Math.sin(a) * (r * 0.52) - Math.cos(a) * 8);
+          c.fillStyle = (Math.floor(a * 10) % 2 === 0) ? '#c4b5fd' : '#7c3aed';
+          c.fillRect(rx & ~1, ry & ~1, 2, 2);
+        }
+      }
+
+      function drawPixelMoon(c, cx, cy, r) {
+        for (let dy = -r; dy <= r; dy += 2) {
+          for (let dx = -r; dx <= r; dx += 2) {
+            if (dx * dx + dy * dy <= r * r) {
+              const l = (-dx * 0.7 - dy * 0.4) / r;
+              c.fillStyle = l > 0.35 ? '#e0f2fe' : (l > -0.1 ? '#38bdf8' : '#164e63');
+              c.fillRect((cx + dx) & ~1, (cy + dy) & ~1, 2, 2);
+            }
+          }
+        }
+      }
+
+      function drawDistantSpire(c, x, y, dark, mid) {
+        // Petite ile flottante lointaine avec obelisque
+        c.fillStyle = dark;
+        c.fillRect(x - 16, y + 18, 32, 6);
+        c.fillRect(x - 12, y + 24, 24, 6);
+        c.fillRect(x - 6,  y + 30, 12, 8);
+        c.fillRect(x - 2,  y + 38, 4, 6);
+        c.fillStyle = mid;
+        c.fillRect(x - 14, y + 16, 28, 4);
+        c.fillRect(x - 4, y - 10, 8, 26);
+        c.fillRect(x - 2, y - 16, 4, 6);
+        c.fillStyle = '#38bdf8';
+        c.fillRect(x - 2, y - 4, 2, 4);
+      }
+
+      function drawMarbleColumn(c, x, topY, height, broken) {
+        const w = 14;
+        // Base de colonne
+        c.fillStyle = '#191f45';
+        c.fillRect(x - 3, topY + height - 4, w + 6, 4);
+        c.fillStyle = '#343f78';
+        c.fillRect(x - 2, topY + height - 6, w + 2, 2);
+
+        // Fut cannele
+        const h = broken ? Math.floor(height * 0.65) : height - 6;
+        const startY = topY + (height - 6 - h);
+        c.fillStyle = '#242c5c';
+        c.fillRect(x, startY, w, h);
+        c.fillStyle = '#3e4c8f';
+        c.fillRect(x + 2, startY, 2, h);
+        c.fillRect(x + 6, startY, 2, h);
+        c.fillStyle = '#151a3b';
+        c.fillRect(x + 10, startY, 4, h);
+
+        // Craquelure subtile
+        c.fillStyle = '#0e1129';
+        c.fillRect(x + 4, startY + 12, 4, 2);
+        c.fillRect(x + 6, startY + 14, 2, 4);
+
+        if (!broken) {
+          // Chapiteau dorique/ionique
+          c.fillStyle = '#4f5fa8';
+          c.fillRect(x - 4, topY, w + 8, 4);
+          c.fillStyle = '#313b73';
+          c.fillRect(x - 2, topY + 4, w + 4, 4);
+        } else {
+          // Sommet brise en escalier
+          c.fillStyle = '#4f5fa8';
+          c.fillRect(x, startY, 6, 2);
+          c.fillRect(x + 6, startY + 2, 4, 2);
+          c.fillStyle = '#151a3b';
+          c.fillRect(x + 10, startY + 4, 4, 2);
+        }
+      }
+
+      function drawTempleIslandLeft(c) {
+        const baseY = 342;
+        // Socle rocheux flottant avec strates
+        const rockLayers = [
+          { x: 12, y: baseY,      w: 118, h: 10, col: '#2a3366' },
+          { x: 18, y: baseY + 10, w: 104, h: 10, col: '#1e2550' },
+          { x: 26, y: baseY + 20, w: 86,  h: 12, col: '#171c3f' },
+          { x: 36, y: baseY + 32, w: 62,  h: 12, col: '#111532' },
+          { x: 48, y: baseY + 44, w: 36,  h: 12, col: '#0c0f26' },
+          { x: 58, y: baseY + 56, w: 16,  h: 14, col: '#090b1d' }
+        ];
+        for (const l of rockLayers) {
+          c.fillStyle = l.col;
+          c.fillRect(l.x, l.y, l.w, l.h);
+        }
+        // Dalle de marbre superieure
+        c.fillStyle = '#4c5b9e';
+        c.fillRect(10, baseY - 6, 122, 4);
+        c.fillStyle = '#2d376d';
+        c.fillRect(10, baseY - 2, 122, 4);
+        c.fillStyle = '#181e42';
+        for (let sx = 24; sx < 126; sx += 22) {
+          c.fillRect(sx, baseY - 6, 2, 8);
+        }
+
+        // Colonnes antiques
+        drawMarbleColumn(c, 22, baseY - 84, 78, false);
+        drawMarbleColumn(c, 54, baseY - 84, 78, false);
+        drawMarbleColumn(c, 106, baseY - 84, 78, true);
+
+        // Architrave brisee au-dessus des 2 premieres colonnes
+        c.fillStyle = '#4a5a9c';
+        c.fillRect(14, baseY - 94, 62, 6);
+        c.fillStyle = '#2a3366';
+        c.fillRect(16, baseY - 88, 56, 4);
+        c.fillStyle = '#6879c4';
+        c.fillRect(14, baseY - 94, 58, 2);
+
+        // Brasero antique entre les colonnes (flamme animee au runtime)
+        c.fillStyle = '#333e75';
+        c.fillRect(82, baseY - 26, 12, 20);
+        c.fillStyle = '#4f5fa8';
+        c.fillRect(78, baseY - 30, 20, 4);
+        c.fillStyle = '#1e254d';
+        c.fillRect(80, baseY - 26, 16, 4);
+      }
+
+      function drawTempleIslandRight(c) {
+        const baseY = 324;
+        const rockLayers = [
+          { x: 708, y: baseY,      w: 118, h: 10, col: '#2a3366' },
+          { x: 716, y: baseY + 10, w: 102, h: 10, col: '#1e2550' },
+          { x: 726, y: baseY + 20, w: 84,  h: 12, col: '#171c3f' },
+          { x: 738, y: baseY + 32, w: 60,  h: 12, col: '#111532' },
+          { x: 750, y: baseY + 44, w: 34,  h: 14, col: '#0c0f26' },
+          { x: 760, y: baseY + 58, w: 14,  h: 14, col: '#090b1d' }
+        ];
+        for (const l of rockLayers) {
+          c.fillStyle = l.col;
+          c.fillRect(l.x, l.y, l.w, l.h);
+        }
+        // Dalle superieure
+        c.fillStyle = '#4c5b9e';
+        c.fillRect(706, baseY - 6, 122, 4);
+        c.fillStyle = '#2d376d';
+        c.fillRect(706, baseY - 2, 122, 4);
+
+        // Obelisque antique grave de runes cyan
+        const ox = 774;
+        c.fillStyle = '#283163';
+        c.fillRect(ox - 10, baseY - 12, 24, 6);
+        c.fillStyle = '#394787';
+        c.fillRect(ox - 8, baseY - 94, 16, 82);
+        c.fillStyle = '#1a2047';
+        c.fillRect(ox + 2, baseY - 94, 6, 82);
+        // Pointe de l'obelisque
+        c.fillStyle = '#6072bd';
+        c.fillRect(ox - 6, baseY - 100, 12, 6);
+        c.fillRect(ox - 4, baseY - 106, 8, 6);
+        c.fillRect(ox - 2, baseY - 110, 4, 4);
+        // Runes lumineuses gravees
+        c.fillStyle = '#38bdf8';
+        c.fillRect(ox - 4, baseY - 82, 4, 2);
+        c.fillRect(ox - 2, baseY - 78, 2, 6);
+        c.fillRect(ox - 4, baseY - 66, 4, 4);
+        c.fillRect(ox - 4, baseY - 56, 4, 2);
+        c.fillRect(ox - 4, baseY - 50, 2, 6);
+        c.fillRect(ox - 2, baseY - 40, 4, 2);
+
+        // Colonne brisee + brasero
+        drawMarbleColumn(c, 714, baseY - 78, 72, true);
+        c.fillStyle = '#333e75';
+        c.fillRect(736, baseY - 26, 12, 20);
+        c.fillStyle = '#4f5fa8';
+        c.fillRect(732, baseY - 30, 20, 4);
+      }
+
+      // ==================== PRE-RENDU DES CUBES ISOMETRIQUES EN PIERRE CISELEE ====================
+      const CUBE_SPR_W = 76;
+      const CUBE_SPR_H = 74;
+      const CUBE_ANCHOR_X = 38;
+      const CUBE_ANCHOR_Y = 20;
+
+      // Sprites pre-rendus pour le niveau courant: { state0, state1, stateTarget, flash: [...] }
+      let cubeSprites = null;
+
+      function createCubeSprite(topHex, leftHex, rightHex, styleMode) {
+        const off = document.createElement('canvas');
+        off.width = CUBE_SPR_W;
+        off.height = CUBE_SPR_H;
+        const c = off.getContext('2d');
+        const img = c.createImageData(CUBE_SPR_W, CUBE_SPR_H);
+        const d = img.data;
+
+        const topRgb = hexToRgb(topHex);
+        const leftRgb = hexToRgb(leftHex);
+        const rightRgb = hexToRgb(rightHex);
+        const outlineRgb = [10, 12, 28];
+
+        // Bruit deterministe pour grain de pierre/marbre
+        function hash2(x, y) {
+          let n = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
+          n = Math.imul(n ^ (n >>> 13), 1274126177);
+          return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+        }
+
+        function setPx(x, y, rgb) {
+          if (x < 0 || x >= CUBE_SPR_W || y < 0 || y >= CUBE_SPR_H) return;
+          const idx = (y * CUBE_SPR_W + x) * 4;
+          d[idx] = rgb[0];
+          d[idx + 1] = rgb[1];
+          d[idx + 2] = rgb[2];
+          d[idx + 3] = 255;
+        }
+
+        const cx = CUBE_ANCHOR_X;
+        const cy = CUBE_ANCHOR_Y;
+
+        // 1. Face superieure (losange 2:1, |dx| + 2*|dy| <= 36)
+        for (let dy = -HH; dy <= HH; dy++) {
+          for (let dx = -HW; dx <= HW; dx++) {
+            const u = Math.abs(dx) + 2 * Math.abs(dy);
+            if (u > HW) continue;
+
+            // Eclairage subtil venant du haut-gauche
+            const grad = 1.04 - (dx * 0.0022) - (dy * 0.0055);
+            let col = shadeRgb(topRgb, grad);
+
+            // Veines de marbre et grain de pierre ciselee
+            const gx = dx >> 1;
+            const gy = dy >> 1;
+            const n = hash2(gx + 50, gy + 50);
+            const vein = Math.sin((dx * 0.16 + dy * 0.28) + Math.sin(dx * 0.09) * 1.4);
+            if (vein > 0.86) {
+              col = mixRgb(col, [255, 255, 255], 0.14);
+            } else if (n < 0.12) {
+              col = shadeRgb(col, 0.91);
+            } else if (n > 0.90) {
+              col = mixRgb(col, [255, 255, 255], 0.12);
+            }
+
+            // Rainure gravee interieure (cadre isometrique a u = 26..27)
+            if (u === 27 || u === 26) {
+              if (dy <= 0) {
+                col = shadeRgb(topRgb, 0.72); // Ombre de la rainure
+              } else {
+                col = mixRgb(topRgb, [255, 255, 255], 0.34); // Reflet sur l'arete basse
+              }
+            }
+
+            // Glyphe central selon l'etat (intermediaire vs cible)
+            if (styleMode === 'mid') {
+              // Petit losange central grave indiquant 1 saut restant
+              if (u <= 10 && u >= 8) {
+                col = mixRgb(topRgb, [255, 255, 255], 0.55);
+              } else if (u < 8) {
+                col = shadeRgb(topRgb, 0.84);
+              }
+            } else if (styleMode === 'target') {
+              // Eclat cristallin discret au centre et aux coins
+              if (u <= 6) {
+                col = mixRgb(topRgb, [255, 255, 255], 0.42);
+              } else if (u === 20 && (Math.abs(dx) <= 2 || Math.abs(dy) <= 1)) {
+                col = mixRgb(topRgb, [255, 255, 255], 0.55);
+              }
+            }
+
+            // Biseau lumineux exterieur sur les bords du losange
+            if (u >= HW - 2 && u < HW) {
+              if (dy <= 0 && dx <= 0) {
+                // Arete NW fortement eclairee
+                col = mixRgb(topRgb, [255, 255, 255], 0.52);
+              } else if (dy <= 0 && dx > 0) {
+                // Arete NE eclairee
+                col = mixRgb(topRgb, [255, 255, 255], 0.34);
+              } else {
+                // Levre avant lumineuse
+                col = mixRgb(topRgb, [255, 255, 255], 0.25);
+              }
+            }
+            if (u === HW) {
+              // Contour fin sombre tout autour du losange
+              col = dy < 0 ? shadeRgb(topRgb, 0.45) : shadeRgb(topRgb, 0.55);
+            }
+
+            setPx(cx + dx, cy + dy, col);
+          }
+        }
+
+        // 2. Face verticale GAUCHE (lumiere intermediaire, dx in [-HW, -1])
+        for (let dx = -HW; dx < 0; dx++) {
+          const topEdgeY = Math.floor((HW + dx) / 2);
+          for (let h = 1; h <= DEPTH; h++) {
+            const dy = topEdgeY + h;
+            let col = shadeRgb(leftRgb, 1.05 - (h / DEPTH) * 0.22);
+
+            // Texture pierre taillee (joint horizontal & blocs)
+            const n = hash2((dx >> 1) + 120, (h >> 1) + 20);
+            if (n < 0.14) col = shadeRgb(col, 0.90);
+            else if (n > 0.88) col = mixRgb(col, [255, 255, 255], 0.10);
+
+            // Joint de maconnerie horizontal au milieu
+            if (h === 16) col = shadeRgb(leftRgb, 0.66);
+            else if (h === 17) col = mixRgb(leftRgb, [255, 255, 255], 0.16);
+
+            // Joint vertical decale
+            if ((dx === -18 && h < 16) || (dx === -26 && h > 16) || (dx === -9 && h > 16)) {
+              col = shadeRgb(col, 0.72);
+            }
+
+            // Ombre portee sous la levre superieure
+            if (h === 1) col = shadeRgb(leftRgb, 0.52);
+            else if (h === 2) col = shadeRgb(leftRgb, 0.78);
+
+            // Biseau d'arete verticale gauche & arete centrale
+            if (dx === -HW + 1 || dx === -HW + 2) col = mixRgb(col, [255, 255, 255], 0.22);
+            if (dx === -1) col = mixRgb(col, [255, 255, 255], 0.26); // Reflet d'arete centrale
+            if (dx === -HW || h === DEPTH) col = outlineRgb;
+
+            setPx(cx + dx, cy + dy, col);
+          }
+        }
+
+        // 3. Face verticale DROITE (fortement ombree, dx in [0, HW])
+        for (let dx = 0; dx <= HW; dx++) {
+          const topEdgeY = Math.floor((HW - dx) / 2);
+          for (let h = 1; h <= DEPTH; h++) {
+            const dy = topEdgeY + h;
+            let col = shadeRgb(rightRgb, 1.04 - (h / DEPTH) * 0.20);
+
+            const n = hash2((dx >> 1) + 210, (h >> 1) + 80);
+            if (n < 0.16) col = shadeRgb(col, 0.88);
+            else if (n > 0.90) col = mixRgb(col, [180, 220, 255], 0.08);
+
+            // Joint de maconnerie horizontal
+            if (h === 16) col = shadeRgb(rightRgb, 0.58);
+            else if (h === 17) col = mixRgb(rightRgb, [180, 210, 255], 0.10);
+
+            // Joints verticaux decales
+            if ((dx === 18 && h < 16) || (dx === 10 && h > 16) || (dx === 27 && h > 16)) {
+              col = shadeRgb(col, 0.65);
+            }
+
+            // Ombre sous la levre & arete centrale ombree
+            if (h === 1) col = shadeRgb(rightRgb, 0.48);
+            if (dx === 0) col = shadeRgb(rightRgb, 0.55);
+
+            // Reflet cosmique subtil sur le bas-droit
+            if (h === DEPTH - 1 && dx > 2 && dx < HW - 1) {
+              col = mixRgb(col, [90, 175, 235], 0.20);
+            }
+
+            if (dx === HW || h === DEPTH) col = outlineRgb;
+
+            setPx(cx + dx, cy + dy, col);
+          }
+        }
+
+        c.putImageData(img, 0, 0);
+        return off;
+      }
+
+      function rebuildCubeSprites(cfg) {
+        const p = cfg.pal;
+        const targetState = cfg.rule.targetState;
+        const s0 = createCubeSprite(p.top0, p.left, p.right, 'init');
+        const sTarget = createCubeSprite(p.topTarget, p.left, p.right, 'target');
+        const sMid = targetState === 2
+          ? createCubeSprite(p.top1, p.left, p.right, 'mid')
+          : sTarget;
+        const flashColors = ['#facc15', '#ff1b7c', '#22d3ee', '#6ee71b', '#a855f7', '#ffffff'];
+        const flashSprites = flashColors.map(hex => createCubeSprite(hex, p.left, p.right, 'target'));
+        cubeSprites = { s0, sMid, sTarget, flashSprites };
+      }
+
+      // ==================== ETAT GLOBAL DU JEU ====================
+      let diff = 'medium';
+      let gameState = 'title'; // 'title' | 'playing' | 'dying' | 'levelclear' | 'gameover'
+      let paused = false;
+
+      let score = 0;
+      let level = 1;
+      let lives = 3;
+      let nextExtraLifeScore = 8000;
+      let levelCfg = getLevelConfig(1);
+
+      let cubes = [];          // cubes[r][c] = { state, bounce, flash }
+      let discs = [];          // disques volants arc-en-ciel
+      let enemies = [];        // ennemis actifs
+      let particles = [];      // particules eclatantes
+      let ripples = [];        // ondes losanges au changement de couleur
+      let popups = [];         // textes flottants (+25, +500, etc.)
+
+      let freezeTimer = 0;
+      let spawnTimer = 1.6;
+      let spawnGraceTimer = 1.4;
+      let coilyCooldown = 0;
+      let enemyIdSeq = 1;
+
+      let levelClearTimer = 0;
+      let levelClearDiscsDone = false;
+      let stageBannerTimer = 0;
+      let stageBannerText = '';
+      let stageBannerSub = '';
+
+      let animTime = 0;
+      let lastCompassDir = null;
+      let compassHighlightTimer = 0;
+      let hoverDest = null; // { r, c, disc, dirKey } pour survol souris
+
+      // Etat de Q*bert
+      let qbert = null;
+      let coilyLure = null; // { r, c, dirKey } quand Q*bert monte sur un disque
+
+      function makeQbert(r, c) {
+        const pos = cubeCenter(r, c);
+        return {
+          r, c,
+          fromR: r, fromC: c,
+          toR: r, toC: c,
+          x: pos.x, y: pos.y,
+          groundY: pos.y,
+          z: 0,
+          vx: 0, vy: 0,
+          facing: 'SE',
+          state: 'idle', // 'idle' | 'jumping' | 'disc' | 'falling' | 'stunned'
+          t: 0,
+          jumpDur: 0.24,
+          landingTimer: 0,
+          invulnTimer: 1.4,
+          blinkTimer: 2.2,
+          bufferedDir: null,
+          fallBehind: false,
+          fallTimer: 0,
+          stunTimer: 0,
+          swearX: pos.x,
+          swearY: pos.y,
+          respawnR: r,
+          respawnC: c,
+          activeDisc: null,
+          discPhase: 'fly', // 'fly' | 'drop'
+          discStartX: 0,
+          discStartY: 0,
+          discCtrlX: 0,
+          discCtrlY: 0,
+          discEndX: PYR_CX,
+          discEndY: PYR_TOP_Y - 56
+        };
+      }
+
+      // ==================== INITIALISATION & NIVEAUX ====================
+      function updateHud() {
+        scoreEl.textContent = String(score);
+        bestEl.textContent = String(bestScore);
+        levelEl.textContent = String(level);
+        livesEl.textContent = String(Math.max(0, lives));
+        cubesEl.textContent = `${countCompletedCubes()}/${TOTAL_CUBES}`;
+      }
+
+      function addScore(pts, x, y, customText, color) {
+        score += pts;
+        if (score > bestScore) {
+          bestScore = score;
+          try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) {}
+        }
+        if (x !== undefined && y !== undefined) {
+          popups.push({
+            x, y,
+            text: customText || `+${pts}`,
+            color: color || '#fde047',
+            life: 1.05,
+            maxLife: 1.05
+          });
+        }
+        // Vie supplementaire
+        if (score >= nextExtraLifeScore) {
+          nextExtraLifeScore += 14000;
+          if (lives < 5) {
+            lives++;
+            popups.push({
+              x: PYR_CX,
+              y: PYR_TOP_Y - 36,
+              text: '+1 VIE !',
+              color: '#6ee71b',
+              life: 1.6,
+              maxLife: 1.6
+            });
+            spawnBurst(PYR_CX, PYR_TOP_Y - 24, '#6ee71b', 20);
+          }
+        }
+        updateHud();
+      }
+
+      function countCompletedCubes() {
+        const tgt = levelCfg.rule.targetState;
+        let count = 0;
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c <= r; c++) {
+            if (cubes[r] && cubes[r][c] && cubes[r][c].state === tgt) count++;
+          }
+        }
+        return count;
+      }
+
+      function setupLevel(lvl, showBanner) {
+        level = lvl;
+        levelCfg = getLevelConfig(lvl);
+        rebuildCubeSprites(levelCfg);
+
+        cubes = [];
+        for (let r = 0; r < ROWS; r++) {
+          cubes[r] = [];
+          for (let c = 0; c <= r; c++) {
+            cubes[r][c] = { state: 0, bounce: 0, flash: 0 };
+          }
+        }
+
+        // Disques volants arc-en-ciel places sur les cotes de la pyramide
+        discs = [];
+        const leftCandidates = [2, 3, 4, 5, 6];
+        const rightCandidates = [2, 3, 4, 5, 6];
+        const shuffle = (arr) => {
+          for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+          }
+          return arr;
+        };
+        shuffle(leftCandidates);
+        shuffle(rightCandidates);
+
+        const totalDiscs = levelCfg.discCount;
+        const leftCount = Math.ceil(totalDiscs / 2);
+        const rightCount = totalDiscs - leftCount;
+
+        for (let i = 0; i < leftCount; i++) {
+          const row = leftCandidates[i];
+          const pos = cubeCenter(row - 1, -1);
+          discs.push({
+            side: 'left',
+            row,
+            departR: row,
+            departC: 0,
+            departDir: 'NW',
+            targetR: row - 1,
+            targetC: -1,
+            x: pos.x,
+            y: pos.y,
+            active: true,
+            state: 'idle', // 'idle' | 'riding' | 'bonus' | 'gone'
+            spin: Math.random() * Math.PI * 2,
+            bobPhase: Math.random() * Math.PI * 2,
+            bonusT: 0
+          });
+        }
+        for (let i = 0; i < rightCount; i++) {
+          const row = rightCandidates[i];
+          const pos = cubeCenter(row - 1, row);
+          discs.push({
+            side: 'right',
+            row,
+            departR: row,
+            departC: row,
+            departDir: 'NE',
+            targetR: row - 1,
+            targetC: row,
+            x: pos.x,
+            y: pos.y,
+            active: true,
+            state: 'idle',
+            spin: Math.random() * Math.PI * 2,
+            bobPhase: Math.random() * Math.PI * 2,
+            bonusT: 0
+          });
+        }
+
+        enemies = [];
+        particles = [];
+        ripples = [];
+        freezeTimer = 0;
+        coilyLure = null;
+        coilyCooldown = 1.6;
+        spawnGraceTimer = 1.1;
+        spawnTimer = 1.25;
+
+        qbert = makeQbert(0, 0);
+        qbert.invulnTimer = 1.2;
+
+        if (showBanner) {
+          stageBannerText = `NIVEAU ${lvl} — ${levelCfg.pal.name}`;
+          stageBannerSub = `${levelCfg.rule.label} (${levelCfg.rule.desc})`;
+          stageBannerTimer = 2.4;
+        }
+        updateHud();
+      }
+
+      function resetGame(startNow) {
+        score = 0;
+        lives = DIFFS[diff].lives;
+        nextExtraLifeScore = 8000;
+        paused = false;
+        btnPause.textContent = 'PAUSE';
+        btnPause.classList.remove('active');
+        popups = [];
+        setupLevel(1, startNow);
+
+        if (startNow) {
+          gameState = 'playing';
+          overlay.classList.add('hidden');
+        } else {
+          gameState = 'title';
+          overlayTitle.textContent = 'Q*BERT';
+          overlaySub.textContent = 'Colore les 28 cubes de la pyramide en sautant en diagonale. Évite les boules rouges et Coily, attrape les boules vertes (gel) et Slick/Sam, et utilise les disques volants pour piéger Coily !';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          overlay.classList.remove('hidden');
+        }
+        updateHud();
+      }
+
+      function togglePause() {
+        if (gameState !== 'playing' && gameState !== 'dying' && gameState !== 'levelclear') return;
+        paused = !paused;
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        btnPause.classList.toggle('active', paused);
+      }
+
+      // ==================== PARTICULES & EFFETS VISUELS ====================
+      function spawnBurst(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 45 + Math.random() * 145;
+          particles.push({
+            x, y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 45,
+            gravity: 240,
+            size: Math.random() < 0.45 ? 4 : 3,
+            color: i % 3 === 0 ? '#ffffff' : color,
+            life: 0.35 + Math.random() * 0.4,
+            maxLife: 0.75
+          });
+        }
+      }
+
+      function spawnCubeRipple(r, c, color) {
+        const pos = cubeCenter(r, c);
+        ripples.push({
+          x: pos.x,
+          y: pos.y,
+          color,
+          t: 0,
+          dur: 0.38
+        });
+      }
+
+      // ==================== LOGIQUE DE SAUT & COLORATION ====================
+      function findActiveDisc(tr, tc) {
+        for (const d of discs) {
+          if (d.active && d.state === 'idle' && d.targetR === tr && d.targetC === tc) {
+            return d;
+          }
+        }
+        return null;
+      }
+
+      function startQbertJump(dirKey) {
+        if (gameState !== 'playing' || paused) return;
+        if (!qbert) return;
+
+        if (qbert.state === 'jumping') {
+          // Buffer d'entree dans la deuxieme moitie du saut pour un controle ultra-fluide
+          if (qbert.t >= 0.45) {
+            qbert.bufferedDir = dirKey;
+          }
+          return;
+        }
+        if (qbert.state !== 'idle') return;
+
+        const d = DIRS[dirKey];
+        if (!d) return;
+
+        qbert.facing = dirKey;
+        qbert.fromR = qbert.r;
+        qbert.fromC = qbert.c;
+        qbert.toR = qbert.r + d.dr;
+        qbert.toC = qbert.c + d.dc;
+        qbert.state = 'jumping';
+        qbert.t = 0;
+        qbert.bufferedDir = null;
+        qbert.activeDisc = findActiveDisc(qbert.toR, qbert.toC);
+
+        lastCompassDir = dirKey;
+        compassHighlightTimer = 0.35;
+      }
+
+      function applyCubeColoring(r, c) {
+        if (!isValidCube(r, c)) return;
+        const cube = cubes[r][c];
+        const rule = levelCfg.rule.id;
+        const target = levelCfg.rule.targetState;
+        const prev = cube.state;
+
+        if (rule === 'single') {
+          if (cube.state < 1) cube.state = 1;
+        } else if (rule === 'double') {
+          if (cube.state < 2) cube.state++;
+        } else if (rule === 'revert1') {
+          cube.state = cube.state === 0 ? 1 : 0;
+        } else if (rule === 'doubleRevert') {
+          if (cube.state < 2) cube.state++;
+          else cube.state = 1;
+        } else if (rule === 'cycle2') {
+          cube.state = (cube.state + 1) % 3;
+        }
+
+        cube.bounce = 1.0;
+        const pos = cubeCenter(r, c);
+
+        if (cube.state !== prev) {
+          cube.flash = 1.0;
+          if (cube.state === target) {
+            addScore(25, pos.x, pos.y - 16, '+25', levelCfg.pal.glow);
+            spawnBurst(pos.x, pos.y - 4, levelCfg.pal.topTarget, 12);
+            spawnCubeRipple(r, c, levelCfg.pal.glow);
+          } else if (cube.state > prev) {
+            addScore(15, pos.x, pos.y - 16, '+15', '#38bdf8');
+            spawnBurst(pos.x, pos.y - 4, levelCfg.pal.top1, 8);
+            spawnCubeRipple(r, c, levelCfg.pal.top1);
+          } else {
+            // Retour en arriere sur niveau reversible
+            spawnBurst(pos.x, pos.y - 4, '#94a3c4', 6);
+          }
+          updateHud();
+        }
+
+        // Verification victoire du niveau (tous les 28 cubes a la couleur cible !)
+        if (countCompletedCubes() === TOTAL_CUBES) {
+          triggerLevelClear();
+        }
+      }
+
+      function triggerLevelClear() {
+        gameState = 'levelclear';
+        levelClearTimer = 0;
+        levelClearDiscsDone = false;
+        freezeTimer = 0;
+        coilyLure = null;
+
+        // Dissiper tous les ennemis restants en etincelles
+        for (const e of enemies) {
+          spawnBurst(e.x, e.y, '#fde047', 10);
+        }
+        enemies = [];
+
+        const clearBonus = 1000 + (level - 1) * 250;
+        addScore(clearBonus, PYR_CX, PYR_TOP_Y - 38, `NIVEAU +${clearBonus} !`, '#6ee71b');
+        spawnBurst(PYR_CX, PYR_TOP_Y + 80, '#facc15', 28);
+        spawnBurst(PYR_CX - 90, PYR_TOP_Y + 180, '#22d3ee', 20);
+        spawnBurst(PYR_CX + 90, PYR_TOP_Y + 180, '#ff1b7c', 20);
+
+        stageBannerText = `NIVEAU ${level} TERMINÉ !`;
+        stageBannerSub = `BONUS +${clearBonus} PTS`;
+        stageBannerTimer = 2.3;
+      }
+
+      function triggerQbertDeath(mode) {
+        if (gameState !== 'playing') return;
+        gameState = 'dying';
+        coilyLure = null;
+        qbert.bufferedDir = null;
+
+        if (mode === 'fall') {
+          qbert.state = 'falling';
+          qbert.fallTimer = 0;
+          const departPos = cubeCenter(qbert.fromR, qbert.fromC);
+          qbert.swearX = departPos.x;
+          qbert.swearY = departPos.y - 26;
+          qbert.respawnR = 0;
+          qbert.respawnC = 0;
+          // Tombe derriere la pyramide si saute vers le haut (NW / NE), devant si vers le bas (SW / SE)
+          qbert.fallBehind = qbert.toR < qbert.fromR;
+          const d = DIRS[qbert.facing];
+          qbert.vx = (d ? d.dx : 0) * 1.35;
+          qbert.vy = qbert.fallBehind ? -90 : -40;
+        } else {
+          // Collision avec un ennemi sur la pyramide
+          qbert.state = 'stunned';
+          qbert.stunTimer = 1.25;
+          qbert.swearX = qbert.x;
+          qbert.swearY = qbert.y - 34;
+          qbert.respawnR = isValidCube(qbert.r, qbert.c) ? qbert.r : 0;
+          qbert.respawnC = isValidCube(qbert.r, qbert.c) ? qbert.c : 0;
+          spawnBurst(qbert.x, qbert.y - 10, '#ff1b7c', 14);
+        }
+      }
+
+      function finishQbertDeath() {
+        lives--;
+        updateHud();
+
+        if (lives <= 0) {
+          gameState = 'gameover';
+          const isNewBest = score > 0 && score >= bestScore;
+          overlayTitle.textContent = 'GAME OVER';
+          overlaySub.textContent = `Score final : ${score} pts — Niveau atteint : ${level}${isNewBest ? ' — NOUVEAU RECORD !' : ''}`;
+          btnStart.textContent = 'REJOUER';
+          overlay.classList.remove('hidden');
+          return;
+        }
+
+        // Nettoyage des ennemis et reapparition securisee
+        enemies = [];
+        freezeTimer = 0;
+        coilyLure = null;
+        spawnGraceTimer = 1.35;
+        spawnTimer = 1.4;
+        coilyCooldown = 2.0;
+
+        qbert = makeQbert(qbert.respawnR, qbert.respawnC);
+        qbert.invulnTimer = 1.7;
+        gameState = 'playing';
+      }
+
+      // ==================== SPAWN & IA DES ENNEMIS ====================
+      function hasEnemyType(typeA, typeB) {
+        return enemies.some(e => e.state !== 'falling' && (e.type === typeA || e.type === typeB));
+      }
+
+      function spawnEnemy(type) {
+        // Choisit (1, 0) ou (1, 1) en evitant la case exacte de Q*bert si possible
+        let c = Math.random() < 0.5 ? 0 : 1;
+        if (qbert && qbert.r === 1 && qbert.c === c) {
+          c = 1 - c;
+        }
+        const r = 1;
+        const dest = cubeCenter(r, c);
+        const cfg = DIFFS[diff];
+        const hopBase = (type === 'coily_egg' ? 0.52 : (type === 'green' ? 0.56 : (type === 'slick' || type === 'sam' ? 0.60 : 0.50)));
+        const hopInterval = hopBase * cfg.hopScale * levelCfg.speedMult;
+
+        enemies.push({
+          id: enemyIdSeq++,
+          type,
+          r, c,
+          fromR: r, fromC: c,
+          toR: r, toC: c,
+          x: dest.x,
+          y: -36,
+          groundY: dest.y,
+          z: 0,
+          vx: 0, vy: 0,
+          state: 'spawning',
+          t: 0,
+          spawnDur: 0.46,
+          waitTimer: hopInterval * 0.75,
+          hopInterval,
+          jumpDur: type === 'coily_egg' ? 0.28 : 0.27,
+          hatchTimer: 0,
+          facing: c === 0 ? 'SW' : 'SE',
+          fallBehind: false,
+          fallSpin: 0
+        });
+      }
+
+      function updateSpawner(dt) {
+        if (freezeTimer > 0) return;
+        if (spawnGraceTimer > 0) {
+          spawnGraceTimer -= dt;
+          return;
+        }
+        if (coilyCooldown > 0) coilyCooldown -= dt;
+
+        const cfg = DIFFS[diff];
+        const maxActive = Math.min(7, cfg.maxEnemiesBase + Math.floor((level - 1) / 2));
+        const activeCount = enemies.filter(e => e.state !== 'falling').length;
+
+        spawnTimer -= dt;
+        if (spawnTimer > 0 || activeCount >= maxActive) return;
+
+        // Recharger le timer de spawn
+        spawnTimer = Math.max(0.82, cfg.spawnBase * levelCfg.speedMult * (0.85 + Math.random() * 0.35));
+
+        const coilyPresent = hasEnemyType('coily_egg', 'coily');
+        const greenPresent = hasEnemyType('green', 'green');
+        const gremlinPresent = hasEnemyType('slick', 'sam');
+
+        // Garantir la presence de Coily assez vite
+        if (!coilyPresent && coilyCooldown <= 0 && Math.random() < 0.45) {
+          spawnEnemy('coily_egg');
+          return;
+        }
+
+        const roll = Math.random();
+        if (!greenPresent && roll < 0.16) {
+          spawnEnemy('green');
+        } else if (levelCfg.allowGremlins && !gremlinPresent && roll < 0.36) {
+          spawnEnemy(Math.random() < 0.5 ? 'slick' : 'sam');
+        } else if (!coilyPresent && coilyCooldown <= 0 && roll < 0.52) {
+          spawnEnemy('coily_egg');
+        } else {
+          spawnEnemy('red');
+        }
+      }
+
+      function chooseCoilyStep(e) {
+        const cfg = DIFFS[diff];
+
+        // 1. Si Q*bert vient de sauter sur un disque volant, Coily fonce vers la case de depart et saute dans le vide !
+        if (coilyLure) {
+          if (e.r === coilyLure.r && e.c === coilyLure.c) {
+            const d = DIRS[coilyLure.dirKey];
+            return { dirKey: coilyLure.dirKey, toR: e.r + d.dr, toC: e.c + d.dc, lureLeap: true };
+          }
+          // Se rapprocher de la case de depart du disque
+          let bestDir = null;
+          let bestDist = Infinity;
+          for (const dk of DIR_LIST) {
+            const d = DIRS[dk];
+            const nr = e.r + d.dr;
+            const nc = e.c + d.dc;
+            if (!isValidCube(nr, nc)) continue;
+            const dist = Math.abs(nr - coilyLure.r) + Math.abs(nc - coilyLure.c);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestDir = dk;
+            }
+          }
+          if (bestDir) {
+            const d = DIRS[bestDir];
+            return { dirKey: bestDir, toR: e.r + d.dr, toC: e.c + d.dc, lureLeap: false };
+          }
+        }
+
+        // 2. Poursuite intelligente de Q*bert
+        const targetR = qbert.state === 'jumping' && isValidCube(qbert.toR, qbert.toC) ? qbert.toR : qbert.r;
+        const targetC = qbert.state === 'jumping' && isValidCube(qbert.toR, qbert.toC) ? qbert.toC : qbert.c;
+
+        const validMoves = [];
+        for (const dk of DIR_LIST) {
+          const d = DIRS[dk];
+          const nr = e.r + d.dr;
+          const nc = e.c + d.dc;
+          if (!isValidCube(nr, nc)) continue;
+          const p = cubeCenter(nr, nc);
+          const qp = cubeCenter(targetR, targetC);
+          const dist = Math.hypot(p.x - qp.x, p.y - qp.y);
+          validMoves.push({ dirKey: dk, toR: nr, toC: nc, dist });
+        }
+        if (validMoves.length === 0) return null;
+
+        validMoves.sort((a, b) => a.dist - b.dist);
+        if (validMoves.length > 1 && Math.random() > cfg.coilySmart) {
+          return { ...validMoves[1], lureLeap: false };
+        }
+        return { ...validMoves[0], lureLeap: false };
+      }
+
+      function updateEnemies(dt) {
+        const frozen = freezeTimer > 0;
+        const cfg = DIFFS[diff];
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+
+          if (e.state === 'falling') {
+            e.vy += 980 * dt;
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+            e.fallSpin += dt * 11;
+            if (e.y > H + 70) {
+              enemies.splice(i, 1);
+            }
+            continue;
+          }
+
+          if (frozen) continue;
+
+          if (e.state === 'spawning') {
+            e.t += dt / e.spawnDur;
+            const dest = cubeCenter(e.r, e.c);
+            const ease = Math.min(1, e.t);
+            e.x = dest.x;
+            e.groundY = dest.y;
+            e.y = lerp(-36, dest.y, ease * ease);
+            e.z = Math.max(0, dest.y - e.y);
+            if (e.t >= 1) {
+              e.state = 'idle';
+              e.t = 0;
+              e.y = dest.y;
+              e.z = 0;
+              e.waitTimer = e.hopInterval * 0.7;
+              onEnemyLand(e);
+            }
+            continue;
+          }
+
+          if (e.state === 'hatching') {
+            e.hatchTimer -= dt;
+            if (e.hatchTimer <= 0) {
+              e.type = 'coily';
+              e.state = 'idle';
+              e.hopInterval = 0.56 * cfg.coilyScale * levelCfg.speedMult;
+              e.jumpDur = 0.28;
+              e.waitTimer = e.hopInterval * 0.65;
+              spawnBurst(e.x, e.y - 12, '#c084fc', 16);
+            }
+            continue;
+          }
+
+          if (e.state === 'idle') {
+            // Si Coily est attire par le disque, il bondit plus vite !
+            const rate = (e.type === 'coily' && coilyLure) ? 1.65 : 1.0;
+            e.waitTimer -= dt * rate;
+            if (e.waitTimer <= 0) {
+              if (e.type === 'coily') {
+                const step = chooseCoilyStep(e);
+                if (step) {
+                  e.fromR = e.r; e.fromC = e.c;
+                  e.toR = step.toR; e.toC = step.toC;
+                  e.facing = step.dirKey;
+                  e.state = 'jumping';
+                  e.t = 0;
+                  e.lureLeap = step.lureLeap;
+                } else {
+                  e.waitTimer = e.hopInterval;
+                }
+              } else {
+                // Boules rouges, oeuf Coily, boule verte, Slick/Sam : descendent en SW ou SE
+                const dk = Math.random() < 0.5 ? 'SW' : 'SE';
+                const d = DIRS[dk];
+                e.fromR = e.r; e.fromC = e.c;
+                e.toR = e.r + d.dr; e.toC = e.c + d.dc;
+                e.facing = dk;
+                e.state = 'jumping';
+                e.t = 0;
+              }
+            }
+            continue;
+          }
+
+          if (e.state === 'jumping') {
+            const speedMul = (e.type === 'coily' && coilyLure) ? 1.25 : 1.0;
+            e.t += (dt * speedMul) / e.jumpDur;
+            const p0 = cubeCenter(e.fromR, e.fromC);
+            const p1 = cubeCenter(e.toR, e.toC);
+            const clampT = Math.min(1, e.t);
+            const arcH = e.type === 'coily' ? 46 : 36;
+            e.x = lerp(p0.x, p1.x, clampT);
+            e.groundY = lerp(p0.y, p1.y, clampT);
+            e.z = 4 * arcH * clampT * (1 - clampT);
+            e.y = e.groundY - e.z;
+
+            if (e.t >= 1) {
+              if (!isValidCube(e.toR, e.toC)) {
+                // Saut hors de la pyramide !
+                e.state = 'falling';
+                e.fallBehind = e.toR < e.fromR;
+                const d = DIRS[e.facing];
+                e.vx = (d ? d.dx : 0) * 1.45;
+                e.vy = e.fallBehind ? -95 : -20;
+
+                if (e.type === 'coily') {
+                  // ENORME BONUS : Coily a saute dans le vide apres Q*bert !
+                  coilyLure = null;
+                  coilyCooldown = 4.8;
+                  addScore(500, e.x, e.y - 24, '+500 COILY !', '#c084fc');
+                  spawnBurst(e.x, e.y - 10, '#a855f7', 24);
+                  // Regle classique Q*bert : tous les autres ennemis disparaissent !
+                  for (let j = enemies.length - 1; j >= 0; j--) {
+                    if (enemies[j] !== e && enemies[j].state !== 'falling') {
+                      spawnBurst(enemies[j].x, enemies[j].y, '#fde047', 10);
+                      enemies.splice(j, 1);
+                      if (j < i) i--;
+                    }
+                  }
+                }
+              } else {
+                e.r = e.toR;
+                e.c = e.toC;
+                e.x = p1.x;
+                e.y = p1.y;
+                e.groundY = p1.y;
+                e.z = 0;
+                e.state = 'idle';
+                e.waitTimer = e.hopInterval;
+                onEnemyLand(e);
+              }
+            }
+          }
+        }
+      }
+
+      function onEnemyLand(e) {
+        if (!isValidCube(e.r, e.c)) return;
+        const cube = cubes[e.r][e.c];
+
+        // Oeuf Coily eclot en serpent Coily sur la rangee du bas !
+        if (e.type === 'coily_egg' && e.r === ROWS - 1) {
+          e.state = 'hatching';
+          e.hatchTimer = 0.65;
+          spawnBurst(e.x, e.y - 8, '#a855f7', 10);
+          return;
+        }
+
+        // Slick & Sam remettent les cubes a leur couleur precedente !
+        if ((e.type === 'slick' || e.type === 'sam') && cube.state > 0) {
+          cube.state = Math.max(0, cube.state - 1);
+          cube.bounce = 0.7;
+          spawnBurst(e.x, e.y - 4, '#84cc16', 8);
+          updateHud();
+        }
+      }
+
+      // ==================== COLLISIONS Q*BERT <-> ENNEMIS ====================
+      function checkCollisions() {
+        if (gameState !== 'playing' || !qbert) return;
+        if (qbert.state === 'disc' || qbert.state === 'falling' || qbert.state === 'stunned') return;
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (e.state === 'falling') continue;
+          if (e.state === 'spawning' && e.t < 0.80) continue;
+
+          // Match exact de cube au sol ou proximite en plein vol
+          const sameGroundedCube = (
+            qbert.state === 'idle' &&
+            (e.state === 'idle' || e.state === 'hatching') &&
+            qbert.r === e.r && qbert.c === e.c
+          );
+          const dist = Math.hypot(qbert.x - e.x, (qbert.y - 10) - (e.y - 10));
+          const closeMidAir = dist < 19;
+
+          if (!sameGroundedCube && !closeMidAir) continue;
+
+          // Boule verte : gele les ennemis + 100 pts !
+          if (e.type === 'green') {
+            freezeTimer = DIFFS[diff].freezeDur;
+            addScore(100, e.x, e.y - 20, '+100 GEL !', '#34d399');
+            spawnBurst(e.x, e.y - 8, '#34d399', 18);
+            spawnBurst(e.x, e.y - 8, '#67e8f9', 10);
+            enemies.splice(i, 1);
+            continue;
+          }
+
+          // Slick / Sam : attrapables pour +300 pts !
+          if (e.type === 'slick' || e.type === 'sam') {
+            const label = e.type === 'slick' ? '+300 SLICK !' : '+300 SAM !';
+            addScore(300, e.x, e.y - 20, label, '#a3e635');
+            spawnBurst(e.x, e.y - 8, '#a3e635', 18);
+            enemies.splice(i, 1);
+            continue;
+          }
+
+          // Ennemi mortel (boule rouge, oeuf Coily, Coily)
+          if (qbert.invulnTimer <= 0) {
+            triggerQbertDeath('enemy');
+            return;
+          }
+        }
+      }
+
+      // ==================== MISE A JOUR Q*BERT & DISQUES ====================
+      function updateQbert(dt) {
+        if (!qbert) return;
+
+        if (qbert.invulnTimer > 0) qbert.invulnTimer -= dt;
+        if (qbert.landingTimer > 0) qbert.landingTimer = Math.max(0, qbert.landingTimer - dt);
+
+        qbert.blinkTimer -= dt;
+        if (qbert.blinkTimer <= -0.13) {
+          qbert.blinkTimer = 2.2 + Math.random() * 2.5;
+        }
+
+        if (qbert.state === 'jumping') {
+          qbert.t += dt / qbert.jumpDur;
+          const p0 = cubeCenter(qbert.fromR, qbert.fromC);
+          const p1 = qbert.activeDisc
+            ? { x: qbert.activeDisc.x, y: qbert.activeDisc.y }
+            : cubeCenter(qbert.toR, qbert.toC);
+          const clampT = Math.min(1, qbert.t);
+          const goingUp = qbert.toR < qbert.fromR;
+          const arcH = goingUp ? 42 : 34;
+
+          qbert.x = lerp(p0.x, p1.x, clampT);
+          qbert.groundY = lerp(p0.y, p1.y, clampT);
+          qbert.z = 4 * arcH * clampT * (1 - clampT);
+          qbert.y = qbert.groundY - qbert.z;
+
+          if (qbert.t >= 1) {
+            // 1. Atterrissage sur un disque volant arc-en-ciel !
+            if (qbert.activeDisc && qbert.activeDisc.active) {
+              const disc = qbert.activeDisc;
+              disc.state = 'riding';
+              qbert.state = 'disc';
+              qbert.discPhase = 'fly';
+              qbert.t = 0;
+              qbert.z = 0;
+              qbert.discStartX = disc.x;
+              qbert.discStartY = disc.y;
+              qbert.discCtrlX = disc.side === 'left' ? disc.x - 28 : disc.x + 28;
+              qbert.discCtrlY = Math.min(disc.y, PYR_TOP_Y - 70);
+              qbert.discEndX = PYR_CX;
+              qbert.discEndY = PYR_TOP_Y - 58;
+
+              // Attirer Coily vers la case de depart du disque !
+              if (hasEnemyType('coily', 'coily')) {
+                coilyLure = { r: disc.departR, c: disc.departC, dirKey: disc.departDir };
+              }
+              spawnBurst(disc.x, disc.y, '#22d3ee', 14);
+              return;
+            }
+
+            // 2. Saut hors de la pyramide sans disque -> Chute !
+            if (!isValidCube(qbert.toR, qbert.toC)) {
+              qbert.x = p1.x;
+              qbert.y = p1.y;
+              triggerQbertDeath('fall');
+              return;
+            }
+
+            // 3. Atterrissage sur un cube valide
+            qbert.r = qbert.toR;
+            qbert.c = qbert.toC;
+            qbert.x = p1.x;
+            qbert.y = p1.y;
+            qbert.groundY = p1.y;
+            qbert.z = 0;
+            qbert.state = 'idle';
+            qbert.landingTimer = 0.13;
+
+            applyCubeColoring(qbert.r, qbert.c);
+
+            // Executer le saut bufferise si le niveau n'est pas deja gagne
+            if (gameState === 'playing' && qbert.bufferedDir) {
+              const nextDir = qbert.bufferedDir;
+              qbert.bufferedDir = null;
+              startQbertJump(nextDir);
+            }
+          }
+          return;
+        }
+
+        if (qbert.state === 'disc') {
+          const disc = qbert.activeDisc;
+          if (qbert.discPhase === 'fly') {
+            qbert.t += dt / 1.45;
+            const u = Math.min(1, qbert.t);
+            // Smoothstep + courbe de Bezier quadratique vers le sommet
+            const e = u * u * (3 - 2 * u);
+            const inv = 1 - e;
+            const bx = inv * inv * qbert.discStartX + 2 * inv * e * qbert.discCtrlX + e * e * qbert.discEndX;
+            const by = inv * inv * qbert.discStartY + 2 * inv * e * qbert.discCtrlY + e * e * qbert.discEndY;
+            qbert.x = bx;
+            qbert.y = by - 8;
+            qbert.groundY = by;
+            if (disc) {
+              disc.x = bx;
+              disc.y = by;
+              disc.spin += dt * 12;
+            }
+            if (Math.random() < 0.55) {
+              const rCols = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#c084fc'];
+              particles.push({
+                x: bx + (Math.random() - 0.5) * 18,
+                y: by + 6,
+                vx: (Math.random() - 0.5) * 30,
+                vy: 30 + Math.random() * 45,
+                gravity: 60,
+                size: 3,
+                color: rCols[Math.floor(Math.random() * rCols.length)],
+                life: 0.35,
+                maxLife: 0.35
+              });
+            }
+            if (qbert.t >= 1) {
+              if (disc) {
+                disc.active = false;
+                disc.state = 'gone';
+                spawnBurst(disc.x, disc.y, '#facc15', 16);
+              }
+              qbert.activeDisc = null;
+              qbert.discPhase = 'drop';
+              qbert.t = 0;
+              qbert.r = 0;
+              qbert.c = 0;
+              qbert.facing = 'SE';
+            }
+          } else {
+            // Descente verticale douce sur le sommet (0, 0)
+            qbert.t += dt / 0.34;
+            const u = Math.min(1, qbert.t);
+            const topPos = cubeCenter(0, 0);
+            qbert.x = topPos.x;
+            qbert.groundY = topPos.y;
+            qbert.y = lerp(qbert.discEndY - 8, topPos.y, u * u);
+            qbert.z = Math.max(0, topPos.y - qbert.y);
+            if (qbert.t >= 1) {
+              qbert.y = topPos.y;
+              qbert.z = 0;
+              qbert.state = 'idle';
+              qbert.landingTimer = 0.16;
+              qbert.invulnTimer = Math.max(qbert.invulnTimer, 0.75);
+              coilyLure = null;
+              applyCubeColoring(0, 0);
+            }
+          }
+          return;
+        }
+
+        if (qbert.state === 'falling') {
+          qbert.fallTimer += dt;
+          qbert.vy += 920 * dt;
+          qbert.x += qbert.vx * dt;
+          qbert.y += qbert.vy * dt;
+          if (qbert.y > H + 80 || qbert.fallTimer > 1.25) {
+            finishQbertDeath();
+          }
+          return;
+        }
+
+        if (qbert.state === 'stunned') {
+          qbert.stunTimer -= dt;
+          if (qbert.stunTimer <= 0) {
+            finishQbertDeath();
+          }
+        }
+      }
+
+      // ==================== ACTION MALINE ESPACE & CLIC SOURIS ====================
+      function triggerSpaceAction() {
+        if (gameState === 'title' || gameState === 'gameover') {
+          resetGame(true);
+          return;
+        }
+        if (paused) {
+          togglePause();
+          return;
+        }
+        if (gameState !== 'playing' || !qbert) return;
+
+        // Choisit le meilleur saut sur adjacent (priorite : disque si Coily tres proche, sinon cube utile et sur)
+        const baseR = qbert.state === 'jumping' ? qbert.toR : qbert.r;
+        const baseC = qbert.state === 'jumping' ? qbert.toC : qbert.c;
+        if (!isValidCube(baseR, baseC)) return;
+
+        const coily = enemies.find(e => e.type === 'coily' && e.state !== 'falling');
+        const coilyNear = coily && (Math.abs(coily.r - baseR) + Math.abs(coily.c - baseC) <= 2);
+        const targetState = levelCfg.rule.targetState;
+
+        let bestDir = null;
+        let bestScore = -1e9;
+
+        for (const dk of DIR_LIST) {
+          const d = DIRS[dk];
+          const nr = baseR + d.dr;
+          const nc = baseC + d.dc;
+          const disc = findActiveDisc(nr, nc);
+
+          if (!isValidCube(nr, nc) && !disc) continue;
+
+          let val = 0;
+          if (disc) {
+            val = coilyNear ? 500 : 12;
+          } else {
+            const cube = cubes[nr][nc];
+            // Verifier danger ennemi sur cette case
+            let danger = 0;
+            for (const e of enemies) {
+              if (e.state === 'falling') continue;
+              const isDeadly = e.type === 'red' || e.type === 'coily' || e.type === 'coily_egg';
+              const er = e.state === 'jumping' ? e.toR : e.r;
+              const ec = e.state === 'jumping' ? e.toC : e.c;
+              const dist = Math.abs(er - nr) + Math.abs(ec - nc);
+              if (isDeadly) {
+                if (dist === 0) danger += 1000;
+                else if (dist === 1) danger += 120;
+              } else if (dist === 0) {
+                // Bonus boule verte / Slick / Sam !
+                val += 180;
+              }
+            }
+            if (cube.state < targetState) val += 100;
+            else if (levelCfg.rule.id === 'revert1' || levelCfg.rule.id === 'doubleRevert' || levelCfg.rule.id === 'cycle2') val -= 35;
+            if (dk === qbert.facing) val += 14;
+            val -= danger;
+          }
+
+          if (val > bestScore) {
+            bestScore = val;
+            bestDir = dk;
+          }
+        }
+
+        if (bestDir) startQbertJump(bestDir);
+      }
+
+      function getCanvasPoint(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: ((clientX - rect.left) / rect.width) * W,
+          y: ((clientY - rect.top) / rect.height) * H
+        };
+      }
+
+      function computeMouseDirection(mx, my) {
+        if (!qbert) return null;
+        const baseR = qbert.state === 'jumping' && isValidCube(qbert.toR, qbert.toC) ? qbert.toR : qbert.r;
+        const baseC = qbert.state === 'jumping' && isValidCube(qbert.toR, qbert.toC) ? qbert.toC : qbert.c;
+
+        // 1. Verifier si la souris vise directement un des 4 cubes/disques adjacents
+        let bestAdj = null;
+        let bestDist = 44;
+        for (const dk of DIR_LIST) {
+          const d = DIRS[dk];
+          const nr = baseR + d.dr;
+          const nc = baseC + d.dc;
+          const disc = findActiveDisc(nr, nc);
+          if (!isValidCube(nr, nc) && !disc) continue;
+          const pt = disc ? { x: disc.x, y: disc.y } : cubeCenter(nr, nc);
+          const dist = Math.hypot(mx - pt.x, my - pt.y);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestAdj = { dirKey: dk, r: nr, c: nc, disc };
+          }
+        }
+        if (bestAdj) return bestAdj;
+
+        // 2. Sinon, utiliser le quadrant diagonal par rapport a la position de Q*bert
+        const dx = mx - qbert.x;
+        const dy = my - (qbert.y - 8);
+        let dk;
+        if (dx >= 0 && dy < 0) dk = 'NE';
+        else if (dx < 0 && dy < 0) dk = 'NW';
+        else if (dx < 0 && dy >= 0) dk = 'SW';
+        else dk = 'SE';
+
+        const d = DIRS[dk];
+        const nr = baseR + d.dr;
+        const nc = baseC + d.dc;
+        const disc = findActiveDisc(nr, nc);
+        return { dirKey: dk, r: nr, c: nc, disc };
+      }
+
+      // ==================== BOUCLE PRINCIPALE UPDATE ====================
+      function update(dt) {
+        animTime += dt;
+
+        // Animations d'ambiance cosmique (tournent toujours doucement)
+        for (const m of dustMotes) {
+          m.y -= m.vy * dt;
+          if (m.y < 320) {
+            m.y = H + 8;
+            m.x = 150 + Math.random() * 540;
+          }
+        }
+        if (!shootingStar && Math.random() < dt * 0.16) {
+          shootingStar = {
+            x: 80 + Math.random() * 540,
+            y: 18 + Math.random() * 110,
+            vx: 260 + Math.random() * 180,
+            vy: 85 + Math.random() * 70,
+            life: 0.65
+          };
+        } else if (shootingStar) {
+          shootingStar.x += shootingStar.vx * dt;
+          shootingStar.y += shootingStar.vy * dt;
+          shootingStar.life -= dt;
+          if (shootingStar.life <= 0) shootingStar = null;
+        }
+
+        // Rotation des disques
+        for (const d of discs) {
+          if (d.active && d.state === 'idle') {
+            d.spin += dt * 4.5;
+          }
+        }
+
+        if (paused) return;
+
+        if (stageBannerTimer > 0) stageBannerTimer = Math.max(0, stageBannerTimer - dt);
+        if (compassHighlightTimer > 0) compassHighlightTimer = Math.max(0, compassHighlightTimer - dt);
+
+        // Decroissance rebond & flash des cubes
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c <= r; c++) {
+            const cube = cubes[r][c];
+            if (cube.bounce > 0) cube.bounce = Math.max(0, cube.bounce - dt * 5.2);
+            if (cube.flash > 0) cube.flash = Math.max(0, cube.flash - dt * 3.0);
+          }
+        }
+
+        // Particules, ondes et popups
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.vy += p.gravity * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          ripples[i].t += dt / ripples[i].dur;
+          if (ripples[i].t >= 1) ripples.splice(i, 1);
+        }
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.y -= 28 * dt;
+          pop.life -= dt;
+          if (pop.life <= 0) popups.splice(i, 1);
+        }
+
+        if (gameState === 'title' || gameState === 'gameover') return;
+
+        if (gameState === 'levelclear') {
+          levelClearTimer += dt;
+          // Animation des disques restants qui montent au sommet pour donner un bonus !
+          if (!levelClearDiscsDone && levelClearTimer > 0.35) {
+            levelClearDiscsDone = true;
+            let delayIdx = 0;
+            for (const d of discs) {
+              if (d.active && d.state === 'idle') {
+                d.state = 'bonus';
+                d.bonusT = -delayIdx * 0.25;
+                d.startX = d.x;
+                d.startY = d.y;
+                delayIdx++;
+              }
+            }
+          }
+          for (const d of discs) {
+            if (d.state === 'bonus') {
+              d.bonusT += dt * 1.9;
+              d.spin += dt * 14;
+              if (d.bonusT >= 0) {
+                const u = Math.min(1, d.bonusT);
+                d.x = lerp(d.startX, PYR_CX, u);
+                d.y = lerp(d.startY, PYR_TOP_Y - 46, u);
+                if (u >= 1) {
+                  d.active = false;
+                  d.state = 'gone';
+                  addScore(100, PYR_CX, PYR_TOP_Y - 52, '+100 DISQUE !', '#38bdf8');
+                  spawnBurst(PYR_CX, PYR_TOP_Y - 46, '#22d3ee', 14);
+                }
+              }
+            }
+          }
+          if (levelClearTimer >= 2.35) {
+            setupLevel(level + 1, true);
+            gameState = 'playing';
+          }
+          return;
+        }
+
+        if (gameState === 'dying') {
+          updateQbert(dt);
+          // Continuer la chute des ennemis deja en chute
+          for (let i = enemies.length - 1; i >= 0; i--) {
+            if (enemies[i].state === 'falling') {
+              enemies[i].vy += 980 * dt;
+              enemies[i].x += enemies[i].vx * dt;
+              enemies[i].y += enemies[i].vy * dt;
+              if (enemies[i].y > H + 70) enemies.splice(i, 1);
+            }
+          }
+          return;
+        }
+
+        // Etat 'playing'
+        if (freezeTimer > 0) {
+          freezeTimer = Math.max(0, freezeTimer - dt);
+        }
+
+        updateQbert(dt);
+        if (gameState !== 'playing') return;
+        updateSpawner(dt);
+        updateEnemies(dt);
+        checkCollisions();
+      }
+
+      // ==================== RENDU PIXEL ART DES PERSONNAGES & ELEMENTS ====================
+      function drawShadow(x, y, z, baseRx) {
+        const scale = Math.max(0.32, 1 - z / 95);
+        const rx = Math.round(baseRx * scale);
+        const ry = Math.max(2, Math.round(rx * 0.48));
+        ctx.fillStyle = `rgba(6, 8, 22, ${(0.45 * scale).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.ellipse(Math.round(x), Math.round(y + 1), rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawQbert(q) {
+        // Clignotement d'invulnerabilite apres reapparition
+        if (q.invulnTimer > 0 && gameState === 'playing' && Math.floor(animTime * 16) % 2 === 0) {
+          return;
+        }
+
+        // Ombre au sol sur le cube (si pas en chute ni sur disque)
+        if (q.state === 'idle' || q.state === 'jumping' || q.state === 'stunned') {
+          if (q.state !== 'jumping' || isValidCube(q.toR, q.toC) || q.t < 0.55) {
+            drawShadow(q.x, q.groundY, q.z, 13);
+          }
+        }
+
+        // Squash & stretch expressif
+        let sx = 1, sy = 1;
+        if (q.state === 'jumping') {
+          const arc = Math.sin(Math.min(1, q.t) * Math.PI);
+          sx = 1 - arc * 0.13;
+          sy = 1 + arc * 0.19;
+        } else if (q.landingTimer > 0) {
+          const k = q.landingTimer / 0.13;
+          sx = 1 + k * 0.22;
+          sy = 1 - k * 0.19;
+        } else if (q.state === 'idle') {
+          const breath = Math.sin(animTime * 5.2) * 0.03;
+          sx = 1 + breath;
+          sy = 1 - breath;
+        } else if (q.state === 'falling') {
+          sx = 0.92;
+          sy = 1.15;
+        }
+
+        const isLeft = q.facing === 'NW' || q.facing === 'SW';
+        const isBack = q.facing === 'NW' || q.facing === 'NE';
+        const inAir = q.state === 'jumping' || q.state === 'falling' || (q.state === 'disc' && q.discPhase === 'drop');
+        const blinking = q.blinkTimer < 0 && q.state === 'idle';
+        const panicked = q.state === 'falling' || q.state === 'stunned';
+
+        ctx.save();
+        ctx.translate(Math.round(q.x), Math.round(q.y));
+        ctx.scale(sx, sy);
+
+        const p = 2; // Taille d'un pixel d'art
+        const flip = isLeft ? -1 : 1;
+        const rect = (ax, ay, aw, ah, col) => {
+          ctx.fillStyle = col;
+          const rx = flip === 1 ? ax * p : (-ax - aw) * p;
+          ctx.fillRect(rx, ay * p, aw * p, ah * p);
+        };
+
+        // Pieds / jambes expressives
+        const legDrop = inAir ? -1 : 0;
+        // Jambe arriere
+        rect(-3, -3 + legDrop, 2, 3, '#c2410c');
+        rect(-4, -1 + legDrop, 4, 2, '#ea580c');
+        rect(-4,  0 + legDrop, 4, 1, '#2b0d03');
+        // Jambe avant
+        rect(1, -3 + legDrop, 2, 3, '#ea580c');
+        rect(1, -1 + legDrop, 4, 2, '#f97316');
+        rect(1,  0 + legDrop, 4, 1, '#2b0d03');
+
+        // Corps rond orange avec contour sombre net
+        // Contour
+        rect(-6, -13, 12, 10, '#2b0d03');
+        rect(-5, -14, 10, 12, '#2b0d03');
+        rect(-4, -15, 8,  13, '#2b0d03');
+
+        // Remplissage orange ombrage
+        rect(-5, -13, 10, 10, '#ea580c');
+        rect(-4, -14, 8,  11, '#f97316');
+        // Ombre basse chaude
+        rect(-5, -6, 10, 3, '#c2410c');
+        rect(-4, -4, 8,  1, '#9a3412');
+        // Reflet lumineux sur le haut du crane
+        rect(-3, -13, 6, 3, '#fb923c');
+        rect(-2, -13, 3, 2, '#fed7aa');
+
+        if (!isBack) {
+          // VUE AVANT (SW / SE) : gros museau tubulaire + 2 grands yeux expressifs
+          // Trompe / museau orientee vers l'avant-bas
+          rect(2, -9, 6, 5, '#2b0d03');
+          rect(3, -8, 5, 4, '#f97316');
+          rect(3, -8, 4, 1, '#fdba74');
+          rect(3, -5, 4, 1, '#c2410c');
+          // Ouverture ovale de la trompe
+          rect(6, -8, 2, 3, '#4a1506');
+          rect(7, -8, 1, 3, '#1f0802');
+
+          // Yeux blancs
+          if (blinking) {
+            rect(-2, -11, 2, 1, '#2b0d03');
+            rect(2,  -11, 2, 1, '#2b0d03');
+          } else {
+            const eyeH = panicked ? 4 : 3;
+            rect(-2, -13, 3, eyeH, '#ffffff');
+            rect(2,  -13, 3, eyeH, '#ffffff');
+            // Pupilles dirigees vers le regard
+            if (panicked) {
+              rect(-1, -12, 1, 2, '#0f172a');
+              rect(3,  -12, 1, 2, '#0f172a');
+            } else {
+              rect(0, -12, 1, 2, '#0f172a');
+              rect(4, -12, 1, 2, '#0f172a');
+            }
+          }
+        } else {
+          // VUE ARRIERE-DIAGONALE (NW / NE) : profil de la trompe + oeil de cote
+          rect(4, -10, 4, 4, '#2b0d03');
+          rect(4, -9,  3, 2, '#f97316');
+          rect(6, -9,  1, 2, '#2b0d03');
+          // Un oeil qui regarde de profil
+          if (!blinking) {
+            rect(2, -13, 2, 3, '#ffffff');
+            rect(3, -12, 1, 2, '#0f172a');
+          }
+          // Petit pli arriere de la tete
+          rect(-3, -9, 4, 1, '#c2410c');
+        }
+
+        ctx.restore();
+      }
+
+      function drawSwearBubble(x, y) {
+        const shakeX = Math.round(Math.sin(animTime * 48) * 1.5);
+        const bx = Math.round(Math.max(66, Math.min(W - 66, x))) + shakeX;
+        const by = Math.round(Math.max(42, y - 24));
+        const bw = 96;
+        const bh = 30;
+
+        ctx.save();
+        // Nuage pixel-art blanc avec bordure noire nette
+        ctx.fillStyle = '#090b1c';
+        ctx.fillRect(bx - bw / 2 - 2, by - bh / 2 + 2, bw + 4, bh - 4);
+        ctx.fillRect(bx - bw / 2 + 2, by - bh / 2 - 2, bw - 4, bh + 4);
+        // Pointe vers Q*bert
+        ctx.fillRect(bx - 6, by + bh / 2, 10, 6);
+        ctx.fillRect(bx - 4, by + bh / 2 + 4, 6, 4);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(bx - bw / 2, by - bh / 2 + 2, bw, bh - 4);
+        ctx.fillRect(bx - bw / 2 + 2, by - bh / 2, bw - 4, bh);
+        ctx.fillRect(bx - 4, by + bh / 2, 6, 4);
+
+        // Texte iconique @!#?@!
+        ctx.font = '700 13px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#dc2626';
+        ctx.fillText('@!#?@!', bx, by + 1);
+        ctx.restore();
+      }
+
+      function drawOrbEnemy(e, palette, frozen) {
+        if (e.state !== 'falling') {
+          drawShadow(e.x, e.groundY, e.z, 10);
+        }
+
+        let sx = 1, sy = 1;
+        if (e.state === 'jumping') {
+          const arc = Math.sin(Math.min(1, e.t) * Math.PI);
+          sx = 1 - arc * 0.14;
+          sy = 1 + arc * 0.18;
+        } else if (e.state === 'hatching') {
+          const wob = Math.sin(animTime * 42) * 0.18;
+          sx = 1 + wob;
+          sy = 1 - wob;
+        } else if (e.state === 'idle') {
+          const squ = Math.sin(animTime * 7 + e.id) * 0.05;
+          sx = 1 + squ;
+          sy = 1 - squ;
+        }
+
+        ctx.save();
+        ctx.translate(Math.round(e.x), Math.round(e.y - 10));
+        ctx.scale(sx, sy);
+
+        const cOut = frozen ? '#083344' : palette.out;
+        const cDark = frozen ? '#0e7490' : palette.dark;
+        const cMid = frozen ? '#22d3ee' : palette.mid;
+        const cHi = frozen ? '#cffafe' : palette.hi;
+
+        const p = 2;
+        const r = (ax, ay, aw, ah, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(ax * p, ay * p, aw * p, ah * p);
+        };
+
+        // Sphere pixel art 11x11 brillante
+        r(-4, -5, 8, 10, cOut);
+        r(-5, -4, 10, 8, cOut);
+        r(-4, -4, 8, 8, cDark);
+        r(-3, -4, 7, 7, cMid);
+        r(-4, -3, 7, 6, cMid);
+        // Reflet brillant en haut-gauche
+        r(-3, -3, 3, 2, cHi);
+        r(-2, -3, 2, 1, '#ffffff');
+        // Eclat inferieur subtil
+        r(1, 2, 2, 1, cHi);
+
+        // Aura scintillante sur boule verte
+        if (e.type === 'green' && !frozen) {
+          const pulse = Math.sin(animTime * 9) * 2;
+          ctx.fillStyle = '#a7f3d0';
+          ctx.fillRect(-14 - pulse, -2, 2, 2);
+          ctx.fillRect(12 + pulse, -2, 2, 2);
+          ctx.fillRect(-1, -14 - pulse, 2, 2);
+        }
+
+        ctx.restore();
+      }
+
+      function drawCoilySnake(e, frozen) {
+        if (e.state !== 'falling') {
+          drawShadow(e.x, e.groundY, e.z, 12);
+        }
+
+        let stretch = 1;
+        let sx = 1;
+        if (e.state === 'jumping') {
+          const arc = Math.sin(Math.min(1, e.t) * Math.PI);
+          stretch = 1 + arc * 0.42;
+          sx = 1 - arc * 0.16;
+        } else if (e.state === 'idle') {
+          const coil = Math.sin(animTime * 8) * 0.08;
+          stretch = 1 + coil;
+          sx = 1 - coil * 0.5;
+        }
+
+        const flip = (e.facing === 'NW' || e.facing === 'SW') ? -1 : 1;
+
+        ctx.save();
+        ctx.translate(Math.round(e.x), Math.round(e.y));
+        if (e.state === 'falling') {
+          ctx.rotate(e.fallSpin);
+        }
+        ctx.scale(sx * flip, stretch);
+
+        const cOut = frozen ? '#083344' : '#1e0536';
+        const cDark = frozen ? '#0e7490' : '#581c87';
+        const cMid = frozen ? '#06b6d4' : '#9333ea';
+        const cLit = frozen ? '#67e8f9' : '#c084fc';
+        const cHi = frozen ? '#ecfeff' : '#f3e8ff';
+
+        const p = 2;
+        const r = (ax, ay, aw, ah, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(ax * p, ay * p, aw * p, ah * p);
+        };
+
+        // Spirales de ressort (3 anneaux empiles)
+        // Anneau bas
+        r(-5, -4, 10, 4, cOut);
+        r(-4, -3, 8,  2, cDark);
+        r(-3, -3, 5,  1, cMid);
+        // Anneau milieu
+        r(-4, -8, 8, 4, cOut);
+        r(-3, -7, 6, 2, cMid);
+        r(-2, -7, 4, 1, cLit);
+        // Anneau haut (cou)
+        r(-3, -12, 6, 4, cOut);
+        r(-2, -11, 4, 2, cMid);
+        r(-1, -11, 3, 1, cLit);
+
+        // Tete de serpent bulbeuse et menacante
+        r(-5, -20, 11, 8, cOut);
+        r(-4, -21, 9,  10, cOut);
+        r(-4, -19, 9,  6, cMid);
+        r(-3, -20, 7,  7, cMid);
+        r(-3, -20, 5,  2, cLit);
+        r(-2, -20, 3,  1, cHi);
+        r(-4, -14, 9,  1, cDark);
+
+        // Grands yeux predateurs
+        r(-1, -19, 3, 4, '#fef08a');
+        r(3,  -19, 3, 4, '#fef08a');
+        r(1,  -18, 1, 2, '#090b1c');
+        r(5,  -18, 1, 2, '#090b1c');
+
+        // Langue fourchue rouge qui sort par intermittence
+        if (!frozen && Math.floor(animTime * 6) % 3 !== 0) {
+          r(6, -15, 3, 1, '#ef4444');
+          r(9, -16, 1, 1, '#ff1b7c');
+          r(9, -14, 1, 1, '#ff1b7c');
+        }
+
+        ctx.restore();
+      }
+
+      function drawGremlin(e, frozen) {
+        if (e.state !== 'falling') {
+          drawShadow(e.x, e.groundY, e.z, 10);
+        }
+
+        let sx = 1, sy = 1;
+        if (e.state === 'jumping') {
+          const arc = Math.sin(Math.min(1, e.t) * Math.PI);
+          sx = 1 - arc * 0.12;
+          sy = 1 + arc * 0.16;
+        }
+        const flip = (e.facing === 'SW' || e.facing === 'NW') ? -1 : 1;
+        const isSlick = e.type === 'slick';
+
+        ctx.save();
+        ctx.translate(Math.round(e.x), Math.round(e.y));
+        ctx.scale(sx * flip, sy);
+
+        const cOut = frozen ? '#083344' : '#0b2910';
+        const cDark = frozen ? '#0e7490' : (isSlick ? '#4d7c0f' : '#15803d');
+        const cMid = frozen ? '#22d3ee' : (isSlick ? '#84cc16' : '#4ade80');
+        const cHi = frozen ? '#cffafe' : (isSlick ? '#d9f99d' : '#bbf7d0');
+
+        const p = 2;
+        const r = (ax, ay, aw, ah, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(ax * p, ay * p, aw * p, ah * p);
+        };
+
+        // Petits pieds malicieux
+        r(-4, -2, 3, 2, cDark);
+        r(1,  -2, 3, 2, cDark);
+
+        // Corps du lutin
+        r(-5, -12, 10, 10, cOut);
+        r(-4, -13, 8,  11, cOut);
+        r(-4, -11, 8,  8, cMid);
+        r(-3, -12, 6,  9, cMid);
+        r(-4, -5,  8,  2, cDark);
+        r(-2, -12, 4,  2, cHi);
+
+        if (isSlick) {
+          // Cheveux en pics + lunettes de soleil cool (Slick)
+          r(-3, -15, 2, 2, '#bef264');
+          r(0,  -16, 2, 3, '#bef264');
+          r(2,  -15, 2, 2, '#bef264');
+          // Lunettes noires avec reflet cyan
+          r(-3, -10, 8, 3, '#090b1c');
+          r(-2, -9,  2, 1, '#38bdf8');
+          r(2,  -9,  2, 1, '#38bdf8');
+        } else {
+          // Bonnet raye rigolo + grands yeux espiegles (Sam)
+          r(-4, -15, 8, 3, '#7c3aed');
+          r(-3, -16, 6, 1, '#ff1b7c');
+          r(-1, -17, 2, 1, '#facc15');
+          // Yeux malicieux
+          r(-2, -10, 2, 3, '#ffffff');
+          r(2,  -10, 2, 3, '#ffffff');
+          r(-1, -9,  1, 2, '#090b1c');
+          r(3,  -9,  1, 2, '#090b1c');
+        }
+
+        // Sourire narquois
+        r(-1, -6, 4, 1, '#090b1c');
+        r(0,  -6, 2, 1, '#ffffff');
+
+        ctx.restore();
+      }
+
+      function drawEnemy(e) {
+        const frozen = freezeTimer > 0 && e.state !== 'falling';
+        if (e.type === 'red') {
+          drawOrbEnemy(e, { out: '#290505', dark: '#991b1b', mid: '#ef4444', hi: '#fca5a5' }, frozen);
+        } else if (e.type === 'coily_egg') {
+          drawOrbEnemy(e, { out: '#1e0536', dark: '#6b21a8', mid: '#a855f7', hi: '#e9d5ff' }, frozen);
+        } else if (e.type === 'green') {
+          drawOrbEnemy(e, { out: '#052e16', dark: '#059669', mid: '#34d399', hi: '#a7f3d0' }, false);
+        } else if (e.type === 'coily') {
+          drawCoilySnake(e, frozen);
+        } else if (e.type === 'slick' || e.type === 'sam') {
+          drawGremlin(e, frozen);
+        }
+
+        // Petits cristaux de givre sur les ennemis geles
+        if (frozen && e.type !== 'green') {
+          ctx.fillStyle = '#e0f2fe';
+          const fx = Math.round(e.x);
+          const fy = Math.round(e.y - 14);
+          ctx.fillRect(fx - 12, fy - 4, 3, 3);
+          ctx.fillRect(fx + 10, fy - 8, 3, 3);
+          ctx.fillRect(fx + 4, fy + 4, 2, 2);
+        }
+      }
+
+      function drawFlyingDisc(d) {
+        if (!d.active || d.state === 'gone') return;
+        const bob = d.state === 'idle' ? Math.sin(animTime * 4 + d.bobPhase) * 3 : 0;
+        const x = Math.round(d.x);
+        const y = Math.round(d.y + bob);
+        const rainbow = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#a855f7'];
+        const offset = Math.floor(d.spin * 2.5) % rainbow.length;
+
+        ctx.save();
+        // Lueur douce sous le disque
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(x, y + 6, 20, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tranche metallique inferieure
+        ctx.fillStyle = '#1e1b4b';
+        ctx.beginPath();
+        ctx.ellipse(x, y + 4, 22, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Anneaux concentriques arc-en-ciel rotatifs
+        const rings = [
+          { rx: 22, ry: 10 },
+          { rx: 17, ry: 7.5 },
+          { rx: 12, ry: 5.5 },
+          { rx: 7,  ry: 3.2 }
+        ];
+        for (let i = 0; i < rings.length; i++) {
+          ctx.fillStyle = rainbow[(offset + i) % rainbow.length];
+          ctx.beginPath();
+          ctx.ellipse(x, y, rings[i].rx, rings[i].ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Coeur blanc brillant
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 3, y - 1, 6, 2);
+
+        // Si Q*bert est juste a cote de ce disque, afficher un discret repere clignotant !
+        if (
+          gameState === 'playing' &&
+          d.state === 'idle' &&
+          qbert &&
+          qbert.state === 'idle' &&
+          qbert.r === d.departR &&
+          qbert.c === d.departC
+        ) {
+          const pulse = 0.55 + Math.sin(animTime * 9) * 0.45;
+          ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(x, y, 26, 13, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // ==================== WIDGETS HUD SUR LE CANVAS ====================
+      function drawMiniIsometricDiamond(cx, cy, fillHex, strokeHex) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 8);
+        ctx.lineTo(cx + 15, cy);
+        ctx.lineTo(cx, cy + 8);
+        ctx.lineTo(cx - 15, cy);
+        ctx.closePath();
+        ctx.fillStyle = fillHex;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = strokeHex || '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCanvasWidgets() {
+        // 1. Panneau OBJECTIF (Haut-Gauche) : couleur cible + regle du niveau
+        const px = 14, py = 12, pw = 186, ph = 72;
+        ctx.fillStyle = 'rgba(9, 11, 28, 0.80)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = '#2d3770';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+
+        ctx.font = '700 10px "Silkscreen", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#94a3c4';
+        ctx.fillText(`NIV ${level} • ${levelCfg.rule.label}`, px + 10, py + 8);
+
+        // Apercu de la sequence de couleurs du cube
+        const p = levelCfg.pal;
+        if (levelCfg.rule.targetState === 1) {
+          drawMiniIsometricDiamond(px + 34, py + 43, p.top0, '#94a3c4');
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '700 12px "Silkscreen", monospace';
+          ctx.fillText(levelCfg.rule.id === 'revert1' ? '↔' : '→', px + 58, py + 37);
+          drawMiniIsometricDiamond(px + 96, py + 43, p.topTarget, '#ffffff');
+          ctx.font = '700 9px "Silkscreen", monospace';
+          ctx.fillStyle = p.glow;
+          ctx.fillText('CIBLE', px + 120, py + 38);
+        } else {
+          drawMiniIsometricDiamond(px + 28, py + 43, p.top0, '#94a3c4');
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '700 11px "Silkscreen", monospace';
+          ctx.fillText('→', px + 48, py + 37);
+          drawMiniIsometricDiamond(px + 78, py + 43, p.top1, '#bae6fd');
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(levelCfg.rule.id === 'doubleRevert' ? '↔' : '→', px + 98, py + 37);
+          drawMiniIsometricDiamond(px + 130, py + 43, p.topTarget, '#ffffff');
+          if (levelCfg.rule.id === 'cycle2') {
+            ctx.fillStyle = '#ff7eb6';
+            ctx.font = '700 9px "Silkscreen", monospace';
+            ctx.fillText('↻', px + 154, py + 38);
+          } else {
+            ctx.fillStyle = p.glow;
+            ctx.font = '700 9px "Silkscreen", monospace';
+            ctx.fillText('OK', px + 154, py + 38);
+          }
+        }
+
+        // Sous-ligne regle courte
+        ctx.font = '400 8px "Silkscreen", monospace';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(levelCfg.rule.desc.toUpperCase(), px + 10, py + 58);
+
+        // 2. Barre de GEL (Haut-Centre) quand la boule verte est active
+        if (freezeTimer > 0) {
+          const maxF = DIFFS[diff].freezeDur;
+          const ratio = Math.max(0, Math.min(1, freezeTimer / maxF));
+          const bw = 200, bh = 22;
+          const bx = Math.round((W - bw) / 2);
+          const by = 14;
+          ctx.fillStyle = 'rgba(8, 47, 73, 0.88)';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.fillStyle = '#22d3ee';
+          ctx.fillRect(bx + 3, by + 3, Math.round((bw - 6) * ratio), bh - 6);
+          ctx.strokeStyle = '#a5f3fc';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+          ctx.font = '700 10px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(`ENNEMIS GELÉS ${freezeTimer.toFixed(1)}s`, bx + bw / 2, by + bh / 2 + 1);
+        }
+
+        // 3. Panneau Vies + Disques restants (Haut-Droite, espace libre sous le bouton plein ecran)
+        const rx = W - 170, ry = 50, rw = 156, rh = 44;
+        ctx.fillStyle = 'rgba(9, 11, 28, 0.72)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = '#263063';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+
+        // Mini icones Q*bert pour les vies
+        ctx.font = '700 9px "Silkscreen", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#94a3c4';
+        ctx.fillText('VIES', rx + 8, ry + 7);
+        for (let i = 0; i < Math.min(5, Math.max(0, lives)); i++) {
+          const lx = rx + 48 + i * 20;
+          const ly = ry + 11;
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(lx, ly, 10, 9);
+          ctx.fillStyle = '#fed7aa';
+          ctx.fillRect(lx + 2, ly + 1, 4, 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(lx + 2, ly + 3, 2, 2);
+          ctx.fillRect(lx + 6, ly + 3, 2, 2);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(lx + 9, ly + 5, 4, 3);
+        }
+
+        const activeDiscs = discs.filter(d => d.active && d.state === 'idle').length;
+        ctx.fillStyle = '#94a3c4';
+        ctx.fillText('DISQUES', rx + 8, ry + 26);
+        for (let i = 0; i < activeDiscs; i++) {
+          const dx = rx + 78 + i * 18;
+          const dy = ry + 31;
+          ctx.fillStyle = '#22d3ee';
+          ctx.beginPath();
+          ctx.ellipse(dx, dy, 6, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(dx - 2, dy - 1, 4, 2);
+        }
+        if (activeDiscs === 0) {
+          ctx.fillStyle = '#64748b';
+          ctx.fillText('0', rx + 74, ry + 26);
+        }
+
+        // 4. Rappel visuel des 4 FLECHES DIAGONALES (Bas-Droite) pour une prise en main immediate
+        drawDiagonalCompass(W - 154, H - 114);
+
+        // 5. Mini legendaire ennemis & astuce (Bas-Gauche)
+        const lx = 14, ly = H - 72, lw = 158, lh = 58;
+        ctx.fillStyle = 'rgba(9, 11, 28, 0.76)';
+        ctx.fillRect(lx, ly, lw, lh);
+        ctx.strokeStyle = '#263063';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(lx + 1, ly + 1, lw - 2, lh - 2);
+
+        ctx.font = '700 8px "Silkscreen", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+
+        // Pastille verte
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(lx + 8, ly + 12, 8, 8);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText('BOULE VERTE = GEL', lx + 22, ly + 16);
+
+        // Pastille lime
+        ctx.fillStyle = '#84cc16';
+        ctx.fillRect(lx + 8, ly + 27, 8, 8);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText('SLICK/SAM = +300', lx + 22, ly + 31);
+
+        // Pastille violette
+        ctx.fillStyle = '#a855f7';
+        ctx.fillRect(lx + 8, ly + 42, 8, 8);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText('DISQUE + COILY = +500', lx + 22, ly + 46);
+
+        // 6. Banniere de niveau / victoire centree en haut
+        if (stageBannerTimer > 0) {
+          const alpha = Math.min(1, stageBannerTimer * 1.6);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          const bw = 370, bh = 50;
+          const bx = Math.round((W - bw) / 2);
+          const by = 44;
+          ctx.fillStyle = 'rgba(9, 11, 28, 0.90)';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = levelCfg.pal.glow;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '700 14px "Silkscreen", monospace';
+          ctx.fillStyle = '#facc15';
+          ctx.fillText(stageBannerText, W / 2, by + 18);
+          ctx.font = '400 10px "Silkscreen", monospace';
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(stageBannerSub, W / 2, by + 36);
+          ctx.restore();
+        }
+
+        // 7. Bandeau PAUSE
+        if (paused) {
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.65)';
+          ctx.fillRect(0, 0, W, H);
+          const bw = 240, bh = 68;
+          const bx = (W - bw) / 2, by = (H - bh) / 2;
+          ctx.fillStyle = '#10132b';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '700 22px "Silkscreen", monospace';
+          ctx.fillStyle = '#facc15';
+          ctx.fillText('PAUSE', W / 2, H / 2 - 8);
+          ctx.font = '400 10px "Silkscreen", monospace';
+          ctx.fillStyle = '#94a3c4';
+          ctx.fillText('APPUIE SUR P POUR REPRENDRE', W / 2, H / 2 + 18);
+        }
+      }
+
+      function drawDiagonalCompass(x, y) {
+        const w = 140, h = 100;
+        ctx.save();
+        ctx.fillStyle = 'rgba(9, 11, 28, 0.80)';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = '#2d3770';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+        const cx = x + w / 2;
+        const cy = y + 53;
+
+        ctx.font = '700 8px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#94a3c4';
+        ctx.fillText('SAUTS DIAGONAUX', cx, y + 6);
+
+        // Mini cube central dans la boussole
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(cx - 5, cy - 5, 10, 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(cx - 3, cy - 3, 2, 2);
+        ctx.fillRect(cx + 1, cy - 3, 2, 2);
+
+        const items = [
+          { dk: 'NW', ox: -36, oy: -18, sym: '↖', key: 'Q/←' },
+          { dk: 'NE', ox:  36, oy: -18, sym: '↗', key: 'Z/↑' },
+          { dk: 'SW', ox: -36, oy:  20, sym: '↙', key: 'S/↓' },
+          { dk: 'SE', ox:  36, oy:  20, sym: '↘', key: 'D/→' }
+        ];
+
+        for (const it of items) {
+          const active = compassHighlightTimer > 0 && lastCompassDir === it.dk;
+          const hovered = hoverDest && hoverDest.dirKey === it.dk && gameState === 'playing';
+          const bx = cx + it.ox;
+          const by = cy + it.oy;
+
+          ctx.fillStyle = active ? 'rgba(250, 204, 21, 0.25)' : (hovered ? 'rgba(56, 189, 248, 0.18)' : 'rgba(24, 30, 66, 0.8)');
+          ctx.fillRect(bx - 28, by - 11, 56, 22);
+          ctx.strokeStyle = active ? '#facc15' : (hovered ? '#38bdf8' : '#334175');
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx - 28, by - 11, 56, 22);
+
+          ctx.font = '700 10px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = active ? '#facc15' : '#f8fafc';
+          ctx.fillText(`${it.sym} ${it.key}`, bx, by + 1);
+        }
+
+        ctx.restore();
+      }
+
+      // ==================== RENDU PRINCIPAL 60 FPS ====================
+      function drawBackgroundExtras() {
+        // 1. Fond cosmique & temples antiques pre-rendus
+        ctx.drawImage(bgCanvas, 0, 0);
+
+        // 2. Etoiles scintillantes
+        for (const s of stars) {
+          const tw = 0.45 + 0.55 * Math.sin(animTime * s.speed + s.phase);
+          ctx.globalAlpha = tw;
+          ctx.fillStyle = s.color;
+          ctx.fillRect(s.x, s.y, s.size, s.size);
+          if (s.cross && tw > 0.78) {
+            ctx.fillRect(s.x - 2, s.y + 1, s.size + 4, 2);
+            ctx.fillRect(s.x + 1, s.y - 2, 2, s.size + 4);
+          }
+        }
+        ctx.globalAlpha = 1;
+
+        // 3. Etoile filante occasionnelle
+        if (shootingStar) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, shootingStar.life / 0.65);
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(shootingStar.x, shootingStar.y);
+          ctx.lineTo(shootingStar.x - shootingStar.vx * 0.14, shootingStar.y - shootingStar.vy * 0.14);
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(shootingStar.x) - 2, Math.round(shootingStar.y) - 2, 4, 4);
+          ctx.restore();
+        }
+
+        // 4. Fragments de pierre flottants en parallaxe douce
+        for (const sh of floatingShards) {
+          const sy = Math.round(sh.y + Math.sin(animTime * 1.4 + sh.p) * 5);
+          ctx.fillStyle = '#3b4885';
+          ctx.fillRect(sh.x, sy, sh.w, Math.floor(sh.h * 0.45));
+          ctx.fillStyle = '#1c234d';
+          ctx.fillRect(sh.x + 1, sy + Math.floor(sh.h * 0.45), sh.w - 2, Math.ceil(sh.h * 0.55));
+        }
+
+        // 5. Flammes pixel-art vacillantes des braseros antiques
+        for (let i = 0; i < torches.length; i++) {
+          const t = torches[i];
+          const flick = Math.floor(animTime * 10 + i * 3) % 3;
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.16)';
+          ctx.beginPath();
+          ctx.arc(t.x, t.y - 4, 14 + flick * 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(t.x - 4, t.y - 6 - flick, 8, 6 + flick);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(t.x - 2, t.y - 8 - flick, 4, 6);
+          ctx.fillStyle = '#fef9c3';
+          ctx.fillRect(t.x - 1, t.y - 4, 2, 3);
+        }
+
+        // 6. Poussieres cosmiques ascendantes sous la pyramide
+        for (const m of dustMotes) {
+          const mx = Math.round(m.x + Math.sin(animTime * 1.8 + m.phase) * 8);
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = m.color;
+          ctx.fillRect(mx, Math.round(m.y), m.size, m.size);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawPyramid() {
+        const isFlashing = gameState === 'levelclear';
+        const flashIdx = Math.floor(animTime * 14) % cubeSprites.flashSprites.length;
+        const targetState = levelCfg.rule.targetState;
+
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c <= r; c++) {
+            const cube = cubes[r][c];
+            const pos = cubeCenter(r, c);
+            const pressY = Math.round(cube.bounce * 3);
+
+            let spr;
+            if (isFlashing) {
+              spr = cubeSprites.flashSprites[(flashIdx + r) % cubeSprites.flashSprites.length];
+            } else if (cube.state === targetState) {
+              spr = cubeSprites.sTarget;
+            } else if (cube.state === 1 && targetState === 2) {
+              spr = cubeSprites.sMid;
+            } else {
+              spr = cubeSprites.s0;
+            }
+
+            ctx.drawImage(
+              spr,
+              Math.round(pos.x - CUBE_ANCHOR_X),
+              Math.round(pos.y - CUBE_ANCHOR_Y + pressY)
+            );
+
+            // Flash lumineux bref a la coloration
+            if (cube.flash > 0 && !isFlashing) {
+              ctx.save();
+              ctx.globalAlpha = cube.flash * 0.48;
+              ctx.fillStyle = '#ffffff';
+              ctx.beginPath();
+              ctx.moveTo(pos.x, pos.y - HH + pressY);
+              ctx.lineTo(pos.x + HW, pos.y + pressY);
+              ctx.lineTo(pos.x, pos.y + HH + pressY);
+              ctx.lineTo(pos.x - HW, pos.y + pressY);
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // Surlignage discret au survol de la souris sur un cube adjacent
+            if (
+              gameState === 'playing' &&
+              !paused &&
+              hoverDest &&
+              !hoverDest.disc &&
+              hoverDest.r === r &&
+              hoverDest.c === c
+            ) {
+              ctx.save();
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(pos.x, pos.y - HH + 2 + pressY);
+              ctx.lineTo(pos.x + HW - 3, pos.y + pressY);
+              ctx.lineTo(pos.x, pos.y + HH - 2 + pressY);
+              ctx.lineTo(pos.x - HW + 3, pos.y + pressY);
+              ctx.closePath();
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      function draw() {
+        drawBackgroundExtras();
+
+        // 1. Entites qui tombent DERRIERE la pyramide (bord haut-gauche / haut-droit)
+        if (qbert && qbert.state === 'falling' && qbert.fallBehind) {
+          drawQbert(qbert);
+        }
+        for (const e of enemies) {
+          if (e.state === 'falling' && e.fallBehind) {
+            drawEnemy(e);
+          }
+        }
+
+        // 2. Disques volants au repos (a cote des bords de la pyramide)
+        for (const d of discs) {
+          if (d.active && d.state === 'idle') {
+            drawFlyingDisc(d);
+          }
+        }
+
+        // 3. La pyramide de 28 cubes isometriques
+        drawPyramid();
+
+        // 4. Ondes losanges au changement de couleur
+        for (const rp of ripples) {
+          const s = 1 + rp.t * 0.45;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - rp.t);
+          ctx.strokeStyle = rp.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(rp.x, rp.y - HH * s);
+          ctx.lineTo(rp.x + HW * s, rp.y);
+          ctx.lineTo(rp.x, rp.y + HH * s);
+          ctx.lineTo(rp.x - HW * s, rp.y);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 5. Entites sur la pyramide triees par profondeur visuelle (groundY)
+        const onPyramid = [];
+        for (const e of enemies) {
+          if (e.state !== 'falling') {
+            onPyramid.push({ depth: e.groundY, kind: 'enemy', ref: e });
+          }
+        }
+        if (qbert && qbert.state !== 'falling' && qbert.state !== 'disc') {
+          onPyramid.push({ depth: qbert.groundY + 0.5, kind: 'qbert', ref: qbert });
+        }
+        onPyramid.sort((a, b) => a.depth - b.depth);
+        for (const item of onPyramid) {
+          if (item.kind === 'qbert') drawQbert(item.ref);
+          else drawEnemy(item.ref);
+        }
+
+        // 6. Entites qui tombent DEVANT la pyramide (bord inferieur)
+        for (const e of enemies) {
+          if (e.state === 'falling' && !e.fallBehind) {
+            drawEnemy(e);
+          }
+        }
+        if (qbert && qbert.state === 'falling' && !qbert.fallBehind) {
+          drawQbert(qbert);
+        }
+
+        // 7. Disque volant actif + Q*bert en vol / disques bonus en fin de niveau
+        for (const d of discs) {
+          if (d.active && (d.state === 'riding' || d.state === 'bonus')) {
+            drawFlyingDisc(d);
+          }
+        }
+        if (qbert && qbert.state === 'disc') {
+          drawQbert(qbert);
+        }
+
+        // 8. Bulle de juron @!#?@! lors d'une chute ou collision
+        if (qbert && (qbert.state === 'stunned' || (qbert.state === 'falling' && qbert.fallTimer < 0.95))) {
+          drawSwearBubble(qbert.swearX, qbert.swearY);
+        }
+
+        // 9. Particules eclatantes
+        for (const p of particles) {
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // 10. Popups de score flottants
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '700 12px "Silkscreen", monospace';
+        for (const pop of popups) {
+          const alpha = Math.max(0, Math.min(1, pop.life / pop.maxLife));
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = '#090b1c';
+          ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+        }
+        ctx.globalAlpha = 1;
+
+        // 11. Widgets HUD sur le canvas
+        drawCanvasWidgets();
+      }
+
+      // ==================== BOUCLE REQUESTANIMATIONFRAME ====================
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // ==================== CONTROLES CLAVIER, SOURIS & BOUTONS ====================
+      const heldKeys = new Set();
+
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea') return;
+
+        // Ne PAS gerer Enter, KeyH ni KeyR (geres par common.js et duo.html)
+        if (
+          e.code === 'ArrowUp' || e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' || e.code === 'ArrowRight' ||
+          e.code === 'Space'
+        ) {
+          e.preventDefault();
+        }
+
+        // Un appui = un saut (evite de tomber accidentellement par auto-repeat en Solo et Duo)
+        if (e.repeat || heldKeys.has(e.code)) return;
+        heldKeys.add(e.code);
+
+        if (e.code === 'KeyP') {
+          togglePause();
+          return;
+        }
+
+        if (e.code === 'Space') {
+          triggerSpaceAction();
+          return;
+        }
+
+        // Diagonales : Fleches + ZQSD/WASD simultanement (Solo + Mode Duo)
+        if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') {
+          startQbertJump('NE');
+        } else if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') {
+          startQbertJump('NW');
+        } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+          startQbertJump('SW');
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          startQbertJump('SE');
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        heldKeys.delete(e.code);
+      });
+
+      window.addEventListener('blur', () => {
+        heldKeys.clear();
+      });
+
+      canvas.addEventListener('mousemove', (e) => {
+        const pt = getCanvasPoint(e.clientX, e.clientY);
+        hoverDest = computeMouseDirection(pt.x, pt.y);
+      });
+
+      canvas.addEventListener('mouseleave', () => {
+        hoverDest = null;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (gameState === 'title' || gameState === 'gameover') {
+          resetGame(true);
+          return;
+        }
+        if (paused) {
+          togglePause();
+          return;
+        }
+        const pt = getCanvasPoint(e.clientX, e.clientY);
+        const dest = computeMouseDirection(pt.x, pt.y);
+        if (dest && dest.dirKey) {
+          startQbertJump(dest.dirKey);
+        }
+      });
+
+      diffBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diff = btn.dataset.diff;
+          diffBtns.forEach(b => b.classList.toggle('diff-active', b === btn));
+          resetGame(true);
+        });
+      });
+
+      btnPause.addEventListener('click', togglePause);
+
+      btnRestart.addEventListener('click', () => {
+        resetGame(true);
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (gameState === 'gameover') {
+          resetGame(true);
+        } else if (paused) {
+          togglePause();
+        } else {
+          resetGame(true);
+        }
+      });
+
+      // ==================== DEMARRAGE ====================
+      buildBackground();
+      resetGame(false);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

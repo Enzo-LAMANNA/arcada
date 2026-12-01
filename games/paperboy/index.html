@@ -1,0 +1,3688 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Paperboy — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PAPERBOY</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PAPERBOY</h1>
+      <p>Catégorie COURSE — Livre les journaux dans les boîtes aux lettres et évite les dangers</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--cyan)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">JOUR / NIV.</span>
+        <span class="hud-value" style="color: var(--green)" id="levelEl">J1 LUN</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">JOURNAUX</span>
+        <span class="hud-value" style="color: var(--orange)" id="papersEl">10/10</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">PAPERBOY</h2>
+        <p class="overlay-sub" id="overlaySub">Livre le quotidien dans les boîtes aux lettres ou sur les paillassons des maisons colorées (abonnés) ! Ramasse les paquets bleus pour recharger, casse les vitres des non-abonnés en bonus et évite voitures, chiens et travaux.</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>DIRIGER :</strong> ← / → ou Q / D</span>
+      <span><strong>PÉDALER / FREINER :</strong> ↑ / ↓ ou Z / S</span>
+      <span><strong>LANCER UN JOURNAL :</strong> Espace ou Clic gauche</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = 840;
+      const H = 520;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const papersEl = document.getElementById('papersEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+
+      const BEST_KEY = 'arcada_best_paperboy';
+      const urlParams = new URLSearchParams(window.location.search);
+      const duoTheme = urlParams.get('theme'); // 'blue' | 'red' | null
+
+      // ==================== PROJECTION ISOMÉTRIQUE / OBLIQUE ====================
+      // Axe +u : gauche -> droite à travers la rue (maisons < 0, trottoir 12..78, route 90..314)
+      // Axe +s : progression vers l'avant le long de la rue (défile vers le bas-gauche)
+      // Axe +z : hauteur verticale au-dessus du sol
+      const ORIGIN_X = 248;
+      const SKEW_X = 0.36;
+
+      const U_MIN_TILE = -460;
+      const U_MAX_TILE = 660;
+      const TILE_W = U_MAX_TILE - U_MIN_TILE;
+      const TILE_H = 256;
+
+      const HOUSE_ANCHOR_X = 280;
+      const HOUSE_ANCHOR_Y = 360;
+
+      const HOUSE_COUNT = 10;
+      const START_MARGIN = 360;
+      const LOT_LENGTH = 264;
+      const STREET_END_S = START_MARGIN + HOUSE_COUNT * LOT_LENGTH + 180;
+      const BONUS_LENGTH = 1520;
+      const DAY_END_S = STREET_END_S + BONUS_LENGTH;
+
+      const MAX_PAPERS = 10;
+      const GRAVITY = 520;
+
+      const DAYS_FR = ['LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI', 'DIMANCHE'];
+      const DAYS_SHORT = ['LUN', 'MAR', 'MER', 'JEU', 'VEN', 'SAM', 'DIM'];
+
+      const DAY_ATMOSPHERE = [
+        { tint: 'rgba(255, 248, 220, 0.04)', sky: '#4fc3f7', tag: 'MATIN CLAIR' },
+        { tint: 'rgba(255, 255, 255, 0.00)', sky: '#38bdf8', tag: 'GRAND SOLEIL' },
+        { tint: 'rgba(255, 244, 210, 0.05)', sky: '#60a5fa', tag: 'BELLE JOURNÉE' },
+        { tint: 'rgba(255, 232, 185, 0.07)', sky: '#3b82f6', tag: 'BRISE D\'ÉTÉ' },
+        { tint: 'rgba(255, 196, 120, 0.11)', sky: '#fb923c', tag: 'FIN D\'APRÈS-MIDI' },
+        { tint: 'rgba(255, 150, 120, 0.13)', sky: '#f97316', tag: 'SOLEIL COUCHANT' },
+        { tint: 'rgba(255, 250, 215, 0.06)', sky: '#38bdf8', tag: 'ÉDITION DU DIMANCHE' }
+      ];
+
+      const DIFF_CONFIG = {
+        easy: {
+          label: 'FACILE',
+          baseSpeed: 138,
+          minSpeed: 80,
+          maxSpeed: 225,
+          latSpeed: 215,
+          startLives: 4,
+          startPapers: 10,
+          bundleCount: 6,
+          trafficInterval: 2.35,
+          hazardScale: 0.72,
+          dogSpeed: 120,
+          bonusTime: 20,
+          scoreMult: 1.0
+        },
+        medium: {
+          label: 'MOYEN',
+          baseSpeed: 170,
+          minSpeed: 96,
+          maxSpeed: 275,
+          latSpeed: 245,
+          startLives: 3,
+          startPapers: 10,
+          bundleCount: 5,
+          trafficInterval: 1.65,
+          hazardScale: 1.0,
+          dogSpeed: 155,
+          bonusTime: 16,
+          scoreMult: 1.25
+        },
+        hard: {
+          label: 'DIFFICILE',
+          baseSpeed: 206,
+          minSpeed: 118,
+          maxSpeed: 332,
+          latSpeed: 278,
+          startLives: 3,
+          startPapers: 8,
+          bundleCount: 4,
+          trafficInterval: 1.15,
+          hazardScale: 1.38,
+          dogSpeed: 192,
+          bonusTime: 13,
+          scoreMult: 1.5
+        }
+      };
+
+      // ==================== ÉTAT GLOBAL ====================
+      let difficulty = 'medium';
+      let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+      bestEl.textContent = bestScore;
+
+      let gameState = 'title'; // 'title' | 'playing' | 'paused' | 'dayreport' | 'gameover'
+      let score = 0;
+      let nextExtraLife = 10000;
+      let dayNum = 1;
+      let lives = 3;
+      let papers = 10;
+      let combo = 0;
+      let comboTimer = 0;
+      let totalDeliveries = 0;
+      let totalBrokenNonSub = 0;
+
+      let camS = 0;
+      let demoScroll = 0;
+      let worldTime = 0;
+      let lastTime = 0;
+      let shakeTimer = 0;
+      let shakeIntensity = 0;
+      let dayReportTimer = 0;
+      let dayReportData = null;
+
+      let inBonusCourse = false;
+      let bonusTimer = 0;
+      let bonusEndedEarly = false;
+      let bonusBannerTimer = 0;
+
+      // État persistant des 10 abonnements entre les jours
+      let subscriberPattern = [];
+
+      const keys = { left: false, right: false, up: false, down: false };
+
+      const player = {
+        u: 46,
+        s: 150,
+        z: 0,
+        vz: 0,
+        speed: 170,
+        screenDs: 138,
+        lean: 0,
+        pedalPhase: 0,
+        throwAnim: 0,
+        throwCooldown: 0,
+        invulnTimer: 0,
+        crashed: false,
+        crashTimer: 0,
+        crashDir: 1,
+        curbHop: 0,
+        lastCurbSide: 0
+      };
+
+      let houses = [];
+      let props = [];         // Arbres, haies, bouches incendie, poubelles, clôtures
+      let bundles = [];       // Paquets de journaux bleus
+      let obstacles = [];     // Chiens, travaux, piétons, tondeuses, skaters, voitures
+      let bonusItems = [];    // Tremplins, cibles, flaques/barrières du parcours bonus
+      let thrownPapers = [];  // Journaux en vol ou au sol
+      let particles = [];     // Éclats de verre, étoiles, herbe, fumée, confettis
+      let popups = [];        // Textes flottants (+250 BOÎTE!, etc.)
+      let trafficTimer = 0;
+
+      // ==================== PROJECTION & HELPERS ====================
+      function toScreen(u, s, z) {
+        const ds = s - camS;
+        return {
+          x: ORIGIN_X + u + ds * SKEW_X,
+          y: H - ds - (z || 0)
+        };
+      }
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function randInt(min, max) {
+        return Math.floor(rand(min, max + 1));
+      }
+
+      // Générateur déterministe pour textures pixel-art stables
+      function hash2(x, y) {
+        let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+        n = (n ^ (n >>> 13)) * 1274126177;
+        return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+      }
+
+      function shadeHex(hex, factor) {
+        const c = parseInt(hex.slice(1), 16);
+        const r = clamp(Math.round(((c >> 16) & 255) * factor), 0, 255);
+        const g = clamp(Math.round(((c >> 8) & 255) * factor), 0, 255);
+        const b = clamp(Math.round((c & 255) * factor), 0, 255);
+        return `rgb(${r},${g},${b})`;
+      }
+
+      // ==================== PRÉ-RENDU DES TEXTURES & SPRITES PIXEL ART ====================
+      const assets = {
+        streetTile: null,
+        bonusTile: null,
+        housesSub: [],
+        housesNonSub: [],
+        trees: [],
+        carsForward: [],
+        carsOncoming: []
+      };
+
+      function createOffscreen(w, h) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = false;
+        return { c, g };
+      }
+
+      // 1) Texture de rue transparente & sans couture (tuile 1120x256 dans l'espace (u, s))
+      function buildStreetTile() {
+        const { c, g } = createOffscreen(TILE_W, TILE_H);
+        const ux = (u) => Math.round(u - U_MIN_TILE);
+
+        // Pelouse d'arrière-cour & jardins (u: -460 .. 12)
+        g.fillStyle = '#4e9b39';
+        g.fillRect(0, 0, ux(14), TILE_H);
+
+        // Variation douce par bandes de tonte de pelouse
+        for (let y = 0; y < TILE_H; y += 32) {
+          g.fillStyle = (Math.floor(y / 32) % 2 === 0) ? '#54a43e' : '#4a9436';
+          g.fillRect(ux(-255), y, ux(12) - ux(-255), 32);
+        }
+
+        // Zone d'arrière-cour plus ombragée derrière les maisons (u < -250)
+        g.fillStyle = '#3b7b2c';
+        g.fillRect(0, 0, ux(-250), TILE_H);
+
+        // Clôture bois d'arrière-cour à u = -252
+        g.fillStyle = '#5c3c24';
+        g.fillRect(ux(-254), 0, 5, TILE_H);
+        g.fillStyle = '#7a5233';
+        g.fillRect(ux(-253), 0, 2, TILE_H);
+        for (let y = 4; y < TILE_H; y += 16) {
+          g.fillStyle = '#3d2616';
+          g.fillRect(ux(-255), y, 6, 3);
+        }
+
+        // Texturation pixel art de la pelouse (brins d'herbe, trèfles, petites fleurs)
+        for (let y = 0; y < TILE_H; y += 4) {
+          for (let x = 0; x < ux(10); x += 4) {
+            const r = hash2(x, y);
+            if (r < 0.14) {
+              g.fillStyle = '#62b647';
+              g.fillRect(x, y, 2, 4);
+            } else if (r < 0.23) {
+              g.fillStyle = '#3c802b';
+              g.fillRect(x, y + 1, 2, 3);
+            } else if (r > 0.985 && x > ux(-240) && x < ux(-12)) {
+              g.fillStyle = r > 0.993 ? '#fef08a' : '#f8fafc';
+              g.fillRect(x, y, 2, 2);
+            }
+          }
+        }
+
+        // Bordure terre/herbe le long du trottoir
+        g.fillStyle = '#376f27';
+        g.fillRect(ux(8), 0, 4, TILE_H);
+
+        // Trottoir béton en dalles pixel-art (u: 12 .. 78)
+        const swX = ux(12);
+        const swW = 66;
+        g.fillStyle = '#c8c3b8';
+        g.fillRect(swX, 0, swW, TILE_H);
+
+        // Joints de dalles + biseau lumineux + speckle granuleux
+        for (let y = 0; y < TILE_H; y += 32) {
+          // Joint sombre
+          g.fillStyle = '#979184';
+          g.fillRect(swX, y, swW, 2);
+          // Reflet supérieur de dalle
+          g.fillStyle = '#dedad0';
+          g.fillRect(swX + 2, y + 2, swW - 4, 2);
+          // Légère nuance alternée par dalle
+          if ((y / 32) % 2 === 1) {
+            g.fillStyle = 'rgba(0,0,0,0.03)';
+            g.fillRect(swX, y + 2, swW, 30);
+          }
+        }
+        // Joint longitudinal subtil au milieu du trottoir
+        g.fillStyle = '#aba598';
+        g.fillRect(swX + 32, 0, 2, TILE_H);
+
+        for (let y = 0; y < TILE_H; y += 4) {
+          for (let x = swX + 2; x < swX + swW - 2; x += 4) {
+            const r = hash2(x + 91, y + 17);
+            if (r < 0.12) {
+              g.fillStyle = '#b4aea2';
+              g.fillRect(x, y, 2, 2);
+            } else if (r > 0.91) {
+              g.fillStyle = '#dfdacf';
+              g.fillRect(x, y, 2, 2);
+            }
+          }
+        }
+
+        // Bordure de trottoir 3D (curb) u: 78 .. 90
+        g.fillStyle = '#e5e0d5';
+        g.fillRect(ux(78), 0, 6, TILE_H);
+        g.fillStyle = '#9b968a';
+        g.fillRect(ux(84), 0, 4, TILE_H);
+        g.fillStyle = '#6b6760';
+        g.fillRect(ux(88), 0, 2, TILE_H);
+        for (let y = 0; y < TILE_H; y += 32) {
+          g.fillStyle = '#7e796e';
+          g.fillRect(ux(78), y, 12, 2);
+        }
+
+        // Route asphaltée 2 voies (u: 90 .. 314)
+        const rdX = ux(90);
+        const rdW = 224;
+        g.fillStyle = '#383d4a';
+        g.fillRect(rdX, 0, rdW, TILE_H);
+
+        // Caniveau gauche & ombre de bordure
+        g.fillStyle = '#2a2e38';
+        g.fillRect(rdX, 0, 10, TILE_H);
+        g.fillStyle = '#484f5f';
+        g.fillRect(rdX + 10, 0, 3, TILE_H);
+
+        // Traces subtiles de pneus dans chaque voie
+        g.fillStyle = '#323743';
+        g.fillRect(ux(116), 0, 18, TILE_H);
+        g.fillRect(ux(158), 0, 18, TILE_H);
+        g.fillRect(ux(228), 0, 18, TILE_H);
+        g.fillRect(ux(270), 0, 18, TILE_H);
+
+        // Grain d'asphalte pixel-art & micro-fissures
+        for (let y = 0; y < TILE_H; y += 4) {
+          for (let x = rdX + 4; x < rdX + rdW - 4; x += 4) {
+            const r = hash2(x + 311, y + 73);
+            if (r < 0.14) {
+              g.fillStyle = '#2d313c';
+              g.fillRect(x, y, 2, 2);
+            } else if (r > 0.90) {
+              g.fillStyle = '#4c5364';
+              g.fillRect(x, y, 2, 2);
+            }
+          }
+        }
+        // Fissure réaliste discrète sur l'asphalte
+        g.fillStyle = '#232731';
+        g.fillRect(ux(144), 56, 2, 10);
+        g.fillRect(ux(146), 64, 4, 2);
+        g.fillRect(ux(150), 66, 2, 8);
+        g.fillRect(ux(256), 178, 2, 12);
+        g.fillRect(ux(254), 190, 4, 2);
+
+        // Lignes blanches latérales de chaussée
+        g.fillStyle = '#d9dfe8';
+        g.fillRect(ux(96), 0, 3, TILE_H);
+        g.fillRect(ux(305), 0, 3, TILE_H);
+
+        // Double ligne jaune centrale pointillée (u = 200)
+        for (let y = 10; y < TILE_H; y += 64) {
+          g.fillStyle = '#d97706';
+          g.fillRect(ux(198), y, 6, 36);
+          g.fillStyle = '#facc15';
+          g.fillRect(ux(199), y + 1, 4, 34);
+        }
+
+        // Bordure droite (u: 314 .. 326)
+        g.fillStyle = '#9b968a';
+        g.fillRect(ux(314), 0, 4, TILE_H);
+        g.fillStyle = '#dcd7cc';
+        g.fillRect(ux(318), 0, 6, TILE_H);
+        g.fillStyle = '#b4aea2';
+        g.fillRect(ux(324), 0, 2, TILE_H);
+        for (let y = 0; y < TILE_H; y += 32) {
+          g.fillStyle = '#7e796e';
+          g.fillRect(ux(314), y, 12, 2);
+        }
+
+        // Bas-côté droit / parc verdoyant (u: 326 .. 660)
+        g.fillStyle = '#499336';
+        g.fillRect(ux(326), 0, TILE_W - ux(326), TILE_H);
+        // Petit trottoir opposé étroit (u: 326 .. 356)
+        g.fillStyle = '#bab4a7';
+        g.fillRect(ux(326), 0, 28, TILE_H);
+        for (let y = 0; y < TILE_H; y += 32) {
+          g.fillStyle = '#918b7e';
+          g.fillRect(ux(326), y, 28, 2);
+        }
+        // Pelouse est avec bandes et textures
+        for (let y = 0; y < TILE_H; y += 32) {
+          g.fillStyle = (Math.floor(y / 32) % 2 === 0) ? '#4f9c3a' : '#448b31';
+          g.fillRect(ux(354), y, TILE_W - ux(354), 32);
+        }
+        for (let y = 0; y < TILE_H; y += 4) {
+          for (let x = ux(356); x < TILE_W; x += 4) {
+            const r = hash2(x + 503, y + 19);
+            if (r < 0.14) {
+              g.fillStyle = '#5eb246';
+              g.fillRect(x, y, 2, 4);
+            } else if (r < 0.22) {
+              g.fillStyle = '#387627';
+              g.fillRect(x, y, 2, 3);
+            }
+          }
+        }
+
+        assets.streetTile = c;
+      }
+
+      // 2) Texture du Parcours Bonus BMX (fin de journée)
+      function buildBonusTile() {
+        const { c, g } = createOffscreen(TILE_W, TILE_H);
+        const ux = (u) => Math.round(u - U_MIN_TILE);
+
+        // Pelouse de stade/parc tout autour
+        g.fillStyle = '#3b8c32';
+        g.fillRect(0, 0, TILE_W, TILE_H);
+        for (let y = 0; y < TILE_H; y += 32) {
+          g.fillStyle = (Math.floor(y / 32) % 2 === 0) ? '#429a38' : '#37822f';
+          g.fillRect(0, y, TILE_W, 32);
+        }
+
+        // Piste de terre battue BMX (u: -10 .. 295)
+        g.fillStyle = '#a87544';
+        g.fillRect(ux(-10), 0, 305, TILE_H);
+        g.fillStyle = '#be8a56';
+        g.fillRect(ux(6), 0, 273, TILE_H);
+
+        // Grain de terre battue & traces de roues BMX
+        g.fillStyle = '#9a683a';
+        g.fillRect(ux(36), 0, 14, TILE_H);
+        g.fillRect(ux(138), 0, 14, TILE_H);
+        g.fillRect(ux(236), 0, 14, TILE_H);
+
+        for (let y = 0; y < TILE_H; y += 4) {
+          for (let x = ux(-8); x < ux(292); x += 4) {
+            const r = hash2(x + 17, y + 211);
+            if (r < 0.16) {
+              g.fillStyle = '#926033';
+              g.fillRect(x, y, 2, 2);
+            } else if (r > 0.88) {
+              g.fillStyle = '#d4a36e';
+              g.fillRect(x, y, 2, 2);
+            }
+          }
+        }
+
+        // Bordures damier rouge & blanc (vibreurs de circuit)
+        for (let y = 0; y < TILE_H; y += 16) {
+          const isRed = (Math.floor(y / 16) % 2 === 0);
+          g.fillStyle = isRed ? '#ef4444' : '#f8fafc';
+          g.fillRect(ux(-18), y, 10, 16);
+          g.fillRect(ux(293), y, 10, 16);
+        }
+
+        // Lignes blanches de couloirs de craie
+        for (let y = 8; y < TILE_H; y += 48) {
+          g.fillStyle = 'rgba(255,255,255,0.55)';
+          g.fillRect(ux(92), y, 4, 26);
+          g.fillRect(ux(192), y, 4, 26);
+        }
+
+        // Rangée de barrières bois à gauche (stand de tir)
+        g.fillStyle = '#78350f';
+        g.fillRect(ux(-135), 0, 6, TILE_H);
+        g.fillStyle = '#b45309';
+        g.fillRect(ux(-134), 0, 3, TILE_H);
+
+        assets.bonusTile = c;
+      }
+
+      // 3) Générateur de Maisons Obliques 3D Pixel Art Ultra-Détaillées
+      const HOUSE_STYLES = [
+        {
+          name: 'colonial',
+          wall: '#f5d76e', wallSide: '#d4b24c', roof: '#b8422b', roofDark: '#882d1c',
+          trim: '#f8fafc', door: '#991b1b', shutter: '#1e40af', siding: 'clapboard'
+        },
+        {
+          name: 'craftsman',
+          wall: '#d96b43', wallSide: '#b0502e', roof: '#475569', roofDark: '#2f3a49',
+          trim: '#fef3c7', door: '#14532d', shutter: '#1e293b', siding: 'brick'
+        },
+        {
+          name: 'tudor',
+          wall: '#f3ead8', wallSide: '#d6c8ad', roof: '#9a3412', roofDark: '#6c230a',
+          trim: '#451a03', door: '#7c2d12', shutter: '#3f2210', siding: 'tudor'
+        },
+        {
+          name: 'victorian',
+          wall: '#7cc4fa', wallSide: '#569cd4', roof: '#3b3263', roofDark: '#251e42',
+          trim: '#ffffff', door: '#be185d', shutter: '#1d4ed8', siding: 'clapboard'
+        },
+        {
+          name: 'ranch',
+          wall: '#fca58e', wallSide: '#dc8068', roof: '#c25934', roofDark: '#8c3b1e',
+          trim: '#fffbeb', door: '#0f766e', shutter: '#115e59', siding: 'stucco'
+        },
+        {
+          name: 'capecod',
+          wall: '#86efac', wallSide: '#5cc884', roof: '#57534e', roofDark: '#3c3834',
+          trim: '#f8fafc', door: '#b45309', shutter: '#166534', siding: 'clapboard'
+        }
+      ];
+
+      const NON_SUB_PALETTES = [
+        { wall: '#787e8a', wallSide: '#595f6b', roof: '#3b3f4a', roofDark: '#262932', trim: '#a1a6b0', door: '#363942', shutter: '#2b2e37' },
+        { wall: '#7e766b', wallSide: '#605950', roof: '#3d3732', roofDark: '#292420', trim: '#9e978d', door: '#3b2f28', shutter: '#2c2622' },
+        { wall: '#6b757d', wallSide: '#4f5860', roof: '#303942', roofDark: '#1f262d', trim: '#919ba3', door: '#2a323a', shutter: '#222930' },
+        { wall: '#777185', wallSide: '#595466', roof: '#373245', roofDark: '#24202f', trim: '#9c96aa', door: '#2e293b', shutter: '#252130' },
+        { wall: '#7c7b6e', wallSide: '#5e5d52', roof: '#3c3b32', roofDark: '#282721', trim: '#9e9c8f', door: '#35342b', shutter: '#292821' },
+        { wall: '#6e7b74', wallSide: '#525e58', roof: '#323c37', roofDark: '#202824', trim: '#919e97', door: '#28332d', shutter: '#212a25' }
+      ];
+
+      function fillPoly(g, pts, color) {
+        g.fillStyle = color;
+        g.beginPath();
+        g.moveTo(Math.round(pts[0][0]), Math.round(pts[0][1]));
+        for (let i = 1; i < pts.length; i++) {
+          g.lineTo(Math.round(pts[i][0]), Math.round(pts[i][1]));
+        }
+        g.closePath();
+        g.fill();
+      }
+
+      function strokeLine(g, p1, p2, color, width) {
+        g.strokeStyle = color;
+        g.lineWidth = width || 2;
+        g.beginPath();
+        g.moveTo(Math.round(p1[0]), Math.round(p1[1]));
+        g.lineTo(Math.round(p2[0]), Math.round(p2[1]));
+        g.stroke();
+      }
+
+      function renderHouseSprite(styleIdx, isSub) {
+        const { c, g } = createOffscreen(404, 380);
+        const base = HOUSE_STYLES[styleIdx];
+        const pal = isSub ? base : Object.assign({}, base, NON_SUB_PALETTES[styleIdx]);
+
+        const pt = (du, ds, z) => [
+          HOUSE_ANCHOR_X + du + ds * SKEW_X,
+          HOUSE_ANCHOR_Y - ds - (z || 0)
+        ];
+
+        // --- 1. Pelouse locale (un peu sombre/négligée pour non-abonné) ---
+        if (!isSub) {
+          fillPoly(g, [pt(-252, 8, 0), pt(6, 8, 0), pt(6, 250, 0), pt(-252, 250, 0)], 'rgba(42, 46, 36, 0.38)');
+        } else {
+          fillPoly(g, [pt(-248, 12, 0), pt(4, 12, 0), pt(4, 246, 0), pt(-248, 246, 0)], 'rgba(134, 239, 172, 0.10)');
+        }
+
+        // --- 2. Allée dallée vers le porche & allée de garage au sud ---
+        // Allée de garage au sud (ds: 16..52)
+        fillPoly(g, [pt(-230, 16, 0), pt(14, 16, 0), pt(14, 50, 0), pt(-230, 50, 0)], isSub ? '#9ca3af' : '#6b7078');
+        fillPoly(g, [pt(-228, 18, 0), pt(12, 18, 0), pt(12, 48, 0), pt(-228, 48, 0)], isSub ? '#b6bcc6' : '#7b8088');
+        // Allée piétonne vers le porche (ds: 114..150, du: -84..14)
+        fillPoly(g, [pt(-84, 114, 0), pt(14, 114, 0), pt(14, 150, 0), pt(-84, 150, 0)], isSub ? '#d6d1c4' : '#898883');
+        for (let uStep = -74; uStep <= 4; uStep += 16) {
+          strokeLine(g, pt(uStep, 115, 0), pt(uStep, 149, 0), isSub ? '#a8a295' : '#666561', 2);
+        }
+
+        // --- 3. Ombre portée de la maison sur la pelouse ---
+        fillPoly(g, [pt(-254, 42, 0), pt(-104, 42, 0), pt(-104, 200, 0), pt(-254, 200, 0)], 'rgba(12, 20, 14, 0.34)');
+
+        // --- 4. Corps principal 3D de la maison ---
+        // Boîte principale : du ∈ [-236, -124], ds ∈ [58, 206], z ∈ [0, 72]
+        const uBack = -236;
+        const uFront = -124;
+        const sSouth = 58;
+        const sNorth = 206;
+        const wallH = 72;
+        const roofPeakZ = 114;
+        const uMid = (uBack + uFront) / 2;
+
+        // Mur SUD (face tournée vers le bas de l'écran, rectangle net !)
+        fillPoly(g, [
+          pt(uBack, sSouth, 0), pt(uFront, sSouth, 0),
+          pt(uFront, sSouth, wallH), pt(uBack, sSouth, wallH)
+        ], pal.wallSide);
+
+        // Pignon triangulaire SUD sous le toit
+        fillPoly(g, [
+          pt(uBack, sSouth, wallH), pt(uFront, sSouth, wallH), pt(uMid, sSouth, roofPeakZ)
+        ], shadeHex(pal.wallSide, 0.94));
+
+        // Petites fenêtres latérales sur le mur SUD
+        const sideWin1 = [pt(-202, sSouth, 24), pt(-176, sSouth, 24), pt(-176, sSouth, 52), pt(-202, sSouth, 52)];
+        fillPoly(g, sideWin1, pal.trim);
+        fillPoly(g, [pt(-199, sSouth, 27), pt(-179, sSouth, 27), pt(-179, sSouth, 49), pt(-199, sSouth, 49)], isSub ? '#5aa9e6' : '#2a333f');
+        if (isSub) {
+          fillPoly(g, [pt(-197, sSouth, 38), pt(-187, sSouth, 47), pt(-182, sSouth, 47), pt(-197, sSouth, 33)], '#bae6fd');
+        }
+        strokeLine(g, pt(-189, sSouth, 26), pt(-189, sSouth, 50), pal.trim, 2);
+        strokeLine(g, pt(-200, sSouth, 38), pt(-178, sSouth, 38), pal.trim, 2);
+
+        // Fenêtre grenier ronde/ovale dans le pignon sud
+        const gableC = pt(uMid, sSouth, 90);
+        g.fillStyle = pal.trim;
+        g.fillRect(Math.round(gableC[0] - 8), Math.round(gableC[1] - 8), 16, 16);
+        g.fillStyle = isSub ? '#60a5fa' : '#252c36';
+        g.fillRect(Math.round(gableC[0] - 6), Math.round(gableC[1] - 6), 12, 12);
+        g.fillStyle = pal.trim;
+        g.fillRect(Math.round(gableC[0] - 1), Math.round(gableC[1] - 6), 2, 12);
+        g.fillRect(Math.round(gableC[0] - 6), Math.round(gableC[1] - 1), 12, 2);
+
+        // Mur AVANT (façade côté rue, à du = uFront = -124)
+        fillPoly(g, [
+          pt(uFront, sSouth, 0), pt(uFront, sNorth, 0),
+          pt(uFront, sNorth, wallH), pt(uFront, sSouth, wallH)
+        ], pal.wall);
+
+        // Soubassement en pierre/béton en bas de façade (z: 0..8)
+        fillPoly(g, [
+          pt(uBack, sSouth, 0), pt(uFront, sSouth, 0),
+          pt(uFront, sSouth, 8), pt(uBack, sSouth, 8)
+        ], '#52525b');
+        fillPoly(g, [
+          pt(uFront, sSouth, 0), pt(uFront, sNorth, 0),
+          pt(uFront, sNorth, 8), pt(uFront, sSouth, 8)
+        ], '#71717a');
+
+        // Détails architecturaux de la façade (bardage / briques / colombages)
+        if (base.siding === 'clapboard') {
+          for (let z = 14; z < wallH; z += 7) {
+            strokeLine(g, pt(uFront, sSouth + 2, z), pt(uFront, sNorth - 2, z), 'rgba(0,0,0,0.12)', 1);
+            strokeLine(g, pt(uBack + 2, sSouth, z), pt(uFront - 2, sSouth, z), 'rgba(0,0,0,0.12)', 1);
+          }
+        } else if (base.siding === 'brick') {
+          for (let z = 10; z < wallH; z += 6) {
+            strokeLine(g, pt(uFront, sSouth + 1, z), pt(uFront, sNorth - 1, z), 'rgba(30,15,10,0.22)', 1);
+            const off = (Math.floor(z / 6) % 2) * 7;
+            for (let ds = sSouth + 4 + off; ds < sNorth - 3; ds += 14) {
+              strokeLine(g, pt(uFront, ds, z), pt(uFront, ds, z + 5), 'rgba(30,15,10,0.18)', 1);
+            }
+          }
+        } else if (base.siding === 'tudor') {
+          strokeLine(g, pt(uFront, sSouth, 40), pt(uFront, sNorth, 40), pal.trim, 3);
+          for (let ds = sSouth + 12; ds <= sNorth - 12; ds += 30) {
+            strokeLine(g, pt(uFront, ds, 8), pt(uFront, ds, wallH), pal.trim, 3);
+          }
+          strokeLine(g, pt(uFront, sSouth + 12, 40), pt(uFront, sSouth + 36, wallH), pal.trim, 2);
+          strokeLine(g, pt(uFront, sNorth - 12, 40), pt(uFront, sNorth - 36, wallH), pal.trim, 2);
+        }
+
+        // Corniches / angles de façade
+        strokeLine(g, pt(uFront, sSouth, 0), pt(uFront, sSouth, wallH), pal.trim, 3);
+        strokeLine(g, pt(uFront, sNorth, 0), pt(uFront, sNorth, wallH), pal.trim, 3);
+        strokeLine(g, pt(uBack, sSouth, 0), pt(uBack, sSouth, wallH), pal.trim, 3);
+
+        // --- 5. Fenêtres avant (Window 1 à ds = 82, Window 2 à ds = 182) ---
+        const winCenters = [82, 182];
+        for (const ws of winCenters) {
+          const wHalf = 14;
+          const zBot = 20;
+          const zTop = 54;
+          // Volets (shutters) de chaque côté
+          fillPoly(g, [
+            pt(uFront, ws - wHalf - 7, zBot), pt(uFront, ws - wHalf - 1, zBot),
+            pt(uFront, ws - wHalf - 1, zTop), pt(uFront, ws - wHalf - 7, zTop)
+          ], pal.shutter);
+          fillPoly(g, [
+            pt(uFront, ws + wHalf + 1, zBot), pt(uFront, ws + wHalf + 7, zBot),
+            pt(uFront, ws + wHalf + 7, zTop), pt(uFront, ws + wHalf + 1, zTop)
+          ], pal.shutter);
+          // Cadre de fenêtre
+          fillPoly(g, [
+            pt(uFront, ws - wHalf, zBot - 1), pt(uFront, ws + wHalf, zBot - 1),
+            pt(uFront, ws + wHalf, zTop + 1), pt(uFront, ws - wHalf, zTop + 1)
+          ], pal.trim);
+          // Vitre avec reflet de ciel réaliste
+          fillPoly(g, [
+            pt(uFront, ws - wHalf + 3, zBot + 2), pt(uFront, ws + wHalf - 3, zBot + 2),
+            pt(uFront, ws + wHalf - 3, zTop - 2), pt(uFront, ws - wHalf + 3, zTop - 2)
+          ], isSub ? '#38bdf8' : '#26303d');
+          if (isSub) {
+            // Reflet de ciel clair diagonal + rideaux chaleureux
+            fillPoly(g, [
+              pt(uFront, ws - wHalf + 4, zBot + 16), pt(uFront, ws + 2, zTop - 3),
+              pt(uFront, ws + 8, zTop - 3), pt(uFront, ws - wHalf + 4, zBot + 9)
+            ], '#bae6fd');
+            fillPoly(g, [
+              pt(uFront, ws - wHalf + 3, zTop - 10), pt(uFront, ws - 4, zTop - 2),
+              pt(uFront, ws - wHalf + 3, zTop - 2)
+            ], '#fef08a');
+            fillPoly(g, [
+              pt(uFront, ws + wHalf - 3, zTop - 10), pt(uFront, ws + 4, zTop - 2),
+              pt(uFront, ws + wHalf - 3, zTop - 2)
+            ], '#fef08a');
+          } else {
+            // Reflet sombre triste
+            fillPoly(g, [
+              pt(uFront, ws - wHalf + 4, zBot + 16), pt(uFront, ws, zTop - 4),
+              pt(uFront, ws + 4, zTop - 4), pt(uFront, ws - wHalf + 4, zBot + 11)
+            ], '#3e4c5e');
+          }
+          // Croisillons de fenêtre
+          strokeLine(g, pt(uFront, ws, zBot + 1), pt(uFront, ws, zTop - 1), pal.trim, 2);
+          strokeLine(g, pt(uFront, ws - wHalf + 2, (zBot + zTop) / 2), pt(uFront, ws + wHalf - 2, (zBot + zTop) / 2), pal.trim, 2);
+          // Jardinière fleurie sous la fenêtre des abonnés !
+          if (isSub) {
+            fillPoly(g, [
+              pt(uFront + 4, ws - wHalf, zBot - 6), pt(uFront + 4, ws + wHalf, zBot - 6),
+              pt(uFront + 4, ws + wHalf, zBot - 1), pt(uFront + 4, ws - wHalf, zBot - 1)
+            ], '#78350f');
+            const flColors = ['#f43f5e', '#facc15', '#fb7185', '#a855f7'];
+            for (let fi = -9; fi <= 9; fi += 6) {
+              const fp = pt(uFront + 5, ws + fi, zBot);
+              g.fillStyle = '#22c55e';
+              g.fillRect(Math.round(fp[0] - 2), Math.round(fp[1] - 2), 5, 3);
+              g.fillStyle = flColors[(Math.abs(fi) + styleIdx) % flColors.length];
+              g.fillRect(Math.round(fp[0] - 1), Math.round(fp[1] - 4), 3, 3);
+            }
+          }
+        }
+
+        // --- 6. Porte d'entrée + Porche couvert & Paillasson (ds: 108..156, du: -124..-82) ---
+        const doorS = 132;
+        // Cadre porte & porte en bois
+        fillPoly(g, [
+          pt(uFront, doorS - 12, 8), pt(uFront, doorS + 12, 8),
+          pt(uFront, doorS + 12, 50), pt(uFront, doorS - 12, 50)
+        ], pal.trim);
+        fillPoly(g, [
+          pt(uFront, doorS - 9, 8), pt(uFront, doorS + 9, 8),
+          pt(uFront, doorS + 9, 47), pt(uFront, doorS - 9, 47)
+        ], pal.door);
+        // Petit carreau sur la porte + poignée dorée
+        fillPoly(g, [
+          pt(uFront, doorS - 5, 32), pt(uFront, doorS + 5, 32),
+          pt(uFront, doorS + 5, 42), pt(uFront, doorS - 5, 42)
+        ], isSub ? '#fde68a' : '#334155');
+        const knob = pt(uFront + 1, doorS + 5, 25);
+        g.fillStyle = isSub ? '#facc15' : '#94a3b8';
+        g.fillRect(Math.round(knob[0]), Math.round(knob[1]), 3, 3);
+
+        // Plateforme de porche surélevée (du: -124..-84, ds: 108..156, z: 0..8)
+        fillPoly(g, [
+          pt(uFront, 108, 0), pt(-84, 108, 0), pt(-84, 108, 8), pt(uFront, 108, 8)
+        ], isSub ? '#9a8c7c' : '#57575a');
+        fillPoly(g, [
+          pt(-84, 108, 0), pt(-84, 156, 0), pt(-84, 156, 8), pt(-84, 108, 8)
+        ], isSub ? '#b5a795' : '#6b6b70');
+        fillPoly(g, [
+          pt(uFront, 108, 8), pt(-84, 108, 8), pt(-84, 156, 8), pt(uFront, 156, 8)
+        ], isSub ? '#d9cdb9' : '#85858b');
+
+        // Marches d'escalier du porche (du: -84..-72)
+        fillPoly(g, [
+          pt(-84, 118, 0), pt(-74, 118, 0), pt(-74, 146, 0), pt(-84, 146, 0)
+        ], isSub ? '#c9bda8' : '#74747a');
+        fillPoly(g, [
+          pt(-84, 118, 4), pt(-78, 118, 4), pt(-78, 146, 4), pt(-84, 146, 4)
+        ], isSub ? '#dfd4c1' : '#88888f');
+
+        // Paillasson d'accueil bien lisible !
+        fillPoly(g, [
+          pt(-114, 120, 9), pt(-90, 120, 9), pt(-90, 144, 9), pt(-114, 144, 9)
+        ], isSub ? '#ea580c' : '#3f3f46');
+        if (isSub) {
+          fillPoly(g, [
+            pt(-110, 124, 9), pt(-94, 124, 9), pt(-94, 140, 9), pt(-110, 140, 9)
+          ], '#fbbf24');
+        }
+
+        // Colonnes & auvent du porche
+        strokeLine(g, pt(-86, 111, 8), pt(-86, 111, 52), pal.trim, 4);
+        strokeLine(g, pt(-86, 153, 8), pt(-86, 153, 52), pal.trim, 4);
+        // Rambardes de porche
+        strokeLine(g, pt(uFront, 111, 22), pt(-86, 111, 22), pal.trim, 2);
+        strokeLine(g, pt(uFront, 153, 22), pt(-86, 153, 22), pal.trim, 2);
+        // Petit toit de porche
+        fillPoly(g, [
+          pt(uFront, 106, 62), pt(-80, 106, 51), pt(-80, 158, 51), pt(uFront, 158, 62)
+        ], pal.roof);
+        strokeLine(g, pt(-80, 106, 51), pt(-80, 158, 51), pal.trim, 2);
+
+        // --- 7. Grand Toit en Tuiles 3D + Cheminée ---
+        const eave = 8;
+        // Versant arrière (partiellement visible au faîtage)
+        fillPoly(g, [
+          pt(uBack - eave, sSouth - 5, wallH - 3),
+          pt(uMid, sSouth - 5, roofPeakZ),
+          pt(uMid, sNorth + 5, roofPeakZ),
+          pt(uBack - eave, sNorth + 5, wallH - 3)
+        ], pal.roofDark);
+
+        // Versant avant (côté rue, grand pan en tuiles détaillées !)
+        fillPoly(g, [
+          pt(uMid, sSouth - 5, roofPeakZ),
+          pt(uFront + eave, sSouth - 5, wallH - 4),
+          pt(uFront + eave, sNorth + 5, wallH - 4),
+          pt(uMid, sNorth + 5, roofPeakZ)
+        ], pal.roof);
+
+        // Rangs de tuiles pixel-art sur le versant avant
+        const rows = 7;
+        for (let r = 1; r < rows; r++) {
+          const t = r / rows;
+          const ru = uMid + (uFront + eave - uMid) * t;
+          const rz = roofPeakZ + (wallH - 4 - roofPeakZ) * t;
+          strokeLine(g, pt(ru, sSouth - 4, rz), pt(ru, sNorth + 4, rz), pal.roofDark, 2);
+          // Séparations verticales de tuiles alternées
+          const sOff = (r % 2) * 8;
+          for (let ds = sSouth + sOff; ds < sNorth; ds += 16) {
+            const t2 = (r - 1) / rows;
+            const ru2 = uMid + (uFront + eave - uMid) * t2;
+            const rz2 = roofPeakZ + (wallH - 4 - roofPeakZ) * t2;
+            strokeLine(g, pt(ru, ds, rz), pt(ru2, ds, rz2), 'rgba(0,0,0,0.18)', 1);
+          }
+        }
+        // Faîtage lumineux + gouttière avant
+        strokeLine(g, pt(uMid, sSouth - 5, roofPeakZ), pt(uMid, sNorth + 5, roofPeakZ), shadeHex(pal.roof, 1.28), 3);
+        strokeLine(g, pt(uFront + eave, sSouth - 5, wallH - 4), pt(uFront + eave, sNorth + 5, wallH - 4), pal.trim, 3);
+        strokeLine(g, pt(uBack - eave, sSouth - 5, wallH - 3), pt(uMid, sSouth - 5, roofPeakZ), pal.trim, 3);
+        strokeLine(g, pt(uFront + eave, sSouth - 5, wallH - 4), pt(uMid, sSouth - 5, roofPeakZ), pal.trim, 3);
+
+        // Cheminée en briques (du: -195..-175, ds: 164..184)
+        fillPoly(g, [
+          pt(-195, 164, 98), pt(-175, 164, 98), pt(-175, 164, 126), pt(-195, 164, 126)
+        ], isSub ? '#991b1b' : '#4b5563');
+        fillPoly(g, [
+          pt(-175, 164, 98), pt(-175, 184, 98), pt(-175, 184, 126), pt(-175, 164, 126)
+        ], isSub ? '#b91c1c' : '#64748b');
+        fillPoly(g, [
+          pt(-197, 162, 126), pt(-173, 162, 126), pt(-173, 186, 126), pt(-197, 186, 126)
+        ], isSub ? '#dc2626' : '#334155');
+        fillPoly(g, [
+          pt(-193, 166, 127), pt(-177, 166, 127), pt(-177, 182, 127), pt(-193, 182, 127)
+        ], '#18181b');
+
+        // --- 8. Massifs de fleurs & haies devant la maison ---
+        if (isSub) {
+          for (const hs of [68, 92, 168, 192]) {
+            const hp = pt(-112, hs, 4);
+            g.fillStyle = '#166534';
+            g.fillRect(Math.round(hp[0] - 9), Math.round(hp[1] - 7), 18, 11);
+            g.fillStyle = '#22c55e';
+            g.fillRect(Math.round(hp[0] - 7), Math.round(hp[1] - 9), 14, 7);
+            g.fillStyle = '#86efac';
+            g.fillRect(Math.round(hp[0] - 4), Math.round(hp[1] - 9), 6, 3);
+            g.fillStyle = (hs % 24 === 0) ? '#f43f5e' : '#facc15';
+            g.fillRect(Math.round(hp[0] - 5), Math.round(hp[1] - 6), 3, 3);
+            g.fillRect(Math.round(hp[0] + 2), Math.round(hp[1] - 5), 3, 3);
+          }
+        } else {
+          // Buissons secs/épineux pour non-abonnés
+          for (const hs of [76, 184]) {
+            const hp = pt(-112, hs, 4);
+            g.fillStyle = '#3f3d32';
+            g.fillRect(Math.round(hp[0] - 8), Math.round(hp[1] - 6), 16, 9);
+            g.fillStyle = '#575343';
+            g.fillRect(Math.round(hp[0] - 5), Math.round(hp[1] - 8), 10, 5);
+          }
+        }
+
+        return c;
+      }
+
+      // 4) Arbres Pixel Art pré-rendus (Chêne, Érable automnal, Sapin)
+      function buildTreeSprites() {
+        const types = [
+          { dark: '#14532d', mid: '#16a34a', hi: '#4ade80', shape: 'oak' },
+          { dark: '#1e4620', mid: '#2f8f3b', hi: '#86efac', shape: 'round' },
+          { dark: '#114b33', mid: '#0f766e', hi: '#34d399', shape: 'pine' }
+        ];
+        for (const t of types) {
+          const { c, g } = createOffscreen(72, 92);
+          // Ombre portée ovale
+          g.fillStyle = 'rgba(10, 22, 12, 0.34)';
+          g.fillRect(10, 78, 44, 10);
+          g.fillRect(16, 75, 32, 14);
+          // Tronc texturé
+          g.fillStyle = '#5c3a21';
+          g.fillRect(30, 52, 12, 30);
+          g.fillStyle = '#7c4f2d';
+          g.fillRect(32, 52, 5, 28);
+          g.fillStyle = '#3f2614';
+          g.fillRect(39, 54, 3, 28);
+
+          if (t.shape === 'pine') {
+            const tiers = [
+              { y: 44, w: 50, h: 18 },
+              { y: 28, w: 40, h: 18 },
+              { y: 14, w: 28, h: 16 },
+              { y: 4,  w: 16, h: 12 }
+            ];
+            for (const tier of tiers) {
+              const x0 = Math.round(36 - tier.w / 2);
+              g.fillStyle = t.dark;
+              g.fillRect(x0, tier.y + 4, tier.w, tier.h - 2);
+              g.fillStyle = t.mid;
+              g.fillRect(x0 + 3, tier.y, tier.w - 6, tier.h - 4);
+              g.fillStyle = t.hi;
+              g.fillRect(x0 + 6, tier.y, Math.max(4, Math.floor(tier.w * 0.45)), 5);
+            }
+          } else {
+            // Feuillage en grappes pixel-art
+            const blobs = t.shape === 'oak'
+              ? [[36, 32, 26], [20, 42, 16], [52, 42, 16], [28, 22, 16], [46, 24, 15]]
+              : [[36, 34, 24], [22, 40, 14], [50, 40, 14], [36, 18, 16]];
+            for (const [bx, by, br] of blobs) {
+              g.fillStyle = t.dark;
+              g.fillRect(bx - br, by - br + 6, br * 2, br * 1.5);
+            }
+            for (const [bx, by, br] of blobs) {
+              g.fillStyle = t.mid;
+              g.fillRect(bx - br + 2, by - br + 2, br * 2 - 4, br * 1.35);
+            }
+            for (const [bx, by, br] of blobs) {
+              g.fillStyle = t.hi;
+              g.fillRect(bx - br + 5, by - br + 3, Math.floor(br * 1.1), Math.floor(br * 0.55));
+            }
+          }
+          assets.trees.push(c);
+        }
+      }
+
+      // 5) Voitures & Camionnettes 3D obliques pré-rendues (orientées le long de la rue !)
+      function renderCarSprite(bodyColor, darkColor, hiColor, isVan, facingForward) {
+        const { c, g } = createOffscreen(110, 118);
+        const cx = 50;
+        const cy = 86;
+        const pt = (du, ds, z) => [cx + du + ds * SKEW_X, cy - ds - (z || 0)];
+
+        const halfW = isVan ? 19 : 17;
+        const len = isVan ? 76 : 64;
+        const bodyH = isVan ? 18 : 13;
+        const cabH = isVan ? 34 : 25;
+
+        // Ombre portée sous la voiture
+        fillPoly(g, [
+          pt(-halfW - 5, -6, 0), pt(halfW + 3, -6, 0),
+          pt(halfW + 3, len + 4, 0), pt(-halfW - 5, len + 4, 0)
+        ], 'rgba(8, 12, 22, 0.45)');
+
+        // Roues (côté gauche & droit)
+        for (const ws of [12, len - 14]) {
+          // Roue gauche visible
+          fillPoly(g, [
+            pt(-halfW - 2, ws - 6, 0), pt(-halfW - 2, ws + 6, 0),
+            pt(-halfW - 2, ws + 6, 10), pt(-halfW - 2, ws - 6, 10)
+          ], '#111827');
+          // Jante
+          fillPoly(g, [
+            pt(-halfW - 2, ws - 3, 3), pt(-halfW - 2, ws + 3, 3),
+            pt(-halfW - 2, ws + 3, 7), pt(-halfW - 2, ws - 3, 7)
+          ], '#cbd5e1');
+          // Roue droite (partiellement visible)
+          fillPoly(g, [
+            pt(halfW + 1, ws - 6, 0), pt(halfW + 1, ws + 6, 0),
+            pt(halfW + 1, ws + 6, 10), pt(halfW + 1, ws - 6, 10)
+          ], '#111827');
+          fillPoly(g, [
+            pt(halfW + 1, ws - 3, 3), pt(halfW + 1, ws + 3, 3),
+            pt(halfW + 1, ws + 3, 7), pt(halfW + 1, ws - 3, 7)
+          ], '#94a3b8');
+        }
+
+        // Carrosserie inférieure : face arrière/sud (ds = 0)
+        fillPoly(g, [
+          pt(-halfW, 0, 5), pt(halfW, 0, 5),
+          pt(halfW, 0, 5 + bodyH), pt(-halfW, 0, 5 + bodyH)
+        ], darkColor);
+
+        // Pare-chocs chromé sud
+        fillPoly(g, [
+          pt(-halfW - 1, -1, 4), pt(halfW + 1, -1, 4),
+          pt(halfW + 1, -1, 8), pt(-halfW - 1, -1, 8)
+        ], '#cbd5e1');
+
+        // Flanc droit visible (du = +halfW)
+        fillPoly(g, [
+          pt(halfW, 0, 5), pt(halfW, len, 5),
+          pt(halfW, len, 5 + bodyH), pt(halfW, 0, 5 + bodyH)
+        ], bodyColor);
+        // Bande décorative latérale
+        strokeLine(g, pt(halfW, 2, 11), pt(halfW, len - 2, 11), hiColor, 2);
+
+        // Capot & coffre (dessus de carrosserie)
+        fillPoly(g, [
+          pt(-halfW, 0, 5 + bodyH), pt(halfW, 0, 5 + bodyH),
+          pt(halfW, len, 5 + bodyH), pt(-halfW, len, 5 + bodyH)
+        ], hiColor);
+
+        // Cabine / habitacle
+        const cabS0 = isVan ? 6 : (facingForward ? 12 : 16);
+        const cabS1 = isVan ? len - 10 : (facingForward ? len - 18 : len - 12);
+
+        // Face sud de la cabine (pare-brise avant si oncoming, lunette arrière si forward)
+        fillPoly(g, [
+          pt(-halfW + 2, cabS0, 5 + bodyH), pt(halfW - 2, cabS0, 5 + bodyH),
+          pt(halfW - 3, cabS0 + 5, 5 + cabH), pt(-halfW + 3, cabS0 + 5, 5 + cabH)
+        ], darkColor);
+        // Vitre sud
+        fillPoly(g, [
+          pt(-halfW + 5, cabS0 + 1, 7 + bodyH), pt(halfW - 5, cabS0 + 1, 7 + bodyH),
+          pt(halfW - 5, cabS0 + 4, 3 + cabH), pt(-halfW + 5, cabS0 + 4, 3 + cabH)
+        ], '#7dd3fc');
+        // Reflet blanc sur vitre
+        strokeLine(g, pt(-halfW + 8, cabS0 + 2, 9 + bodyH), pt(-halfW + 14, cabS0 + 4, 2 + cabH), '#e0f2fe', 2);
+
+        // Flanc droit de la cabine + vitres latérales
+        fillPoly(g, [
+          pt(halfW - 2, cabS0, 5 + bodyH), pt(halfW - 2, cabS1, 5 + bodyH),
+          pt(halfW - 3, cabS1 - 4, 5 + cabH), pt(halfW - 3, cabS0 + 5, 5 + cabH)
+        ], bodyColor);
+        fillPoly(g, [
+          pt(halfW - 2, cabS0 + 6, 7 + bodyH), pt(halfW - 2, cabS1 - 6, 7 + bodyH),
+          pt(halfW - 3, cabS1 - 8, 3 + cabH), pt(halfW - 3, cabS0 + 8, 3 + cabH)
+        ], '#38bdf8');
+
+        // Toit de la cabine
+        fillPoly(g, [
+          pt(-halfW + 3, cabS0 + 5, 5 + cabH), pt(halfW - 3, cabS0 + 5, 5 + cabH),
+          pt(halfW - 3, cabS1 - 4, 5 + cabH), pt(-halfW + 3, cabS1 - 4, 5 + cabH)
+        ], hiColor);
+
+        // Feux (phares jaunes/blancs si face à nous, feux rouges si on voit l'arrière)
+        const lightColor = facingForward ? '#ef4444' : '#fef08a';
+        const lightCore = facingForward ? '#fca5a5' : '#ffffff';
+        fillPoly(g, [
+          pt(-halfW + 2, 0, 9), pt(-halfW + 8, 0, 9),
+          pt(-halfW + 8, 0, 14), pt(-halfW + 2, 0, 14)
+        ], lightColor);
+        fillPoly(g, [
+          pt(halfW - 8, 0, 9), pt(halfW - 2, 0, 9),
+          pt(halfW - 2, 0, 14), pt(halfW - 8, 0, 14)
+        ], lightColor);
+        fillPoly(g, [
+          pt(-halfW + 3, 0, 10), pt(-halfW + 6, 0, 10),
+          pt(-halfW + 6, 0, 13), pt(-halfW + 3, 0, 13)
+        ], lightCore);
+        fillPoly(g, [
+          pt(halfW - 6, 0, 10), pt(halfW - 3, 0, 10),
+          pt(halfW - 3, 0, 13), pt(halfW - 6, 0, 13)
+        ], lightCore);
+
+        // Calandre si voiture face à nous (oncoming)
+        if (!facingForward) {
+          fillPoly(g, [
+            pt(-7, 0, 9), pt(7, 0, 9), pt(7, 0, 14), pt(-7, 0, 14)
+          ], '#1f2937');
+          strokeLine(g, pt(-6, 0, 11), pt(6, 0, 11), '#9ca3af', 1);
+        }
+
+        return { canvas: c, ax: cx, ay: cy, len, halfW };
+      }
+
+      function buildAllAssets() {
+        buildStreetTile();
+        buildBonusTile();
+        buildTreeSprites();
+        for (let i = 0; i < HOUSE_STYLES.length; i++) {
+          assets.housesSub.push(renderHouseSprite(i, true));
+          assets.housesNonSub.push(renderHouseSprite(i, false));
+        }
+        const carConfigs = [
+          ['#dc2626', '#991b1b', '#f87171', false],
+          ['#2563eb', '#1d4ed8', '#60a5fa', false],
+          ['#d97706', '#92400e', '#fbbf24', false],
+          ['#059669', '#065f46', '#34d399', false],
+          ['#e2e8f0', '#94a3b8', '#ffffff', true],
+          ['#0891b2', '#155e75', '#22d3ee', true]
+        ];
+        for (const [b, d, h, isVan] of carConfigs) {
+          assets.carsForward.push(renderCarSprite(b, d, h, isVan, true));
+          assets.carsOncoming.push(renderCarSprite(b, d, h, isVan, false));
+        }
+      }
+
+      // ==================== GÉNÉRATION DE JOURNÉE ====================
+      function initSubscriberPattern() {
+        // 6 abonnés sur 10 maisons au jour 1, bien répartis
+        subscriberPattern = [true, false, true, true, false, true, false, true, false, true];
+        // Légère variation aléatoire tout en gardant 6 abonnés
+        for (let i = subscriberPattern.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = subscriberPattern[i];
+          subscriberPattern[i] = subscriberPattern[j];
+          subscriberPattern[j] = tmp;
+        }
+        // S'assurer que la 1re maison est toujours abonnée pour un démarrage immédiat gratifiant
+        if (!subscriberPattern[0]) {
+          const idx = subscriberPattern.indexOf(true);
+          if (idx !== -1) {
+            subscriberPattern[0] = true;
+            subscriberPattern[idx] = false;
+          }
+        }
+      }
+
+      function generateDay(day) {
+        const cfg = DIFF_CONFIG[difficulty];
+        const dayScale = 1 + Math.min(day - 1, 10) * 0.09;
+
+        houses = [];
+        props = [];
+        bundles = [];
+        obstacles = [];
+        bonusItems = [];
+        thrownPapers = [];
+        particles = [];
+        popups = [];
+        trafficTimer = 0.8;
+
+        inBonusCourse = false;
+        bonusEndedEarly = false;
+        bonusTimer = cfg.bonusTime;
+        bonusBannerTimer = 0;
+
+        // 1. Générer les 10 maisons de la rue
+        for (let i = 0; i < HOUSE_COUNT; i++) {
+          const lotS = START_MARGIN + i * LOT_LENGTH;
+          const isSub = Boolean(subscriberPattern[i]);
+          const styleIdx = (i * 2 + day) % HOUSE_STYLES.length;
+          const mailboxColors = ['#ef4444', '#facc15', '#3b82f6', '#22c55e', '#f97316'];
+
+          const h = {
+            index: i,
+            lotS,
+            styleIdx,
+            isSub,
+            delivered: false,
+            deliveredType: null, // 'mailbox' | 'porch'
+            lostSub: false,
+            mailboxS: lotS + 44,
+            mailboxU: -6,
+            mailboxColor: isSub ? mailboxColors[i % mailboxColors.length] : '#52525b',
+            mailboxFlag: false,
+            mailboxHitAnim: 0,
+            doorS: lotS + 132,
+            windows: [
+              { s: lotS + 82, broken: false },
+              { s: lotS + 182, broken: false }
+            ],
+            residentTimer: 0,
+            residentMood: 'happy',
+            smokeTimer: rand(0.2, 1.4)
+          };
+          houses.push(h);
+
+          // Poubelle métallique devant certaines maisons (surtout non-abonnées)
+          if (!isSub || i % 3 === 1) {
+            props.push({
+              kind: 'trashcan',
+              u: 72,
+              s: lotS + 28,
+              tipped: false,
+              tipAnim: 0,
+              houseIdx: i
+            });
+          }
+
+          // Arbre de jardin entre les lots
+          props.push({
+            kind: 'tree',
+            u: -52 - rand(0, 26),
+            s: lotS + 234,
+            treeIdx: (i + day) % assets.trees.length,
+            backyard: false
+          });
+
+          // Arbres d'arrière-cour derrière les maisons (u < -265)
+          props.push({
+            kind: 'tree',
+            u: -295 - rand(0, 75),
+            s: lotS + rand(30, 220),
+            treeIdx: (i * 2 + 1) % assets.trees.length,
+            backyard: true
+          });
+
+          // Arbres & poteaux sur le parc opposé à droite de la route
+          props.push({
+            kind: 'tree',
+            u: 375 + rand(0, 65),
+            s: lotS + rand(40, 210),
+            treeIdx: (i + 2) % assets.trees.length,
+            backyard: false
+          });
+
+          if (i % 2 === 0) {
+            props.push({
+              kind: 'hydrant',
+              u: 76,
+              s: lotS + 216
+            });
+          }
+        }
+
+        // Arbres avant la 1re maison pour un décor plein dès le départ
+        for (let s = 40; s < START_MARGIN; s += 110) {
+          props.push({ kind: 'tree', u: -170, s, treeIdx: 0, backyard: true });
+          props.push({ kind: 'tree', u: 385, s: s + 40, treeIdx: 1, backyard: false });
+        }
+
+        // 2. Placer les paquets de journaux bleus sur le trottoir
+        const bundleSpan = (STREET_END_S - 260) / (cfg.bundleCount + 1);
+        for (let b = 1; b <= cfg.bundleCount; b++) {
+          bundles.push({
+            u: rand(26, 62),
+            s: 210 + b * bundleSpan + rand(-45, 45),
+            collected: false,
+            pulse: rand(0, 6.28)
+          });
+        }
+
+        // 3. Générer les obstacles vivants le long de la rue
+        const hazardTypes = ['dog', 'roadwork', 'pedestrian', 'mower', 'skater', 'backingCar'];
+        const hazardSpacing = Math.max(175, Math.round(310 / (cfg.hazardScale * dayScale)));
+        let nextHazS = START_MARGIN + 150;
+        let lastType = '';
+
+        while (nextHazS < STREET_END_S - 200) {
+          // Choisir un type varié (éviter 2 fois le même de suite)
+          let type = hazardTypes[randInt(0, hazardTypes.length - 1)];
+          if (type === lastType) {
+            type = hazardTypes[(hazardTypes.indexOf(type) + 1) % hazardTypes.length];
+          }
+          lastType = type;
+
+          if (type === 'dog') {
+            obstacles.push({
+              kind: 'dog',
+              u: -22,
+              s: nextHazS,
+              homeU: -22,
+              state: 'wait', // 'wait' | 'chase' | 'scared'
+              anim: rand(0, 6.28),
+              speed: cfg.dogSpeed * Math.min(dayScale, 1.35),
+              barkTimer: 0,
+              coat: Math.random() < 0.5 ? '#92400e' : '#d97706'
+            });
+          } else if (type === 'roadwork') {
+            // Travaux / bouche d'égout ouverte sur bord du trottoir ou voie de gauche
+            const onRoad = Math.random() < 0.6;
+            obstacles.push({
+              kind: 'roadwork',
+              u: onRoad ? rand(106, 154) : rand(38, 66),
+              s: nextHazS,
+              steamTimer: rand(0, 1)
+            });
+          } else if (type === 'pedestrian') {
+            const crossing = Math.random() < 0.35;
+            obstacles.push({
+              kind: 'pedestrian',
+              u: crossing ? 22 : rand(24, 62),
+              s: nextHazS,
+              crossing,
+              dir: crossing ? 1 : (Math.random() < 0.5 ? 1 : -1),
+              speed: crossing ? rand(44, 68) : rand(32, 52),
+              shirt: ['#ec4899', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981'][randInt(0, 4)],
+              stunned: 0,
+              anim: rand(0, 6.28)
+            });
+          } else if (type === 'mower') {
+            obstacles.push({
+              kind: 'mower',
+              u: -8,
+              s: nextHazS,
+              minU: -34,
+              maxU: 58,
+              dir: 1,
+              speed: rand(52, 78) * Math.min(dayScale, 1.3),
+              anim: 0,
+              stunned: 0
+            });
+          } else if (type === 'skater') {
+            obstacles.push({
+              kind: 'skater',
+              u: rand(34, 130),
+              s: nextHazS + 80,
+              baseU: rand(42, 118),
+              phase: rand(0, 6.28),
+              speed: rand(65, 95) * Math.min(dayScale, 1.3),
+              stunned: 0,
+              shirt: ['#f43f5e', '#22d3ee', '#a3e635'][randInt(0, 2)]
+            });
+          } else if (type === 'backingCar') {
+            // Voiture garée dans une allée qui recule avec feux de recul !
+            const nearHouse = houses.find((h) =>
+              Math.abs(h.lotS + 30 - nextHazS) < 150 &&
+              !obstacles.some((o) => o.kind === 'backingCar' && Math.abs(o.s - (h.lotS + 30)) < 40)
+            );
+            if (nearHouse) {
+              obstacles.push({
+                kind: 'backingCar',
+                u: -86,
+                s: nearHouse.lotS + 30,
+                targetU: 132,
+                state: 'parked', // 'parked' | 'warn' | 'backing' | 'stopped'
+                timer: 0,
+                color: ['#b91c1c', '#1d4ed8', '#047857', '#ca8a04'][randInt(0, 3)]
+              });
+            } else {
+              // Repli propre sur des travaux si aucune allée libre à proximité
+              obstacles.push({
+                kind: 'roadwork',
+                u: rand(108, 154),
+                s: nextHazS,
+                steamTimer: rand(0, 1)
+              });
+            }
+          }
+
+          nextHazS += hazardSpacing + rand(-35, 55);
+        }
+
+        // Quelques voitures déjà en circulation au début de la rue
+        spawnTrafficCar(START_MARGIN + 460, true);
+        spawnTrafficCar(START_MARGIN + 940, false);
+
+        // 4. Générer le Parcours Bonus BMX (s: STREET_END_S .. DAY_END_S)
+        const bonusStart = STREET_END_S + 140;
+        // 2 paquets de recharge gratuits à l'entrée et au milieu du parcours bonus
+        bundles.push({ u: 140, s: STREET_END_S + 70, collected: false, pulse: 0 });
+        bundles.push({ u: 140, s: STREET_END_S + 780, collected: false, pulse: 2 });
+
+        // Cibles (bullseyes) à gauche du parcours bonus
+        const targetCount = 7;
+        for (let t = 0; t < targetCount; t++) {
+          const ts = bonusStart + t * 180 + 40;
+          bonusItems.push({
+            kind: 'target',
+            u: -44,
+            s: ts,
+            baseS: ts,
+            hit: false,
+            hitAnim: 0,
+            moving: day >= 2 && (t % 2 === 1),
+            movePhase: t * 1.4
+          });
+        }
+
+        // Tremplins + flaques/barrières à sauter ou esquiver
+        const lanes = [44, 142, 240];
+        for (let r = 0; r < 6; r++) {
+          const rs = bonusStart + r * 210 + 100;
+          const rampLane = lanes[(r + day) % 3];
+          bonusItems.push({
+            kind: 'ramp',
+            u: rampLane,
+            s: rs
+          });
+          // Flaque de boue juste après le tremplin (sautée si on prend le tremplin !)
+          bonusItems.push({
+            kind: 'mud',
+            u: rampLane,
+            s: rs + 66
+          });
+          // Barrière sur une autre voie
+          const barLane = lanes[(r + day + 1) % 3];
+          bonusItems.push({
+            kind: 'barrier',
+            u: barLane,
+            s: rs + 42
+          });
+        }
+
+        // Réinitialiser la position du cycliste pour la nouvelle journée
+        player.u = 46;
+        player.s = 138;
+        player.z = 0;
+        player.vz = 0;
+        player.speed = cfg.baseSpeed * Math.min(dayScale, 1.38);
+        player.screenDs = 138;
+        player.lean = 0;
+        player.crashed = false;
+        player.crashTimer = 0;
+        player.invulnTimer = 1.2;
+        player.throwAnim = 0;
+        player.throwCooldown = 0;
+        camS = player.s - player.screenDs;
+      }
+
+      function spawnTrafficCar(forcedS, forcedOncoming) {
+        const cfg = DIFF_CONFIG[difficulty];
+        const dayScale = 1 + Math.min(dayNum - 1, 10) * 0.08;
+        const oncoming = (typeof forcedOncoming === 'boolean') ? forcedOncoming : (Math.random() < 0.56);
+        const laneU = oncoming ? rand(236, 266) : rand(128, 154);
+        const spawnS = (typeof forcedS === 'number') ? forcedS : (camS + H + 120);
+
+        // Ne pas faire apparaître de voiture dans le parcours bonus ou collée à une autre
+        if (spawnS > STREET_END_S - 110) return;
+        for (const o of obstacles) {
+          if (o.kind === 'car' && Math.abs(o.u - laneU) < 44 && Math.abs(o.s - spawnS) < 190) {
+            return;
+          }
+        }
+
+        const spriteList = oncoming ? assets.carsOncoming : assets.carsForward;
+        const spriteIdx = randInt(0, spriteList.length - 1);
+        const speed = oncoming
+          ? rand(110, 165) * dayScale
+          : rand(55, 95) * dayScale;
+
+        obstacles.push({
+          kind: 'car',
+          u: laneU,
+          s: spawnS,
+          oncoming,
+          speed,
+          spriteIdx
+        });
+      }
+
+      // ==================== SCORE, POPUPS & PARTICULES ====================
+      function addScore(pts, u, s, z, label, color) {
+        const mult = DIFF_CONFIG[difficulty].scoreMult;
+        const gained = pts > 0 ? Math.round(pts * mult) : pts;
+        score = Math.max(0, score + gained);
+
+        if (score > bestScore) {
+          bestScore = score;
+          try {
+            localStorage.setItem(BEST_KEY, String(bestScore));
+          } catch (e) {}
+        }
+
+        if (score >= nextExtraLife) {
+          lives = Math.min(6, lives + 1);
+          nextExtraLife += 10000;
+          spawnPopup(player.u, player.s + 24, 52, '+1 VIE !', '#6ee71b');
+        }
+
+        if (label) {
+          const sign = gained > 0 ? '+' : '';
+          spawnPopup(u, s, z || 36, `${sign}${gained} ${label}`, color || '#facc15');
+        }
+        updateHud();
+      }
+
+      function spawnPopup(u, s, z, text, color) {
+        popups.push({ u, s, z, text, color, life: 1.25, maxLife: 1.25 });
+      }
+
+      function spawnBurst(u, s, z, count, colors, speedScale, grav) {
+        for (let i = 0; i < count; i++) {
+          const ang = rand(0, Math.PI * 2);
+          const spd = rand(35, 130) * (speedScale || 1);
+          particles.push({
+            u, s, z: z || 12,
+            vu: Math.cos(ang) * spd,
+            vs: Math.sin(ang) * spd * 0.5,
+            vz: rand(55, 165) * (speedScale || 1),
+            grav: grav || 420,
+            color: colors[i % colors.length],
+            size: randInt(2, 5),
+            life: rand(0.35, 0.85),
+            maxLife: 0.85
+          });
+        }
+      }
+
+      function triggerShake(intensity, duration) {
+        shakeIntensity = Math.max(shakeIntensity, intensity);
+        shakeTimer = Math.max(shakeTimer, duration);
+      }
+
+      // ==================== LANCER UN JOURNAL ====================
+      function throwPaper() {
+        if (gameState === 'dayreport' && dayReportTimer < 2.6) {
+          advanceFromDayReport();
+          return;
+        }
+        if (gameState !== 'playing' || player.crashed) return;
+        if (player.throwCooldown > 0) return;
+
+        if (papers <= 0) {
+          spawnPopup(player.u, player.s + 10, 44, 'STOCK VIDE !', '#ef4444');
+          player.throwCooldown = 0.35;
+          return;
+        }
+
+        papers--;
+        player.throwCooldown = 0.21;
+        player.throwAnim = 0.26;
+        updateHud();
+
+        thrownPapers.push({
+          u: player.u - 10,
+          s: player.s + 6,
+          z: player.z + 24,
+          vu: -322,
+          vs: player.speed * 0.22 + 14,
+          vz: 150,
+          rot: 0,
+          landed: false,
+          bounced: false,
+          life: 4.5,
+          stuck: false
+        });
+      }
+
+      // ==================== CRASH DU CYCLISTE ====================
+      function crashPlayer(reasonText) {
+        if (player.crashed || player.invulnTimer > 0) return;
+
+        player.crashed = true;
+        player.crashDir = Math.random() < 0.5 ? -1 : 1;
+        combo = 0;
+        comboTimer = 0;
+        triggerShake(9, 0.36);
+
+        spawnBurst(player.u, player.s, player.z + 18, 16, ['#facc15', '#ffffff', '#ef4444', '#38bdf8'], 1.15, 380);
+
+        if (inBonusCourse) {
+          player.crashTimer = 0.9;
+          bonusEndedEarly = true;
+          spawnPopup(player.u, player.s, 48, 'CHUTE — FIN BONUS !', '#f97316');
+        } else {
+          player.crashTimer = 1.25;
+          lives--;
+          updateHud();
+          spawnPopup(player.u, player.s, 48, reasonText || 'BOUM !', '#ef4444');
+        }
+      }
+
+      // ==================== BILAN DE FIN DE JOURNÉE ====================
+      function enterDayReport() {
+        const subHouses = houses.filter((h) => h.isSub);
+        const deliveredCount = subHouses.filter((h) => h.delivered && !h.lostSub).length;
+        const missedHouses = subHouses.filter((h) => !h.delivered || h.lostSub);
+        const perfect = subHouses.length > 0 && missedHouses.length === 0;
+
+        let gainedSub = false;
+        let lostSubs = 0;
+
+        // Mettre à jour le schéma des abonnés pour le lendemain
+        for (const h of houses) {
+          if (h.isSub && (!h.delivered || h.lostSub)) {
+            subscriberPattern[h.index] = false;
+            lostSubs++;
+          }
+        }
+
+        if (perfect) {
+          addScore(500, player.u, player.s, 40, null);
+          // Gagner 1 nouvel abonné parmi les non-abonnés !
+          const nonSubIndices = [];
+          for (let i = 0; i < subscriberPattern.length; i++) {
+            if (!subscriberPattern[i]) nonSubIndices.push(i);
+          }
+          if (nonSubIndices.length > 0) {
+            const pick = nonSubIndices[randInt(0, nonSubIndices.length - 1)];
+            subscriberPattern[pick] = true;
+            gainedSub = true;
+          }
+        }
+
+        const remainingSubs = subscriberPattern.filter(Boolean).length;
+
+        dayReportData = {
+          dayName: DAYS_FR[(dayNum - 1) % 7],
+          weekNum: Math.floor((dayNum - 1) / 7) + 1,
+          delivered: deliveredCount,
+          totalSubs: subHouses.length,
+          perfect,
+          gainedSub,
+          lostSubs,
+          remainingSubs,
+          fired: remainingSubs <= 0
+        };
+
+        gameState = 'dayreport';
+        dayReportTimer = 3.4;
+      }
+
+      function advanceFromDayReport() {
+        if (!dayReportData) return;
+        if (dayReportData.fired) {
+          gameState = 'gameover';
+          showOverlay(
+            'VIRÉ DU JOURNAL !',
+            `Plus aucun abonné ne veut de ton journal ! Score : ${score} pts (Jour ${dayNum}) — Record : ${bestScore} pts.`,
+            'REJOUER'
+          );
+          return;
+        }
+        dayNum++;
+        papers = Math.min(MAX_PAPERS, Math.max(papers, DIFF_CONFIG[difficulty].startPapers));
+        generateDay(dayNum);
+        gameState = 'playing';
+        updateHud();
+      }
+
+      // ==================== BOUCLE DE MISE À JOUR ====================
+      function update(dt) {
+        worldTime += dt;
+
+        if (shakeTimer > 0) {
+          shakeTimer = Math.max(0, shakeTimer - dt);
+        }
+
+        // Défilement paisible de fond sur l'écran titre
+        if (gameState === 'title') {
+          demoScroll += 68 * dt;
+          camS = demoScroll % (STREET_END_S - 600);
+          player.s = camS + 140;
+          player.pedalPhase += dt * 7;
+          return;
+        }
+
+        if (gameState === 'paused' || gameState === 'gameover') {
+          return;
+        }
+
+        if (gameState === 'dayreport') {
+          dayReportTimer -= dt;
+          updateParticlesAndPopups(dt);
+          if (dayReportTimer <= 0) {
+            advanceFromDayReport();
+          }
+          return;
+        }
+
+        // --- ÉTAT 'playing' ---
+        const cfg = DIFF_CONFIG[difficulty];
+        const dayScale = 1 + Math.min(dayNum - 1, 10) * 0.08;
+        const cruiseSpd = cfg.baseSpeed * Math.min(dayScale, 1.38);
+        const minSpd = cfg.minSpeed * Math.min(dayScale, 1.32);
+        const maxSpd = cfg.maxSpeed * Math.min(dayScale, 1.42);
+
+        if (comboTimer > 0) {
+          comboTimer -= dt;
+          if (comboTimer <= 0) combo = 0;
+        }
+
+        if (bonusBannerTimer > 0) {
+          bonusBannerTimer = Math.max(0, bonusBannerTimer - dt);
+        }
+
+        // 1. Joueur (crash vs conduite normale)
+        if (player.crashed) {
+          player.crashTimer -= dt;
+          player.speed = Math.max(0, player.speed - 280 * dt);
+          player.s += player.speed * 0.35 * dt;
+          if (player.z > 0 || player.vz !== 0) {
+            player.z += player.vz * dt;
+            player.vz -= GRAVITY * dt;
+            if (player.z <= 0) { player.z = 0; player.vz = 0; }
+          }
+          camS = player.s - player.screenDs;
+
+          if (player.crashTimer <= 0) {
+            if (bonusEndedEarly) {
+              enterDayReport();
+              return;
+            }
+            if (lives <= 0) {
+              gameState = 'gameover';
+              const dayName = DAYS_FR[(dayNum - 1) % 7];
+              showOverlay(
+                'GAME OVER',
+                `Tournée terminée (${dayName}, Jour ${dayNum}) ! Score : ${score} pts — ${totalDeliveries} livraisons — Record : ${bestScore} pts.`,
+                'REJOUER'
+              );
+              return;
+            }
+            // Reprise en sécurité sur le trottoir avec invulnérabilité
+            player.crashed = false;
+            player.u = 46;
+            player.z = 0;
+            player.vz = 0;
+            player.speed = cruiseSpd * 0.8;
+            player.invulnTimer = 2.3;
+            // Dégager les obstacles collés au point de respawn
+            obstacles = obstacles.filter((o) => Math.abs(o.s - player.s) > 95 || Math.abs(o.u - player.u) > 55);
+          }
+        } else {
+          if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+          if (player.throwCooldown > 0) player.throwCooldown = Math.max(0, player.throwCooldown - dt);
+          if (player.throwAnim > 0) player.throwAnim = Math.max(0, player.throwAnim - dt);
+          if (player.curbHop > 0) player.curbHop = Math.max(0, player.curbHop - dt * 5);
+
+          // Accélération / Freinage
+          let targetSpd = cruiseSpd;
+          let targetScreenDs = 138;
+          if (keys.up && !keys.down) {
+            targetSpd = maxSpd;
+            targetScreenDs = 172;
+          } else if (keys.down && !keys.up) {
+            targetSpd = minSpd;
+            targetScreenDs = 104;
+          }
+
+          // Frottement léger sur la pelouse
+          const onGrass = !inBonusCourse && player.u < 10;
+          if (onGrass) {
+            targetSpd *= 0.80;
+            if (Math.random() < dt * 16) {
+              particles.push({
+                u: player.u + rand(-4, 4), s: player.s - 10, z: 2,
+                vu: rand(-25, 25), vs: -30, vz: rand(25, 60), grav: 280,
+                color: Math.random() < 0.5 ? '#22c55e' : '#4ade80', size: 3, life: 0.32, maxLife: 0.32
+              });
+            }
+          }
+
+          // Poussière de freinage
+          if (keys.down && player.z <= 1 && Math.random() < dt * 14) {
+            particles.push({
+              u: player.u + rand(-3, 3), s: player.s - 12, z: 2,
+              vu: rand(-15, 15), vs: -20, vz: rand(12, 30), grav: 60,
+              color: '#cbd5e1', size: 3, life: 0.28, maxLife: 0.28
+            });
+          }
+
+          player.speed += (targetSpd - player.speed) * Math.min(1, dt * 6.5);
+          player.screenDs += (targetScreenDs - player.screenDs) * Math.min(1, dt * 4.5);
+
+          // Déplacement latéral
+          let latInput = 0;
+          if (keys.left) latInput -= 1;
+          if (keys.right) latInput += 1;
+          const latSpd = player.z > 2 ? cfg.latSpeed * 0.72 : cfg.latSpeed;
+          player.u += latInput * latSpd * dt;
+          player.lean += (latInput - player.lean) * Math.min(1, dt * 12);
+
+          const minU = inBonusCourse ? 4 : -34;
+          const maxU = inBonusCourse ? 280 : 292;
+          player.u = clamp(player.u, minU, maxU);
+
+          // Petit rebond réaliste en franchissant le trottoir (u = 82)
+          const curbSide = player.u > 82 ? 1 : 0;
+          if (!inBonusCourse && curbSide !== player.lastCurbSide && player.z <= 0) {
+            player.curbHop = 1;
+          }
+          player.lastCurbSide = curbSide;
+
+          // Saut (tremplins du parcours bonus)
+          if (player.z > 0 || player.vz !== 0) {
+            player.z += player.vz * dt;
+            player.vz -= GRAVITY * dt;
+            if (player.z <= 0) {
+              player.z = 0;
+              player.vz = 0;
+              spawnBurst(player.u, player.s, 2, 6, ['#d4a36e', '#a87544'], 0.45, 240);
+            }
+          }
+
+          // Avancée sur la rue
+          player.s += player.speed * dt;
+          player.pedalPhase += dt * (player.speed * 0.082);
+          camS = player.s - player.screenDs;
+
+          // Entrée dans le Parcours Bonus !
+          if (!inBonusCourse && player.s >= STREET_END_S) {
+            inBonusCourse = true;
+            bonusBannerTimer = 2.4;
+            spawnPopup(player.u, player.s + 30, 52, 'PARCOURS BONUS !', '#facc15');
+          }
+
+          if (inBonusCourse) {
+            bonusTimer -= dt;
+            if (player.s >= DAY_END_S) {
+              const timeBonus = Math.max(0, Math.round(bonusTimer * 40));
+              if (timeBonus > 0) {
+                addScore(timeBonus, player.u, player.s, 54, 'BONUS TEMPS !', '#6ee71b');
+              }
+              enterDayReport();
+              return;
+            }
+            if (bonusTimer <= 0) {
+              bonusTimer = 0;
+              enterDayReport();
+              return;
+            }
+          }
+        }
+
+        // 2. Fumée de cheminée & animations des maisons
+        for (const h of houses) {
+          if (h.mailboxHitAnim > 0) h.mailboxHitAnim = Math.max(0, h.mailboxHitAnim - dt * 3);
+          if (h.residentTimer > 0) h.residentTimer = Math.max(0, h.residentTimer - dt);
+
+          if (h.lotS > camS - 180 && h.lotS < camS + H + 120) {
+            h.smokeTimer -= dt;
+            if (h.smokeTimer <= 0) {
+              h.smokeTimer = rand(0.55, 1.15);
+              particles.push({
+                u: -185, s: h.lotS + 174, z: 128,
+                vu: rand(6, 16), vs: rand(4, 12), vz: rand(18, 30), grav: -8,
+                color: h.isSub ? 'rgba(241,245,249,0.65)' : 'rgba(100,116,139,0.55)',
+                size: randInt(5, 8), life: 1.5, maxLife: 1.5
+              });
+            }
+
+            // Collision avec les boîtes aux lettres si le joueur roule dedans sur la pelouse
+            if (!player.crashed && player.z < 18 &&
+                Math.abs(player.u - h.mailboxU) < 13 &&
+                Math.abs(player.s - h.mailboxS) < 12) {
+              crashPlayer('BOÎTE AUX LETTRES !');
+            }
+          }
+        }
+
+        // 3. Paquets de journaux bleus à ramasser
+        for (const b of bundles) {
+          b.pulse += dt * 5;
+          if (!b.collected && !player.crashed && player.z < 22 &&
+              Math.abs(player.u - b.u) < 24 && Math.abs(player.s - b.s) < 22) {
+            b.collected = true;
+            const before = papers;
+            papers = Math.min(MAX_PAPERS, papers + 5);
+            const added = papers - before;
+            addScore(50, b.u, b.s, 30, added > 0 ? `RECHARGE +${added} !` : 'STOCK MAX !', '#38bdf8');
+            spawnBurst(b.u, b.s, 8, 10, ['#38bdf8', '#ffffff', '#facc15'], 0.7, 260);
+            updateHud();
+          }
+        }
+
+        // 4. Décors interactifs (poubelles & bouches incendie)
+        for (const p of props) {
+          if (p.kind === 'trashcan') {
+            if (p.tipAnim > 0 && p.tipAnim < 1) {
+              p.tipAnim = Math.min(1, p.tipAnim + dt * 5);
+            }
+            if (!p.tipped && !player.crashed && player.z < 16 &&
+                Math.abs(player.u - p.u) < 14 && Math.abs(player.s - p.s) < 12) {
+              p.tipped = true;
+              p.tipAnim = 0.1;
+              crashPlayer('POUBELLE !');
+            }
+          } else if (p.kind === 'hydrant') {
+            if (!player.crashed && player.z < 16 &&
+                Math.abs(player.u - p.u) < 13 && Math.abs(player.s - p.s) < 12) {
+              crashPlayer('BOUCHE INCENDIE !');
+            }
+          }
+        }
+
+        // 5. Circulation automobile dynamique (hors parcours bonus)
+        if (!inBonusCourse && player.s < STREET_END_S - 380) {
+          trafficTimer -= dt;
+          if (trafficTimer <= 0) {
+            spawnTrafficCar();
+            trafficTimer = cfg.trafficInterval / Math.min(dayScale, 1.4) + rand(-0.25, 0.45);
+          }
+        }
+
+        // 6. Mise à jour et collisions des obstacles
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          const o = obstacles[i];
+
+          if (o.kind === 'car') {
+            o.s += (o.oncoming ? -o.speed : o.speed) * dt;
+            if (o.s < camS - 260 || o.s > STREET_END_S + 60) {
+              obstacles.splice(i, 1);
+              continue;
+            }
+            if (!player.crashed && player.z < 26 &&
+                Math.abs(player.u - o.u) < 23 && Math.abs(player.s - (o.s + 30)) < 36) {
+              crashPlayer('VOITURE !');
+            }
+          } else if (o.kind === 'dog') {
+            o.anim += dt * (o.state === 'wait' ? 4 : 14);
+            if (o.barkTimer > 0) o.barkTimer -= dt;
+            const dsAhead = o.s - player.s;
+            if (o.state === 'wait' && dsAhead < 220 && dsAhead > -30) {
+              o.state = 'chase';
+              o.barkTimer = 0.85;
+            } else if (o.state === 'chase') {
+              const targetU = clamp(player.u, -10, 125);
+              const du = targetU - o.u;
+              const ds = player.s - o.s;
+              const dist = Math.hypot(du, ds) || 1;
+              o.u += (du / dist) * o.speed * dt;
+              o.s += (ds / dist) * o.speed * 0.65 * dt;
+              if (player.s - o.s > 120) o.state = 'scared';
+            } else if (o.state === 'scared') {
+              o.u -= 140 * dt;
+              o.s -= 20 * dt;
+            }
+
+            if (o.state !== 'scared' && !player.crashed && player.z < 16 &&
+                Math.abs(player.u - o.u) < 16 && Math.abs(player.s - o.s) < 14) {
+              crashPlayer('CHIEN FÉROCE !');
+            }
+          } else if (o.kind === 'roadwork') {
+            o.steamTimer -= dt;
+            if (o.steamTimer <= 0 && o.s > camS - 40 && o.s < camS + H + 80) {
+              o.steamTimer = rand(0.28, 0.55);
+              particles.push({
+                u: o.u + rand(-5, 5), s: o.s + rand(-4, 4), z: 4,
+                vu: rand(-8, 8), vs: rand(-4, 8), vz: rand(22, 42), grav: -6,
+                color: 'rgba(226,232,240,0.6)', size: randInt(4, 7), life: 0.9, maxLife: 0.9
+              });
+            }
+            if (!player.crashed && player.z < 14 &&
+                Math.abs(player.u - o.u) < 22 && Math.abs(player.s - o.s) < 18) {
+              crashPlayer('TRAVAUX !');
+            }
+          } else if (o.kind === 'pedestrian') {
+            if (o.stunned > 0) {
+              o.stunned -= dt;
+            } else {
+              o.anim += dt * 7;
+              if (o.crossing) {
+                if (o.s - player.s < 280) {
+                  o.u += o.dir * o.speed * dt;
+                  if (o.u > 296) o.dir = -1;
+                  if (o.u < 18) o.dir = 1;
+                }
+              } else {
+                o.s += o.dir * o.speed * dt;
+              }
+            }
+            if (o.stunned <= 0 && !player.crashed && player.z < 22 &&
+                Math.abs(player.u - o.u) < 15 && Math.abs(player.s - o.s) < 14) {
+              crashPlayer('PIÉTON !');
+            }
+          } else if (o.kind === 'mower') {
+            if (o.stunned > 0) {
+              o.stunned -= dt;
+            } else {
+              o.anim += dt * 15;
+              o.u += o.dir * o.speed * dt;
+              if (o.u >= o.maxU) { o.u = o.maxU; o.dir = -1; }
+              if (o.u <= o.minU) { o.u = o.minU; o.dir = 1; }
+              if (o.s > camS - 40 && o.s < camS + H + 60 && Math.random() < dt * 10) {
+                particles.push({
+                  u: o.u - o.dir * 8, s: o.s, z: 4,
+                  vu: -o.dir * rand(15, 40), vs: rand(-15, 15), vz: rand(20, 48), grav: 240,
+                  color: '#4ade80', size: 2, life: 0.35, maxLife: 0.35
+                });
+              }
+            }
+            if (o.stunned <= 0 && !player.crashed && player.z < 16 &&
+                Math.abs(player.u - o.u) < 18 && Math.abs(player.s - o.s) < 14) {
+              crashPlayer('TONDEUSE !');
+            }
+          } else if (o.kind === 'skater') {
+            if (o.stunned > 0) {
+              o.stunned -= dt;
+            } else {
+              o.phase += dt * 4.2;
+              o.s -= o.speed * dt;
+              o.u = clamp(o.baseU + Math.sin(o.phase) * 34, 22, 165);
+            }
+            if (o.s < camS - 180) {
+              obstacles.splice(i, 1);
+              continue;
+            }
+            if (o.stunned <= 0 && !player.crashed && player.z < 20 &&
+                Math.abs(player.u - o.u) < 16 && Math.abs(player.s - o.s) < 15) {
+              crashPlayer('SKATEUR !');
+            }
+          } else if (o.kind === 'backingCar') {
+            const dsAhead = o.s - player.s;
+            if (o.state === 'parked' && dsAhead < 310 && dsAhead > 20) {
+              o.state = 'warn';
+              o.timer = 0.65;
+            } else if (o.state === 'warn') {
+              o.timer -= dt;
+              if (o.timer <= 0) o.state = 'backing';
+            } else if (o.state === 'backing') {
+              o.u += 105 * dt;
+              if (o.u >= o.targetU) {
+                o.u = o.targetU;
+                o.state = 'stopped';
+              }
+            }
+            if (!player.crashed && player.z < 22 &&
+                Math.abs(player.u - o.u) < 28 && Math.abs(player.s - o.s) < 17) {
+              crashPlayer('MARCHE ARRIÈRE !');
+            }
+          }
+        }
+
+        // 7. Parcours Bonus (tremplins, boue, barrières, cibles)
+        for (const item of bonusItems) {
+          if (item.kind === 'target') {
+            if (item.hitAnim > 0) item.hitAnim = Math.max(0, item.hitAnim - dt * 3);
+            if (item.moving && !item.hit) {
+              item.movePhase += dt * 2.4;
+              item.s = item.baseS + Math.sin(item.movePhase) * 36;
+            }
+          } else if (item.kind === 'ramp') {
+            if (!player.crashed && player.z <= 4 &&
+                Math.abs(player.u - item.u) < 26 && Math.abs(player.s - item.s) < 16) {
+              player.vz = 265;
+              player.z = 5;
+              addScore(200, item.u, item.s, 36, 'SAUT !', '#22d3ee');
+              spawnBurst(item.u, item.s, 10, 10, ['#facc15', '#ffffff', '#22d3ee'], 0.85, 300);
+            }
+          } else if (item.kind === 'mud') {
+            if (!player.crashed && player.z < 10 &&
+                Math.abs(player.u - item.u) < 24 && Math.abs(player.s - item.s) < 18) {
+              crashPlayer('FLAQ. DE BOUE !');
+            }
+          } else if (item.kind === 'barrier') {
+            if (!player.crashed && player.z < 24 &&
+                Math.abs(player.u - item.u) < 26 && Math.abs(player.s - item.s) < 14) {
+              crashPlayer('BARRIÈRE !');
+            }
+          }
+        }
+
+        // 8. Journaux lancés (physique parabolique + collisions cibles)
+        updateThrownPapers(dt);
+
+        // 9. Particules & popups
+        updateParticlesAndPopups(dt);
+      }
+
+      function updateThrownPapers(dt) {
+        for (let i = thrownPapers.length - 1; i >= 0; i--) {
+          const p = thrownPapers[i];
+          p.life -= dt;
+          if (p.life <= 0 || p.s < camS - 180) {
+            thrownPapers.splice(i, 1);
+            continue;
+          }
+          if (p.stuck) continue;
+
+          if (!p.landed) {
+            p.u += p.vu * dt;
+            p.s += p.vs * dt;
+            p.z += p.vz * dt;
+            p.vz -= GRAVITY * dt;
+            p.rot += dt * 16;
+
+            let consumed = false;
+
+            // A) Collision avec les ennemis (chiens, skaters, piétons, tondeuses) -> étourdit/chasse !
+            for (const o of obstacles) {
+              if (o.kind === 'dog' && o.state !== 'scared' && p.z < 34 &&
+                  Math.abs(p.u - o.u) < 20 && Math.abs(p.s - o.s) < 20) {
+                o.state = 'scared';
+                addScore(75, o.u, o.s, 30, 'CHIEN CHASSÉ !', '#38bdf8');
+                spawnBurst(o.u, o.s, 14, 8, ['#ffffff', '#facc15'], 0.7, 280);
+                p.vu = 75; p.vz = 70; p.bounced = true;
+                break;
+              } else if ((o.kind === 'skater' || o.kind === 'pedestrian' || o.kind === 'mower') &&
+                         o.stunned <= 0 && p.z < 42 &&
+                         Math.abs(p.u - o.u) < 20 && Math.abs(p.s - o.s) < 20) {
+                o.stunned = 2.0;
+                addScore(75, o.u, o.s, 34, 'STOPPÉ !', '#38bdf8');
+                spawnBurst(o.u, o.s, 18, 8, ['#ffffff', '#facc15'], 0.7, 280);
+                p.vu = 65; p.vz = 65; p.bounced = true;
+                break;
+              }
+            }
+
+            // B) Collision avec les cibles du Parcours Bonus
+            if (inBonusCourse) {
+              for (const item of bonusItems) {
+                if (item.kind === 'target' && !item.hit &&
+                    p.u <= item.u + 18 && p.u >= item.u - 20 &&
+                    Math.abs(p.s - item.s) < 28 && p.z >= 2 && p.z <= 64) {
+                  item.hit = true;
+                  item.hitAnim = 1;
+                  combo++;
+                  comboTimer = 3.0;
+                  const pts = 150 + Math.min(combo - 1, 4) * 50;
+                  addScore(pts, item.u, item.s, 38, combo > 1 ? `CIBLE x${combo} !` : 'CIBLE !', '#facc15');
+                  spawnBurst(item.u, item.s, 28, 14, ['#ef4444', '#ffffff', '#facc15'], 1.0, 320);
+                  thrownPapers.splice(i, 1);
+                  consumed = true;
+                  break;
+                }
+              }
+              if (consumed) continue;
+            }
+
+            // C) Collision avec les poubelles (renversement bonus !)
+            for (const pr of props) {
+              if (pr.kind === 'trashcan' && !pr.tipped && p.z < 32 &&
+                  Math.abs(p.u - pr.u) < 16 && Math.abs(p.s - pr.s) < 16) {
+                pr.tipped = true;
+                pr.tipAnim = 0.1;
+                addScore(50, pr.u, pr.s, 24, 'POUBELLE !', '#f59e0b');
+                spawnBurst(pr.u, pr.s, 14, 8, ['#94a3b8', '#cbd5e1', '#facc15'], 0.7, 300);
+                p.vu = 50; p.vz = 65;
+                break;
+              }
+            }
+
+            // D) Collisions avec les maisons (Boîte aux lettres, Fenêtres, Porte/Porche)
+            for (const h of houses) {
+              if (p.s < h.lotS - 20 || p.s > h.lotS + LOT_LENGTH + 20) continue;
+
+              // D1) Boîte aux lettres (u ≈ -6, s = h.mailboxS, z: 8..50)
+              if (!p.bounced && p.u <= h.mailboxU + 14 && p.u >= h.mailboxU - 14 &&
+                  Math.abs(p.s - h.mailboxS) <= 22 && p.z >= 8 && p.z <= 50) {
+                h.mailboxHitAnim = 1;
+                if (h.isSub && !h.lostSub) {
+                  if (!h.delivered) {
+                    h.delivered = true;
+                    h.deliveredType = 'mailbox';
+                    h.mailboxFlag = true;
+                    h.residentTimer = 2.6;
+                    h.residentMood = 'happy';
+                    totalDeliveries++;
+                    combo++;
+                    comboTimer = 4.2;
+                    const pts = 250 + Math.min(combo - 1, 4) * 50;
+                    addScore(pts, h.mailboxU, h.mailboxS, 46, combo > 1 ? `BOÎTE x${combo} !` : 'BOÎTE !', '#6ee71b');
+                    spawnBurst(h.mailboxU, h.mailboxS, 32, 16, ['#facc15', '#6ee71b', '#ffffff'], 0.95, 300);
+                  } else {
+                    addScore(25, h.mailboxU, h.mailboxS, 42, 'DÉJÀ LIVRÉ', '#38bdf8');
+                  }
+                } else {
+                  // Boîte non-abonné : petit bonus comique !
+                  addScore(50, h.mailboxU, h.mailboxS, 40, 'BOÎTE H.S. !', '#f59e0b');
+                  spawnBurst(h.mailboxU, h.mailboxS, 30, 8, ['#94a3b8', '#facc15'], 0.7, 300);
+                }
+                thrownPapers.splice(i, 1);
+                consumed = true;
+                break;
+              }
+
+              // D2) Impact sur le plan de façade de la maison (u <= -122)
+              if (p.u <= -122 && p.s >= h.lotS + 56 && p.s <= h.lotS + 208 && p.z >= 4 && p.z <= 76) {
+                // Vérifier les 2 fenêtres avant !
+                let hitWindow = false;
+                for (const w of h.windows) {
+                  if (Math.abs(p.s - w.s) <= 20 && p.z >= 14 && p.z <= 60) {
+                    hitWindow = true;
+                    if (!w.broken) {
+                      w.broken = true;
+                      triggerShake(5, 0.2);
+                      spawnBurst(-122, w.s, 36, 18, ['#e0f2fe', '#7dd3fc', '#ffffff', '#38bdf8'], 1.15, 360);
+                      if (h.isSub) {
+                        h.lostSub = true;
+                        h.delivered = false;
+                        h.residentTimer = 2.8;
+                        h.residentMood = 'angry';
+                        combo = 0;
+                        addScore(-150, -110, w.s, 54, 'ABONNÉ PERDU !', '#ef4444');
+                      } else {
+                        totalBrokenNonSub++;
+                        addScore(100, -110, w.s, 54, 'VANDALISME !', '#f97316');
+                      }
+                    } else {
+                      spawnBurst(-122, w.s, 36, 6, ['#e0f2fe', '#ffffff'], 0.7, 340);
+                    }
+                    break;
+                  }
+                }
+
+                if (hitWindow) {
+                  thrownPapers.splice(i, 1);
+                  consumed = true;
+                  break;
+                }
+
+                // Impact sur la porte d'entrée -> rebond doux sur le paillasson !
+                if (Math.abs(p.s - h.doorS) <= 28 && p.z <= 56) {
+                  p.u = -102;
+                  p.s = clamp(p.s, h.doorS - 12, h.doorS + 12);
+                  p.z = 9;
+                  p.vu = 0;
+                  p.vs = 0;
+                  p.vz = 0;
+                  p.landed = true;
+                  p.stuck = true;
+                  handlePorchDelivery(h);
+                  consumed = true;
+                  break;
+                }
+
+                // Impact sur le mur plein -> rebond vers la pelouse
+                p.u = -120;
+                p.vu = 68;
+                p.vs *= 0.25;
+                p.vz = Math.max(40, p.vz * 0.4);
+                p.bounced = true;
+                spawnBurst(-122, p.s, p.z, 5, ['#f8fafc', '#cbd5e1'], 0.5, 260);
+                break;
+              }
+            }
+            if (consumed) continue;
+
+            // E) Atterrissage au sol (z <= 0)
+            if (p.z <= 0) {
+              p.z = 0;
+              // Vérifier si atterri sur un paillasson / porche d'une maison !
+              let landedOnPorch = false;
+              for (const h of houses) {
+                if (p.u >= -124 && p.u <= -66 && Math.abs(p.s - h.doorS) <= 34) {
+                  p.u = clamp(p.u, -112, -88);
+                  p.z = 9;
+                  p.landed = true;
+                  p.stuck = true;
+                  handlePorchDelivery(h);
+                  landedOnPorch = true;
+                  break;
+                }
+              }
+              if (!landedOnPorch) {
+                if (!p.bounced && Math.abs(p.vz) > 90) {
+                  p.bounced = true;
+                  p.vz = Math.abs(p.vz) * 0.28;
+                  p.vu *= 0.35;
+                  p.vs *= 0.3;
+                } else {
+                  p.landed = true;
+                  p.stuck = true;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      function handlePorchDelivery(h) {
+        if (h.isSub && !h.lostSub) {
+          if (!h.delivered) {
+            h.delivered = true;
+            h.deliveredType = 'porch';
+            h.residentTimer = 2.6;
+            h.residentMood = 'happy';
+            totalDeliveries++;
+            combo++;
+            comboTimer = 4.2;
+            const pts = 150 + Math.min(combo - 1, 4) * 35;
+            addScore(pts, -92, h.doorS, 42, combo > 1 ? `PAILLASSON x${combo} !` : 'PAILLASSON !', '#4ade80');
+            spawnBurst(-98, h.doorS, 14, 12, ['#4ade80', '#facc15', '#ffffff'], 0.85, 280);
+          } else {
+            addScore(25, -92, h.doorS, 38, 'DÉJÀ LIVRÉ', '#38bdf8');
+          }
+        } else if (!h.isSub) {
+          spawnPopup(-92, h.doorS, 34, 'NON-ABONNÉ', '#94a3b8');
+        }
+      }
+
+      function updateParticlesAndPopups(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          if (pt.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          pt.u += pt.vu * dt;
+          pt.s += pt.vs * dt;
+          pt.z += pt.vz * dt;
+          pt.vz -= pt.grav * dt;
+          if (pt.z < 0 && pt.grav > 0) {
+            pt.z = 0;
+            pt.vz = Math.abs(pt.vz) * 0.25;
+            pt.vu *= 0.5;
+            pt.vs *= 0.5;
+          }
+        }
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pp = popups[i];
+          pp.life -= dt;
+          pp.z += 28 * dt;
+          if (pp.life <= 0) popups.splice(i, 1);
+        }
+      }
+
+      // ==================== RENDU PIXEL ART ====================
+      function drawTiledGround() {
+        const boundarySy = H - (STREET_END_S - camS);
+        const yStart = Math.round(((camS % TILE_H) + TILE_H) % TILE_H - TILE_H);
+        const eX = ORIGIN_X + U_MIN_TILE + H * SKEW_X;
+
+        function paintTile(tileImg, clipYMin, clipYMax) {
+          if (clipYMax <= clipYMin) return;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-24, clipYMin, W + 48, clipYMax - clipYMin);
+          ctx.clip();
+          ctx.transform(1, 0, -SKEW_X, 1, eX, 0);
+          for (let y = yStart; y < H + TILE_H; y += TILE_H) {
+            ctx.drawImage(tileImg, 0, y);
+          }
+          ctx.restore();
+        }
+
+        if (boundarySy <= -20) {
+          // 100% rue résidentielle
+          paintTile(assets.streetTile, -24, H + 24);
+        } else if (boundarySy >= H + 20) {
+          // 100% parcours bonus
+          paintTile(assets.bonusTile, -24, H + 24);
+        } else {
+          // Transition fluide entre rue et parcours bonus !
+          const splitY = Math.round(boundarySy);
+          paintTile(assets.bonusTile, -24, splitY + 1);
+          paintTile(assets.streetTile, splitY, H + 24);
+        }
+      }
+
+      function drawGroundDecals() {
+        // 1. Passages piétons sur la route devant quelques intersections
+        for (let i = 2; i < HOUSE_COUNT; i += 3) {
+          const cs = START_MARGIN + i * LOT_LENGTH - 12;
+          if (cs < camS - 80 || cs > camS + H + 80) continue;
+          for (let u = 104; u <= 292; u += 24) {
+            const p1 = toScreen(u, cs, 0);
+            const p2 = toScreen(u + 14, cs, 0);
+            const p3 = toScreen(u + 14, cs + 28, 0);
+            const p4 = toScreen(u, cs + 28, 0);
+            fillPoly(ctx, [[p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y], [p4.x, p4.y]], 'rgba(241, 245, 249, 0.72)');
+          }
+        }
+
+        // 2. Ligne de départ & ligne d'arrivée (damier noir et blanc)
+        for (const lineS of [STREET_END_S, DAY_END_S]) {
+          if (lineS < camS - 60 || lineS > camS + H + 60) continue;
+          for (let col = 0; col < 18; col++) {
+            const u0 = -10 + col * 17;
+            const u1 = u0 + 17;
+            for (let row = 0; row < 2; row++) {
+              const s0 = lineS + row * 12;
+              const s1 = s0 + 12;
+              const a = toScreen(u0, s0, 0);
+              const b = toScreen(u1, s0, 0);
+              const c = toScreen(u1, s1, 0);
+              const d = toScreen(u0, s1, 0);
+              const isWhite = (col + row) % 2 === 0;
+              fillPoly(ctx, [[a.x, a.y], [b.x, b.y], [c.x, c.y], [d.x, d.y]], isWhite ? '#f8fafc' : '#0f172a');
+            }
+          }
+        }
+
+        // 3. Flaques de boue du parcours bonus
+        for (const item of bonusItems) {
+          if (item.kind !== 'mud') continue;
+          if (item.s < camS - 60 || item.s > camS + H + 60) continue;
+          const p = toScreen(item.u, item.s, 0);
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(Math.round(p.x - 24), Math.round(p.y - 10), 48, 20);
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(Math.round(p.x - 20), Math.round(p.y - 7), 40, 14);
+          ctx.fillStyle = '#92400e';
+          ctx.fillRect(Math.round(p.x - 12), Math.round(p.y - 4), 16, 4);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(Math.round(p.x + 6), Math.round(p.y - 2), 8, 3);
+        }
+
+        // 4. Bouches d'égout ouvertes (sol des travaux)
+        for (const o of obstacles) {
+          if (o.kind !== 'roadwork') continue;
+          if (o.s < camS - 60 || o.s > camS + H + 60) continue;
+          const p = toScreen(o.u, o.s, 0);
+          // Fosse d'égout sombre
+          ctx.fillStyle = '#090d16';
+          ctx.fillRect(Math.round(p.x - 14), Math.round(p.y - 6), 28, 12);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(Math.round(p.x - 16), Math.round(p.y - 7), 32, 2);
+          ctx.fillRect(Math.round(p.x - 16), Math.round(p.y + 5), 32, 2);
+          // Plaque d'égout posée à côté
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(Math.round(p.x + 15), Math.round(p.y - 2), 18, 9);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(Math.round(p.x + 17), Math.round(p.y), 14, 5);
+        }
+
+        // 5. Ombres au sol des journaux en vol
+        for (const tp of thrownPapers) {
+          if (tp.landed) continue;
+          const sp = toScreen(tp.u, tp.s, 0);
+          const r = clamp(7 - tp.z * 0.04, 3, 7);
+          ctx.fillStyle = 'rgba(10, 14, 24, 0.38)';
+          ctx.fillRect(Math.round(sp.x - r), Math.round(sp.y - 2), Math.round(r * 2), 4);
+        }
+      }
+
+      // Dessiner les vitres brisées & habitants sur la maison
+      function drawHouseOverlays(h) {
+        // Vitres brisées en superposition exacte
+        for (const w of h.windows) {
+          if (!w.broken) continue;
+          const p1 = toScreen(-124, w.s - 11, 22);
+          const p2 = toScreen(-124, w.s + 11, 22);
+          const p3 = toScreen(-124, w.s + 11, 52);
+          const p4 = toScreen(-124, w.s - 11, 52);
+          fillPoly(ctx, [[p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y], [p4.x, p4.y]], '#0f172a');
+          // Éclats de verre blancs dentelés aux bords
+          const c1 = toScreen(-124, w.s - 10, 48);
+          const c2 = toScreen(-124, w.s - 2, 42);
+          const c3 = toScreen(-124, w.s - 10, 36);
+          fillPoly(ctx, [[c1.x, c1.y], [c2.x, c2.y], [c3.x, c3.y]], '#bae6fd');
+          const d1 = toScreen(-124, w.s + 10, 24);
+          const d2 = toScreen(-124, w.s + 3, 32);
+          const d3 = toScreen(-124, w.s + 10, 35);
+          fillPoly(ctx, [[d1.x, d1.y], [d2.x, d2.y], [d3.x, d3.y]], '#e0f2fe');
+          const e1 = toScreen(-124, w.s - 4, 22);
+          const e2 = toScreen(-124, w.s, 29);
+          const e3 = toScreen(-124, w.s + 5, 22);
+          fillPoly(ctx, [[e1.x, e1.y], [e2.x, e2.y], [e3.x, e3.y]], '#7dd3fc');
+        }
+
+        // Badge maison abonnée livrée ou perdue sur le porche
+        if (h.residentTimer > 0) {
+          const rp = toScreen(-102, h.doorS, 12);
+          const rx = Math.round(rp.x);
+          const ry = Math.round(rp.y);
+          const bob = Math.round(Math.sin(worldTime * 14) * 2);
+          // Habitant pixel art qui sort sur le porche !
+          ctx.fillStyle = h.residentMood === 'happy' ? '#2563eb' : '#b91c1c';
+          ctx.fillRect(rx - 5, ry - 18, 10, 11);
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(rx - 4, ry - 26, 8, 8);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(rx - 4, ry - 28, 8, 3);
+          // Bras levé (salue ou menace !)
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(rx + 5, ry - 24 + bob, 4, 8);
+          // Bulle au-dessus
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(rx - 8, ry - 44, 16, 12);
+          ctx.fillStyle = h.residentMood === 'happy' ? '#16a34a' : '#dc2626';
+          ctx.fillRect(rx - 5, ry - 41, 10, 6);
+          ctx.fillStyle = '#ffffff';
+          if (h.residentMood === 'happy') {
+            ctx.fillRect(rx - 3, ry - 38, 2, 2);
+            ctx.fillRect(rx - 1, ry - 36, 2, 2);
+            ctx.fillRect(rx + 1, ry - 38, 2, 2);
+            ctx.fillRect(rx + 3, ry - 40, 2, 2);
+          } else {
+            ctx.fillRect(rx - 1, ry - 41, 2, 4);
+            ctx.fillRect(rx - 1, ry - 36, 2, 1);
+          }
+        }
+
+        // Si un abonné a été livré sur le paillasson, laisser le journal visible
+        if (h.delivered && h.deliveredType === 'porch') {
+          const mp = toScreen(-98, h.doorS, 10);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(Math.round(mp.x - 6), Math.round(mp.y - 3), 12, 6);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(mp.x - 5), Math.round(mp.y - 2), 10, 4);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(Math.round(mp.x - 3), Math.round(mp.y - 1), 6, 1);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(Math.round(mp.x - 1), Math.round(mp.y - 3), 2, 6);
+        }
+      }
+
+      // Boîte aux lettres 3D pixel art
+      function drawMailbox(h) {
+        const p = toScreen(h.mailboxU, h.mailboxS, 0);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        const wobble = h.mailboxHitAnim > 0 ? Math.round(Math.sin(h.mailboxHitAnim * 24) * 3) : 0;
+
+        // Ombre
+        ctx.fillStyle = 'rgba(10, 20, 12, 0.35)';
+        ctx.fillRect(x - 8, y - 2, 18, 5);
+
+        // Poteau bois
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x - 2, y - 28, 5, 28);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x - 2, y - 28, 2, 27);
+
+        // Caisson de boîte aux lettres
+        const bx = x - 9 + wobble;
+        const by = y - 40;
+        const mainCol = h.lostSub ? '#475569' : h.mailboxColor;
+        ctx.fillStyle = mainCol;
+        ctx.fillRect(bx, by, 19, 13);
+        // Arrondi supérieur + reflet brillant
+        ctx.fillRect(bx + 2, by - 2, 15, 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillRect(bx + 2, by - 1, 13, 2);
+        // Bouche ouverte côté rue (droite)
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(bx + 14, by + 2, 5, 9);
+
+        // Journal dépassant si livré dans la boîte !
+        if (h.delivered && h.deliveredType === 'mailbox') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(bx + 15, by + 4, 8, 5);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(bx + 18, by + 4, 2, 5);
+        }
+
+        // Petit drapeau rouge
+        ctx.fillStyle = '#ef4444';
+        if (h.mailboxFlag) {
+          ctx.fillRect(bx + 6, by - 11, 2, 11);
+          ctx.fillRect(bx + 8, by - 11, 6, 4);
+        } else {
+          ctx.fillRect(bx + 5, by + 5, 8, 2);
+          ctx.fillRect(bx + 11, by + 3, 3, 4);
+        }
+
+        // Marqueur visuel super lisible au-dessus des boîtes d'abonnés en attente
+        if (h.isSub && !h.delivered && !h.lostSub) {
+          const pulse = Math.round(Math.sin(worldTime * 7 + h.index) * 3);
+          const my = by - 20 + pulse;
+          ctx.fillStyle = '#14532d';
+          ctx.fillRect(x - 10, my - 2, 20, 12);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x - 9, my - 1, 18, 10);
+          // Mini icône journal à l'intérieur
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x - 5, my + 1, 10, 6);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 3, my + 2, 6, 1);
+          ctx.fillRect(x - 3, my + 4, 6, 1);
+          // Petite flèche vers la boîte
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x - 2, my + 10, 4, 2);
+          ctx.fillRect(x - 1, my + 12, 2, 2);
+        } else if (h.delivered && !h.lostSub) {
+          // Badge vert "OK" discret
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(x - 6, by - 17, 12, 10);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(x - 5, by - 16, 10, 8);
+          ctx.fillStyle = '#052e16';
+          ctx.fillRect(x - 3, by - 12, 2, 2);
+          ctx.fillRect(x - 1, by - 10, 2, 2);
+          ctx.fillRect(x + 1, by - 12, 2, 2);
+          ctx.fillRect(x + 3, by - 14, 2, 2);
+        }
+      }
+
+      // Poubelle métallique & bouche d'incendie
+      function drawProp(pr) {
+        const p = toScreen(pr.u, pr.s, 0);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+
+        if (pr.kind === 'tree') {
+          const img = assets.trees[pr.treeIdx];
+          ctx.drawImage(img, x - 36, y - 82);
+        } else if (pr.kind === 'trashcan') {
+          if (pr.tipped) {
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.fillRect(x - 4, y - 3, 24, 7);
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(x - 2, y - 8, 18, 10);
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(x, y - 7, 14, 4);
+            // Couvercle roulé à côté + déchet pixel
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(x + 18, y - 6, 5, 9);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(x + 13, y - 1, 4, 3);
+          } else {
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.fillRect(x - 7, y - 2, 16, 5);
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(x - 7, y - 19, 14, 19);
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(x - 5, y - 18, 4, 17);
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(x + 2, y - 18, 3, 17);
+            // Couvercle
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(x - 8, y - 22, 16, 4);
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(x - 3, y - 24, 6, 2);
+          }
+        } else if (pr.kind === 'hydrant') {
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.fillRect(x - 6, y - 2, 14, 5);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(x - 5, y - 18, 10, 18);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(x - 3, y - 21, 6, 4);
+          ctx.fillStyle = '#f87171';
+          ctx.fillRect(x - 3, y - 17, 3, 14);
+          // Bouts latéraux métalliques
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(x - 8, y - 15, 3, 4);
+          ctx.fillRect(x + 5, y - 15, 3, 4);
+          ctx.fillRect(x - 2, y - 23, 4, 2);
+        }
+      }
+
+      // Paquet de journaux bleus à ramasser
+      function drawBundle(b) {
+        if (b.collected) return;
+        const p = toScreen(b.u, b.s, 0);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        const bob = Math.round(Math.sin(b.pulse) * 2);
+
+        // Halo bleu doux au sol
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+        ctx.fillRect(x - 14, y - 5, 28, 10);
+
+        // Pile de journaux attachée par ficelle bleue
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(x - 11, y - 12 + bob, 22, 12);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x - 10, y - 11 + bob, 20, 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 10, y - 13 + bob, 20, 6);
+        // Lignes de texte imprimé
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x - 7, y - 11 + bob, 6, 1);
+        ctx.fillRect(x + 1, y - 11 + bob, 6, 1);
+        ctx.fillRect(x - 7, y - 9 + bob, 14, 1);
+        // Ruban bleu vif en croix
+        ctx.fillStyle = '#0ea5e9';
+        ctx.fillRect(x - 2, y - 13 + bob, 4, 12);
+        ctx.fillRect(x - 10, y - 7 + bob, 20, 2);
+
+        // Scintillement si stock faible
+        if (papers <= 3) {
+          const ay = y - 26 + bob;
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x - 2, ay, 4, 6);
+          ctx.fillRect(x - 4, ay + 4, 8, 2);
+          ctx.fillRect(x - 2, ay + 6, 4, 2);
+        }
+      }
+
+      // Dessin des obstacles vivants
+      function drawObstacle(o) {
+        const p = toScreen(o.u, o.s, 0);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+
+        if (o.kind === 'car') {
+          const list = o.oncoming ? assets.carsOncoming : assets.carsForward;
+          const sp = list[o.spriteIdx];
+          ctx.drawImage(sp.canvas, x - sp.ax, y - sp.ay);
+        } else if (o.kind === 'backingCar') {
+          // Voiture orientée transversalement (dans l'allée, recule vers +u)
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.fillRect(x - 28, y - 10, 58, 20);
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(x - 22, y + 4, 10, 6);
+          ctx.fillRect(x + 12, y + 4, 10, 6);
+          ctx.fillStyle = o.color;
+          ctx.fillRect(x - 28, y - 12, 56, 18);
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.fillRect(x - 26, y - 11, 52, 4);
+          // Cabine
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x - 16, y - 22, 30, 11);
+          ctx.fillStyle = o.color;
+          ctx.fillRect(x - 14, y - 25, 26, 4);
+          // Feux de recul blancs clignotants !
+          if (o.state === 'warn' || o.state === 'backing') {
+            const blink = Math.floor(worldTime * 14) % 2 === 0;
+            ctx.fillStyle = blink ? '#ffffff' : '#fef08a';
+            ctx.fillRect(x + 26, y - 9, 4, 6);
+            if (o.state === 'warn') {
+              ctx.fillStyle = '#ef4444';
+              ctx.fillRect(x + 28, y - 28, 12, 12);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(x + 33, y - 26, 2, 5);
+              ctx.fillRect(x + 33, y - 19, 2, 2);
+            }
+          }
+        } else if (o.kind === 'dog') {
+          const runStep = Math.round(Math.sin(o.anim) * 4);
+          const dir = o.state === 'scared' ? -1 : 1;
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.fillRect(x - 10, y - 2, 20, 5);
+          // Pattes animées
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(x - 8 + runStep, y - 7, 3, 7);
+          ctx.fillRect(x + 5 - runStep, y - 7, 3, 7);
+          // Corps
+          ctx.fillStyle = o.coat;
+          ctx.fillRect(x - 10, y - 14, 19, 9);
+          // Tache blanche & queue
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillRect(x - 3, y - 13, 6, 5);
+          ctx.fillStyle = o.coat;
+          ctx.fillRect(x - 13 * dir, y - 17 + Math.abs(runStep >> 1), 4, 4);
+          // Tête + museau + oreille + collier rouge
+          const hx = dir > 0 ? x + 5 : x - 14;
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(dir > 0 ? x + 4 : x - 6, y - 14, 3, 8);
+          ctx.fillStyle = o.coat;
+          ctx.fillRect(hx, y - 20, 10, 9);
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(dir > 0 ? hx + 8 : hx, y - 17, 3, 3);
+          ctx.fillRect(hx + 3, y - 19, 2, 2);
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(hx + 1, y - 18, 3, 5);
+          // Bulle "WOUF!"
+          if (o.barkTimer > 0) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x - 16, y - 36, 34, 12);
+            ctx.fillStyle = '#dc2626';
+            ctx.font = 'bold 8px Silkscreen, monospace';
+            ctx.fillText('WOUF', x - 14, y - 27);
+          }
+        } else if (o.kind === 'roadwork') {
+          // Barrière rayée jaune/noir + 2 cônes de signalisation orange/blanc
+          for (const [cx, cy] of [[x - 20, y + 4], [x + 18, y - 4]]) {
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.fillRect(cx - 6, cy - 1, 12, 4);
+            ctx.fillStyle = '#ea580c';
+            ctx.fillRect(cx - 6, cy - 3, 12, 3);
+            ctx.fillRect(cx - 4, cy - 10, 8, 7);
+            ctx.fillRect(cx - 2, cy - 15, 4, 5);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(cx - 3, cy - 9, 6, 3);
+          }
+          // Chevalet de chantier au nord du trou
+          const bx = x - 14;
+          const by = y - 22;
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(bx + 2, by + 6, 3, 12);
+          ctx.fillRect(bx + 23, by + 6, 3, 12);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(bx, by, 28, 8);
+          ctx.fillStyle = '#0f172a';
+          for (let sx = 2; sx < 24; sx += 8) {
+            ctx.fillRect(bx + sx, by, 4, 8);
+          }
+        } else if (o.kind === 'pedestrian') {
+          const step = Math.round(Math.sin(o.anim) * 4);
+          const spin = o.stunned > 0 ? Math.round(Math.sin(worldTime * 22) * 3) : 0;
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.fillRect(x - 7, y - 2, 14, 5);
+          // Jambes
+          ctx.fillStyle = '#1e3a8a';
+          ctx.fillRect(x - 4, y - 12 + step, 3, 12 - Math.max(0, step));
+          ctx.fillRect(x + 1, y - 12 - step, 3, 12 - Math.max(0, -step));
+          // Torse
+          ctx.fillStyle = o.shirt;
+          ctx.fillRect(x - 6 + spin, y - 24, 12, 13);
+          // Bras
+          ctx.fillStyle = '#fcd34d';
+          ctx.fillRect(x - 8 + spin, y - 22 - (step >> 1), 3, 9);
+          ctx.fillRect(x + 5 + spin, y - 22 + (step >> 1), 3, 9);
+          // Tête + cheveux
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(x - 4 + spin, y - 32, 8, 8);
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(x - 5 + spin, y - 34, 10, 4);
+          if (o.stunned > 0) {
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(x - 6 + spin, y - 39, 3, 3);
+            ctx.fillRect(x + 4 - spin, y - 39, 3, 3);
+          }
+        } else if (o.kind === 'mower') {
+          const vib = Math.round(Math.sin(o.anim) * 1);
+          const dir = o.dir;
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(x - 14, y - 3, 28, 7);
+          // Roues noires
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(x - 11, y - 5, 5, 5);
+          ctx.fillRect(x + 6, y - 5, 5, 5);
+          // Plateau rouge de la tondeuse
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(x - 12, y - 12 + vib, 24, 8);
+          ctx.fillStyle = '#1f2937';
+          ctx.fillRect(x - 5, y - 16 + vib, 10, 5);
+          // Guidon + jardinier qui la pousse !
+          const gx = x - dir * 13;
+          strokeLine(ctx, [x - dir * 6, y - 12], [gx, y - 22], '#cbd5e1', 2);
+          ctx.fillStyle = '#1d4ed8';
+          ctx.fillRect(gx - 4, y - 24, 8, 12);
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(gx - 4, y - 12, 3, 10);
+          ctx.fillRect(gx + 1, y - 12, 3, 10);
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(gx - 3, y - 31, 7, 7);
+          // Chapeau de paille de jardinier
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(gx - 7, y - 33, 14, 3);
+          ctx.fillRect(gx - 4, y - 36, 8, 3);
+        } else if (o.kind === 'skater') {
+          const bob = Math.round(Math.sin(o.phase * 2) * 2);
+          const tilt = Math.round(Math.cos(o.phase) * 3);
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.fillRect(x - 11, y - 2, 22, 5);
+          // Planche de skateboard + roues fluo
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x - 11, y - 5, 22, 3);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(x - 8, y - 2, 4, 3);
+          ctx.fillRect(x + 4, y - 2, 4, 3);
+          // Skateur en équilibre
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(x - 5, y - 15 + bob, 4, 10);
+          ctx.fillRect(x + 2, y - 15 + bob, 4, 10);
+          ctx.fillStyle = o.shirt;
+          ctx.fillRect(x - 6 + tilt, y - 26 + bob, 12, 12);
+          // Bras écartés
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(x - 12 + tilt, y - 24 + bob, 6, 3);
+          ctx.fillRect(x + 6 + tilt, y - 24 + bob, 6, 3);
+          // Tête + casquette à l'envers
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(x - 4 + tilt, y - 34 + bob, 8, 8);
+          ctx.fillStyle = '#a855f7';
+          ctx.fillRect(x - 5 + tilt, y - 36 + bob, 9, 3);
+          ctx.fillRect(x + 3 + tilt, y - 35 + bob, 4, 2);
+        }
+      }
+
+      // Éléments du Parcours Bonus (tremplins, barrières, cibles)
+      function drawBonusItem(item) {
+        const p = toScreen(item.u, item.s, 0);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+
+        if (item.kind === 'ramp') {
+          // Tremplin bois jaune/rouge incliné vers le nord-est
+          const a = toScreen(item.u - 22, item.s - 12, 0);
+          const b = toScreen(item.u + 22, item.s - 12, 0);
+          const c = toScreen(item.u + 22, item.s + 16, 18);
+          const d = toScreen(item.u - 22, item.s + 16, 18);
+          const c0 = toScreen(item.u + 22, item.s + 16, 0);
+          fillPoly(ctx, [[b.x, b.y], [c0.x, c0.y], [c.x, c.y]], '#78350f');
+          fillPoly(ctx, [[a.x, a.y], [b.x, b.y], [c.x, c.y], [d.x, d.y]], '#d97706');
+          // Flèches jaunes sur le tremplin
+          const m1 = toScreen(item.u, item.s - 4, 4);
+          const m2 = toScreen(item.u - 8, item.s + 4, 10);
+          const m3 = toScreen(item.u + 8, item.s + 4, 10);
+          const m4 = toScreen(item.u, item.s + 12, 15);
+          fillPoly(ctx, [[m2.x, m2.y], [m4.x, m4.y], [m3.x, m3.y], [m1.x, m1.y]], '#facc15');
+        } else if (item.kind === 'barrier') {
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(x - 24, y - 2, 48, 6);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(x - 20, y - 20, 4, 20);
+          ctx.fillRect(x + 16, y - 20, 4, 20);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(x - 24, y - 22, 48, 10);
+          ctx.fillStyle = '#ffffff';
+          for (let sx = -18; sx < 20; sx += 12) {
+            ctx.fillRect(x + sx, y - 22, 6, 10);
+          }
+        } else if (item.kind === 'target') {
+          // Cible de tir rouge & blanche montée sur poteau
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.fillRect(x - 8, y - 2, 16, 5);
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(x - 3, y - 24, 6, 24);
+          if (item.hit) {
+            // Cible brisée en morceaux
+            ctx.fillStyle = '#991b1b';
+            ctx.fillRect(x - 8, y - 28, 7, 5);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(x + 1, y - 26, 6, 4);
+          } else {
+            const cy = y - 34;
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(x - 13, cy - 13, 26, 26);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x - 9, cy - 9, 18, 18);
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(x - 5, cy - 5, 10, 10);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(x - 2, cy - 2, 4, 4);
+          }
+        }
+      }
+
+      // Dessin du Cycliste Paperboy (super détaillé, animé, thème Duo supporté !)
+      function drawPlayer() {
+        if (player.invulnTimer > 0 && Math.floor(worldTime * 16) % 2 === 0 && !player.crashed) {
+          return;
+        }
+
+        const ground = toScreen(player.u, player.s, 0);
+        const hopZ = Math.sin(player.curbHop * Math.PI) * 5;
+        const p = toScreen(player.u, player.s, player.z + hopZ);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+
+        // Ombre au sol (se réduit légèrement pendant un saut)
+        const shScale = clamp(1 - player.z * 0.008, 0.55, 1);
+        ctx.fillStyle = 'rgba(8, 14, 24, 0.42)';
+        ctx.fillRect(
+          Math.round(ground.x - 14 * shScale),
+          Math.round(ground.y - 4 * shScale),
+          Math.round(28 * shScale),
+          Math.round(9 * shScale)
+        );
+
+        const capCol = duoTheme === 'blue' ? '#06b6d4' : '#ef4444';
+        const shirtCol = duoTheme === 'blue' ? '#0284c7' : (duoTheme === 'red' ? '#dc2626' : '#f59e0b');
+        const bikeCol = duoTheme === 'blue' ? '#38bdf8' : '#ef4444';
+
+        if (player.crashed) {
+          // Animation comique de chute avec roue qui tourne & étoiles !
+          const t = worldTime * 12;
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x - 18, y - 7, 14, 9);
+          ctx.fillStyle = bikeCol;
+          ctx.fillRect(x - 10, y - 10, 22, 4);
+          ctx.fillStyle = shirtCol;
+          ctx.fillRect(x - 4, y - 14, 14, 9);
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(x + 8, y - 16, 8, 8);
+          ctx.fillStyle = capCol;
+          ctx.fillRect(x + 12, y - 18, 8, 3);
+          // Étoiles tournoyantes au-dessus de la tête
+          for (let k = 0; k < 3; k++) {
+            const ang = t + k * 2.1;
+            const sx = Math.round(x + 10 + Math.cos(ang) * 12);
+            const sy = Math.round(y - 26 + Math.sin(ang) * 4);
+            ctx.fillStyle = k === 0 ? '#facc15' : '#ffffff';
+            ctx.fillRect(sx - 2, sy - 2, 4, 4);
+          }
+          return;
+        }
+
+        const leanPx = Math.round(player.lean * 4);
+        const ped = Math.sin(player.pedalPhase);
+        const legL = Math.round(ped * 4);
+        const legR = -legL;
+        const spoke = Math.floor(player.pedalPhase * 2) % 2;
+
+        // --- ROUE ARRIÈRE (bas-gauche) ---
+        const rwX = x - 6;
+        const rwY = y - 6;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(rwX - 5, rwY - 8, 10, 15);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(rwX - 3, rwY - 6, 6, 11);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(rwX - 2, rwY - 4 + spoke * 2, 4, 2);
+
+        // --- ROUE AVANT (haut-droite, orientée le long de la rue !) ---
+        const fwX = x + 6 + leanPx;
+        const fwY = y - 20;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(fwX - 4, fwY - 7, 9, 14);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(fwX - 2, fwY - 5, 5, 10);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(fwX - 1, fwY - 3 + (1 - spoke) * 2, 3, 2);
+
+        // --- CADRE DU VÉLO & GUIDON ---
+        strokeLine(ctx, [rwX, rwY - 2], [fwX, fwY - 1], bikeCol, 3);
+        strokeLine(ctx, [rwX + 2, rwY - 8], [fwX - 1, fwY - 9], bikeCol, 2);
+        // Guidon chromé
+        strokeLine(ctx, [fwX - 8, fwY - 12], [fwX + 9, fwY - 10], '#e2e8f0', 3);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(fwX - 10, fwY - 14, 3, 3);
+        ctx.fillRect(fwX + 8, fwY - 12, 3, 3);
+
+        // --- JAMBES QUI PÉDALENT ---
+        ctx.fillStyle = '#1d4ed8'; // Short denim
+        ctx.fillRect(x - 5 + leanPx, y - 24, 10, 7);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(x - 6 + leanPx, y - 17 + legL, 4, 8);
+        ctx.fillRect(x + 2 + leanPx, y - 17 + legR, 4, 8);
+        // Baskets rouges/blanches
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x - 7 + leanPx, y - 10 + legL, 5, 3);
+        ctx.fillRect(x + 2 + leanPx, y - 10 + legR, 5, 3);
+
+        // --- TORSE & SACOCHE DE JOURNAUX ---
+        ctx.fillStyle = shirtCol;
+        ctx.fillRect(x - 6 + leanPx, y - 36, 13, 13);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fillRect(x - 5 + leanPx, y - 35, 5, 10);
+
+        // Sacoche en toile beige pleine de journaux roulés sur le côté gauche
+        ctx.fillStyle = '#d6d3d1';
+        ctx.fillRect(x - 10 + leanPx, y - 31, 8, 10);
+        ctx.fillStyle = '#a8a29e';
+        ctx.fillRect(x - 10 + leanPx, y - 24, 8, 3);
+        if (papers > 0) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x - 9 + leanPx, y - 34, 3, 4);
+          if (papers > 3) ctx.fillRect(x - 5 + leanPx, y - 34, 3, 4);
+        }
+        // Sangle diagonale de la sacoche
+        strokeLine(ctx, [x - 7 + leanPx, y - 26], [x + 5 + leanPx, y - 35], '#78716c', 2);
+
+        // --- BRAS (bras gauche étendu lors du lancer !) ---
+        ctx.fillStyle = '#fde68a';
+        // Bras droit sur le guidon
+        ctx.fillRect(x + 5 + leanPx, y - 34, 4, 8);
+        if (player.throwAnim > 0) {
+          // Bras gauche tendu vers la gauche pendant le lancer
+          ctx.fillRect(x - 16 + leanPx, y - 35, 11, 4);
+        } else {
+          ctx.fillRect(x - 9 + leanPx, y - 34, 4, 8);
+        }
+
+        // --- TÊTE & CASQUETTE ---
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(x - 4 + leanPx, y - 45, 9, 9);
+        ctx.fillStyle = '#78350f'; // Cheveux à l'arrière
+        ctx.fillRect(x - 5 + leanPx, y - 44, 3, 6);
+        // Casquette vive avec visière vers l'avant-droite
+        ctx.fillStyle = capCol;
+        ctx.fillRect(x - 5 + leanPx, y - 48, 11, 4);
+        ctx.fillRect(x + 3 + leanPx, y - 46, 6, 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 2 + leanPx, y - 47, 4, 2);
+      }
+
+      // Dessin des journaux roulés en vol (rotation & traînée fluide)
+      function drawThrownPaper(tp) {
+        const p = toScreen(tp.u, tp.s, tp.z);
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+
+        ctx.save();
+        ctx.translate(x, y);
+        if (!tp.landed) {
+          ctx.rotate(tp.rot);
+        }
+        // Rouleau de journal pixel art + élastique rouge
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-7, -4, 14, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-6, -3, 12, 6);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-4, -2, 8, 1);
+        ctx.fillRect(-4, 1, 6, 1);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-1, -4, 2, 8);
+        ctx.restore();
+      }
+
+      // Arche de transition "PARCOURS BONUS" à la fin de la rue
+      function drawArchBanner(sPos, titleText, subText) {
+        if (sPos < camS - 80 || sPos > camS + H + 120) return;
+        const leftPost = toScreen(-12, sPos, 0);
+        const rightPost = toScreen(296, sPos, 0);
+        const lx = Math.round(leftPost.x);
+        const ly = Math.round(leftPost.y);
+        const rx = Math.round(rightPost.x);
+        const ry = Math.round(rightPost.y);
+        const postH = 82;
+
+        // Poteaux métal
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(lx - 4, ly - postH, 8, postH);
+        ctx.fillRect(rx - 4, ry - postH, 8, postH);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(lx - 4, ly - postH, 8, 12);
+        ctx.fillRect(rx - 4, ry - postH, 8, 12);
+
+        // Banderole tendue entre les 2 poteaux
+        const bx = lx;
+        const by = ly - postH + 4;
+        const bw = rx - lx;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(bx, by, bw, 28);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(bx, by, bw, 3);
+        ctx.fillRect(bx, by + 25, bw, 3);
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 13px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(titleText, bx + bw / 2, by + 16);
+        if (subText) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = 'bold 8px Silkscreen, monospace';
+          ctx.fillText(subText, bx + bw / 2, by + 24);
+        }
+        ctx.textAlign = 'left';
+      }
+
+      // HUD diégétique net directement sur le canvas (radar des 10 maisons + pile journaux)
+      function drawCanvasHud() {
+        const dayIdx = (dayNum - 1) % 7;
+        const weekNum = Math.floor((dayNum - 1) / 7) + 1;
+        const dayName = DAYS_FR[dayIdx];
+
+        // --- Panneau Haut-Gauche : Jour + 10 maisons abonnées + progression ---
+        ctx.fillStyle = 'rgba(9, 11, 28, 0.84)';
+        ctx.fillRect(10, 10, 272, 62);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(10, 10, 272, 62);
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 11px Silkscreen, monospace';
+        ctx.fillText(`${dayName}  •  SEM. ${weekNum}`, 20, 26);
+
+        // 10 mini icônes de maisons (jaune=à livrer, vert=livré, rouge=perdu, gris=non-abonné)
+        for (let i = 0; i < houses.length; i++) {
+          const h = houses[i];
+          const hx = 20 + i * 25;
+          const hy = 34;
+          let col = '#475569';
+          if (h.isSub) {
+            if (h.lostSub) col = '#ef4444';
+            else if (h.delivered) col = '#4ade80';
+            else col = '#facc15';
+          }
+          // Petit toit + carré maison
+          ctx.fillStyle = col;
+          ctx.fillRect(hx + 4, hy, 8, 2);
+          ctx.fillRect(hx + 2, hy + 2, 12, 2);
+          ctx.fillRect(hx + 3, hy + 4, 10, 8);
+          if (h.lostSub) {
+            ctx.fillStyle = '#090b1c';
+            ctx.fillRect(hx + 6, hy + 6, 4, 4);
+          }
+          // Repère de maison actuellement proche du cycliste
+          if (Math.abs(player.s - (h.lotS + 100)) < 130) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(hx + 6, hy + 14, 4, 2);
+          }
+        }
+
+        // Barre de progression de la rue
+        const progress = clamp(player.s / DAY_END_S, 0, 1);
+        const streetRatio = STREET_END_S / DAY_END_S;
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(20, 56, 250, 8);
+        ctx.fillStyle = inBonusCourse ? '#facc15' : '#38bdf8';
+        ctx.fillRect(20, 56, Math.round(250 * progress), 8);
+        // Repère début Parcours Bonus
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(20 + Math.round(250 * streetRatio), 54, 2, 12);
+
+        // --- Panneau Haut-Droite : Pile de Journaux + Combo / Chrono Bonus ---
+        ctx.fillStyle = 'rgba(9, 11, 28, 0.84)';
+        ctx.fillRect(W - 216, 10, 206, 54);
+        ctx.strokeStyle = papers <= 2 ? '#ef4444' : '#334155';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(W - 216, 10, 206, 54);
+
+        ctx.fillStyle = papers <= 2 ? '#ef4444' : '#94a3c4';
+        ctx.font = 'bold 10px Silkscreen, monospace';
+        ctx.fillText(papers <= 2 ? 'JOURNAUX BAS !' : 'STOCK JOURNAUX', W - 205, 25);
+
+        for (let k = 0; k < MAX_PAPERS; k++) {
+          const px = W - 204 + k * 18;
+          const py = 34;
+          if (k < papers) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(px, py, 13, 18);
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(px + 2, py + 3, 9, 2);
+            ctx.fillRect(px + 2, py + 7, 9, 2);
+            ctx.fillRect(px + 2, py + 11, 6, 2);
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(px, py + 14, 13, 2);
+          } else {
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(px, py, 13, 18);
+          }
+        }
+
+        // Badge Combo
+        if (combo > 1 && comboTimer > 0) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.94)';
+          ctx.fillRect(W - 140, 72, 130, 24);
+          ctx.fillStyle = '#090b1c';
+          ctx.font = 'bold 12px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`COMBO x${combo} !`, W - 75, 88);
+          ctx.textAlign = 'left';
+        }
+
+        // Chrono du Parcours Bonus
+        if (inBonusCourse) {
+          ctx.fillStyle = 'rgba(9, 11, 28, 0.9)';
+          ctx.fillRect(W / 2 - 115, 10, 230, 44);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(W / 2 - 115, 10, 230, 44);
+          ctx.fillStyle = '#facc15';
+          ctx.font = 'bold 11px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('PARCOURS BONUS BMX', W / 2, 26);
+          ctx.fillStyle = bonusTimer < 4 ? '#ef4444' : '#6ee71b';
+          ctx.font = 'bold 15px Silkscreen, monospace';
+          ctx.fillText(`TEMPS : ${bonusTimer.toFixed(1)}s`, W / 2, 46);
+          ctx.textAlign = 'left';
+        }
+      }
+
+      // Journal quotidien "THE DAILY SUN" entre deux journées
+      function drawDayReport() {
+        if (!dayReportData) return;
+        const d = dayReportData;
+
+        ctx.fillStyle = 'rgba(7, 9, 23, 0.72)';
+        ctx.fillRect(0, 0, W, H);
+
+        // Feuille de journal rétro pixel art
+        const pw = 510;
+        const ph = 330;
+        const px = Math.round((W - pw) / 2);
+        const py = Math.round((H - ph) / 2);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(px + 8, py + 8, pw, ph);
+        ctx.fillStyle = '#f5f0e1';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(px + 2, py + 2, pw - 4, ph - 4);
+
+        // Bandeau titre "THE DAILY SUN"
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(px + 18, py + 16, pw - 36, 44);
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 20px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('THE DAILY SUN', W / 2, py + 45);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 13px Silkscreen, monospace';
+        ctx.fillText(`BILAN DE ${d.dayName} — SEMAINE ${d.weekNum}`, W / 2, py + 84);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(px + 28, py + 94, pw - 56, 3);
+
+        // Statistiques du jour
+        ctx.font = 'bold 14px Silkscreen, monospace';
+        ctx.fillStyle = '#15803d';
+        ctx.fillText(`LIVRAISONS : ${d.delivered} / ${d.totalSubs}`, W / 2, py + 128);
+
+        if (d.perfect) {
+          ctx.fillStyle = '#b45309';
+          ctx.fillText('TOURNÉE PARFAITE ! +500 PTS', W / 2, py + 160);
+          if (d.gainedSub) {
+            ctx.fillStyle = '#0284c7';
+            ctx.font = 'bold 12px Silkscreen, monospace';
+            ctx.fillText('+1 NOUVEL ABONNÉ POUR DEMAIN !', W / 2, py + 186);
+          }
+        } else if (d.lostSubs > 0) {
+          ctx.fillStyle = '#dc2626';
+          ctx.fillText(`${d.lostSubs} ABONNÉ${d.lostSubs > 1 ? 'S' : ''} PERDU${d.lostSubs > 1 ? 'S' : ''} !`, W / 2, py + 164);
+        }
+
+        // Aperçu des 10 maisons restantes pour demain
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 11px Silkscreen, monospace';
+        ctx.fillText(`ABONNÉS RESTANTS : ${d.remainingSubs} / ${HOUSE_COUNT}`, W / 2, py + 220);
+
+        for (let i = 0; i < HOUSE_COUNT; i++) {
+          const hx = W / 2 - 145 + i * 30;
+          const hy = py + 234;
+          const active = subscriberPattern[i];
+          ctx.fillStyle = active ? '#16a34a' : '#94a3b8';
+          ctx.fillRect(hx + 4, hy, 12, 3);
+          ctx.fillRect(hx + 2, hy + 3, 16, 3);
+          ctx.fillRect(hx + 3, hy + 6, 14, 12);
+          ctx.fillStyle = active ? '#fef08a' : '#475569';
+          ctx.fillRect(hx + 8, hy + 10, 4, 5);
+        }
+
+        // Message bas + barre de compte à rebours
+        ctx.fillStyle = d.fired ? '#dc2626' : '#1e293b';
+        ctx.font = 'bold 11px Silkscreen, monospace';
+        ctx.fillText(
+          d.fired ? 'PLUS D\'ABONNÉS — LICENCIEMENT IMMÉDIAT !' : 'PRÉPARE-TOI POUR LE JOUR SUIVANT (ESPACE = PASSER)',
+          W / 2,
+          py + 292
+        );
+
+        const barRatio = clamp(dayReportTimer / 3.4, 0, 1);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(px + 48, py + 306, pw - 96, 8);
+        ctx.fillStyle = d.fired ? '#dc2626' : '#2563eb';
+        ctx.fillRect(px + 48, py + 306, Math.round((pw - 96) * barRatio), 8);
+        ctx.textAlign = 'left';
+      }
+
+      // ==================== RENDU PRINCIPAL ====================
+      function draw() {
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+
+        // Secousse caméra lors d'un impact
+        if (shakeTimer > 0) {
+          const sx = Math.round((Math.random() - 0.5) * 2 * shakeIntensity);
+          const sy = Math.round((Math.random() - 0.5) * 2 * shakeIntensity);
+          ctx.translate(sx, sy);
+        }
+
+        // 1. Sol texturé oblique (rue & transition parcours bonus)
+        drawTiledGround();
+
+        // 2. Arbres d'arrière-cour derrière les maisons (u < -250)
+        for (const pr of props) {
+          if (pr.kind === 'tree' && pr.backyard && pr.s > camS - 120 && pr.s < camS + H + 160) {
+            drawProp(pr);
+          }
+        }
+
+        // 3. Maisons pré-rendues (triées du fond vers le premier plan : lotS décroissant)
+        for (let i = houses.length - 1; i >= 0; i--) {
+          const h = houses[i];
+          if (h.lotS < camS - 290 || h.lotS > camS + H + 140) continue;
+          const spriteArr = (h.isSub && !h.lostSub) ? assets.housesSub : assets.housesNonSub;
+          const img = spriteArr[h.styleIdx];
+          const anchor = toScreen(0, h.lotS, 0);
+          ctx.drawImage(img, Math.round(anchor.x - HOUSE_ANCHOR_X), Math.round(anchor.y - HOUSE_ANCHOR_Y));
+          drawHouseOverlays(h);
+        }
+
+        // 4. Décors peints au sol (passages piétons, damiers, flaques, égouts, ombres des journaux)
+        drawGroundDecals();
+
+        // 5. Tri en profondeur (algorithme du peintre par coordonnée s décroissante)
+        const drawList = [];
+
+        // Boîtes aux lettres
+        for (const h of houses) {
+          if (h.mailboxS > camS - 80 && h.mailboxS < camS + H + 100) {
+            drawList.push({ s: h.mailboxS, fn: () => drawMailbox(h) });
+          }
+        }
+        // Décors premier plan (arbres avant/parc, poubelles, bouches incendie)
+        for (const pr of props) {
+          if (pr.backyard) continue;
+          if (pr.s > camS - 120 && pr.s < camS + H + 150) {
+            drawList.push({ s: pr.s, fn: () => drawProp(pr) });
+          }
+        }
+        // Paquets de journaux bleus
+        for (const b of bundles) {
+          if (!b.collected && b.s > camS - 60 && b.s < camS + H + 80) {
+            drawList.push({ s: b.s, fn: () => drawBundle(b) });
+          }
+        }
+        // Obstacles vivants
+        for (const o of obstacles) {
+          if (o.s > camS - 140 && o.s < camS + H + 160) {
+            const sortS = o.kind === 'car' ? o.s + 14 : o.s;
+            drawList.push({ s: sortS, fn: () => drawObstacle(o) });
+          }
+        }
+        // Panneau de rue de quartier au début de la tournée
+        if (240 > camS - 80 && 240 < camS + H + 100) {
+          drawList.push({
+            s: 240,
+            fn: () => {
+              const p = toScreen(-8, 240, 0);
+              const x = Math.round(p.x);
+              const y = Math.round(p.y);
+              ctx.fillStyle = 'rgba(0,0,0,0.32)';
+              ctx.fillRect(x - 6, y - 2, 14, 5);
+              ctx.fillStyle = '#94a3b8';
+              ctx.fillRect(x - 2, y - 48, 4, 48);
+              ctx.fillStyle = '#15803d';
+              ctx.fillRect(x - 42, y - 54, 84, 15);
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(x - 41, y - 53, 82, 13);
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 7px Silkscreen, monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText('RUE DES ERABLES', x, y - 44);
+              ctx.textAlign = 'left';
+            }
+          });
+        }
+        // Fanions festifs sur le bord droit du Parcours Bonus
+        for (let fs = STREET_END_S + 120; fs < DAY_END_S - 60; fs += 220) {
+          if (fs > camS - 60 && fs < camS + H + 100) {
+            drawList.push({
+              s: fs,
+              fn: () => {
+                const p = toScreen(310, fs, 0);
+                const x = Math.round(p.x);
+                const y = Math.round(p.y);
+                const wave = Math.round(Math.sin(worldTime * 7 + fs * 0.02) * 3);
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fillRect(x - 2, y - 42, 3, 42);
+                ctx.fillStyle = ((fs / 220) % 2 === 0) ? '#facc15' : '#ef4444';
+                ctx.fillRect(x + 1, y - 41, 14, 7);
+                ctx.fillRect(x + 15, y - 40 + wave, 6, 4);
+              }
+            });
+          }
+        }
+        // Éléments 3D du Parcours Bonus
+        for (const item of bonusItems) {
+          if (item.kind === 'mud') continue;
+          if (item.s > camS - 80 && item.s < camS + H + 120) {
+            drawList.push({ s: item.s, fn: () => drawBonusItem(item) });
+          }
+        }
+        // Arches de début & fin de Parcours Bonus
+        if (STREET_END_S > camS - 80 && STREET_END_S < camS + H + 120) {
+          drawList.push({ s: STREET_END_S, fn: () => drawArchBanner(STREET_END_S, 'PARCOURS BONUS !', 'SAUTE LES TREMPLINS & VISE LES CIBLES') });
+        }
+        if (DAY_END_S > camS - 80 && DAY_END_S < camS + H + 120) {
+          drawList.push({ s: DAY_END_S, fn: () => drawArchBanner(DAY_END_S, 'ARRIVÉE DU JOUR', 'THE DAILY SUN') });
+        }
+
+        // Joueur cycliste
+        drawList.push({ s: player.s, fn: drawPlayer });
+
+        // Journaux lancés (légère priorité d'affichage devant la façade quand ils volent)
+        for (const tp of thrownPapers) {
+          drawList.push({ s: tp.s - 2, fn: () => drawThrownPaper(tp) });
+        }
+
+        // Trier de s le plus grand (haut/fond) au plus petit (bas/premier plan)
+        drawList.sort((a, b) => b.s - a.s);
+        for (let i = 0; i < drawList.length; i++) {
+          drawList[i].fn();
+        }
+
+        // 6. Particules (éclats de verre, vapeur, herbe, fumée, étoiles)
+        for (const pt of particles) {
+          const p = toScreen(pt.u, pt.s, pt.z);
+          ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(Math.round(p.x - pt.size / 2), Math.round(p.y - pt.size / 2), pt.size, pt.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // 7. Légère teinte atmosphérique selon le jour de la semaine + ombres de nuages douces
+        const atmo = DAY_ATMOSPHERE[(dayNum - 1) % 7];
+        if (atmo.tint !== 'rgba(255, 255, 255, 0.00)') {
+          ctx.fillStyle = atmo.tint;
+          ctx.fillRect(0, 0, W, H);
+        }
+        // Deux ombres de nuages très douces dérivant lentement sur le quartier
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+        for (let ci = 0; ci < 2; ci++) {
+          const cx = ((worldTime * (14 + ci * 7) + ci * 470) % (W + 320)) - 160;
+          const cy = ((camS * 0.22 + ci * 280) % (H + 220)) - 110;
+          ctx.fillRect(Math.round(cx - 75), Math.round(cy - 22), 150, 44);
+          ctx.fillRect(Math.round(cx - 50), Math.round(cy - 34), 100, 68);
+        }
+
+        // 8. Popups de score flottants
+        ctx.font = 'bold 12px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        for (const pp of popups) {
+          const p = toScreen(pp.u, pp.s, pp.z);
+          const alpha = clamp(pp.life / (pp.maxLife * 0.45), 0, 1);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = '#090b1c';
+          ctx.fillText(pp.text, Math.round(p.x + 2), Math.round(p.y + 2));
+          ctx.fillStyle = pp.color;
+          ctx.fillText(pp.text, Math.round(p.x), Math.round(p.y));
+        }
+        ctx.globalAlpha = 1;
+        ctx.textAlign = 'left';
+
+        ctx.restore();
+
+        // 9. HUD canvas (non secoué) & Bilan du jour
+        if (gameState !== 'title') {
+          drawCanvasHud();
+        }
+        if (gameState === 'dayreport') {
+          drawDayReport();
+        }
+      }
+
+      // ==================== INTERFACE & BOUCLE PRINCIPALE ====================
+      function updateHud() {
+        const dayShort = DAYS_SHORT[(dayNum - 1) % 7];
+        scoreEl.textContent = score;
+        bestEl.textContent = bestScore;
+        levelEl.textContent = `J${dayNum} ${dayShort}`;
+        livesEl.textContent = Math.max(0, lives);
+        papersEl.textContent = `${papers}/${MAX_PAPERS}`;
+      }
+
+      function showOverlay(title, sub, btnLabel) {
+        overlayTitle.textContent = title;
+        overlaySub.textContent = sub;
+        btnStart.textContent = btnLabel;
+        overlay.classList.remove('hidden');
+      }
+
+      function hideOverlay() {
+        overlay.classList.add('hidden');
+      }
+
+      function resetGame(autoStart) {
+        const cfg = DIFF_CONFIG[difficulty];
+        score = 0;
+        nextExtraLife = 10000;
+        dayNum = 1;
+        lives = cfg.startLives;
+        papers = cfg.startPapers;
+        combo = 0;
+        comboTimer = 0;
+        totalDeliveries = 0;
+        totalBrokenNonSub = 0;
+        shakeTimer = 0;
+        dayReportData = null;
+
+        keys.left = keys.right = keys.up = keys.down = false;
+        btnPause.textContent = 'PAUSE';
+
+        initSubscriberPattern();
+        generateDay(1);
+
+        if (autoStart) {
+          gameState = 'playing';
+          hideOverlay();
+        } else {
+          gameState = 'title';
+          showOverlay(
+            'PAPERBOY',
+            'Livre le quotidien dans les boîtes aux lettres ou sur les paillassons des maisons colorées (abonnés) ! Ramasse les paquets bleus pour recharger, casse les vitres des non-abonnés en bonus et évite voitures, chiens et travaux.',
+            'LANCER LA PARTIE'
+          );
+        }
+        updateHud();
+      }
+
+      function togglePause() {
+        if (gameState !== 'playing' && gameState !== 'paused') return;
+        if (gameState === 'playing') {
+          gameState = 'paused';
+          btnPause.textContent = 'REPRENDRE';
+          showOverlay('PAUSE', 'Appuie sur P ou sur REPRENDRE pour poursuivre ta tournée.', 'REPRENDRE');
+        } else {
+          gameState = 'playing';
+          btnPause.textContent = 'PAUSE';
+          hideOverlay();
+        }
+      }
+
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000 || 0.016, 0.05);
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // ==================== ÉVÉNEMENTS CLAVIER, SOURIS & BOUTONS ====================
+      function setKey(code, pressed) {
+        if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA') keys.left = pressed;
+        if (code === 'ArrowRight' || code === 'KeyD') keys.right = pressed;
+        if (code === 'ArrowUp' || code === 'KeyZ' || code === 'KeyW') keys.up = pressed;
+        if (code === 'ArrowDown' || code === 'KeyS') keys.down = pressed;
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+        setKey(e.code, true);
+        if (e.code === 'Space' && !e.repeat) {
+          throwPaper();
+        }
+        if (e.code === 'KeyP' && !e.repeat) {
+          togglePause();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        setKey(e.code, false);
+      });
+
+      window.addEventListener('blur', () => {
+        keys.left = keys.right = keys.up = keys.down = false;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+          throwPaper();
+        }
+      });
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          difficulty = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach((b) => {
+            b.classList.toggle('diff-active', b === btn);
+          });
+          resetGame(true);
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (gameState === 'paused') {
+          togglePause();
+        } else if (gameState === 'title') {
+          gameState = 'playing';
+          hideOverlay();
+        } else {
+          resetGame(true);
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      // ==================== DÉMARRAGE ====================
+      buildAllAssets();
+      resetGame(false);
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

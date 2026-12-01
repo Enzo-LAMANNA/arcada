@@ -1,0 +1,2855 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Joust — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ JOUST</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>JOUST</h1>
+      <p>Catégorie ACTION — Chevauche ton autruche volante et terrasse les chevaliers ennemis</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--orange)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VAGUE</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RESTANTS</span>
+        <span class="hud-value" style="color: var(--green)" id="enemiesEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">JOUST</h2>
+        <p class="overlay-sub" id="overlaySub">Chevauche ton autruche volante ! Frappe les chevaliers ennemis avec ta lance PLUS HAUTE que la leur, ramasse leurs œufs avant l'éclosion et méfie-toi de la lave et du ptérodactyle.</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>VOLER / BATTRE DES AILES :</strong> ESPACE, ↑, Z ou CLIC GAUCHE</span>
+      <span><strong>DIRIGER :</strong> ← / → ou Q / D</span>
+      <span><strong>PIQUER / FREINER :</strong> ↓ ou S</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js"></script>
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const enemiesEl = document.getElementById('enemiesEl');
+      const livesEl = document.getElementById('livesEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+
+      const W = canvas.width;   // 840
+      const H = canvas.height;  // 520
+      const LAVA_Y = 472;
+      const CEIL_Y = 24;
+      const BEST_KEY = 'arcada_best_joust';
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const duoTheme = urlParams.get('theme'); // 'blue' | 'red' | null
+
+      // Palettes héros (Solo doré/royal, ou teinté subtilement en Mode Duo)
+      const HERO_PAL = duoTheme === 'blue' ? {
+        cape: '#06b6d4', capeDark: '#0e7490', plume: '#38bdf8', plumeHi: '#bae6fd', lanceTip: '#67e8f9'
+      } : duoTheme === 'red' ? {
+        cape: '#ef4444', capeDark: '#991b1b', plume: '#f87171', plumeHi: '#fecaca', lanceTip: '#fca5a5'
+      } : {
+        cape: '#2563eb', capeDark: '#1e3a8a', plume: '#facc15', plumeHi: '#fef9c3', lanceTip: '#7dd3fc'
+      };
+
+      // Paramètres par difficulté
+      const DIFFS = {
+        easy: {
+          label: 'FACILE',
+          lives: 4,
+          extraLifeStep: 10000,
+          enemySpeedMul: 0.78,
+          aiAggro: 0.65,
+          hatchTime: 8.6,
+          pteroTime: 48,
+          baseEnemies: 3,
+          trollPull: 120,
+          trollReach: 92,
+          spawnInterval: 1.9
+        },
+        medium: {
+          label: 'MOYEN',
+          lives: 3,
+          extraLifeStep: 15000,
+          enemySpeedMul: 1.0,
+          aiAggro: 1.0,
+          hatchTime: 6.6,
+          pteroTime: 35,
+          baseEnemies: 4,
+          trollPull: 155,
+          trollReach: 108,
+          spawnInterval: 1.5
+        },
+        hard: {
+          label: 'DIFFICILE',
+          lives: 2,
+          extraLifeStep: 20000,
+          enemySpeedMul: 1.24,
+          aiAggro: 1.38,
+          hatchTime: 4.9,
+          pteroTime: 25,
+          baseEnemies: 5,
+          trollPull: 190,
+          trollReach: 122,
+          spawnInterval: 1.15
+        }
+      };
+
+      // Types de chevaliers ennemis
+      const ENEMY_TYPES = {
+        bounder: {
+          name: 'Bounder',
+          tier: 0,
+          score: 500,
+          maxVx: 145,
+          flapVy: -158,
+          flapCd: 0.34,
+          trackBias: 0.25,
+          altBias: -8,
+          armor: '#dc2626',
+          armorHi: '#fca5a5',
+          armorDark: '#7f1d1d',
+          visor: '#fef08a',
+          bird: '#92400e',
+          birdHi: '#b45309',
+          birdDark: '#451a03',
+          wingTip: '#d97706',
+          eggCol: '#ef4444',
+          eggSpot: '#fde047'
+        },
+        hunter: {
+          name: 'Hunter',
+          tier: 1,
+          score: 750,
+          maxVx: 192,
+          flapVy: -175,
+          flapCd: 0.27,
+          trackBias: 0.72,
+          altBias: -22,
+          armor: '#94a3b8',
+          armorHi: '#f1f5f9',
+          armorDark: '#334155',
+          visor: '#fb923c',
+          bird: '#4b5563',
+          birdHi: '#6b7280',
+          birdDark: '#1f2937',
+          wingTip: '#9ca3af',
+          eggCol: '#cbd5e1',
+          eggSpot: '#fb923c'
+        },
+        shadow: {
+          name: 'Shadow Lord',
+          tier: 2,
+          score: 1500,
+          maxVx: 245,
+          flapVy: -195,
+          flapCd: 0.21,
+          trackBias: 0.96,
+          altBias: -36,
+          armor: '#2563eb',
+          armorHi: '#93c5fd',
+          armorDark: '#1e1b4b',
+          visor: '#22d3ee',
+          bird: '#312e81',
+          birdHi: '#4f46e5',
+          birdDark: '#0f0d26',
+          wingTip: '#818cf8',
+          eggCol: '#3b82f6',
+          eggSpot: '#22d3ee'
+        }
+      };
+
+      const TIER_ORDER = ['bounder', 'hunter', 'shadow'];
+
+      // État global
+      let diff = 'medium';
+      let bestScore = loadBest();
+      let score = 0;
+      let nextExtraLifeScore = 15000;
+      let wave = 1;
+      let lives = 3;
+      let running = false;
+      let paused = false;
+      let gameOver = false;
+      let lastTime = 0;
+      let animTime = 0;
+      let hitstop = 0;
+      let shakeTime = 0;
+      let shakeMag = 0;
+
+      // État vague
+      let platforms = [];
+      let spawnPads = [];
+      let spawnQueue = [];
+      let spawnTimer = 0;
+      let waveTimer = 0;
+      let waveClearDelay = 0;
+      let waveLostLife = false;
+      let isEggWave = false;
+      let eggsHatchedInWave = 0;
+      let eggChain = 0;
+      let joustStreak = 0;
+      let joustStreakTimer = 0;
+      let pteroSpawned = 0;
+      let pteroWarnTimer = 0;
+      let bannerText = '';
+      let bannerSub = '';
+      let bannerTimer = 0;
+
+      // Entités
+      let player = null;
+      let enemies = [];
+      let eggs = [];
+      let unmountedKnights = [];
+      let fleeingBirds = [];
+      let pteros = [];
+      let lavaTrolls = [];
+      let particles = [];
+      let popups = [];
+      let lavaBubbles = [];
+      let embers = [];
+      let lavaFalls = [];
+
+      // Entrées clavier & souris
+      const keys = {};
+      let mouseDown = false;
+      let flapQueued = false;
+      let flapHoldTimer = 0;
+
+      // ============================================================
+      // UTILITAIRES
+      // ============================================================
+      function loadBest() {
+        try {
+          const val = parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
+          return Number.isFinite(val) && val > 0 ? val : 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function saveBest(val) {
+        try {
+          localStorage.setItem(BEST_KEY, String(val));
+        } catch (_) {}
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function wrapX(x) {
+        let nx = x % W;
+        if (nx < 0) nx += W;
+        return nx;
+      }
+
+      function wrapDx(x1, x2) {
+        let dx = x2 - x1;
+        if (dx > W * 0.5) dx -= W;
+        if (dx < -W * 0.5) dx += W;
+        return dx;
+      }
+
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function rand(min, max) {
+        return min + Math.random() * (max - min);
+      }
+
+      function addScore(pts, x, y, label, color) {
+        score += pts;
+        if (score > bestScore) {
+          bestScore = score;
+          saveBest(bestScore);
+        }
+        if (x !== undefined && y !== undefined) {
+          addPopup(x, y, label || ('+' + pts), color || '#fde047');
+        }
+        if (score >= nextExtraLifeScore) {
+          lives = Math.min(lives + 1, 9);
+          nextExtraLifeScore += DIFFS[diff].extraLifeStep;
+          if (player) {
+            addPopup(player.x, player.y - 36, 'VIE BONUS !', '#6ee71b', 1.5);
+            spawnSparkBurst(player.x, player.y, 24, ['#6ee71b', '#fef08a', '#ffffff'], 210);
+          }
+        }
+        updateHud();
+      }
+
+      function addPopup(x, y, text, color, life = 1.05) {
+        popups.push({ x: wrapX(x), y, vy: -38, text, color, life, maxLife: life });
+      }
+
+      function triggerShake(mag, time) {
+        if (mag >= shakeMag || shakeTime <= 0) {
+          shakeMag = mag;
+          shakeTime = Math.max(shakeTime, time);
+        }
+      }
+
+      function setBanner(title, sub, duration = 2.3) {
+        bannerText = title;
+        bannerSub = sub || '';
+        bannerTimer = duration;
+      }
+
+      function updateHud() {
+        scoreEl.textContent = score;
+        bestEl.textContent = bestScore;
+        levelEl.textContent = wave;
+        livesEl.textContent = Math.max(0, lives);
+        const remaining = spawnQueue.length + enemies.length + eggs.length + unmountedKnights.length;
+        enemiesEl.textContent = remaining;
+      }
+
+      // ============================================================
+      // PRÉ-RENDU DU DÉCOR VOLCANIQUE HORS-ÉCRAN (60 FPS FLUIDES)
+      // ============================================================
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = W;
+      bgCanvas.height = H;
+      const bgCtx = bgCanvas.getContext('2d');
+      bgCtx.imageSmoothingEnabled = false;
+
+      const BAYER4 = [
+        [0, 8, 2, 10],
+        [12, 4, 14, 6],
+        [3, 11, 1, 9],
+        [15, 7, 13, 5]
+      ];
+
+      function buildVolcanicBackdrop() {
+        const c = bgCtx;
+        const rng = mulberry32(821982);
+        c.clearRect(0, 0, W, H);
+
+        // 1. Dégradé stratifié de la caverne volcanique avec dithering Bayer 4x4 (blocs 2px)
+        const stops = [
+          { y: 0, col: [7, 5, 16] },
+          { y: 120, col: [15, 9, 26] },
+          { y: 240, col: [26, 12, 29] },
+          { y: 345, col: [48, 16, 24] },
+          { y: 420, col: [84, 24, 16] },
+          { y: 476, col: [134, 38, 12] }
+        ];
+
+        function rgbStr(col) {
+          return `rgb(${col[0]},${col[1]},${col[2]})`;
+        }
+
+        for (let y = 0; y < H; y += 2) {
+          let sIdx = 0;
+          while (sIdx < stops.length - 2 && y > stops[sIdx + 1].y) sIdx++;
+          const a = stops[sIdx];
+          const b = stops[sIdx + 1];
+          const t = clamp((y - a.y) / Math.max(1, b.y - a.y), 0, 1);
+          const by = (y >> 1) & 3;
+          for (let x = 0; x < W; x += 2) {
+            const bx = (x >> 1) & 3;
+            const threshold = (BAYER4[by][bx] + 0.5) / 16;
+            const useB = t > threshold;
+            c.fillStyle = useB ? rgbStr(b.col) : rgbStr(a.col);
+            c.fillRect(x, y, 2, 2);
+          }
+        }
+
+        // 2. Arches volcaniques lointaines et piliers en parallaxe profonde
+        const distantPillars = [
+          { x: 46, w: 62 }, { x: 186, w: 48 }, { x: 356, w: 74 },
+          { x: 520, w: 54 }, { x: 678, w: 66 }, { x: 786, w: 46 }
+        ];
+        for (const p of distantPillars) {
+          // Silhouette principale
+          c.fillStyle = '#120a1c';
+          c.fillRect(p.x, 12, p.w, H - 52);
+          // Facettes basaltiques hexagonales verticales
+          c.fillStyle = '#1b1129';
+          c.fillRect(p.x + 6, 18, Math.floor(p.w * 0.32), H - 62);
+          c.fillStyle = '#0b0612';
+          c.fillRect(p.x + p.w - 10, 18, 10, H - 62);
+          // Reflet chaud de la lave sur le bas des piliers
+          for (let y = 310; y < LAVA_Y; y += 2) {
+            const glow = clamp((y - 310) / (LAVA_Y - 310), 0, 1);
+            if (rng() < glow * 0.65) {
+              c.fillStyle = glow > 0.68 ? '#9a3412' : '#521a14';
+              c.fillRect(p.x + 2, y, 4, 2);
+              c.fillRect(p.x + p.w - 6, y, 4, 2);
+            }
+          }
+          // Rainures rocheuses
+          for (let y = 40; y < 440; y += 26) {
+            c.fillStyle = '#090510';
+            c.fillRect(p.x + 4, y + Math.floor(rng() * 8), p.w - 12, 2);
+          }
+        }
+
+        // 3. Arches de cathédrale volcanique reliant les piliers
+        c.fillStyle = '#140c1f';
+        for (let i = 0; i < distantPillars.length - 1; i++) {
+          const p1 = distantPillars[i];
+          const p2 = distantPillars[i + 1];
+          const midX = (p1.x + p1.w + p2.x) * 0.5;
+          const span = (p2.x - (p1.x + p1.w)) * 0.5;
+          for (let x = p1.x + p1.w - 4; x < p2.x + 4; x += 4) {
+            const nx = (x - midX) / Math.max(1, span);
+            const archH = Math.floor(24 + nx * nx * 64);
+            c.fillStyle = '#130b1f';
+            c.fillRect(x, 0, 4, archH);
+            c.fillStyle = '#241636';
+            c.fillRect(x, archH - 4, 4, 2);
+            c.fillStyle = '#5c2015';
+            c.fillRect(x, archH - 2, 4, 2);
+          }
+        }
+
+        // 4. Cascades de magma lointaines (veines incrustées + métadonnées animées)
+        lavaFalls = [
+          { x: 142, top: 82, w: 8 },
+          { x: 454, top: 64, w: 10 },
+          { x: 752, top: 96, w: 6 }
+        ];
+        for (const lf of lavaFalls) {
+          // Crevasse sombre autour
+          c.fillStyle = '#0b0612';
+          c.fillRect(lf.x - 4, lf.top - 6, lf.w + 8, LAVA_Y - lf.top + 8);
+          // Halo rougeâtre sur les bords
+          c.fillStyle = '#45120e';
+          c.fillRect(lf.x - 2, lf.top, lf.w + 4, LAVA_Y - lf.top);
+          // Flux principal
+          c.fillStyle = '#9a1f0b';
+          c.fillRect(lf.x, lf.top, lf.w, LAVA_Y - lf.top);
+          c.fillStyle = '#ea580c';
+          c.fillRect(lf.x + 2, lf.top + 4, Math.max(2, lf.w - 4), LAVA_Y - lf.top - 4);
+        }
+
+        // 5. Colonnes de basalte au premier plan des parois (gauche et droite discrètes)
+        const rockCrests = [
+          { x: 0, h: 42 }, { x: 24, h: 32 }, { x: 48, h: 48 }, { x: 76, h: 28 },
+          { x: 108, h: 52 }, { x: 142, h: 26 }, { x: 174, h: 38 }, { x: 214, h: 46 },
+          { x: 254, h: 28 }, { x: 292, h: 44 }, { x: 332, h: 30 }, { x: 374, h: 50 },
+          { x: 416, h: 34 }, { x: 456, h: 46 }, { x: 498, h: 26 }, { x: 538, h: 44 },
+          { x: 580, h: 32 }, { x: 620, h: 54 }, { x: 662, h: 28 }, { x: 702, h: 42 },
+          { x: 742, h: 34 }, { x: 780, h: 48 }, { x: 816, h: 36 }
+        ];
+
+        // Plafond rocheux continu
+        c.fillStyle = '#120c1d';
+        c.fillRect(0, 0, W, 16);
+        c.fillStyle = '#221833';
+        c.fillRect(0, 14, W, 4);
+        c.fillStyle = '#4a1c17';
+        c.fillRect(0, 18, W, 2);
+
+        // Stalactites détaillées au plafond
+        for (const st of rockCrests) {
+          const baseW = 18 + Math.floor(rng() * 14);
+          const tipH = st.h;
+          for (let y = 12; y < tipH; y += 2) {
+            const frac = (y - 12) / Math.max(1, tipH - 12);
+            const curW = Math.max(2, Math.floor(baseW * (1 - frac * 0.92)));
+            const sx = Math.floor(st.x + (baseW - curW) * 0.5 + Math.sin(y * 0.25) * 1.5);
+            c.fillStyle = '#140e21';
+            c.fillRect(sx, y, curW, 2);
+            if (curW >= 6) {
+              c.fillStyle = '#281e3b';
+              c.fillRect(sx + 2, y, Math.max(2, curW - 6), 2);
+            }
+            // Reflet magmatique en bordure inférieure
+            c.fillStyle = frac > 0.72 ? '#ea580c' : '#7c2d12';
+            c.fillRect(sx + curW - 2, y, 2, 2);
+          }
+          // Pointe lumineuse
+          c.fillStyle = '#fb923c';
+          c.fillRect(st.x + Math.floor(baseW * 0.5), tipH, 2, 2);
+        }
+
+        // 6. Petits cristaux / veines chaudes dans les parois rocheuses du fond
+        for (let i = 0; i < 65; i++) {
+          const gx = Math.floor(rng() * (W / 2)) * 2;
+          const gy = Math.floor(60 + rng() * 340) & ~1;
+          c.fillStyle = rng() < 0.35 ? 'rgba(251, 146, 60, 0.22)' : 'rgba(139, 92, 246, 0.14)';
+          c.fillRect(gx, gy, 2, 2);
+        }
+      }
+
+      // Pré-rendu d'une plateforme rocheuse volcanique avec bord inférieur éclairé par la lave
+      function renderPlatformSprite(plat) {
+        const overhang = plat.isBridge ? 24 : 14;
+        const cw = Math.ceil(plat.w);
+        const ch = Math.ceil(plat.h + overhang);
+        const oc = document.createElement('canvas');
+        oc.width = cw;
+        oc.height = ch;
+        const c = oc.getContext('2d');
+        c.imageSmoothingEnabled = false;
+        const rng = mulberry32(Math.floor(plat.x * 31 + plat.y * 97 + plat.w * 13 + (plat.crumble ? 777 : 0)));
+
+        // Dalle supérieure praticable (pierre cendrée claire pour bonne lisibilité)
+        for (let x = 0; x < cw; x += 2) {
+          const isCrack = rng() < 0.08;
+          c.fillStyle = isCrack ? '#2b1f36' : (x % 16 === 0 ? '#a899b8' : '#8d7d9e');
+          c.fillRect(x, 0, 2, 2);
+          c.fillStyle = isCrack ? '#1c1426' : '#655675';
+          c.fillRect(x, 2, 2, 2);
+        }
+
+        // Corps rocheux stratifié + fissures
+        for (let y = 4; y < plat.h; y += 2) {
+          const depthFrac = y / plat.h;
+          for (let x = 0; x < cw; x += 2) {
+            const edgeDist = Math.min(x, cw - 2 - x);
+            if (edgeDist < 2 && y > plat.h - 6) continue;
+            const n = rng();
+            let col = '#3c2e4a';
+            if (depthFrac > 0.65) col = n < 0.45 ? '#261b30' : '#32243d';
+            else if (n < 0.22) col = '#514161';
+            else if (n < 0.4) col = '#2a1e36';
+            if (edgeDist < 4) col = '#21172b';
+            c.fillStyle = col;
+            c.fillRect(x, y, 2, 2);
+          }
+        }
+
+        // Fissures sombres ciselées
+        const crackCount = Math.max(2, Math.floor(cw / 42));
+        for (let i = 0; i < crackCount; i++) {
+          let cx = Math.floor(14 + rng() * Math.max(8, cw - 28)) & ~1;
+          let cy = 2;
+          while (cy < plat.h) {
+            c.fillStyle = plat.crumble ? '#f97316' : '#160f1f';
+            c.fillRect(cx, cy, 2, 2);
+            if (plat.crumble && cy > 2 && cy < plat.h - 2) {
+              c.fillStyle = '#fef08a';
+              c.fillRect(cx, cy, 2, 2);
+              c.fillStyle = '#dc2626';
+              if (cx >= 2) c.fillRect(cx - 2, cy, 2, 2);
+            }
+            cx += (rng() < 0.5 ? -2 : 2);
+            cx = clamp(cx, 4, cw - 6);
+            cy += 2;
+          }
+        }
+
+        // Dessous crénelé avec mini-stalactites et reflet orangé dynamique de la lave !
+        for (let x = 2; x < cw - 2; x += 2) {
+          const waveShape = Math.sin(x * 0.14) * 0.5 + 0.5;
+          const extra = Math.floor((waveShape * 0.6 + rng() * 0.4) * (overhang - 2));
+          const toothH = plat.isBridge
+            ? (x % 48 < 18 ? Math.floor(overhang * 0.85) : Math.floor(4 + rng() * 6))
+            : Math.max(2, extra);
+
+          for (let dy = 0; dy < toothH; dy += 2) {
+            const y = plat.h + dy;
+            const isBottomRim = dy >= toothH - 2;
+            const isSubRim = dy >= toothH - 4;
+            if (isBottomRim) {
+              c.fillStyle = plat.y > 320 ? '#fbbf24' : '#f97316';
+            } else if (isSubRim) {
+              c.fillStyle = plat.y > 320 ? '#ea580c' : '#9a3412';
+            } else {
+              c.fillStyle = dy < 4 ? '#24192e' : '#3d1c1e';
+            }
+            c.fillRect(x, y, 2, 2);
+          }
+        }
+
+        // Arches de lave sous le grand pont central
+        if (plat.isBridge) {
+          for (let ax = 36; ax < cw - 40; ax += 72) {
+            c.fillStyle = '#5c1810';
+            c.fillRect(ax, plat.h - 2, 28, 4);
+            c.fillStyle = '#ea580c';
+            c.fillRect(ax + 4, plat.h + 2, 20, 2);
+          }
+        }
+
+        // Piédestal de runes lumineux si la plateforme accueille un point d'apparition
+        if (plat.padX !== null && plat.padX !== undefined) {
+          const lx = Math.floor(plat.padX - plat.x - 24);
+          if (lx >= 2 && lx + 48 <= cw - 2) {
+            c.fillStyle = '#1e293b';
+            c.fillRect(lx, 0, 48, 6);
+            c.fillStyle = '#38bdf8';
+            c.fillRect(lx + 4, 0, 40, 2);
+            c.fillStyle = '#facc15';
+            for (let rx = lx + 6; rx < lx + 42; rx += 8) {
+              c.fillRect(rx, 2, 4, 2);
+            }
+          }
+        }
+
+        // Lueur de bordure chaude sur les plateformes friables
+        if (plat.crumble) {
+          c.fillStyle = '#fb923c';
+          c.fillRect(2, 0, cw - 4, 2);
+        }
+
+        plat.sprite = oc;
+      }
+
+      // ============================================================
+      // GÉNÉRATION DES ARÈNES ET DES VAGUES INFINIES
+      // ============================================================
+      function createPlatform(x, y, w, h, opts = {}) {
+        const plat = {
+          id: opts.id || ('p_' + Math.random().toString(36).slice(2, 7)),
+          x,
+          y,
+          w,
+          h,
+          isBridge: Boolean(opts.isBridge),
+          isSideBridge: Boolean(opts.isSideBridge),
+          crumble: Boolean(opts.crumble),
+          state: 'solid', // 'solid' | 'shaking' | 'broken'
+          crumbleTimer: 0,
+          respawnTimer: 0,
+          padX: opts.padX !== undefined ? opts.padX : null,
+          sprite: null
+        };
+        renderPlatformSprite(plat);
+        return plat;
+      }
+
+      function buildWaveArena(waveNum) {
+        platforms = [];
+        spawnPads = [];
+
+        // Pont central au-dessus de la lave (toujours présent pour la stabilité)
+        const bridgePadX = 420;
+        const mainBridge = createPlatform(164, 446, 512, 22, { isBridge: true, padX: bridgePadX });
+        platforms.push(mainBridge);
+
+        // Sur la vague 1 : ponts latéraux intacts (brûlent dès la vague 2 !)
+        if (waveNum === 1) {
+          platforms.push(createPlatform(0, 446, 164, 20, { isSideBridge: true }));
+          platforms.push(createPlatform(676, 446, 164, 20, { isSideBridge: true }));
+        }
+
+        // Choisir une variante d'architecture suspendue selon la vague
+        const layoutIndex = waveNum <= 2 ? 0 : ((waveNum - 1) % 4);
+        const allowCrumble = waveNum >= 3;
+
+        if (layoutIndex === 0) {
+          // Classique Joust : 2 wrap latéraux + îlot central haut + 2 îlots bas-milieu
+          platforms.push(createPlatform(0, 128, 118, 16));
+          platforms.push(createPlatform(722, 128, 118, 16));
+
+          platforms.push(createPlatform(0, 266, 150, 16, { padX: 74 }));
+          platforms.push(createPlatform(690, 266, 150, 16, { padX: 766 }));
+
+          platforms.push(createPlatform(274, 144, 292, 18, { padX: 420 }));
+          platforms.push(createPlatform(178, 336, 168, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
+          platforms.push(createPlatform(494, 336, 168, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
+        } else if (layoutIndex === 1) {
+          // Enclume volcanique : plateforme centrale moyenne + ailes hautes + rebords latéraux
+          platforms.push(createPlatform(0, 150, 134, 16, { padX: 66 }));
+          platforms.push(createPlatform(706, 150, 134, 16, { padX: 774 }));
+
+          platforms.push(createPlatform(0, 310, 118, 16));
+          platforms.push(createPlatform(722, 310, 118, 16));
+
+          platforms.push(createPlatform(326, 236, 188, 18, { padX: 420 }));
+          platforms.push(createPlatform(190, 126, 146, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(504, 126, 146, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(246, 352, 348, 16, { crumble: waveNum >= 6 }));
+        } else if (layoutIndex === 2) {
+          // Escaliers de la caverne : asymétrie stratégique + passage wrap rapide
+          platforms.push(createPlatform(0, 212, 142, 16, { padX: 72 }));
+          platforms.push(createPlatform(698, 212, 142, 16, { padX: 768 }));
+
+          platforms.push(createPlatform(216, 122, 184, 16, { padX: 308 }));
+          platforms.push(createPlatform(464, 174, 186, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(222, 286, 174, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(474, 344, 176, 16));
+        } else {
+          // Citadelle céleste : 3 étages rapides avec îlots friables centraux
+          platforms.push(createPlatform(0, 118, 126, 16));
+          platforms.push(createPlatform(714, 118, 126, 16));
+
+          platforms.push(createPlatform(0, 286, 136, 16, { padX: 68 }));
+          platforms.push(createPlatform(704, 286, 136, 16, { padX: 772 }));
+
+          platforms.push(createPlatform(296, 124, 248, 16, { padX: 420 }));
+          platforms.push(createPlatform(172, 214, 132, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(536, 214, 132, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(344, 334, 152, 16, { crumble: waveNum >= 7 }));
+        }
+
+        // Collecter les piédestaux de spawn depuis les plateformes
+        for (const p of platforms) {
+          if (p.padX !== null) {
+            spawnPads.push({ x: p.padX, y: p.y, plat: p, glow: 0 });
+          }
+        }
+
+        // Initialiser les 2 trolls de lave (fosse gauche et fosse droite)
+        lavaTrolls = [
+          createLavaTroll(82, 22, 150),
+          createLavaTroll(758, 690, 818)
+        ];
+      }
+
+      function createLavaTroll(homeX, minX, maxX) {
+        return {
+          x: homeX,
+          homeX,
+          minX,
+          maxX,
+          state: 'hidden', // 'hidden' | 'telegraph' | 'reaching' | 'grabbing' | 'retreating'
+          timer: 0,
+          reachY: LAVA_Y + 8,
+          grabTarget: null,
+          grabStrength: 0,
+          cooldown: 0
+        };
+      }
+
+      // ============================================================
+      // ENTITÉS : JOUEUR, ENNEMIS, ŒUFS, PTÉRODACTYLE
+      // ============================================================
+      function createPlayer(pad) {
+        return {
+          x: pad.x,
+          y: pad.y - 20,
+          vx: 0,
+          vy: 0,
+          dir: 1,
+          w: 32,
+          h: 34,
+          grounded: true,
+          skidding: false,
+          wingPhase: 0,
+          wingTimer: 0,
+          runPhase: 0,
+          flapCd: 0,
+          invuln: 2.8,
+          spawnAnim: 0.55,
+          alive: true,
+          respawnTimer: 0,
+          grabbedBy: null,
+          trollImmune: 0,
+          capePhase: 0
+        };
+      }
+
+      function createEnemy(typeKey, pad, instantMount = false) {
+        const spec = ENEMY_TYPES[typeKey];
+        const d = DIFFS[diff];
+        const waveBoost = 1 + Math.min(0.42, (wave - 1) * 0.04);
+        return {
+          type: typeKey,
+          spec,
+          x: pad.x,
+          y: pad.y - 20,
+          vx: (Math.random() < 0.5 ? -1 : 1) * spec.maxVx * d.enemySpeedMul * 0.65,
+          vy: 0,
+          dir: 1,
+          w: 32,
+          h: 34,
+          grounded: true,
+          wingPhase: 0,
+          wingTimer: 0,
+          runPhase: 0,
+          flapCd: rand(0.1, 0.3),
+          aiTimer: rand(0.2, 0.8),
+          targetY: rand(90, 360),
+          spawnAnim: instantMount ? 0 : 0.85,
+          speedMul: d.enemySpeedMul * waveBoost,
+          grabbedBy: null,
+          trollImmune: 0
+        };
+      }
+
+      function createEgg(x, y, vx, vy, tierIndex, fromWave = false) {
+        const typeKey = TIER_ORDER[clamp(tierIndex, 0, 2)];
+        const spec = ENEMY_TYPES[typeKey];
+        return {
+          x: wrapX(x),
+          y,
+          vx,
+          vy,
+          r: 8,
+          tierIndex: clamp(tierIndex, 0, 2),
+          spec,
+          grounded: false,
+          bouncedOnce: fromWave,
+          hatchTimer: DIFFS[diff].hatchTime * (fromWave ? 1.2 : 1.0) * Math.max(0.68, 1 - (wave - 1) * 0.025),
+          wobble: 0
+        };
+      }
+
+      function createUnmountedKnight(egg) {
+        const nextTier = Math.min(2, egg.tierIndex + 1);
+        const typeKey = TIER_ORDER[nextTier];
+        const fromLeft = egg.x < W * 0.5;
+        return {
+          x: egg.x,
+          y: egg.y,
+          typeKey,
+          spec: ENEMY_TYPES[typeKey],
+          dir: fromLeft ? 1 : -1,
+          birdX: fromLeft ? -28 : W + 28,
+          birdY: Math.max(50, egg.y - 95),
+          timer: 1.65,
+          wingPhase: 0
+        };
+      }
+
+      function createPtero() {
+        const fromLeft = player ? (player.x > W * 0.5) : (Math.random() < 0.5);
+        const speed = (220 + wave * 9) * DIFFS[diff].enemySpeedMul;
+        return {
+          x: fromLeft ? -40 : W + 40,
+          y: rand(80, 260),
+          vx: fromLeft ? speed : -speed,
+          vy: 0,
+          dir: fromLeft ? 1 : -1,
+          speed,
+          wingTimer: 0,
+          jawPhase: 0,
+          fleeing: false
+        };
+      }
+
+      function startWave(waveNum, announce = true) {
+        wave = waveNum;
+        waveTimer = 0;
+        waveClearDelay = 0;
+        waveLostLife = false;
+        eggsHatchedInWave = 0;
+        eggChain = 0;
+        pteroSpawned = 0;
+        pteroWarnTimer = 0;
+
+        enemies = [];
+        eggs = [];
+        unmountedKnights = [];
+        fleeingBirds = [];
+        pteros = [];
+        spawnQueue = [];
+
+        buildWaveArena(waveNum);
+
+        // Si on passe à la vague 2, effet spectaculaire d'effondrement des ponts de lave latéraux !
+        if (waveNum === 2) {
+          for (let i = 0; i < 34; i++) {
+            const sideX = i % 2 === 0 ? rand(10, 155) : rand(685, 830);
+            particles.push({
+              x: sideX,
+              y: 448 + rand(-4, 14),
+              vx: rand(-90, 90),
+              vy: rand(-180, -30),
+              size: rand(3, 6),
+              color: i % 3 === 0 ? '#fb923c' : i % 3 === 1 ? '#473852' : '#fde047',
+              life: rand(0.45, 0.95),
+              maxLife: 0.95,
+              gravity: 460
+            });
+          }
+          triggerShake(6, 0.35);
+        }
+
+        isEggWave = waveNum >= 5 && waveNum % 5 === 0;
+        const d = DIFFS[diff];
+
+        if (isEggWave) {
+          // Vague bonus remplie d'œufs à ramasser avant l'éclosion !
+          const eggCount = Math.min(12, 6 + Math.floor(waveNum / 5) * 2);
+          const candidatePlats = platforms.filter(p => !p.isSideBridge);
+          for (let i = 0; i < eggCount; i++) {
+            const p = candidatePlats[i % candidatePlats.length];
+            const ex = p.x + 24 + ((i * 53) % Math.max(20, p.w - 48));
+            const tier = waveNum >= 10 ? (i % 3) : (i % 2);
+            const eg = createEgg(ex, p.y - 9, 0, 0, tier, true);
+            eg.grounded = true;
+            eggs.push(eg);
+          }
+          if (announce) {
+            setBanner(`VAGUE ${waveNum} — VAGUE D'ŒUFS !`, 'RAMASSE LES ŒUFS AVANT L\'ÉCLOSION', 2.6);
+          }
+        } else {
+          // Composition progressive des ennemis
+          const total = Math.min(12, d.baseEnemies + Math.floor((waveNum - 1) * 0.9));
+          for (let i = 0; i < total; i++) {
+            let typeKey = 'bounder';
+            if (waveNum === 1) {
+              typeKey = 'bounder';
+            } else if (waveNum === 2) {
+              typeKey = i < Math.ceil(total * 0.65) ? 'bounder' : 'hunter';
+            } else if (waveNum === 3) {
+              typeKey = i < Math.floor(total * 0.4) ? 'bounder' : 'hunter';
+            } else {
+              const r = (i + waveNum * 0.37) / total;
+              const shadowRatio = Math.min(0.65, 0.18 + (waveNum - 4) * 0.08);
+              const hunterRatio = Math.min(0.55, 0.42);
+              if (r >= 1 - shadowRatio) typeKey = 'shadow';
+              else if (r >= 1 - shadowRatio - hunterRatio) typeKey = 'hunter';
+              else typeKey = 'bounder';
+            }
+            spawnQueue.push(typeKey);
+          }
+          // Apparition immédiate des 2 premiers ennemis
+          spawnTimer = 0.25;
+          if (announce) {
+            let sub = 'FRAPPE PLUS HAUT QUE TES RIVAUX !';
+            if (waveNum === 2) sub = 'LES PONTS DE LAVE SE SONT EFFONDRÉS !';
+            else if (waveNum === 3) sub = 'ROCHES FRIABLES & CHASSEURS EN APPROCHE';
+            else if (waveNum === 4) sub = 'LES SHADOW LORDS ENTRENT EN SCÈNE !';
+            else if (waveNum > 5) sub = 'SURVIS À LA HORDE VOLCANIQUE !';
+            setBanner(`VAGUE ${waveNum}`, sub, 2.3);
+          }
+        }
+
+        // Replacer légèrement le joueur en sécurité s'il était dans un bloc qui vient d'apparaître
+        if (player && player.alive) {
+          player.grabbedBy = null;
+          if (player.y > LAVA_Y - 38) {
+            player.y = 420;
+            player.vy = -120;
+          }
+          // Éviter le chevauchement avec une nouvelle plateforme
+          for (const p of platforms) {
+            if (player.x + 14 > p.x && player.x - 14 < p.x + p.w &&
+                player.y + 17 > p.y && player.y - 17 < p.y + p.h) {
+              player.y = p.y - 20;
+              player.vy = 0;
+            }
+          }
+        }
+
+        updateHud();
+      }
+
+      function pickSafestPad(avoidEnemies = true) {
+        if (spawnPads.length === 0) return { x: W * 0.5, y: 446, glow: 0 };
+        let best = spawnPads[0];
+        let bestScore = -Infinity;
+        for (const pad of spawnPads) {
+          let minD = 9999;
+          if (avoidEnemies) {
+            for (const e of enemies) {
+              const dist = Math.hypot(wrapDx(pad.x, e.x), pad.y - e.y);
+              if (dist < minD) minD = dist;
+            }
+            for (const pt of pteros) {
+              const dist = Math.hypot(wrapDx(pad.x, pt.x), pad.y - pt.y);
+              if (dist < minD) minD = dist;
+            }
+          } else {
+            // Pour un ennemi : éviter de spawn sur la tête du joueur
+            if (player && player.alive) {
+              minD = Math.hypot(wrapDx(pad.x, player.x), pad.y - player.y);
+            }
+            // Éviter aussi d'empiler 2 spawns sur le même piédestal
+            for (const e of enemies) {
+              if (e.spawnAnim > 0 && Math.abs(e.x - pad.x) < 24 && Math.abs(e.y - (pad.y - 20)) < 24) {
+                minD -= 500;
+              }
+            }
+            minD += rand(-40, 40);
+          }
+          if (minD > bestScore) {
+            bestScore = minD;
+            best = pad;
+          }
+        }
+        return best;
+      }
+
+      // ============================================================
+      // PARTICULES & EFFETS VISUELS
+      // ============================================================
+      function spawnSparkBurst(x, y, count, colors, speed = 190) {
+        for (let i = 0; i < count; i++) {
+          const a = rand(0, Math.PI * 2);
+          const sp = rand(speed * 0.35, speed);
+          particles.push({
+            x: wrapX(x),
+            y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - rand(10, 60),
+            size: Math.random() < 0.45 ? 4 : 2,
+            color: colors[i % colors.length],
+            life: rand(0.22, 0.55),
+            maxLife: 0.55,
+            gravity: 340
+          });
+        }
+      }
+
+      function spawnFlapPuff(x, y, dir) {
+        for (let i = 0; i < 4; i++) {
+          particles.push({
+            x: wrapX(x - dir * 8 + rand(-6, 6)),
+            y: y + 6 + rand(-2, 4),
+            vx: -dir * rand(18, 48) + rand(-14, 14),
+            vy: rand(24, 65),
+            size: i === 0 ? 4 : 2,
+            color: i % 2 === 0 ? '#e2e8f0' : '#94a3b8',
+            life: rand(0.18, 0.32),
+            maxLife: 0.32,
+            gravity: -20
+          });
+        }
+      }
+
+      function spawnLavaSplash(x, count = 18) {
+        for (let i = 0; i < count; i++) {
+          particles.push({
+            x: wrapX(x + rand(-14, 14)),
+            y: LAVA_Y - 2,
+            vx: rand(-120, 120),
+            vy: rand(-240, -80),
+            size: Math.random() < 0.5 ? 4 : 2,
+            color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#fb923c' : '#dc2626',
+            life: rand(0.35, 0.78),
+            maxLife: 0.78,
+            gravity: 520
+          });
+        }
+      }
+
+      function initAmbientEffects() {
+        lavaBubbles = [];
+        for (let i = 0; i < 12; i++) {
+          lavaBubbles.push({
+            x: rand(12, W - 12),
+            r: rand(1, 7),
+            maxR: rand(5, 10),
+            speed: rand(4, 9),
+            popping: 0
+          });
+        }
+        embers = [];
+        for (let i = 0; i < 36; i++) {
+          embers.push({
+            x: rand(0, W),
+            y: rand(40, LAVA_Y),
+            vy: rand(-16, -42),
+            phase: rand(0, Math.PI * 2),
+            size: Math.random() < 0.28 ? 4 : 2,
+            color: Math.random() < 0.4 ? '#fde047' : Math.random() < 0.75 ? '#fb923c' : '#ef4444'
+          });
+        }
+      }
+
+      // ============================================================
+      // RÉINITIALISATION / CONTRÔLE DE PARTIE
+      // ============================================================
+      function resetGame(autoStart) {
+        const d = DIFFS[diff];
+        score = 0;
+        nextExtraLifeScore = d.extraLifeStep;
+        lives = d.lives;
+        wave = 1;
+        gameOver = false;
+        paused = false;
+        hitstop = 0;
+        shakeTime = 0;
+        shakeMag = 0;
+        joustStreak = 0;
+        joustStreakTimer = 0;
+        particles = [];
+        popups = [];
+        flapQueued = false;
+        flapHoldTimer = 0;
+
+        btnPause.textContent = 'PAUSE';
+        btnPause.classList.remove('active');
+
+        startWave(1, autoStart);
+        const startPad = spawnPads[0] || { x: W * 0.5, y: 446, glow: 0 };
+        startPad.glow = autoStart ? 1.0 : 0;
+        player = createPlayer(startPad);
+        if (!autoStart) {
+          player.spawnAnim = 0;
+          player.invuln = 0;
+        }
+
+        if (autoStart) {
+          running = true;
+          overlay.classList.add('hidden');
+        } else {
+          running = false;
+          overlayTitle.textContent = 'JOUST';
+          overlaySub.textContent = 'Chevauche ton autruche volante ! Frappe les chevaliers ennemis avec ta lance PLUS HAUTE que la leur, ramasse leurs œufs avant l\'éclosion et méfie-toi de la lave et du ptérodactyle.';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          overlay.classList.remove('hidden');
+        }
+        updateHud();
+      }
+
+      function togglePause() {
+        if (!running || gameOver) return;
+        paused = !paused;
+        if (paused) {
+          btnPause.textContent = 'REPRENDRE';
+          btnPause.classList.add('active');
+          overlayTitle.textContent = 'PAUSE';
+          overlaySub.textContent = `Vague ${wave} • Score : ${score} — Appuie sur P ou clique sur REPRENDRE pour repartir au combat.`;
+          btnStart.textContent = 'REPRENDRE';
+          overlay.classList.remove('hidden');
+        } else {
+          btnPause.textContent = 'PAUSE';
+          btnPause.classList.remove('active');
+          flapQueued = false;
+          overlay.classList.add('hidden');
+        }
+      }
+
+      function triggerGameOver() {
+        gameOver = true;
+        running = false;
+        paused = false;
+        btnPause.textContent = 'PAUSE';
+        btnPause.classList.remove('active');
+        overlayTitle.textContent = 'DÉFAITE !';
+        overlaySub.textContent = `Tu as atteint la vague ${wave} avec ${score} pts (Record : ${bestScore} pts). Clique sur REJOUER pour tenter un meilleur score !`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        updateHud();
+      }
+
+      // ============================================================
+      // PHYSIQUE & COLLISIONS PLATEFORMES (WRAP-AROUND COMPLET)
+      // ============================================================
+      function resolvePlatformPhysics(ent, dt, isEgg = false) {
+        const halfW = isEgg ? ent.r : ent.w * 0.44;
+        const halfH = isEgg ? ent.r : ent.h * 0.5;
+        const prevY = ent.y;
+
+        ent.x = wrapX(ent.x + ent.vx * dt);
+        ent.y += ent.vy * dt;
+        ent.grounded = false;
+
+        // Plafond rocheux
+        if (ent.y - halfH < CEIL_Y) {
+          ent.y = CEIL_Y + halfH;
+          if (ent.vy < 0) {
+            ent.vy = Math.abs(ent.vy) * (isEgg ? 0.65 : 0.42);
+            if (!isEgg) {
+              spawnSparkBurst(ent.x, CEIL_Y + 4, 3, ['#64748b', '#94a3b8'], 70);
+            }
+          }
+        }
+
+        // Tester toutes les plateformes solides avec enveloppement latéral (-W, 0, +W)
+        for (const p of platforms) {
+          if (p.state === 'broken') continue;
+
+          for (let ox = -W; ox <= W; ox += W) {
+            const ex = ent.x + ox;
+            if (ex + halfW <= p.x || ex - halfW >= p.x + p.w) continue;
+            if (ent.y + halfH <= p.y || ent.y - halfH >= p.y + p.h) continue;
+
+            const prevBottom = prevY + halfH;
+            const prevTop = prevY - halfH;
+
+            // Atterrissage sur le dessus
+            if (ent.vy >= 0 && prevBottom <= p.y + 10) {
+              ent.y = p.y - halfH;
+              if (isEgg) {
+                if (ent.vy > 75) {
+                  ent.vy = -ent.vy * 0.56;
+                  ent.vx *= 0.82;
+                  ent.bouncedOnce = true;
+                } else {
+                  ent.vy = 0;
+                  ent.vx *= 0.85;
+                  ent.grounded = true;
+                  ent.bouncedOnce = true;
+                }
+              } else {
+                if (ent.vy > 180) {
+                  spawnSparkBurst(ent.x, p.y, 4, ['#94a3b8', '#cbd5e1'], 65);
+                }
+                ent.vy = 0;
+                ent.grounded = true;
+                // Déclencher l'effritement si plateforme magmatique friable
+                if (p.crumble && p.state === 'solid') {
+                  p.state = 'shaking';
+                  p.crumbleTimer = 1.25;
+                }
+              }
+            } else if (ent.vy < 0 && prevTop >= p.y + p.h - 10) {
+              // Choc sous la plateforme
+              ent.y = p.y + p.h + halfH;
+              ent.vy = Math.abs(ent.vy) * (isEgg ? 0.65 : 0.45);
+              if (!isEgg) {
+                spawnSparkBurst(ent.x, p.y + p.h, 4, ['#fb923c', '#94a3b8'], 80);
+              }
+            } else {
+              // Rebond contre le flanc rocheux gauche/droite
+              const distLeft = Math.abs((ex + halfW) - p.x);
+              const distRight = Math.abs((ex - halfW) - (p.x + p.w));
+              if (distLeft < distRight) {
+                ent.x = wrapX(p.x - halfW - ox);
+                ent.vx = -Math.abs(ent.vx) * 0.62 - (isEgg ? 0 : 24);
+              } else {
+                ent.x = wrapX(p.x + p.w + halfW - ox);
+                ent.vx = Math.abs(ent.vx) * 0.62 + (isEgg ? 0 : 24);
+              }
+              if (!isEgg) {
+                spawnSparkBurst(ent.x, ent.y, 4, ['#fbbf24', '#94a3b8'], 90);
+              }
+            }
+            break;
+          }
+        }
+      }
+
+      // ============================================================
+      // LOGIQUE DE JEU : MISE À JOUR (60 FPS, dt BORNÉ)
+      // ============================================================
+      function performPlayerFlap() {
+        if (!player || !player.alive || player.spawnAnim > 0.15) return;
+        if (player.flapCd > 0) return;
+
+        player.flapCd = 0.085;
+        player.wingPhase = 2;
+        player.wingTimer = 0.16;
+
+        // Si attrapé par le troll de lave, chaque battement brise sa prise !
+        if (player.grabbedBy) {
+          player.grabbedBy.grabStrength -= 1;
+          player.vy = -125;
+          spawnSparkBurst(player.x, player.y + 12, 8, ['#fde047', '#fb923c', '#ffffff'], 140);
+          if (player.grabbedBy.grabStrength <= 0) {
+            player.grabbedBy.state = 'retreating';
+            player.grabbedBy.grabTarget = null;
+            player.grabbedBy.cooldown = 2.6;
+            player.grabbedBy = null;
+            player.trollImmune = 2.0;
+            player.vy = -210;
+            addScore(150, player.x, player.y - 24, 'LIBÉRÉ +150', '#6ee71b');
+          }
+          return;
+        }
+
+        // Impulsion de vol réactive et authentique
+        if (player.vy > 30) {
+          player.vy = Math.min(player.vy * 0.25, 0) - 165;
+        } else {
+          player.vy = Math.max(player.vy - 168, -255);
+        }
+        player.grounded = false;
+        spawnFlapPuff(player.x, player.y, player.dir);
+      }
+
+      function killPlayer(lavaDeath = false) {
+        if (!player || !player.alive) return;
+        player.alive = false;
+        if (player.grabbedBy) {
+          player.grabbedBy.state = 'retreating';
+          player.grabbedBy.grabTarget = null;
+          player.grabbedBy.cooldown = 2.4;
+          player.grabbedBy = null;
+        }
+        waveLostLife = true;
+        eggChain = 0;
+        joustStreak = 0;
+        lives -= 1;
+        triggerShake(8, 0.35);
+        hitstop = 0.06;
+
+        if (lavaDeath) {
+          spawnLavaSplash(player.x, 28);
+          addPopup(player.x, LAVA_Y - 26, 'DANS LA LAVE !', '#fb923c', 1.2);
+        } else {
+          spawnSparkBurst(player.x, player.y, 26, ['#fde047', '#f8fafc', '#fb923c', HERO_PAL.plume], 230);
+          addPopup(player.x, player.y - 16, 'TERRASSÉ !', '#ff1b7c', 1.1);
+        }
+
+        if (lives <= 0) {
+          player.respawnTimer = 1.05;
+        } else {
+          player.respawnTimer = 1.45;
+        }
+        updateHud();
+      }
+
+      function defeatEnemy(enemyIdx) {
+        const e = enemies[enemyIdx];
+        enemies.splice(enemyIdx, 1);
+        if (e.grabbedBy) {
+          e.grabbedBy.state = 'retreating';
+          e.grabbedBy.grabTarget = null;
+          e.grabbedBy = null;
+        }
+
+        joustStreak += 1;
+        joustStreakTimer = 3.2;
+        const streakBonus = joustStreak >= 2 ? (joustStreak - 1) * 100 : 0;
+        const totalPts = e.spec.score + streakBonus;
+        const label = streakBonus > 0 ? `+${totalPts} (x${joustStreak}!)` : `+${totalPts}`;
+        addScore(totalPts, e.x, e.y - 18, label, '#fde047');
+
+        spawnSparkBurst(e.x, e.y, 20, ['#ffffff', '#fde047', e.spec.armorHi, '#fb923c'], 220);
+        triggerShake(4.5, 0.16);
+        hitstop = 0.042;
+
+        // Lâcher l'œuf rebondissant
+        const eggVx = clamp(e.vx * 0.65 + (Math.random() < 0.5 ? -55 : 55), -190, 190);
+        const eggVy = -145 - rand(0, 45);
+        eggs.push(createEgg(e.x, e.y, eggVx, eggVy, e.spec.tier, false));
+
+        // Busard effrayé qui s'enfuit à vide vers le bord de l'écran
+        fleeingBirds.push({
+          x: e.x,
+          y: e.y,
+          vx: (e.x < W * 0.5 ? -1 : 1) * 290,
+          vy: -135,
+          dir: e.x < W * 0.5 ? -1 : 1,
+          spec: e.spec,
+          wingTimer: 0,
+          life: 2.2
+        });
+
+        updateHud();
+      }
+
+      function updateAmbient(dt) {
+        // Bulles de lave
+        for (const b of lavaBubbles) {
+          if (b.popping > 0) {
+            b.popping -= dt;
+            if (b.popping <= 0) {
+              b.x = rand(12, W - 12);
+              b.r = 1;
+              b.maxR = rand(5, 10);
+              b.speed = rand(4, 9);
+            }
+          } else {
+            b.r += b.speed * dt;
+            if (b.r >= b.maxR) {
+              b.popping = 0.22;
+              if (Math.random() < 0.7) {
+                particles.push({
+                  x: b.x,
+                  y: LAVA_Y - 2,
+                  vx: rand(-38, 38),
+                  vy: rand(-85, -35),
+                  size: 2,
+                  color: '#fde047',
+                  life: rand(0.25, 0.5),
+                  maxLife: 0.5,
+                  gravity: 260
+                });
+              }
+            }
+          }
+        }
+
+        // Braises montantes
+        for (const em of embers) {
+          em.y += em.vy * dt;
+          em.x = wrapX(em.x + Math.sin(animTime * 2.2 + em.phase) * 14 * dt);
+          if (em.y < 24) {
+            em.y = LAVA_Y - rand(2, 18);
+            em.x = rand(0, W);
+          }
+        }
+      }
+
+      function updatePlatforms(dt) {
+        for (const p of platforms) {
+          if (!p.crumble) continue;
+          if (p.state === 'shaking') {
+            p.crumbleTimer -= dt;
+            if (Math.random() < 14 * dt) {
+              particles.push({
+                x: p.x + rand(4, p.w - 4),
+                y: p.y + p.h,
+                vx: rand(-25, 25),
+                vy: rand(10, 60),
+                size: 4,
+                color: Math.random() < 0.4 ? '#fb923c' : '#473852',
+                life: rand(0.3, 0.55),
+                maxLife: 0.55,
+                gravity: 380
+              });
+            }
+            if (p.crumbleTimer <= 0) {
+              p.state = 'broken';
+              p.respawnTimer = 6.2;
+              triggerShake(3.5, 0.14);
+              for (let i = 0; i < 16; i++) {
+                particles.push({
+                  x: p.x + rand(4, p.w - 4),
+                  y: p.y + rand(0, p.h),
+                  vx: rand(-70, 70),
+                  vy: rand(-90, 40),
+                  size: Math.random() < 0.5 ? 6 : 4,
+                  color: i % 3 === 0 ? '#f97316' : '#3c2e4a',
+                  life: rand(0.4, 0.8),
+                  maxLife: 0.8,
+                  gravity: 460
+                });
+              }
+            }
+          } else if (p.state === 'broken') {
+            p.respawnTimer -= dt;
+            if (p.respawnTimer <= 0) {
+              p.state = 'solid';
+              for (let i = 0; i < 10; i++) {
+                particles.push({
+                  x: p.x + rand(8, p.w - 8),
+                  y: p.y + 8,
+                  vx: rand(-30, 30),
+                  vy: rand(-70, -20),
+                  size: 2,
+                  color: '#fb923c',
+                  life: rand(0.25, 0.45),
+                  maxLife: 0.45,
+                  gravity: 100
+                });
+              }
+            }
+          }
+        }
+        for (const pad of spawnPads) {
+          if (pad.glow > 0) pad.glow = Math.max(0, pad.glow - dt * 1.4);
+        }
+      }
+
+      function updatePlayer(dt) {
+        if (!player) return;
+
+        if (!player.alive) {
+          player.respawnTimer -= dt;
+          if (player.respawnTimer <= 0) {
+            if (lives <= 0) {
+              triggerGameOver();
+            } else {
+              const pad = pickSafestPad(true);
+              pad.glow = 1.0;
+              player = createPlayer(pad);
+              spawnSparkBurst(pad.x, pad.y - 12, 16, ['#38bdf8', '#fde047', '#ffffff'], 130);
+            }
+          }
+          return;
+        }
+
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+        if (player.flapCd > 0) player.flapCd = Math.max(0, player.flapCd - dt);
+        if (player.trollImmune > 0) player.trollImmune = Math.max(0, player.trollImmune - dt);
+
+        if (player.spawnAnim > 0) {
+          player.spawnAnim = Math.max(0, player.spawnAnim - dt);
+          if (player.spawnAnim > 0.15) return;
+        }
+
+        const moveLeft = Boolean(keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']);
+        const moveRight = Boolean(keys['ArrowRight'] || keys['KeyD']);
+        const moveDown = Boolean(keys['ArrowDown'] || keys['KeyS']);
+        const holdingFlap = Boolean(keys['Space'] || keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW'] || mouseDown);
+
+        // Déclenchement du battement d'ailes (clic/appui immédiat + auto-battement rythmé si maintenu)
+        if (flapQueued) {
+          flapQueued = false;
+          performPlayerFlap();
+          flapHoldTimer = 0.21;
+        } else if (holdingFlap) {
+          flapHoldTimer -= dt;
+          if (flapHoldTimer <= 0) {
+            performPlayerFlap();
+            flapHoldTimer = 0.20;
+          }
+        } else {
+          flapHoldTimer = 0;
+        }
+
+        // Accélération horizontale & dérapage au sol
+        const accel = player.grounded ? 790 : 450;
+        const maxVx = player.grounded ? 265 : 292;
+        player.skidding = false;
+
+        if (moveLeft && !moveRight) {
+          player.dir = -1;
+          if (player.grounded && player.vx > 95) {
+            player.skidding = true;
+            player.vx -= accel * 1.45 * dt;
+            if (Math.random() < 18 * dt) {
+              particles.push({
+                x: player.x + 8, y: player.y + 15,
+                vx: rand(20, 65), vy: rand(-40, -10),
+                size: 2, color: '#cbd5e1', life: 0.24, maxLife: 0.24, gravity: 180
+              });
+            }
+          } else {
+            player.vx -= accel * dt;
+          }
+        } else if (moveRight && !moveLeft) {
+          player.dir = 1;
+          if (player.grounded && player.vx < -95) {
+            player.skidding = true;
+            player.vx += accel * 1.45 * dt;
+            if (Math.random() < 18 * dt) {
+              particles.push({
+                x: player.x - 8, y: player.y + 15,
+                vx: rand(-65, -20), vy: rand(-40, -10),
+                size: 2, color: '#cbd5e1', life: 0.24, maxLife: 0.24, gravity: 180
+              });
+            }
+          } else {
+            player.vx += accel * dt;
+          }
+        } else {
+          // Friction douce (glisse authentique en l'air, ralentissement progressif au sol)
+          const drag = player.grounded ? (moveDown ? 8.5 : 3.2) : 0.42;
+          player.vx *= Math.exp(-drag * dt);
+          if (Math.abs(player.vx) < 4) player.vx = 0;
+        }
+
+        player.vx = clamp(player.vx, -maxVx, maxVx);
+
+        // Gravité & piqué
+        if (player.grabbedBy) {
+          player.vx *= Math.exp(-6 * dt);
+          player.vy += DIFFS[diff].trollPull * dt;
+          player.vy = clamp(player.vy, -140, 170);
+        } else {
+          const grav = 475 + (moveDown && !player.grounded ? 260 : 0);
+          player.vy = clamp(player.vy + grav * dt, -260, 325);
+        }
+
+        resolvePlatformPhysics(player, dt, false);
+
+        // Animation des ailes, pattes et cape
+        if (player.wingTimer > 0) {
+          player.wingTimer -= dt;
+          player.wingPhase = player.wingTimer > 0.08 ? 2 : 1;
+        } else {
+          player.wingPhase = player.grounded ? 0 : (player.vy > 40 ? 1 : 0);
+        }
+
+        if (player.grounded && Math.abs(player.vx) > 12) {
+          player.runPhase += Math.abs(player.vx) * 0.075 * dt;
+        }
+        player.capePhase += (4 + Math.abs(player.vx) * 0.05) * dt;
+
+        // Chute dans la lave
+        if (player.y + 14 >= LAVA_Y) {
+          killPlayer(true);
+        }
+      }
+
+      function updateEnemies(dt) {
+        const d = DIFFS[diff];
+
+        // Spawning progressif de la file d'ennemis
+        if (spawnQueue.length > 0) {
+          spawnTimer -= dt;
+          if (spawnTimer <= 0 && enemies.length < 7) {
+            const typeKey = spawnQueue.shift();
+            const pad = pickSafestPad(false);
+            pad.glow = 1.0;
+            enemies.push(createEnemy(typeKey, pad, false));
+            spawnTimer = d.spawnInterval * Math.max(0.6, 1 - (wave - 1) * 0.03);
+            updateHud();
+          }
+        }
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (e.trollImmune > 0) e.trollImmune = Math.max(0, e.trollImmune - dt);
+
+          if (e.spawnAnim > 0) {
+            e.spawnAnim = Math.max(0, e.spawnAnim - dt);
+            continue;
+          }
+
+          const spec = e.spec;
+          const maxVx = spec.maxVx * e.speedMul;
+          e.aiTimer -= dt;
+          e.flapCd -= dt;
+
+          // Décision IA
+          if (e.aiTimer <= 0) {
+            e.aiTimer = rand(0.28, 0.72) / d.aiAggro;
+            if (player && player.alive && Math.random() < spec.trackBias * d.aiAggro) {
+              const leadX = e.type === 'shadow' ? player.x + player.vx * 0.25 : player.x;
+              const dx = wrapDx(e.x, leadX);
+              // Si le joueur est directement au-dessus derrière un obstacle, garder le cap pour contourner
+              if (!(Math.abs(dx) < 38 && player.y < e.y - 45)) {
+                e.dir = dx >= 0 ? 1 : -1;
+              }
+              e.targetY = clamp(player.y + spec.altBias + rand(-18, 12), 54, 385);
+            } else {
+              if (Math.random() < 0.28) e.dir = -e.dir;
+              e.targetY = rand(66, 375);
+            }
+          }
+
+          // Accélération horizontale vers dir
+          const desiredVx = e.dir * maxVx;
+          e.vx += clamp(desiredVx - e.vx, -320 * dt, 320 * dt);
+          if (Math.abs(e.vx) > 10) e.dir = e.vx >= 0 ? 1 : -1;
+
+          // Battement d'ailes IA : éviter la lave en priorité + atteindre targetY
+          const dangerLava = e.y > LAVA_Y - 76 && (e.x < 185 || e.x > 655 || wave >= 4);
+          const wantUp = dangerLava || (e.y > e.targetY && e.vy > -45) || (e.grabbedBy !== null);
+          if (wantUp && e.flapCd <= 0) {
+            e.flapCd = (dangerLava ? 0.16 : spec.flapCd) / Math.min(1.25, e.speedMul);
+            if (e.grabbedBy) {
+              e.grabbedBy.grabStrength -= 1;
+              e.vy = -135;
+              if (e.grabbedBy.grabStrength <= 0) {
+                e.grabbedBy.state = 'retreating';
+                e.grabbedBy.grabTarget = null;
+                e.grabbedBy = null;
+                e.trollImmune = 2.0;
+              }
+            } else {
+              e.vy = Math.min(e.vy * 0.2, 0) + spec.flapVy;
+            }
+            e.wingPhase = 2;
+            e.wingTimer = 0.16;
+            e.grounded = false;
+          }
+
+          // Gravité
+          if (e.grabbedBy) {
+            e.vy = clamp(e.vy + d.trollPull * 0.85 * dt, -140, 165);
+          } else {
+            e.vy = clamp(e.vy + 455 * dt, -245, 290);
+          }
+
+          resolvePlatformPhysics(e, dt, false);
+
+          if (e.wingTimer > 0) {
+            e.wingTimer -= dt;
+            e.wingPhase = e.wingTimer > 0.08 ? 2 : 1;
+          } else {
+            e.wingPhase = e.grounded ? 0 : 1;
+          }
+          if (e.grounded) {
+            e.runPhase += Math.abs(e.vx) * 0.07 * dt;
+          }
+
+          // Si un ennemi tombe dans la lave
+          if (e.y + 14 >= LAVA_Y) {
+            if (e.grabbedBy) {
+              e.grabbedBy.state = 'retreating';
+              e.grabbedBy.grabTarget = null;
+              e.grabbedBy = null;
+            }
+            spawnLavaSplash(e.x, 16);
+            enemies.splice(i, 1);
+            updateHud();
+            continue;
+          }
+        }
+
+        // Rebond doux entre ennemis (évite qu'ils ne s'empilent)
+        for (let i = 0; i < enemies.length; i++) {
+          const a = enemies[i];
+          if (a.spawnAnim > 0) continue;
+          for (let j = i + 1; j < enemies.length; j++) {
+            const b = enemies[j];
+            if (b.spawnAnim > 0) continue;
+            const dx = wrapDx(a.x, b.x);
+            const dy = b.y - a.y;
+            if (Math.abs(dx) < 30 && Math.abs(dy) < 28) {
+              const pushX = dx >= 0 ? 1 : -1;
+              a.vx = -pushX * Math.max(90, Math.abs(a.vx) * 0.8);
+              b.vx = pushX * Math.max(90, Math.abs(b.vx) * 0.8);
+              a.dir = a.vx >= 0 ? 1 : -1;
+              b.dir = b.vx >= 0 ? 1 : -1;
+              a.x = wrapX(a.x - pushX * 3);
+              b.x = wrapX(b.x + pushX * 3);
+            }
+          }
+        }
+      }
+
+      function resolveJoustCollisions() {
+        if (!player || !player.alive || player.spawnAnim > 0.1) return;
+
+        const playerLanceY = player.y - 4;
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (e.spawnAnim > 0) continue;
+
+          const dx = wrapDx(player.x, e.x);
+          const dy = e.y - player.y;
+
+          if (Math.abs(dx) < 34 && Math.abs(dy) < 30) {
+            const enemyLanceY = e.y - 4;
+            const diffY = enemyLanceY - playerLanceY; // > 0 => joueur PLUS HAUT (y plus petit)
+
+            if (diffY > 4.5) {
+              // LE JOUEUR GAGNE LE DUEL DE LANCES !
+              player.vy = Math.min(player.vy, -120);
+              player.vx = (dx >= 0 ? -1 : 1) * Math.max(85, Math.abs(player.vx) * 0.55);
+              defeatEnemy(i);
+            } else if (diffY < -4.5) {
+              // L'ENNEMI EST PLUS HAUT
+              if (player.invuln > 0) {
+                // Bouclier d'apparition : rebond sans danger
+                const push = dx >= 0 ? -1 : 1;
+                player.vx = push * 160;
+                player.vy = -120;
+                e.vx = -push * 170;
+                e.vy = -110;
+                spawnSparkBurst(wrapX(player.x + dx * 0.5), (player.y + e.y) * 0.5, 12, ['#38bdf8', '#ffffff', '#fde047'], 170);
+              } else {
+                const push = dx >= 0 ? 1 : -1;
+                e.vx = push * 140;
+                e.vy = -110;
+                killPlayer(false);
+                return;
+              }
+            } else {
+              // HAUTEUR ÉGALE : CHOC MÉTALLIQUE AVEC GERBE D'ÉTINCELLES !
+              const push = dx >= 0 ? -1 : 1;
+              player.vx = push * Math.max(175, Math.abs(player.vx) + 75);
+              e.vx = -push * Math.max(175, Math.abs(e.vx) + 75);
+              player.vy = -95;
+              e.vy = -95;
+              player.x = wrapX(player.x + push * 6);
+              e.x = wrapX(e.x - push * 6);
+              e.dir = e.vx >= 0 ? 1 : -1;
+
+              const midX = wrapX(player.x + dx * 0.5);
+              const midY = (player.y + e.y) * 0.5 - 4;
+              spawnSparkBurst(midX, midY, 18, ['#ffffff', '#fef08a', '#fb923c', '#38bdf8'], 210);
+              addPopup(midX, midY - 12, 'CHOC !', '#ffffff', 0.65);
+              triggerShake(4, 0.12);
+              hitstop = 0.032;
+            }
+          }
+        }
+      }
+
+      function updateEggsAndUnmounted(dt) {
+        for (let i = eggs.length - 1; i >= 0; i--) {
+          const eg = eggs[i];
+          eg.vy = clamp(eg.vy + 490 * dt, -300, 360);
+          resolvePlatformPhysics(eg, dt, true);
+
+          // Dans la lave : brûlé
+          if (eg.y + eg.r >= LAVA_Y) {
+            spawnLavaSplash(eg.x, 12);
+            eggs.splice(i, 1);
+            updateHud();
+            continue;
+          }
+
+          // Collecte par le joueur
+          if (player && player.alive && player.spawnAnim <= 0.15) {
+            const dx = wrapDx(player.x, eg.x);
+            const dy = eg.y - player.y;
+            if (Math.abs(dx) < 26 && Math.abs(dy) < 26) {
+              const chainPts = Math.min(1000, 250 + eggChain * 250);
+              eggChain += 1;
+              const midAirBonus = !eg.bouncedOnce && !eg.grounded ? 500 : 0;
+              const total = chainPts + midAirBonus;
+              const label = midAirBonus > 0 ? `EN VOL +${total} !` : `+${total}`;
+              addScore(total, eg.x, eg.y - 14, label, midAirBonus > 0 ? '#6ee71b' : '#38bdf8');
+              spawnSparkBurst(eg.x, eg.y, 12, ['#ffffff', eg.spec.eggCol, eg.spec.eggSpot], 150);
+              eggs.splice(i, 1);
+              updateHud();
+              continue;
+            }
+          }
+
+          // Compte à rebours d'éclosion
+          if (eg.grounded || eg.bouncedOnce) {
+            eg.hatchTimer -= dt;
+            if (eg.hatchTimer < 1.8) {
+              eg.wobble += dt * 28;
+            }
+            if (eg.hatchTimer <= 0) {
+              eggsHatchedInWave += 1;
+              spawnSparkBurst(eg.x, eg.y, 10, ['#f8fafc', eg.spec.eggCol, '#fde047'], 110);
+              unmountedKnights.push(createUnmountedKnight(eg));
+              eggs.splice(i, 1);
+              updateHud();
+            }
+          }
+        }
+
+        // Chevaliers éclos attendant leur nouveau busard
+        for (let i = unmountedKnights.length - 1; i >= 0; i--) {
+          const uk = unmountedKnights[i];
+          uk.timer -= dt;
+          uk.wingPhase += dt * 16;
+
+          // Le busard de remplacement fonce vers le chevalier
+          const lerp = clamp(1 - uk.timer / 1.65, 0, 1);
+          const targetX = uk.x;
+          const targetY = uk.y - 12;
+          uk.birdX += (targetX - uk.birdX) * Math.min(1, dt * (2.6 + lerp * 6));
+          uk.birdY += (targetY - uk.birdY) * Math.min(1, dt * (2.6 + lerp * 6));
+
+          // Le joueur peut encore le cueillir avant qu'il ne monte !
+          if (player && player.alive && player.spawnAnim <= 0.15) {
+            const dx = wrapDx(player.x, uk.x);
+            const dy = uk.y - player.y;
+            if (Math.abs(dx) < 28 && Math.abs(dy) < 28) {
+              addScore(500, uk.x, uk.y - 16, 'INTERCEPTÉ +500', '#6ee71b');
+              spawnSparkBurst(uk.x, uk.y, 16, ['#fde047', uk.spec.armorHi, '#ffffff'], 180);
+              unmountedKnights.splice(i, 1);
+              updateHud();
+              continue;
+            }
+          }
+
+          // Remonté en selle -> chevalier plus rapide !
+          if (uk.timer <= 0) {
+            const padFake = { x: uk.x, y: uk.y + 8 };
+            const newEnemy = createEnemy(uk.typeKey, padFake, true);
+            newEnemy.vy = -120;
+            newEnemy.speedMul *= 1.08;
+            enemies.push(newEnemy);
+            spawnSparkBurst(uk.x, uk.y - 10, 10, [uk.spec.armorHi, '#fde047'], 130);
+            unmountedKnights.splice(i, 1);
+            updateHud();
+          }
+        }
+
+        // Busards vides qui fuient hors de l'écran
+        for (let i = fleeingBirds.length - 1; i >= 0; i--) {
+          const fb = fleeingBirds[i];
+          fb.x += fb.vx * dt;
+          fb.y += fb.vy * dt;
+          fb.wingTimer += dt * 18;
+          fb.life -= dt;
+          if (fb.life <= 0 || fb.y < -40 || fb.x < -60 || fb.x > W + 60) {
+            fleeingBirds.splice(i, 1);
+          }
+        }
+      }
+
+      function updateLavaTrolls(dt) {
+        // Actifs dès que les ponts latéraux sont tombés (vague 2+)
+        if (wave < 2) return;
+        const d = DIFFS[diff];
+
+        for (const t of lavaTrolls) {
+          if (t.cooldown > 0) t.cooldown -= dt;
+
+          // Chercher une cible basse au-dessus de la fosse du troll
+          let candidate = null;
+          if (player && player.alive && player.spawnAnim <= 0 && player.trollImmune <= 0 && !player.grabbedBy) {
+            if (player.x >= t.minX - 18 && player.x <= t.maxX + 18 && player.y > LAVA_Y - d.trollReach) {
+              candidate = player;
+            }
+          }
+          if (!candidate) {
+            for (const e of enemies) {
+              if (e.spawnAnim <= 0 && e.trollImmune <= 0 && !e.grabbedBy &&
+                  e.x >= t.minX - 10 && e.x <= t.maxX + 10 && e.y > LAVA_Y - d.trollReach * 0.85) {
+                candidate = e;
+                break;
+              }
+            }
+          }
+
+          if (t.state === 'hidden') {
+            t.reachY = LAVA_Y + 12;
+            if (candidate && t.cooldown <= 0) {
+              t.state = 'telegraph';
+              t.timer = 0.34;
+              t.x = clamp(candidate.x, t.minX, t.maxX);
+              spawnLavaSplash(t.x, 6);
+            }
+          } else if (t.state === 'telegraph') {
+            t.timer -= dt;
+            if (candidate) {
+              t.x += clamp(candidate.x - t.x, -120 * dt, 120 * dt);
+              t.x = clamp(t.x, t.minX, t.maxX);
+            }
+            if (t.timer <= 0) {
+              t.state = 'reaching';
+              t.timer = 1.15;
+              spawnLavaSplash(t.x, 10);
+            }
+          } else if (t.state === 'reaching') {
+            t.timer -= dt;
+            const aimY = candidate ? clamp(candidate.y + 12, LAVA_Y - d.trollReach, LAVA_Y - 12) : LAVA_Y - d.trollReach * 0.7;
+            if (candidate) {
+              t.x += clamp(candidate.x - t.x, -150 * dt, 150 * dt);
+              t.x = clamp(t.x, t.minX, t.maxX);
+            }
+            t.reachY += (aimY - t.reachY) * Math.min(1, dt * 8);
+
+            // Vérifier la saisie
+            if (candidate && Math.hypot(candidate.x - t.x, (candidate.y + 12) - t.reachY) < 26) {
+              t.state = 'grabbing';
+              t.grabTarget = candidate;
+              t.grabStrength = diff === 'hard' ? 4 : 3;
+              candidate.grabbedBy = t;
+              if (candidate === player) {
+                addPopup(player.x, player.y - 30, 'BATTEZ DES AILES !', '#fb923c', 1.15);
+              }
+              triggerShake(3.5, 0.15);
+            } else if (t.timer <= 0 || !candidate) {
+              t.state = 'retreating';
+              t.cooldown = 1.4;
+            }
+          } else if (t.state === 'grabbing') {
+            const tgt = t.grabTarget;
+            if (!tgt || (tgt === player && !player.alive) || tgt.grabbedBy !== t) {
+              t.state = 'retreating';
+              t.grabTarget = null;
+              t.cooldown = 1.8;
+            } else {
+              t.x = clamp(tgt.x, t.minX, t.maxX);
+              t.reachY = clamp(tgt.y + 12, LAVA_Y - d.trollReach - 18, LAVA_Y);
+            }
+          } else if (t.state === 'retreating') {
+            t.reachY += 220 * dt;
+            if (t.reachY >= LAVA_Y + 12) {
+              t.reachY = LAVA_Y + 12;
+              t.state = 'hidden';
+            }
+          }
+        }
+      }
+
+      function updatePterodactyls(dt) {
+        const d = DIFFS[diff];
+        const threshold = Math.max(18, d.pteroTime - Math.min(10, (wave - 1) * 0.9));
+
+        // Alerte avant arrivée du ptérodactyle si la vague traîne
+        if (waveClearDelay <= 0 && pteroSpawned === 0 && waveTimer >= threshold - 2.4) {
+          if (pteroWarnTimer <= 0 && waveTimer < threshold) {
+            pteroWarnTimer = 2.4;
+            setBanner('ATTENTION : PTÉRODACTYLE !', 'VISE SA GUEULE OUVERTE AVEC TA LANCE !', 2.4);
+          }
+        }
+        if (pteroWarnTimer > 0) pteroWarnTimer = Math.max(0, pteroWarnTimer - dt);
+
+        if (waveClearDelay <= 0 && waveTimer >= threshold && pteroSpawned === 0) {
+          pteros.push(createPtero());
+          pteroSpawned = 1;
+        } else if (waveClearDelay <= 0 && wave >= 6 && waveTimer >= threshold + 16 && pteroSpawned === 1) {
+          pteros.push(createPtero());
+          pteroSpawned = 2;
+        }
+
+        for (let i = pteros.length - 1; i >= 0; i--) {
+          const pt = pteros[i];
+          pt.wingTimer += dt * 11;
+          pt.jawPhase += dt * 8;
+
+          if (pt.fleeing) {
+            pt.vy -= 260 * dt;
+            pt.x += pt.vx * dt;
+            pt.y += pt.vy * dt;
+            if (pt.y < -60) {
+              pteros.splice(i, 1);
+            }
+            continue;
+          }
+
+          // Poursuite agressive du joueur
+          if (player && player.alive && player.spawnAnim <= 0) {
+            const dx = wrapDx(pt.x, player.x);
+            const dy = player.y - pt.y;
+            const desiredDir = dx >= 0 ? 1 : -1;
+            pt.vx += clamp(desiredDir * pt.speed - pt.vx, -240 * dt, 240 * dt);
+            pt.vy += clamp(clamp(dy * 2.2, -170, 170) - pt.vy, -280 * dt, 280 * dt);
+          }
+
+          pt.x = wrapX(pt.x + pt.vx * dt);
+          pt.y = clamp(pt.y + pt.vy * dt, CEIL_Y + 20, LAVA_Y - 40);
+          if (Math.abs(pt.vx) > 20) pt.dir = pt.vx >= 0 ? 1 : -1;
+
+          // Collision avec le joueur
+          if (player && player.alive && player.spawnAnim <= 0.1) {
+            const dx = wrapDx(player.x, pt.x);
+            const dy = pt.y - player.y;
+
+            if (Math.abs(dx) < 38 && Math.abs(dy) < 24) {
+              // Règle culte de Joust : le joueur tue le ptérodactyle s'il fait face à sa gueule ouverte au bon niveau !
+              const facingPtero = (player.dir === 1 && dx > 0) || (player.dir === -1 && dx < 0);
+              const pteroFacingPlayer = (pt.dir === -player.dir);
+              const mouthSweetSpot = facingPtero && pteroFacingPlayer && Math.abs(dy) < 9;
+
+              if (mouthSweetSpot) {
+                addScore(1000, pt.x, pt.y - 16, 'PTÉRO +1000 !', '#6ee71b');
+                spawnSparkBurst(pt.x, pt.y, 26, ['#22c55e', '#fde047', '#ffffff', '#ef4444'], 250);
+                triggerShake(6, 0.25);
+                hitstop = 0.06;
+                player.vx = -player.dir * 130;
+                player.vy = -120;
+                pteros.splice(i, 1);
+                continue;
+              } else if (player.invuln <= 0) {
+                killPlayer(false);
+              }
+            }
+          }
+        }
+      }
+
+      function updateParticlesAndPopups(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x = wrapX(p.x + p.vx * dt);
+          p.y += p.vy * dt;
+          p.vy += p.gravity * dt;
+          p.life -= dt;
+          if (p.life <= 0 || p.y > H + 10) {
+            particles.splice(i, 1);
+          }
+        }
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pp = popups[i];
+          pp.y += pp.vy * dt;
+          pp.vy *= Math.exp(-2.2 * dt);
+          pp.life -= dt;
+          if (pp.life <= 0) {
+            popups.splice(i, 1);
+          }
+        }
+      }
+
+      function update(dt) {
+        animTime += dt;
+        updateAmbient(dt);
+
+        if (!running || paused || gameOver) return;
+
+        if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+        if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+        if (joustStreakTimer > 0) {
+          joustStreakTimer -= dt;
+          if (joustStreakTimer <= 0) joustStreak = 0;
+        }
+
+        if (hitstop > 0) {
+          hitstop = Math.max(0, hitstop - dt);
+          updateParticlesAndPopups(dt * 0.35);
+          return;
+        }
+
+        waveTimer += dt;
+        updatePlatforms(dt);
+        updatePlayer(dt);
+        updateEnemies(dt);
+        resolveJoustCollisions();
+        updateEggsAndUnmounted(dt);
+        updateLavaTrolls(dt);
+        updatePterodactyls(dt);
+        updateParticlesAndPopups(dt);
+
+        // Vérifier fin de vague
+        const remaining = spawnQueue.length + enemies.length + eggs.length + unmountedKnights.length;
+        if (remaining === 0 && !gameOver) {
+          if (waveClearDelay === 0) {
+            waveClearDelay = 1.85;
+            for (const pt of pteros) pt.fleeing = true;
+            if (isEggWave && eggsHatchedInWave === 0) {
+              addScore(2000, W * 0.5, 200, 'ŒUFS PARFAITS +2000 !', '#6ee71b');
+            } else if (!isEggWave && !waveLostLife) {
+              addScore(1000, W * 0.5, 200, 'VAGUE PARFAITE +1000 !', '#fde047');
+            }
+          } else {
+            waveClearDelay -= dt;
+            if (waveClearDelay <= 0) {
+              startWave(wave + 1, true);
+            }
+          }
+        }
+      }
+
+      // ============================================================
+      // RENDU PIXEL ART DÉTAILLÉ (GRILLE 2px, REFLETS MAGMATIQUES)
+      // ============================================================
+      function drawWithWrap(x, drawFn) {
+        drawFn(x);
+        if (x < 52) drawFn(x + W);
+        else if (x > W - 52) drawFn(x - W);
+      }
+
+      function drawDynamicLavaFalls() {
+        for (const lf of lavaFalls) {
+          const scroll = Math.floor(animTime * 48) % 24;
+          for (let y = lf.top + (scroll % 8); y < LAVA_Y; y += 12) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(lf.x + 2, y, Math.max(2, lf.w - 4), 4);
+            ctx.fillStyle = '#fb923c';
+            ctx.fillRect(lf.x + 2, y + 4, Math.max(2, lf.w - 4), 4);
+          }
+          // Petite écume brillante à la base de la cascade
+          const pulse = Math.sin(animTime * 9 + lf.x) > 0 ? 4 : 2;
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(lf.x - 2, LAVA_Y - 4, lf.w + 4, pulse);
+        }
+      }
+
+      function drawLavaPit() {
+        // Halo orangé chaud remontant au-dessus de la fosse de lave
+        const glowPulse = 0.22 + Math.sin(animTime * 3.8) * 0.04;
+        const grad = ctx.createLinearGradient(0, LAVA_Y - 70, 0, LAVA_Y);
+        grad.addColorStop(0, 'rgba(234, 88, 12, 0)');
+        grad.addColorStop(1, `rgba(249, 115, 22, ${glowPulse.toFixed(3)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, LAVA_Y - 70, W, 70);
+
+        // Vagues de lave pixelisées en 4 strates de couleur
+        for (let x = 0; x < W; x += 4) {
+          const wave1 = Math.sin(x * 0.045 + animTime * 3.4) * 3;
+          const wave2 = Math.cos(x * 0.095 - animTime * 2.1) * 2;
+          const topY = Math.round((LAVA_Y + wave1 + wave2) / 2) * 2;
+
+          // Crête incandescent jaune-blanc
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(x, topY, 4, 2);
+          // Orange vif
+          ctx.fillStyle = '#fb923c';
+          ctx.fillRect(x, topY + 2, 4, 6);
+          // Rouge magma
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(x, topY + 8, 4, 14);
+          // Profondeur carmin sombre
+          ctx.fillStyle = '#991b1b';
+          ctx.fillRect(x, topY + 22, 4, H - (topY + 22));
+
+          // Veines de croûte sombre dérivantes
+          const crust = Math.sin(x * 0.032 + animTime * 0.9) + Math.cos(x * 0.07 - animTime * 1.3);
+          if (crust > 1.15) {
+            ctx.fillStyle = '#450a0a';
+            ctx.fillRect(x, topY + 14, 4, 4);
+          } else if (crust < -1.1) {
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(x, topY + 18, 4, 4);
+          }
+        }
+
+        // Bulles bouillonnantes qui éclatent
+        for (const b of lavaBubbles) {
+          const bx = Math.round(b.x / 2) * 2;
+          const r = Math.round(b.r / 2) * 2;
+          if (b.popping > 0) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(bx - r, LAVA_Y - r, 2, 2);
+            ctx.fillRect(bx + r, LAVA_Y - r, 2, 2);
+            ctx.fillRect(bx, LAVA_Y - r - 4, 2, 2);
+          } else if (r >= 2) {
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(bx - r, LAVA_Y - r + 2, r * 2, r);
+            ctx.fillStyle = '#fb923c';
+            ctx.fillRect(bx - r + 2, LAVA_Y - r, Math.max(2, r * 2 - 4), r);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(bx - Math.max(2, r - 4), LAVA_Y - r, 4, 2);
+          }
+        }
+      }
+
+      function drawLavaTrolls() {
+        if (wave < 2) return;
+        for (const t of lavaTrolls) {
+          if (t.state === 'hidden') continue;
+          const tx = Math.round(t.x / 2) * 2;
+          const ty = Math.round(t.reachY / 2) * 2;
+
+          // Yeux brûlants du troll émergeant juste au-dessus de la crête de lave
+          ctx.fillStyle = '#3b1514';
+          ctx.fillRect(tx - 16, LAVA_Y - 14, 32, 16);
+          ctx.fillStyle = '#5c1d16';
+          ctx.fillRect(tx - 14, LAVA_Y - 12, 28, 12);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(tx - 10, LAVA_Y - 10, 4, 4);
+          ctx.fillRect(tx + 6, LAVA_Y - 10, 4, 4);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(tx - 8, LAVA_Y - 8, 2, 2);
+          ctx.fillRect(tx + 8, LAVA_Y - 8, 2, 2);
+
+          if (t.state === 'telegraph') {
+            // Rides magmatiques d'avertissement
+            const blink = Math.floor(animTime * 16) % 2 === 0;
+            ctx.fillStyle = blink ? '#fef08a' : '#fb923c';
+            ctx.fillRect(tx - 20, LAVA_Y - 2, 40, 2);
+            continue;
+          }
+
+          // Bras musculeux en basalte brûlant avec veines de magma
+          const armH = Math.max(4, LAVA_Y - ty);
+          ctx.fillStyle = '#291518';
+          ctx.fillRect(tx - 8, ty + 8, 16, armH);
+          ctx.fillStyle = '#5c1d16';
+          ctx.fillRect(tx - 6, ty + 8, 10, armH);
+          // Veine de lave zigzaguante dans le bras
+          for (let y = ty + 10; y < LAVA_Y; y += 6) {
+            const vx = tx - 2 + ((y % 12 === 0) ? 2 : -2);
+            ctx.fillStyle = '#fb923c';
+            ctx.fillRect(vx, y, 4, 4);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(vx, y, 2, 2);
+          }
+
+          // Main griffue tendue
+          const clench = t.state === 'grabbing' ? 2 : 0;
+          ctx.fillStyle = '#3b1514';
+          ctx.fillRect(tx - 12 + clench, ty, 24 - clench * 2, 10);
+          ctx.fillStyle = '#7c2d12';
+          ctx.fillRect(tx - 10 + clench, ty + 2, 20 - clench * 2, 6);
+          // 4 griffes incandescentes
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(tx - 12 + clench, ty - 6, 4, 6);
+          ctx.fillRect(tx - 4, ty - 8, 4, 8);
+          ctx.fillRect(tx + 4, ty - 8, 4, 8);
+          ctx.fillRect(tx + 10 - clench, ty - 4, 4, 6);
+        }
+      }
+
+      function drawPlatforms() {
+        for (const p of platforms) {
+          if (p.state === 'broken') {
+            // Silhouette fantomatique rougeoyante qui annonce la reformation
+            if (p.respawnTimer < 1.6 && Math.floor(animTime * 10) % 2 === 0) {
+              ctx.fillStyle = 'rgba(251, 146, 60, 0.35)';
+              ctx.fillRect(p.x, p.y, p.w, p.h);
+            }
+            continue;
+          }
+
+          let sx = 0, sy = 0;
+          if (p.state === 'shaking') {
+            sx = Math.round(rand(-2, 2));
+            sy = Math.round(rand(-1, 1));
+          }
+
+          ctx.drawImage(p.sprite, Math.round(p.x + sx), Math.round(p.y + sy));
+
+          // Lueur dynamique pulsante sous le bord de la plateforme (reflet de lave)
+          const pulse = 0.2 + Math.sin(animTime * 4.5 + p.x * 0.02) * 0.1;
+          ctx.fillStyle = `rgba(251, 146, 60, ${pulse.toFixed(3)})`;
+          ctx.fillRect(Math.round(p.x + sx + 4), Math.round(p.y + sy + p.h - 2), Math.max(0, p.w - 8), 2);
+        }
+
+        // Lueur active des piédestaux lors des spawns
+        for (const pad of spawnPads) {
+          if (pad.glow > 0.02) {
+            ctx.fillStyle = `rgba(56, 189, 248, ${(pad.glow * 0.45).toFixed(3)})`;
+            ctx.fillRect(Math.round(pad.x - 20), Math.round(pad.y - 38), 40, 38);
+            ctx.fillStyle = `rgba(254, 240, 138, ${(pad.glow * 0.85).toFixed(3)})`;
+            ctx.fillRect(Math.round(pad.x - 22), Math.round(pad.y - 2), 44, 2);
+          }
+        }
+      }
+
+      // Dessin détaillé en pixel art 2px du JOUEUR (chevalier scintillant + autruche volante)
+      function drawPlayerSprite(cx, cy, p) {
+        ctx.save();
+        ctx.translate(Math.round(cx), Math.round(cy));
+        if (p.dir < 0) ctx.scale(-1, 1);
+
+        // Effet de matérialisation verticale sur le piédestal
+        if (p.spawnAnim > 0) {
+          const reveal = clamp(1 - p.spawnAnim / 0.55, 0.1, 1);
+          ctx.beginPath();
+          ctx.rect(-36, 18 - 44 * reveal, 72, 46 * reveal);
+          ctx.clip();
+        }
+
+        const px = (gx, gy, gw, gh, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(gx * 2, gy * 2, gw * 2, gh * 2);
+        };
+
+        const lowLavaGlow = p.y > 315;
+        const bob = p.grounded && Math.abs(p.vx) > 20 ? (Math.floor(p.runPhase * 2) % 2 === 0 ? -1 : 0) : 0;
+
+        // 1. Cape flottante derrière le chevalier
+        const capeWave = Math.round(Math.sin(p.capePhase) * 1.4);
+        px(-12, -6 + bob + capeWave, 6, 3, HERO_PAL.cape);
+        px(-15, -5 + bob - capeWave, 5, 2, HERO_PAL.capeDark);
+        px(-10, -4 + bob, 4, 3, HERO_PAL.capeDark);
+
+        // 2. Pattes de l'autruche (course articulée au sol, dérapage ou repliées en vol)
+        if (p.grounded) {
+          if (p.skidding) {
+            px(-2, 4, 2, 4, '#b45309');
+            px(0, 7, 3, 2, '#d97706');
+            px(2, 4, 2, 4, '#92400e');
+            px(4, 7, 4, 2, '#f59e0b');
+          } else {
+            const stride = Math.floor(p.runPhase * 3) % 4;
+            const legA = [[-3, 4, -5, 7], [-1, 4, -1, 8], [2, 4, 4, 7], [0, 4, -2, 8]][stride];
+            const legB = [[2, 4, 4, 7], [0, 4, -2, 8], [-3, 4, -5, 7], [-1, 4, -1, 8]][stride];
+            // Patte arrière
+            px(legB[0], legB[1], 2, 3, '#92400e');
+            px(legB[2], legB[3], 3, 2, '#b45309');
+            // Patte avant
+            px(legA[0], legA[1], 2, 3, '#d97706');
+            px(legA[2], legA[3], 4, 2, '#f59e0b');
+          }
+        } else {
+          // Pattes repliées en vol
+          px(-5, 4, 5, 2, '#b45309');
+          px(-2, 5, 4, 2, '#d97706');
+        }
+
+        // 3. Corps et plumes de queue de l'autruche
+        px(-11, -1 + bob, 4, 4, '#29201b'); // Queue sombre
+        px(-13, 0 + bob, 3, 2, '#4a3a30');
+        px(-8, -2 + bob, 14, 7, '#e7d0ad'); // Torse principal
+        px(-7, -3 + bob, 11, 2, '#f8ebd6'); // Dos clair
+        px(-6, 3 + bob, 10, 2, lowLavaGlow ? '#ea580c' : '#b8956a'); // Ventre / reflet de lave
+
+        // 4. Long cou élégant et tête de l'autruche
+        const neckLean = p.grounded && Math.abs(p.vx) > 90 ? 1 : 0;
+        px(4 + neckLean, -8 + bob, 3, 8, '#e7d0ad');
+        px(6 + neckLean, -8 + bob, 1, 7, '#c4a276');
+        px(4 + neckLean, -11 + bob, 5, 4, '#f8ebd6'); // Tête
+        px(5 + neckLean, -12 + bob, 3, 1, '#d6b489'); // Huppe
+        px(9 + neckLean, -10 + bob, 4, 2, '#f97316'); // Bec supérieur
+        px(9 + neckLean, -8 + bob, 3, 1, '#fde047');  // Bec inférieur
+        px(7 + neckLean, -10 + bob, 1, 1, '#090b1c'); // Œil
+
+        // 5. Selle & jambe blindée du chevalier
+        px(-5, -4 + bob, 8, 3, '#78350f');
+        px(-3, -3 + bob, 3, 5, '#94a3b8');
+        px(-2, 1 + bob, 3, 2, '#475569');
+
+        // 6. Torse en armure scintillante & casque à panache
+        px(-5, -10 + bob, 7, 7, '#cbd5e1');  // Cuirasse argentée
+        px(-4, -10 + bob, 3, 5, '#f8fafc');  // Reflet brillant armure
+        px(-5, -5 + bob, 7, 2, lowLavaGlow ? '#fb923c' : '#64748b'); // Reflet lave bas armure
+        px(-4, -15 + bob, 6, 5, '#e2e8f0');  // Heaume
+        px(-3, -15 + bob, 3, 2, '#ffffff');  // Éclat casque
+        px(0, -13 + bob, 2, 2, '#0f172a');   // Fente de visière
+        px(-5, -16 + bob, 6, 1, '#facc15');  // Couronne d'or
+        // Panache héroïque
+        px(-8, -17 + bob + capeWave, 5, 2, HERO_PAL.plume);
+        px(-10, -16 + bob + capeWave, 3, 2, HERO_PAL.plumeHi);
+
+        // 7. Ailes animées de l'autruche (3 phases fluides)
+        if (p.wingPhase === 2) {
+          // Puissant battement vers le bas
+          px(-7, 0 + bob, 10, 4, '#f8ebd6');
+          px(-6, 4 + bob, 9, 4, '#d6b489');
+          px(-4, 7 + bob, 6, 2, '#9c7a52');
+          px(-7, 2 + bob, 2, 4, '#ffffff');
+        } else if (p.wingPhase === 1) {
+          // Plané étendu
+          px(-11, -3 + bob, 12, 3, '#f8ebd6');
+          px(-10, 0 + bob, 10, 2, '#c4a276');
+        } else {
+          // Ailes relevées prêtes à battre
+          px(-9, -8 + bob, 7, 4, '#f8ebd6');
+          px(-8, -5 + bob, 7, 3, '#d6b489');
+          px(-6, -2 + bob, 6, 2, '#b8956a');
+        }
+
+        // 8. LANCE DE JOUTE SCINTILLANTE (exactement à la hauteur de duel !)
+        px(-3, -7 + bob, 3, 3, '#facc15');       // Garde-main doré
+        px(0, -6 + bob, 13, 2, '#e2e8f0');       // Hampe acier
+        px(0, -6 + bob, 12, 1, '#ffffff');       // Reflet métallique
+        px(13, -6 + bob, 4, 2, HERO_PAL.lanceTip); // Pointe acérée
+        if (Math.floor(animTime * 12) % 3 === 0) {
+          px(15, -7 + bob, 2, 1, '#ffffff');     // Scintillement de la pointe
+        }
+
+        ctx.restore();
+
+        // Bouclier doré d'invulnérabilité après apparition
+        if (p.invuln > 0) {
+          const blink = p.invuln > 0.8 || Math.floor(animTime * 16) % 2 === 0;
+          if (blink) {
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(Math.round(cx), Math.round(cy - 2), 25 + Math.sin(animTime * 12) * 2, 0, Math.PI * 2);
+            ctx.stroke();
+            // Étincelle orbitale
+            const oa = animTime * 6;
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(Math.round(cx + Math.cos(oa) * 26) - 2, Math.round(cy - 2 + Math.sin(oa) * 26) - 2, 4, 4);
+          }
+        }
+      }
+
+      // Dessin détaillé en pixel art 2px des ENNEMIS (Chevaliers sur busards volants)
+      function drawEnemySprite(cx, cy, e) {
+        ctx.save();
+        ctx.translate(Math.round(cx), Math.round(cy));
+        if (e.dir < 0) ctx.scale(-1, 1);
+
+        if (e.spawnAnim > 0) {
+          const reveal = clamp(1 - e.spawnAnim / 0.85, 0.08, 1);
+          ctx.globalAlpha = 0.65 + reveal * 0.35;
+          ctx.beginPath();
+          ctx.rect(-36, 18 - 44 * reveal, 72, 46 * reveal);
+          ctx.clip();
+        }
+
+        const sp = e.spec;
+        const lowLavaGlow = e.y > 315;
+        const bob = e.grounded ? (Math.floor(e.runPhase * 2) % 2 === 0 ? -1 : 0) : 0;
+
+        const px = (gx, gy, gw, gh, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(gx * 2, gy * 2, gw * 2, gh * 2);
+        };
+
+        // 1. Serres / pattes du busard
+        if (e.grounded) {
+          const step = Math.floor(e.runPhase * 3) % 2 === 0 ? 1 : -1;
+          px(-2 + step, 4, 2, 4, '#b45309');
+          px(-3 + step, 7, 4, 2, '#f59e0b');
+          px(2 - step, 4, 2, 4, '#78350f');
+          px(1 - step, 7, 4, 2, '#d97706');
+        } else {
+          px(-3, 4, 5, 2, '#b45309');
+          px(1, 5, 3, 2, '#f59e0b');
+        }
+
+        // 2. Corps du busard féroce
+        px(-12, -2 + bob, 5, 4, sp.birdDark); // Plumes de queue déchiquetées
+        px(-14, -1 + bob, 3, 2, sp.bird);
+        px(-8, -3 + bob, 14, 7, sp.bird);
+        px(-6, -3 + bob, 10, 2, sp.birdHi);
+        px(-6, 3 + bob, 10, 2, lowLavaGlow ? '#ea580c' : sp.birdDark);
+
+        // 3. Cou voûté et bec crochu du busard
+        px(4, -7 + bob, 4, 5, sp.birdDark);
+        px(5, -7 + bob, 3, 2, '#cbd5e1');  // Collerette de plumes pâles
+        px(6, -10 + bob, 5, 4, sp.bird);   // Tête
+        px(10, -9 + bob, 4, 2, '#facc15'); // Bec crochu
+        px(13, -8 + bob, 1, 2, '#ca8a04'); // Pointe recourbée
+        px(8, -9 + bob, 1, 1, '#ef4444');  // Œil cruel rouge
+
+        // 4. Chevalier ennemi en armure sombre
+        px(-5, -10 + bob, 7, 7, sp.armor);
+        px(-4, -10 + bob, 3, 4, sp.armorHi);
+        px(-5, -5 + bob, 7, 2, lowLavaGlow ? '#fb923c' : sp.armorDark);
+        px(-4, -15 + bob, 6, 5, sp.armor);
+        px(-3, -15 + bob, 2, 2, sp.armorHi);
+        px(0, -13 + bob, 2, 2, sp.visor);      // Visière luisante
+        // Cornes / crête menaçante du casque
+        px(-5, -17 + bob, 2, 3, sp.armorHi);
+        px(1, -17 + bob, 2, 2, sp.armorHi);
+
+        // 5. Ailes déchiquetées du busard
+        if (e.wingPhase === 2) {
+          px(-8, 0 + bob, 11, 4, sp.birdHi);
+          px(-7, 4 + bob, 10, 4, sp.bird);
+          px(-5, 7 + bob, 7, 2, sp.wingTip);
+        } else if (e.wingPhase === 1) {
+          px(-12, -3 + bob, 13, 3, sp.birdHi);
+          px(-10, 0 + bob, 11, 2, sp.wingTip);
+        } else {
+          px(-10, -9 + bob, 8, 5, sp.birdHi);
+          px(-8, -5 + bob, 8, 3, sp.bird);
+          px(-10, -10 + bob, 4, 2, sp.wingTip);
+        }
+
+        // 6. Lance ennemie
+        px(-2, -7 + bob, 2, 3, sp.armorDark);
+        px(0, -6 + bob, 13, 2, '#cbd5e1');
+        px(13, -6 + bob, 3, 2, sp.armorHi);
+
+        ctx.restore();
+      }
+
+      function drawEggsAndUnmounted() {
+        // Œufs rebondissants
+        for (const eg of eggs) {
+          drawWithWrap(eg.x, (rx) => {
+            const wobX = eg.hatchTimer < 1.8 ? Math.sin(eg.wobble) * 2.2 : 0;
+            const ex = Math.round(rx + wobX);
+            const ey = Math.round(eg.y);
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(ex - 8, ey - 8, 16, 16);
+            ctx.fillStyle = eg.spec.eggCol;
+            ctx.fillRect(ex - 6, ey - 8, 12, 16);
+            ctx.fillRect(ex - 8, ey - 6, 16, 12);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(ex - 4, ey - 6, 4, 4);
+            ctx.fillStyle = eg.spec.eggSpot;
+            ctx.fillRect(ex + 2, ey - 2, 4, 4);
+            ctx.fillRect(ex - 4, ey + 2, 4, 4);
+
+            // Fissures si éclosion imminente
+            if (eg.hatchTimer < 1.8) {
+              ctx.fillStyle = '#090b1c';
+              ctx.fillRect(ex - 4, ey - 2, 8, 2);
+              ctx.fillRect(ex, ey - 4, 2, 6);
+              if (Math.floor(animTime * 14) % 2 === 0) {
+                ctx.fillStyle = '#fef08a';
+                ctx.fillRect(ex - 2, ey - 2, 4, 2);
+              }
+            }
+          });
+        }
+
+        // Chevaliers éclos à pied + busard qui arrive
+        for (const uk of unmountedKnights) {
+          const ux = Math.round(uk.x);
+          const uy = Math.round(uk.y);
+          const sp = uk.spec;
+          // Petit chevalier debout agitant sa lance
+          ctx.fillStyle = sp.armorDark;
+          ctx.fillRect(ux - 4, uy + 2, 3, 6);
+          ctx.fillRect(ux + 1, uy + 2, 3, 6);
+          ctx.fillStyle = sp.armor;
+          ctx.fillRect(ux - 6, uy - 8, 12, 10);
+          ctx.fillStyle = sp.armorHi;
+          ctx.fillRect(ux - 4, uy - 14, 8, 6);
+          ctx.fillStyle = sp.visor;
+          ctx.fillRect(ux, uy - 12, 4, 2);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(ux + 4, uy - 16, 2, 14);
+
+          // Busard de remplacement plongeant
+          drawRiderlessBird(uk.birdX, uk.birdY, uk.birdX < uk.x ? 1 : -1, sp, uk.wingPhase);
+        }
+
+        // Busards vides qui s'enfuient
+        for (const fb of fleeingBirds) {
+          drawRiderlessBird(fb.x, fb.y, fb.dir, fb.spec, fb.wingTimer);
+        }
+      }
+
+      function drawRiderlessBird(x, y, dir, sp, wingTick) {
+        ctx.save();
+        ctx.translate(Math.round(x), Math.round(y));
+        if (dir < 0) ctx.scale(-1, 1);
+        const flapUp = Math.floor(wingTick) % 2 === 0;
+        ctx.fillStyle = sp.bird;
+        ctx.fillRect(-14, -4, 22, 10);
+        ctx.fillStyle = sp.birdHi;
+        ctx.fillRect(-10, flapUp ? -14 : 4, 16, 8);
+        ctx.fillStyle = sp.birdDark;
+        ctx.fillRect(-18, -2, 6, 4);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(8, -6, 8, 4);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(6, -6, 2, 2);
+        ctx.restore();
+      }
+
+      function drawPterodactyls() {
+        for (const pt of pteros) {
+          drawWithWrap(pt.x, (rx) => {
+            ctx.save();
+            ctx.translate(Math.round(rx), Math.round(pt.y));
+            if (pt.dir < 0) ctx.scale(-1, 1);
+
+            const px = (gx, gy, gw, gh, col) => {
+              ctx.fillStyle = col;
+              ctx.fillRect(gx * 2, gy * 2, gw * 2, gh * 2);
+            };
+
+            const wingState = Math.floor(pt.wingTimer) % 3;
+            const jawOpen = Math.sin(pt.jawPhase) > -0.25;
+
+            // Queue pointue
+            px(-16, -1, 8, 2, '#14532d');
+            px(-18, -2, 3, 4, '#22c55e');
+
+            // Corps reptilien musclé
+            px(-8, -3, 14, 6, '#15803d');
+            px(-6, -4, 10, 2, '#4ade80');
+            px(-6, 2, 10, 2, '#14532d');
+
+            // Crête rouge et mâchoire claquante (cible de la lance !)
+            px(4, -7, 7, 3, '#dc2626');   // Crête crânienne
+            px(2, -8, 4, 2, '#f87171');
+            px(6, -5, 6, 4, '#22c55e');   // Tête
+            px(8, -4, 2, 2, '#fef08a');   // Œil jaune féroce
+            px(9, -4, 1, 1, '#090b1c');
+
+            // Bec supérieur & gueule ouverte
+            px(12, -4, 8, 2, '#86efac');
+            if (jawOpen) {
+              px(12, -2, 6, 2, '#ff1b7c'); // Intérieur gueule (point faible !)
+              px(12, 0, 7, 2, '#4ade80');  // Mâchoire inférieure
+              px(15, -2, 1, 1, '#ffffff'); // Crocs
+              px(17, -1, 1, 1, '#ffffff');
+            } else {
+              px(12, -2, 7, 2, '#4ade80');
+            }
+
+            // Grandes ailes membraneuses
+            if (wingState === 0) {
+              px(-10, -12, 12, 9, '#16a34a');
+              px(-8, -10, 8, 6, '#4ade80');
+              px(-12, -13, 10, 2, '#14532d');
+            } else if (wingState === 1) {
+              px(-13, -4, 16, 4, '#22c55e');
+              px(-11, -3, 12, 2, '#86efac');
+            } else {
+              px(-10, 2, 12, 9, '#15803d');
+              px(-8, 4, 8, 6, '#22c55e');
+              px(-11, 10, 9, 2, '#14532d');
+            }
+
+            ctx.restore();
+          });
+        }
+      }
+
+      function drawParticlesAndPopups() {
+        // Braises d'ambiance
+        for (const em of embers) {
+          ctx.fillStyle = em.color;
+          ctx.fillRect(Math.round(em.x), Math.round(em.y), em.size, em.size);
+        }
+
+        // Particules d'action
+        for (const p of particles) {
+          ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // Popups de score flottants
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 12px Silkscreen, monospace';
+        for (const pp of popups) {
+          ctx.globalAlpha = clamp(pp.life / Math.min(0.45, pp.maxLife), 0, 1);
+          ctx.fillStyle = '#070917';
+          ctx.fillText(pp.text, Math.round(pp.x) + 2, Math.round(pp.y) + 2);
+          ctx.fillStyle = pp.color;
+          ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawInCanvasOverlays() {
+        // Halo rouge clignotant si un ptérodactyle arrive ou rode
+        if (pteroWarnTimer > 0 || pteros.some(pt => !pt.fleeing)) {
+          const alpha = pteroWarnTimer > 0
+            ? (0.12 + Math.abs(Math.sin(animTime * 10)) * 0.2)
+            : 0.08;
+          ctx.strokeStyle = `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 8;
+          ctx.strokeRect(4, 4, W - 8, H - 8);
+        }
+
+        // Bannière arcade de vague / alerte
+        if (bannerTimer > 0 && running && !paused) {
+          const alpha = bannerTimer < 0.4 ? bannerTimer / 0.4 : 1;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.78)';
+          ctx.fillRect(W * 0.5 - 230, 58, 460, bannerSub ? 56 : 36);
+          ctx.strokeStyle = pteroWarnTimer > 0 ? '#ef4444' : '#facc15';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(W * 0.5 - 230, 58, 460, bannerSub ? 56 : 36);
+
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 17px Silkscreen, monospace';
+          ctx.fillStyle = pteroWarnTimer > 0 ? '#fca5a5' : '#fde047';
+          ctx.fillText(bannerText, W * 0.5, 81);
+          if (bannerSub) {
+            ctx.font = '10px Silkscreen, monospace';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText(bannerSub, W * 0.5, 102);
+          }
+          ctx.restore();
+        }
+      }
+
+      function draw() {
+        ctx.save();
+        if (shakeTime > 0) {
+          const ox = Math.round((Math.random() - 0.5) * 2 * shakeMag);
+          const oy = Math.round((Math.random() - 0.5) * 2 * shakeMag);
+          ctx.translate(ox, oy);
+        }
+
+        // 1. Caverne volcanique pré-rendue + cascades de lave animées
+        ctx.drawImage(bgCanvas, 0, 0);
+        drawDynamicLavaFalls();
+
+        // 2. Plateformes rocheuses texturées
+        drawPlatforms();
+
+        // 3. Œufs, chevaliers éclos & busards en fuite
+        drawEggsAndUnmounted();
+
+        // 4. Chevaliers ennemis (wrap-around fluide)
+        for (const e of enemies) {
+          drawWithWrap(e.x, (rx) => drawEnemySprite(rx, e.y, e));
+        }
+
+        // 5. Joueur
+        if (player && player.alive) {
+          drawWithWrap(player.x, (rx) => drawPlayerSprite(rx, player.y, player));
+        }
+
+        // 6. Ptérodactyles
+        drawPterodactyls();
+
+        // 7. Trolls de lave (derrière la crête de lave) & fosse de lave bouillonnante
+        drawLavaTrolls();
+        drawLavaPit();
+
+        // 8. Particules, braises, popups & bannières
+        drawParticlesAndPopups();
+        drawInCanvasOverlays();
+
+        ctx.restore();
+      }
+
+      // ============================================================
+      // BOUCLE PRINCIPALE
+      // ============================================================
+      function loop(now) {
+        const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 0.016;
+        lastTime = now;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // ============================================================
+      // ÉVÉNEMENTS CLAVIER, SOURIS & UI
+      // ============================================================
+      const FLAP_CODES = new Set(['Space', 'ArrowUp', 'KeyZ', 'KeyW']);
+      const PREVENT_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+
+      window.addEventListener('keydown', (e) => {
+        if (PREVENT_CODES.has(e.code)) e.preventDefault();
+        if (e.code === 'KeyP') {
+          if (!e.repeat) togglePause();
+          return;
+        }
+        if (running && !paused && !gameOver && FLAP_CODES.has(e.code) && !keys[e.code]) {
+          flapQueued = true;
+        }
+        keys[e.code] = true;
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+      });
+
+      window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+        mouseDown = false;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        if (running && !paused && !gameOver) {
+          mouseDown = true;
+          flapQueued = true;
+        }
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (e.button === 0) mouseDown = false;
+      });
+
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diff = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach((b) => b.classList.toggle('diff-active', b === btn));
+          resetGame(true);
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (gameOver) {
+          resetGame(true);
+        } else if (paused) {
+          togglePause();
+        } else {
+          running = true;
+          if (player) player.invuln = 2.4;
+          overlay.classList.add('hidden');
+          setBanner('VAGUE 1', 'FRAPPE PLUS HAUT QUE TES RIVAUX !', 2.2);
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      // Initialisation
+      buildVolcanicBackdrop();
+      initAmbientEffects();
+      resetGame(false);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

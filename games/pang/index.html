@@ -1,0 +1,3122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pang — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PANG / BUSTER BROS.</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PANG / BUSTER BROS.</h1>
+      <p>Catégorie ACTION — Éclate les ballons rebondissants avec ton grappin à travers le monde</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">CHRONO</span>
+        <span class="hud-value" style="color: var(--orange)" id="timeEl">95</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">PANG / BUSTER BROS.</h2>
+        <p class="overlay-sub" id="overlaySub">Éclate tous les ballons rebondissants à travers le monde ! Chaque impact divise un ballon jusqu'à sa disparition. Ramasse les bonus : Double Grappin, Grappin Fixe, Bouclier, Sablier, Horloge, Dynamite et Fruits !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>BOUGER :</strong> ← / → ou Q / D</span>
+      <span><strong>ÉCHELLES :</strong> ↑ / ↓ ou Z / S</span>
+      <span><strong>GRAPPIN :</strong> Espace ou Clic gauche</span>
+      <span><strong>PAUSE :</strong> P</span>
+      <span><strong>ENTRÉE :</strong> Rejouer</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = 840;
+      const H = 520;
+      const PLAY_LEFT = 24;
+      const PLAY_RIGHT = 816;
+      const PLAY_TOP = 28;
+      const PLAY_BOTTOM = 474;
+      const PLAY_W = PLAY_RIGHT - PLAY_LEFT;
+      const PLAY_H = PLAY_BOTTOM - PLAY_TOP;
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const timeEl = document.getElementById('timeEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+      const diffBtns = Array.from(document.querySelectorAll('[data-diff]'));
+
+      const STORAGE_KEY = 'arcada_best_pang';
+
+      const DIFF_CONFIG = {
+        easy: {
+          label: 'FACILE',
+          lives: 5,
+          speedMult: 0.78,
+          gravMult: 0.88,
+          stageTime: 115,
+          dropChance: 0.28,
+          extraBalls: -1
+        },
+        medium: {
+          label: 'MOYEN',
+          lives: 3,
+          speedMult: 1.0,
+          gravMult: 1.0,
+          stageTime: 95,
+          dropChance: 0.22,
+          extraBalls: 0
+        },
+        hard: {
+          label: 'DIFFICILE',
+          lives: 2,
+          speedMult: 1.24,
+          gravMult: 1.12,
+          stageTime: 80,
+          dropChance: 0.16,
+          extraBalls: 1
+        }
+      };
+
+      const BASE_GRAVITY = 560;
+
+      // 4 tailles de ballons : 3 = Très grand, 2 = Grand, 1 = Moyen, 0 = Petit
+      const BALL_TIERS = [
+        { r: 11, bounceH: 122, speed: 172, score: 800, splitLift: 58 },
+        { r: 19, bounceH: 186, speed: 152, score: 400, splitLift: 68 },
+        { r: 30, bounceH: 256, speed: 130, score: 200, splitLift: 78 },
+        { r: 44, bounceH: 332, speed: 110, score: 100, splitLift: 86 }
+      ];
+
+      const BALL_PALETTES = [
+        { name: 'ruby',    outline: '#5c0b1e', dark: '#9e132c', mid: '#e11d48', bright: '#fb7185', spec: '#ffe4e6', rim: '#f43f5e' },
+        { name: 'sapphire',outline: '#0d2259', dark: '#1d4ed8', mid: '#2563eb', bright: '#60a5fa', spec: '#dbeafe', rim: '#38bdf8' },
+        { name: 'emerald', outline: '#093b21', dark: '#15803d', mid: '#16a34a', bright: '#4ade80', spec: '#dcfce7', rim: '#34d399' },
+        { name: 'amethyst',outline: '#36125c', dark: '#6d28d9', mid: '#9333ea', bright: '#c084fc', spec: '#f3e8ff', rim: '#e879f9' },
+        { name: 'amber',   outline: '#5c2408', dark: '#c2410c', mid: '#ea580c', bright: '#fb923c', spec: '#ffedd5', rim: '#facc15' },
+        { name: 'cyan',    outline: '#083344', dark: '#0e7490', mid: '#06b6d4', bright: '#67e8f9', spec: '#ecfeff', rim: '#22d3ee' }
+      ];
+
+      const DESTINATIONS = [
+        { id: 'paris', name: 'PARIS — TOUR EIFFEL',     country: 'FRANCE' },
+        { id: 'fuji',  name: 'MONT FUJI & TEMPLE',      country: 'JAPON' },
+        { id: 'giza',  name: 'PYRAMIDES DE GIZEH',      country: 'ÉGYPTE' },
+        { id: 'rome',  name: 'COLISÉE DE ROME',         country: 'ITALIE' },
+        { id: 'taj',   name: 'TAJ MAHAL — AGRA',        country: 'INDE' },
+        { id: 'alps',  name: 'MONTAGNES ALPINES',       country: 'ALPES' }
+      ];
+
+      const FRUIT_TYPES = [
+        { id: 'cherry',     label: 'CERISE',    pts: 500 },
+        { id: 'strawberry', label: 'FRAISE',    pts: 750 },
+        { id: 'banana',     label: 'BANANE',    pts: 1000 },
+        { id: 'grape',      label: 'RAISIN',    pts: 1250 },
+        { id: 'melon',      label: 'PASTÈQUE',  pts: 1500 },
+        { id: 'pineapple',  label: 'ANANAS',    pts: 2000 }
+      ];
+
+      // ==================== ÉTAT GLOBAL ====================
+      let difficulty = 'medium';
+      let state = 'title'; // 'title' | 'playing' | 'paused' | 'stageclear' | 'gameover'
+      let score = 0;
+      let bestScore = loadBestScore();
+      let level = 1;
+      let lives = 3;
+      let nextExtraLifeScore = 20000;
+      let stageTimer = 95;
+      let stageClearTimer = 0;
+      let stageClearBonus = 0;
+      let hitFreezeTimer = 0;
+      let screenShake = 0;
+      let dynamiteFlash = 0;
+      let globalTime = 0;
+
+      let slowTimer = 0;
+      let freezeTimer = 0;
+      let comboCount = 0;
+      let comboTimer = 0;
+      let lastComboBest = 0;
+
+      let platforms = [];
+      let ladders = [];
+      let balls = [];
+      let harpoons = [];
+      let powerups = [];
+      let particles = [];
+      let floatingTexts = [];
+      let ambientParticles = [];
+
+      const keys = {
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        fire: false
+      };
+      let fireQueued = false;
+
+      const player = {
+        x: W / 2,
+        y: PLAY_BOTTOM,
+        w: 22,
+        h: 36,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        onGround: true,
+        onLadder: false,
+        currentLadder: null,
+        weapon: 'normal', // 'normal' | 'double' | 'sticky'
+        shield: false,
+        invuln: 0,
+        shootAnim: 0,
+        fireCooldown: 0,
+        walkAnim: 0,
+        climbAnim: 0
+      };
+
+      // ==================== SPRITES & DÉCORS PRÉ-RENDUS ====================
+      const ballSpriteCache = new Map();
+      const backdropCache = new Map();
+      let frameCanvas = null;
+
+      function loadBestScore() {
+        try {
+          const val = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+          return Number.isFinite(val) && val > 0 ? val : 0;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function saveBestScore(val) {
+        try {
+          localStorage.setItem(STORAGE_KEY, String(val));
+        } catch (_) {}
+      }
+
+      function px(c, x, y, w, h, color) {
+        c.fillStyle = color;
+        c.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+      }
+
+      function createOffscreen(w, h) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = false;
+        return { canvas: c, ctx: g };
+      }
+
+      // Pré-rendu des ballons pixel-art brillants avec dégradé sphérique + reflet spéculaire
+      function getBallSprite(sizeIdx, colorIdx) {
+        const key = `${sizeIdx}_${colorIdx}`;
+        if (ballSpriteCache.has(key)) return ballSpriteCache.get(key);
+
+        const r = BALL_TIERS[sizeIdx].r;
+        const pal = BALL_PALETTES[colorIdx % BALL_PALETTES.length];
+        const pad = 2;
+        const dim = (r + pad) * 2;
+        const off = createOffscreen(dim, dim);
+        const g = off.ctx;
+        const cx = r + pad;
+        const cy = r + pad;
+        const step = 2; // pixel art crisp 2x2
+
+        for (let py = 0; py < dim; py += step) {
+          for (let pxPos = 0; pxPos < dim; pxPos += step) {
+            const dx = (pxPos + step * 0.5) - cx;
+            const dy = (py + step * 0.5) - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > r + 0.4) continue;
+
+            // Bordure sombre pixel-art
+            if (dist > r - 2.2) {
+              g.fillStyle = pal.outline;
+              g.fillRect(pxPos, py, step, step);
+              continue;
+            }
+
+            // Normale sphérique 3D pour éclairage réaliste quantifié
+            const nx = dx / r;
+            const ny = dy / r;
+            const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+
+            // Source lumineuse haut-gauche
+            const lx = -0.48, ly = -0.55, lz = 0.68;
+            const dot = nx * lx + ny * ly + nz * lz;
+
+            // Reflet spéculaire net
+            const hx = -0.36, hy = -0.42, hz = 0.83;
+            const specDot = nx * hx + ny * hy + nz * hz;
+
+            // Dither léger sur transitions
+            const checker = (((pxPos / step) + (py / step)) & 1) === 0;
+
+            let col = pal.mid;
+            if (specDot > 0.945 && r >= 14) {
+              col = '#ffffff';
+            } else if (specDot > 0.895) {
+              col = pal.spec;
+            } else if (dot > 0.62 || (dot > 0.54 && checker)) {
+              col = pal.bright;
+            } else if (dot > 0.16 || (dot > 0.08 && checker)) {
+              col = pal.mid;
+            } else if (ny > 0.48 && nx > 0.25 && dist > r * 0.62) {
+              // Reflet rebondi du sol en bas à droite
+              col = pal.rim;
+            } else {
+              col = pal.dark;
+            }
+
+            g.fillStyle = col;
+            g.fillRect(pxPos, py, step, step);
+          }
+        }
+
+        // Petit éclat secondaire en haut à gauche
+        if (r >= 18) {
+          const sx = Math.floor(cx - r * 0.44);
+          const sy = Math.floor(cy - r * 0.44);
+          px(g, sx, sy, 4, 4, '#ffffff');
+          px(g, sx + 4, sy - 2, 2, 2, pal.spec);
+          px(g, sx - 2, sy + 6, 2, 2, pal.spec);
+        } else {
+          px(g, cx - 5, cy - 5, 2, 2, '#ffffff');
+        }
+
+        ballSpriteCache.set(key, off.canvas);
+        return off.canvas;
+      }
+
+      // Pré-rendu du cadre en pierre texturée autour de l'arène
+      function getStoneFrame() {
+        if (frameCanvas) return frameCanvas;
+        const off = createOffscreen(W, H);
+        const g = off.ctx;
+
+        // Fonction utilitaire pour brique de pierre sculptée
+        function drawStoneBlock(x, y, w, h, shadeShift) {
+          const base = shadeShift ? '#3b4259' : '#434b66';
+          const topCol = shadeShift ? '#636e8f' : '#7380a6';
+          const botCol = '#23283a';
+          const mortar = '#141724';
+          px(g, x, y, w, h, mortar);
+          px(g, x + 1, y + 1, w - 2, h - 2, base);
+          px(g, x + 1, y + 1, w - 2, 2, topCol);
+          px(g, x + 1, y + 1, 2, h - 2, '#5a6485');
+          px(g, x + 1, y + h - 3, w - 2, 2, botCol);
+          px(g, x + w - 3, y + 2, 2, h - 4, '#2c3247');
+          // Texture grain de pierre
+          for (let tx = x + 4; tx < x + w - 4; tx += 6) {
+            for (let ty = y + 4; ty < y + h - 4; ty += 5) {
+              const hash = ((tx * 37 + ty * 17) & 7);
+              if (hash === 0) px(g, tx, ty, 2, 2, '#545e7d');
+              else if (hash === 3) px(g, tx, ty, 2, 2, '#2d3347');
+            }
+          }
+        }
+
+        // Plafond en blocs de pierre (y = 0..28)
+        for (let bx = 0; bx < W; bx += 42) {
+          drawStoneBlock(bx, 0, 42, 28, ((bx / 42) & 1) === 1);
+        }
+        // Bordure inférieure dorée/métal du plafond
+        px(g, PLAY_LEFT, PLAY_TOP - 3, PLAY_W, 3, '#1a1e2e');
+        px(g, PLAY_LEFT, PLAY_TOP - 5, PLAY_W, 2, '#8b99bf');
+
+        // Colonnes gauche et droite (x = 0..24 et 816..840)
+        for (let by = 28; by < PLAY_BOTTOM; by += 26) {
+          const alt = ((by / 26) & 1) === 1;
+          drawStoneBlock(0, by, 24, 26, alt);
+          drawStoneBlock(PLAY_RIGHT, by, 24, 26, !alt);
+        }
+
+        // Rivets métalliques d'angle
+        const corners = [
+          [6, 8], [W - 14, 8], [6, PLAY_BOTTOM + 4], [W - 14, PLAY_BOTTOM + 4]
+        ];
+        for (const [cx, cy] of corners) {
+          px(g, cx, cy, 8, 8, '#1b1f30');
+          px(g, cx + 1, cy + 1, 6, 6, '#94a3b8');
+          px(g, cx + 2, cy + 2, 2, 2, '#f8fafc');
+        }
+
+        // Sol pavé en pierre où marche le joueur (y = 474..488)
+        for (let fx = 0; fx < W; fx += 30) {
+          drawStoneBlock(fx, PLAY_BOTTOM, 30, 14, ((fx / 30) & 1) === 0);
+        }
+        px(g, PLAY_LEFT, PLAY_BOTTOM, PLAY_W, 2, '#9aa8cc');
+
+        // Console de statut arcade en bas (y = 488..520)
+        px(g, 0, PLAY_BOTTOM + 14, W, H - (PLAY_BOTTOM + 14), '#111526');
+        px(g, 0, PLAY_BOTTOM + 14, W, 2, '#2d3759');
+        px(g, 0, H - 2, W, 2, '#070912');
+
+        frameCanvas = off.canvas;
+        return frameCanvas;
+      }
+
+      // Dégradé ciel pixel-art avec dithering ordonné
+      function drawPixelSky(g, stops) {
+        const bandH = 2;
+        for (let y = PLAY_TOP; y < PLAY_BOTTOM; y += bandH) {
+          const t = (y - PLAY_TOP) / PLAY_H;
+          let i = 0;
+          while (i < stops.length - 2 && t > stops[i + 1].t) i++;
+          const a = stops[i];
+          const b = stops[i + 1];
+          const lt = Math.max(0, Math.min(1, (t - a.t) / Math.max(0.0001, b.t - a.t)));
+          const r = Math.round(a.c[0] + (b.c[0] - a.c[0]) * lt);
+          const gr = Math.round(a.c[1] + (b.c[1] - a.c[1]) * lt);
+          const bl = Math.round(a.c[2] + (b.c[2] - a.c[2]) * lt);
+          // Quantification douce pour effet pixel art authentique
+          const qr = Math.round(r / 6) * 6;
+          const qg = Math.round(gr / 6) * 6;
+          const qb = Math.round(bl / 6) * 6;
+          g.fillStyle = `rgb(${qr},${qg},${qb})`;
+          g.fillRect(PLAY_LEFT, y, PLAY_W, bandH);
+        }
+      }
+
+      function drawPixelCloud(g, x, y, scale, topCol, midCol, botCol) {
+        const s = Math.max(2, Math.floor(scale));
+        const blobs = [
+          [-16, 2, 12, 6], [-8, -4, 14, 10], [2, -7, 16, 12],
+          [14, -2, 12, 8], [20, 3, 10, 5], [-20, 5, 48, 4]
+        ];
+        for (const [bx, by, bw, bh] of blobs) {
+          px(g, x + bx * s * 0.5, y + by * s * 0.5 + s, bw * s * 0.5, bh * s * 0.5, botCol);
+        }
+        for (const [bx, by, bw, bh] of blobs) {
+          px(g, x + bx * s * 0.5, y + by * s * 0.5, bw * s * 0.5, bh * s * 0.5, midCol);
+        }
+        for (const [bx, by, bw, bh] of blobs) {
+          px(g, x + bx * s * 0.5 + 2, y + by * s * 0.5, Math.max(2, bw * s * 0.5 - 4), Math.max(2, bh * s * 0.25), topCol);
+        }
+      }
+
+      function drawStars(g, seed) {
+        let s = seed * 9301 + 49297;
+        for (let i = 0; i < 65; i++) {
+          s = (s * 16807) % 2147483647;
+          const sx = PLAY_LEFT + 8 + (s % (PLAY_W - 16));
+          s = (s * 16807) % 2147483647;
+          const sy = PLAY_TOP + 8 + (s % 210);
+          const bright = (i % 5 === 0) ? '#fef08a' : (i % 3 === 0 ? '#bae6fd' : '#e2e8f0');
+          px(g, sx, sy, 2, 2, bright);
+          if (i % 9 === 0) {
+            px(g, sx - 2, sy, 6, 2, 'rgba(255,255,255,0.45)');
+            px(g, sx, sy - 2, 2, 6, 'rgba(255,255,255,0.45)');
+          }
+        }
+      }
+
+      function drawSunOrMoon(g, cx, cy, r, mode) {
+        if (mode === 2) {
+          // Pleine lune lumineuse
+          for (let dy = -r - 8; dy <= r + 8; dy += 2) {
+            for (let dx = -r - 8; dx <= r + 8; dx += 2) {
+              const d = Math.hypot(dx, dy);
+              if (d <= r) {
+                const crater = Math.hypot(dx - 6, dy + 4) < 5 || Math.hypot(dx + 7, dy - 5) < 4;
+                px(g, cx + dx, cy + dy, 2, 2, crater ? '#cbd5e1' : '#fef9c3');
+              } else if (d <= r + 7 && (((dx + dy) & 2) === 0)) {
+                px(g, cx + dx, cy + dy, 2, 2, 'rgba(254,249,195,0.22)');
+              }
+            }
+          }
+        } else {
+          const core = mode === 1 ? '#fed7aa' : '#fef9c3';
+          const outer = mode === 1 ? '#fb923c' : '#fde047';
+          for (let dy = -r - 12; dy <= r + 12; dy += 2) {
+            for (let dx = -r - 12; dx <= r + 12; dx += 2) {
+              const d = Math.hypot(dx, dy);
+              if (d <= r * 0.72) px(g, cx + dx, cy + dy, 2, 2, core);
+              else if (d <= r) px(g, cx + dx, cy + dy, 2, 2, outer);
+              else if (d <= r + 10 && (((dx + dy) & 2) === 0)) {
+                px(g, cx + dx, cy + dy, 2, 2, 'rgba(253,224,71,0.18)');
+              }
+            }
+          }
+        }
+      }
+
+      function drawCypress(g, x, baseY, h, darkCol, midCol, lightCol) {
+        for (let row = 0; row < h; row += 2) {
+          const t = row / h;
+          const w = Math.max(2, Math.floor(Math.sin(Math.pow(t, 0.7) * Math.PI) * (h * 0.24)));
+          px(g, x - w, baseY - h + row, w * 2, 2, darkCol);
+          if (w > 2) px(g, x - w + 2, baseY - h + row, Math.max(2, w), 2, midCol);
+          if (w > 4 && (row & 2) === 0) px(g, x - w + 2, baseY - h + row, 2, 2, lightCol);
+        }
+        px(g, x - 2, baseY - 6, 4, 6, '#3b2618');
+      }
+
+      function drawPineTree(g, x, baseY, h, colDark, colMid, colLight) {
+        px(g, x - 3, baseY - 12, 6, 12, '#3d2817');
+        const tiers = 4;
+        for (let t = 0; t < tiers; t++) {
+          const ty = baseY - 10 - t * (h * 0.22);
+          const th = h * 0.34;
+          const maxW = (h * 0.36) * (1 - t * 0.18);
+          for (let r = 0; r < th; r += 2) {
+            const w = Math.max(2, Math.floor((r / th) * maxW));
+            px(g, x - w, ty - th + r, w * 2, 2, colDark);
+            px(g, x - w, ty - th + r, Math.max(2, Math.floor(w * 1.1)), 2, colMid);
+            if ((r & 2) === 0 && w > 4) px(g, x - w + 2, ty - th + r, 4, 2, colLight);
+          }
+        }
+      }
+
+      // Pré-rendu complet des 6 monuments mondiaux (3 ambiances : Jour / Crépuscule / Nuit illuminée)
+      function getBackdrop(themeIdx, timeMode) {
+        const key = `${themeIdx}_${timeMode}`;
+        if (backdropCache.has(key)) return backdropCache.get(key);
+
+        const off = createOffscreen(W, H);
+        const g = off.ctx;
+        const theme = DESTINATIONS[themeIdx % DESTINATIONS.length].id;
+
+        // 1. Ciel dégradé selon lieu + moment de la journée
+        if (timeMode === 0) {
+          if (theme === 'paris') {
+            drawPixelSky(g, [
+              { t: 0, c: [44, 110, 186] },
+              { t: 0.45, c: [110, 174, 226] },
+              { t: 0.8, c: [214, 224, 224] },
+              { t: 1, c: [246, 206, 176] }
+            ]);
+          } else if (theme === 'fuji') {
+            drawPixelSky(g, [
+              { t: 0, c: [52, 84, 160] },
+              { t: 0.42, c: [130, 152, 212] },
+              { t: 0.78, c: [244, 186, 198] },
+              { t: 1, c: [252, 216, 182] }
+            ]);
+          } else if (theme === 'giza') {
+            drawPixelSky(g, [
+              { t: 0, c: [34, 118, 196] },
+              { t: 0.45, c: [116, 186, 224] },
+              { t: 0.78, c: [242, 212, 150] },
+              { t: 1, c: [248, 186, 108] }
+            ]);
+          } else if (theme === 'rome') {
+            drawPixelSky(g, [
+              { t: 0, c: [64, 72, 148] },
+              { t: 0.38, c: [176, 104, 134] },
+              { t: 0.72, c: [240, 154, 108] },
+              { t: 1, c: [252, 212, 138] }
+            ]);
+          } else if (theme === 'taj') {
+            drawPixelSky(g, [
+              { t: 0, c: [54, 62, 136] },
+              { t: 0.42, c: [152, 110, 168] },
+              { t: 0.76, c: [238, 166, 158] },
+              { t: 1, c: [252, 214, 174] }
+            ]);
+          } else {
+            drawPixelSky(g, [
+              { t: 0, c: [30, 98, 182] },
+              { t: 0.45, c: [96, 174, 232] },
+              { t: 0.82, c: [186, 228, 246] },
+              { t: 1, c: [228, 244, 250] }
+            ]);
+          }
+        } else if (timeMode === 1) {
+          // Crépuscule flamboyant
+          drawPixelSky(g, [
+            { t: 0, c: [34, 24, 74] },
+            { t: 0.36, c: [116, 46, 104] },
+            { t: 0.72, c: [220, 98, 86] },
+            { t: 1, c: [250, 186, 104] }
+          ]);
+        } else {
+          // Nuit étoilée
+          drawPixelSky(g, [
+            { t: 0, c: [10, 14, 38] },
+            { t: 0.48, c: [20, 32, 74] },
+            { t: 0.82, c: [34, 52, 102] },
+            { t: 1, c: [52, 72, 122] }
+          ]);
+          drawStars(g, themeIdx + 7);
+        }
+
+        const cloudTop = timeMode === 2 ? '#4a5c8a' : (timeMode === 1 ? '#fde2c4' : '#ffffff');
+        const cloudMid = timeMode === 2 ? '#32426e' : (timeMode === 1 ? '#f5a88c' : '#e6eef8');
+        const cloudBot = timeMode === 2 ? '#232f54' : (timeMode === 1 ? '#b8647c' : '#b2c6df');
+
+        // Soleil ou Lune
+        const sunPositions = [
+          [165, 105], [640, 118], [670, 96], [185, 116], [645, 106], [170, 98]
+        ];
+        const [sunX, sunY] = sunPositions[themeIdx % sunPositions.length];
+        drawSunOrMoon(g, sunX, sunY, theme === 'fuji' ? 30 : 24, timeMode);
+
+        // Nuages nuancés
+        drawPixelCloud(g, 140, 92, 4, cloudTop, cloudMid, cloudBot);
+        drawPixelCloud(g, 415, 72, 3, cloudTop, cloudMid, cloudBot);
+        drawPixelCloud(g, 680, 108, 4, cloudTop, cloudMid, cloudBot);
+        drawPixelCloud(g, 280, 148, 3, cloudTop, cloudMid, cloudBot);
+        drawPixelCloud(g, 560, 142, 3, cloudTop, cloudMid, cloudBot);
+
+        // 2. MONUMENTS DÉTAILLÉS
+        if (theme === 'paris') {
+          drawParisBackdrop(g, timeMode);
+        } else if (theme === 'fuji') {
+          drawFujiBackdrop(g, timeMode);
+        } else if (theme === 'giza') {
+          drawGizaBackdrop(g, timeMode);
+        } else if (theme === 'rome') {
+          drawRomeBackdrop(g, timeMode);
+        } else if (theme === 'taj') {
+          drawTajBackdrop(g, timeMode);
+        } else {
+          drawAlpsBackdrop(g, timeMode);
+        }
+
+        backdropCache.set(key, off.canvas);
+        return off.canvas;
+      }
+
+      // ---- 1. PARIS — TOUR EIFFEL ----
+      function drawParisBackdrop(g, timeMode) {
+        const darkMode = timeMode === 2;
+        const horizY = 394;
+
+        // Colline lointaine & immeubles haussmanniens
+        px(g, PLAY_LEFT, horizY - 34, PLAY_W, 56, darkMode ? '#1e2745' : '#7b89a6');
+        for (let bx = PLAY_LEFT; bx < PLAY_RIGHT; bx += 38) {
+          const bh = 28 + ((bx * 13) % 24);
+          const colB = darkMode ? '#273152' : '#969fb5';
+          const roof = darkMode ? '#161c33' : '#535f78';
+          px(g, bx, horizY - bh, 36, bh, colB);
+          px(g, bx - 1, horizY - bh - 6, 38, 6, roof);
+          // Fenêtres
+          for (let wy = horizY - bh + 4; wy < horizY - 6; wy += 8) {
+            for (let wx = bx + 4; wx < bx + 32; wx += 8) {
+              const lit = darkMode && (((wx + wy) * 7) % 5 === 0);
+              px(g, wx, wy, 4, 5, lit ? '#fde047' : (darkMode ? '#151b30' : '#6e7b94'));
+            }
+          }
+        }
+
+        // La Seine + reflet
+        px(g, PLAY_LEFT, horizY, PLAY_W, 30, darkMode ? '#162447' : '#4a85b5');
+        for (let ry = horizY + 4; ry < horizY + 26; ry += 4) {
+          for (let rx = PLAY_LEFT + 12; rx < PLAY_RIGHT - 20; rx += 34) {
+            const offX = (ry * 7) % 18;
+            px(g, rx + offX, ry, 14, 2, darkMode ? '#334e85' : '#8ec5e8');
+          }
+        }
+
+        // Tour Eiffel majestueuse au centre (x = 420)
+        const cx = 420;
+        const baseY = 426;
+        const topY = 76;
+        const ironDark = darkMode ? '#3a2d24' : '#3d3430';
+        const ironMid = darkMode ? '#7a5934' : '#63534b';
+        const ironLit = darkMode ? '#d9a441' : '#8f7c71';
+
+        // Antenne & sommet
+        px(g, cx - 2, topY - 22, 4, 24, ironDark);
+        px(g, cx - 1, topY - 22, 2, 24, ironLit);
+        if (darkMode) {
+          px(g, cx - 4, topY - 26, 8, 6, '#fef08a');
+        }
+        px(g, cx - 8, topY, 16, 12, ironMid);
+        px(g, cx - 10, topY + 12, 20, 6, ironDark);
+
+        // Corps courbé de la Tour Eiffel en treillis pixel-art
+        const totalH = baseY - (topY + 18);
+        for (let row = 0; row < totalH; row += 2) {
+          const t = row / totalH; // 0 sommet -> 1 base
+          const y = topY + 18 + row;
+          const halfW = Math.floor(8 + Math.pow(t, 2.15) * 96);
+          const legThick = Math.max(4, Math.floor(6 + t * 24));
+
+          if (t < 0.45) {
+            // Section haute compacte à treillis
+            px(g, cx - halfW, y, halfW * 2, 2, ironDark);
+            px(g, cx - halfW + 2, y, Math.max(2, halfW - 2), 2, ironLit);
+            if ((row % 10) < 4 && halfW > 10) {
+              px(g, cx - Math.floor(halfW * 0.4), y, Math.floor(halfW * 0.8), 2, darkMode ? '#1c2954' : 'rgba(180,210,235,0.45)');
+            }
+          } else {
+            // Deux grands piliers latéraux + croisillons
+            const innerW = Math.max(4, halfW - legThick);
+            // Pilier gauche
+            px(g, cx - halfW, y, legThick, 2, ironDark);
+            px(g, cx - halfW + 2, y, Math.max(2, legThick - 6), 2, ironLit);
+            // Pilier droit
+            px(g, cx + innerW, y, legThick, 2, ironDark);
+            px(g, cx + innerW + 2, y, Math.max(2, legThick - 6), 2, ironMid);
+
+            // Treillis croisé interne (au-dessus de la grande arche)
+            if (t < 0.78 && (row % 8 === 0 || row % 8 === 2)) {
+              px(g, cx - innerW, y, innerW * 2, 2, ironMid);
+            }
+          }
+        }
+
+        // Grande arche semi-circulaire du bas
+        const archY = baseY - 2;
+        const archR = 54;
+        for (let a = 0; a <= 180; a += 4) {
+          const rad = (a * Math.PI) / 180;
+          const ax = Math.floor(cx + Math.cos(rad) * archR);
+          const ay = Math.floor(archY - Math.sin(rad) * 44);
+          px(g, ax - 3, ay - 3, 6, 6, ironDark);
+          px(g, ax - 2, ay - 2, 4, 4, ironLit);
+        }
+
+        // 2e et 1er étages (plateformes horizontales iconiques)
+        const deck2Y = topY + 18 + Math.floor(totalH * 0.46);
+        px(g, cx - 34, deck2Y - 4, 68, 10, ironDark);
+        px(g, cx - 32, deck2Y - 2, 64, 4, ironLit);
+        const deck1Y = topY + 18 + Math.floor(totalH * 0.72);
+        px(g, cx - 64, deck1Y - 6, 128, 14, ironDark);
+        px(g, cx - 62, deck1Y - 4, 124, 5, ironLit);
+        for (let gx = cx - 56; gx <= cx + 52; gx += 8) {
+          px(g, gx, deck1Y + 2, 4, 4, darkMode ? '#fde047' : '#2d2522');
+        }
+
+        // Scintillement nocturne de la Tour Eiffel !
+        if (darkMode) {
+          for (let i = 0; i < 38; i++) {
+            const lt = (i + 1) / 40;
+            const ly = topY + 22 + Math.floor(lt * (totalH - 28));
+            const hw = Math.floor(6 + Math.pow(lt, 2.15) * 86);
+            const lx = cx + (((i * 73) % (hw * 2)) - hw);
+            px(g, lx, ly, 2, 2, (i % 2 === 0) ? '#fef08a' : '#f59e0b');
+          }
+        }
+
+        // Parc Champ-de-Mars : arbres verts pixelisés et lampadaires
+        px(g, PLAY_LEFT, 424, PLAY_W, 50, darkMode ? '#142620' : '#3b6b3e');
+        px(g, PLAY_LEFT, 444, PLAY_W, 30, darkMode ? '#1d2433' : '#858077');
+        const treeXs = [54, 102, 152, 210, 628, 682, 738, 788];
+        for (const tx of treeXs) {
+          px(g, tx - 3, 412, 6, 26, '#3d2817');
+          const c1 = darkMode ? '#133022' : '#23592f';
+          const c2 = darkMode ? '#1c4531' : '#378242';
+          const c3 = darkMode ? '#295e43' : '#65b357';
+          px(g, tx - 20, 390, 40, 24, c1);
+          px(g, tx - 16, 382, 32, 22, c2);
+          px(g, tx - 10, 378, 18, 10, c3);
+        }
+        // Balustrade pierre parisienne
+        for (let bx = PLAY_LEFT; bx < PLAY_RIGHT; bx += 14) {
+          px(g, bx, 444, 4, 16, darkMode ? '#4a5268' : '#b8b2a6');
+        }
+        px(g, PLAY_LEFT, 442, PLAY_W, 4, darkMode ? '#646e8a' : '#d6d0c4');
+      }
+
+      // ---- 2. JAPON — MONT FUJI & TEMPLE ----
+      function drawFujiBackdrop(g, timeMode) {
+        const darkMode = timeMode === 2;
+        const lakeY = 368;
+
+        // Montagnes lointaines brumeuses
+        for (let x = PLAY_LEFT; x < PLAY_RIGHT; x += 4) {
+          const h = Math.floor(32 + Math.sin(x * 0.012) * 16 + Math.cos(x * 0.025) * 10);
+          px(g, x, lakeY - h, 4, h, darkMode ? '#1d2c4f' : '#7b8db8');
+        }
+
+        // Majestueux Mont Fuji centré à x = 440
+        const fcx = 440;
+        const fTop = 132;
+        const fBase = lakeY;
+        const fH = fBase - fTop;
+        for (let row = 0; row < fH; row += 2) {
+          const t = row / fH;
+          const y = fTop + row;
+          const halfW = Math.floor(26 + Math.pow(t, 1.32) * 260);
+          // Corps du volcan
+          px(g, fcx - halfW, y, halfW * 2, 2, darkMode ? '#1e2c52' : '#4a6296');
+          px(g, fcx - halfW, y, Math.floor(halfW * 0.92), 2, darkMode ? '#293c6e' : '#6680b8');
+          // Calotte neigeuse dentelée
+          const snowLimit = 0.34 + Math.sin((row * 0.17) + 1) * 0.03;
+          if (t < snowLimit + 0.09) {
+            for (let sx = -halfW; sx < halfW; sx += 4) {
+              const tooth = Math.sin(sx * 0.14) * 0.055 + Math.cos(sx * 0.07) * 0.035;
+              if (t < 0.30 + tooth) {
+                const isLit = sx < halfW * 0.12;
+                const col = darkMode ? (isLit ? '#cbd5e1' : '#94a3b8') : (isLit ? '#ffffff' : '#dbeafe');
+                px(g, fcx + sx, y, 4, 2, col);
+              }
+            }
+          }
+        }
+
+        // Lac Kawaguchi + reflet du Mont Fuji
+        px(g, PLAY_LEFT, lakeY, PLAY_W, 56, darkMode ? '#132142' : '#5882b8');
+        for (let row = 0; row < 48; row += 4) {
+          const t = row / 48;
+          const rw = Math.floor(170 * (1 - t * 0.72));
+          const col = row > 30 ? (darkMode ? '#64748b' : '#dce8f7') : (darkMode ? '#233561' : '#416596');
+          px(g, fcx - rw + ((row * 3) % 10) - 5, lakeY + row, rw * 2, 2, col);
+        }
+
+        // Rive verdoyante
+        px(g, PLAY_LEFT, 416, PLAY_W, 58, darkMode ? '#142621' : '#35663e');
+        px(g, PLAY_LEFT, 444, PLAY_W, 30, darkMode ? '#1c2430' : '#736c63');
+
+        // Pagode japonaise à 3 étages (à gauche, x = 148)
+        const px0 = 148;
+        const pBase = 432;
+        const roofCol = darkMode ? '#1e2538' : '#2c354d';
+        const roofLit = darkMode ? '#3b4a6e' : '#58698c';
+        const redCol = darkMode ? '#7f1d1d' : '#c92a2a';
+        const wallCol = darkMode ? '#cbd5e1' : '#f8f5ec';
+        // Flèche dorée
+        px(g, px0 - 2, pBase - 166, 4, 26, '#eab308');
+        for (let tier = 0; tier < 3; tier++) {
+          const ty = pBase - 34 - tier * 36;
+          const tw = 74 - tier * 14;
+          const rw = tw + 26;
+          // Corps étage
+          px(g, px0 - tw / 2, ty, tw, 24, wallCol);
+          px(g, px0 - tw / 2 + 4, ty + 2, 4, 22, redCol);
+          px(g, px0 + tw / 2 - 8, ty + 2, 4, 22, redCol);
+          px(g, px0 - 6, ty + 6, 12, 16, darkMode ? '#fde047' : '#3b2416');
+          // Toit incurvé
+          px(g, px0 - rw / 2, ty - 8, rw, 10, roofCol);
+          px(g, px0 - rw / 2 - 6, ty - 12, 10, 6, roofCol);
+          px(g, px0 + rw / 2 - 4, ty - 12, 10, 6, roofCol);
+          px(g, px0 - rw / 2 + 4, ty - 8, rw - 8, 3, roofLit);
+        }
+
+        // Portail Torii vermillon sur l'eau (à droite, x = 678)
+        const tx = 678;
+        const tBase = 418;
+        px(g, tx - 38, tBase - 84, 10, 84, redCol);
+        px(g, tx + 28, tBase - 84, 10, 84, redCol);
+        px(g, tx - 40, tBase - 10, 14, 10, '#1e2433');
+        px(g, tx + 26, tBase - 10, 14, 10, '#1e2433');
+        px(g, tx - 52, tBase - 72, 104, 8, redCol);
+        px(g, tx - 60, tBase - 90, 120, 10, '#1e2433');
+        px(g, tx - 56, tBase - 84, 112, 6, redCol);
+        px(g, tx - 6, tBase - 84, 12, 14, '#1e2433');
+        px(g, tx - 3, tBase - 80, 6, 6, '#facc15');
+
+        // Cerisiers en fleurs (Sakura)
+        const sakuras = [64, 250, 566, 774];
+        for (const sx of sakuras) {
+          px(g, sx - 3, 404, 6, 36, '#4a2c20');
+          const p1 = darkMode ? '#702447' : '#e06c9f';
+          const p2 = darkMode ? '#9d3b68' : '#f7a1c4';
+          const p3 = darkMode ? '#be5a89' : '#ffe0ee';
+          px(g, sx - 28, 378, 56, 26, p1);
+          px(g, sx - 22, 368, 44, 22, p2);
+          px(g, sx - 14, 364, 24, 10, p3);
+        }
+      }
+
+      // ---- 3. ÉGYPTE — PYRAMIDES DE GIZEH ----
+      function drawGizaBackdrop(g, timeMode) {
+        const darkMode = timeMode === 2;
+        const sandY = 382;
+
+        // Dunes lointaines
+        for (let x = PLAY_LEFT; x < PLAY_RIGHT; x += 4) {
+          const dh = Math.floor(14 + Math.sin(x * 0.009) * 12);
+          px(g, x, sandY - dh, 4, dh + 16, darkMode ? '#4a3a28' : '#d69d52');
+        }
+
+        // Fonction Pyramide avec face ensoleillée + face ombragée + assises de pierre
+        function drawPyramid(cx, baseY, halfW, h, capLimestone) {
+          const lit = darkMode ? '#7a5c38' : '#e8b968';
+          const litHi = darkMode ? '#916e44' : '#f7d58b';
+          const shd = darkMode ? '#45321e' : '#a87432';
+          const shdLine = darkMode ? '#332415' : '#8c5d23';
+          const splitRatio = 0.22; // arête décalée pour perspective 3D
+
+          for (let row = 0; row < h; row += 2) {
+            const t = row / h;
+            const y = baseY - h + row;
+            const lw = Math.floor(t * halfW);
+            const rw = Math.floor(t * halfW);
+            const ridgeX = cx + Math.floor(t * halfW * splitRatio);
+
+            // Face gauche éclairée
+            px(g, cx - lw, y, Math.max(2, ridgeX - (cx - lw)), 2, (row % 10 === 0) ? litHi : lit);
+            // Face droite ombragée
+            px(g, ridgeX, y, Math.max(2, (cx + rw) - ridgeX), 2, (row % 10 === 0) ? shdLine : shd);
+
+            // Calotte calcaire lisse au sommet (Khéphren)
+            if (capLimestone && t < 0.24) {
+              px(g, cx - lw, y, Math.max(2, ridgeX - (cx - lw)), 2, darkMode ? '#9e8869' : '#f7ecd0');
+              px(g, ridgeX, y, Math.max(2, (cx + rw) - ridgeX), 2, darkMode ? '#69573f' : '#c9b48a');
+            }
+          }
+        }
+
+        // 3 Pyramides de Gizeh (Mykérinos, Khéphren, Khéops)
+        drawPyramid(648, 396, 98, 120, false);
+        drawPyramid(422, 404, 152, 188, true);
+        drawPyramid(202, 410, 134, 166, false);
+
+        // Grand Sphinx en silhouette détaillée (à droite)
+        const spx = 576;
+        const spy = 416;
+        const spCol = darkMode ? '#5e4528' : '#c48d43';
+        const spLit = darkMode ? '#7d5d38' : '#e6b465';
+        // Corps couché + pattes avant
+        px(g, spx, spy - 28, 76, 28, spCol);
+        px(g, spx + 4, spy - 28, 66, 6, spLit);
+        px(g, spx - 32, spy - 12, 42, 12, spCol);
+        px(g, spx - 30, spy - 12, 34, 4, spLit);
+        // Tête & coiffe Némès
+        px(g, spx - 4, spy - 56, 26, 30, spCol);
+        px(g, spx - 10, spy - 50, 36, 22, spCol);
+        px(g, spx - 6, spy - 54, 16, 18, spLit);
+        px(g, spx - 2, spy - 46, 4, 4, darkMode ? '#291c0e' : '#6e471b');
+
+        // Dunes de sable premier plan avec ondulations
+        px(g, PLAY_LEFT, 408, PLAY_W, 66, darkMode ? '#523e27' : '#deb062');
+        for (let y = 414; y < PLAY_BOTTOM; y += 6) {
+          const wave = Math.floor(Math.sin(y * 0.2) * 18);
+          px(g, PLAY_LEFT, y, PLAY_W, 2, darkMode ? '#3f2e1c' : '#c99345');
+          px(g, PLAY_LEFT + 60 + wave, y + 2, 180, 2, darkMode ? '#695033' : '#f2ce85');
+          px(g, PLAY_LEFT + 440 - wave, y + 2, 220, 2, darkMode ? '#695033' : '#f2ce85');
+        }
+
+        // Palmiers d'oasis sur les côtés
+        function drawPalm(bx, by, h) {
+          for (let i = 0; i < h; i += 4) {
+            const bend = Math.floor(Math.sin((i / h) * 1.4) * 12);
+            px(g, bx + bend - 3, by - i, 7, 4, (i % 8 === 0) ? '#6e4726' : '#4f3119');
+          }
+          const tx = bx + 12;
+          const ty = by - h;
+          const fDark = darkMode ? '#14331d' : '#246630';
+          const fLit = darkMode ? '#23522f' : '#4fa346';
+          const fronds = [[-30, 8], [-22, -6], [-6, -14], [14, -10], [26, 2], [20, 14]];
+          for (const [fx, fy] of fronds) {
+            px(g, tx + Math.min(0, fx), ty + Math.min(0, fy), Math.abs(fx) + 8, 6, fDark);
+            px(g, tx + Math.min(0, fx) + 2, ty + Math.min(0, fy), Math.abs(fx) + 4, 3, fLit);
+          }
+        }
+        drawPalm(68, 444, 88);
+        drawPalm(748, 448, 76);
+      }
+
+      // ---- 4. ITALIE — COLISÉE DE ROME ----
+      function drawRomeBackdrop(g, timeMode) {
+        const darkMode = timeMode === 2;
+        const groundY = 418;
+
+        // Collines romaines en arrière-plan
+        for (let x = PLAY_LEFT; x < PLAY_RIGHT; x += 4) {
+          const h = Math.floor(24 + Math.sin(x * 0.01) * 12);
+          px(g, x, groundY - h, 4, h, darkMode ? '#1c243d' : '#736578');
+        }
+
+        // Grand Colisée centré (x = 420)
+        const cx = 420;
+        const colW = 468;
+        const colL = cx - colW / 2;
+        const travLit = darkMode ? '#8a7965' : '#e6cfa8';
+        const travMid = darkMode ? '#665848' : '#c7a97d';
+        const travDark = darkMode ? '#3b3229' : '#856c4a';
+        const archVoid = darkMode ? '#14192e' : '#3a2c2b';
+
+        // 4 étages du Colisée (côté droit iconiquement effondré)
+        const tiers = [
+          { y: groundY - 42, h: 42, left: 0, right: colW },
+          { y: groundY - 82, h: 40, left: 0, right: colW },
+          { y: groundY - 122, h: 40, left: 4, right: colW - 26 },
+          { y: groundY - 158, h: 36, left: 10, right: colW - 146 }
+        ];
+
+        for (let ti = 0; ti < tiers.length; ti++) {
+          const tr = tiers[ti];
+          const x0 = colL + tr.left;
+          const w0 = tr.right - tr.left;
+
+          // Mur en travertin
+          px(g, x0, tr.y, w0, tr.h, travMid);
+          px(g, x0, tr.y, Math.floor(w0 * 0.58), tr.h, travLit);
+          // Corniche horizontale
+          px(g, x0 - 2, tr.y, w0 + 4, 5, travDark);
+          px(g, x0 - 2, tr.y + 1, w0 + 4, 2, darkMode ? '#a8957e' : '#f7e7c6');
+
+          // Arcades régulières sur les 3 premiers étages, fenêtres sur le 4e
+          if (ti < 3) {
+            const pitch = 24;
+            for (let ax = x0 + 8; ax < x0 + w0 - 18; ax += pitch) {
+              const aw = 14;
+              const ah = 24;
+              const ay = tr.y + 12;
+              px(g, ax, ay + 4, aw, ah - 4, archVoid);
+              px(g, ax + 2, ay + 1, aw - 4, 4, archVoid);
+              px(g, ax + 4, ay, aw - 8, 2, archVoid);
+              // Lumière dorée nocturne dans les arches
+              if (darkMode) {
+                px(g, ax + 3, ay + ah - 8, aw - 6, 6, '#d97706');
+                px(g, ax + 5, ay + ah - 6, aw - 10, 4, '#fde047');
+              }
+              // Pilier demi-colonne entre arches
+              px(g, ax - 5, tr.y + 6, 3, tr.h - 8, travDark);
+            }
+          } else {
+            for (let wx = x0 + 14; wx < x0 + w0 - 16; wx += 26) {
+              px(g, wx, tr.y + 12, 8, 12, archVoid);
+            }
+          }
+        }
+
+        // Contour cassé romantique du mur supérieur droit
+        px(g, colL + colW - 146, groundY - 144, 24, 22, travMid);
+        px(g, colL + colW - 122, groundY - 132, 22, 10, travDark);
+
+        // Sol pavé romain + cyprès toscans & pins parasols
+        px(g, PLAY_LEFT, groundY, PLAY_W, PLAY_BOTTOM - groundY, darkMode ? '#1e2b1f' : '#5e7844');
+        px(g, PLAY_LEFT, groundY + 22, PLAY_W, PLAY_BOTTOM - groundY - 22, darkMode ? '#2b282b' : '#9c8b78');
+
+        const cyps = [58, 86, 128, 702, 742, 782];
+        for (const cxp of cyps) {
+          drawCypress(
+            g, cxp, groundY + 26, 68 + ((cxp * 7) % 28),
+            darkMode ? '#102418' : '#1d4726',
+            darkMode ? '#1a3826' : '#2e6935',
+            darkMode ? '#285237' : '#4c8f47'
+          );
+        }
+        // Colonne antique brisée à gauche
+        px(g, 152, groundY - 22, 14, 46, travLit);
+        px(g, 160, groundY - 22, 6, 46, travDark);
+        px(g, 148, groundY + 20, 22, 6, travDark);
+      }
+
+      // ---- 5. INDE — TAJ MAHAL ----
+      function drawTajBackdrop(g, timeMode) {
+        const darkMode = timeMode === 2;
+        const baseY = 390;
+        const cx = 420;
+
+        const mLit = darkMode ? '#cbd5e1' : '#fffaf0';
+        const mMid = darkMode ? '#94a3b8' : '#e8dfd1';
+        const mShd = darkMode ? '#64748b' : '#c2b6a6';
+        const archCol = darkMode ? '#1e294a' : '#586985';
+        const gold = '#facc15';
+
+        // Plateforme de marbre blanc
+        px(g, cx - 228, baseY - 16, 456, 18, mMid);
+        px(g, cx - 228, baseY - 16, 456, 4, mLit);
+        for (let ax = cx - 216; ax < cx + 216; ax += 18) {
+          px(g, ax, baseY - 10, 10, 10, archCol);
+        }
+
+        // 4 Minarets élancés
+        const minarets = [
+          { x: cx - 212, h: 122, w: 14 },
+          { x: cx + 198, h: 122, w: 14 },
+          { x: cx - 156, h: 98,  w: 10 },
+          { x: cx + 146, h: 98,  w: 10 }
+        ];
+        for (const m of minarets) {
+          px(g, m.x, baseY - 16 - m.h, m.w, m.h, mMid);
+          px(g, m.x, baseY - 16 - m.h, Math.ceil(m.w * 0.55), m.h, mLit);
+          // Balcons
+          px(g, m.x - 3, baseY - 16 - Math.floor(m.h * 0.35), m.w + 6, 4, mShd);
+          px(g, m.x - 3, baseY - 16 - Math.floor(m.h * 0.7), m.w + 6, 4, mShd);
+          // Coupole sommet minaret
+          px(g, m.x + 1, baseY - 16 - m.h - 10, m.w - 2, 10, mLit);
+          px(g, m.x + Math.floor(m.w / 2) - 1, baseY - 16 - m.h - 16, 2, 6, gold);
+        }
+
+        // Mausolée principal
+        const mw = 204;
+        const mh = 96;
+        const my = baseY - 16 - mh;
+        px(g, cx - mw / 2, my, mw, mh, mMid);
+        px(g, cx - mw / 2, my, Math.floor(mw * 0.55), mh, mLit);
+        // Cadre central Pishtaq légèrement surélevé
+        px(g, cx - 42, my - 14, 84, mh + 14, mLit);
+        px(g, cx + 6, my - 14, 36, mh + 14, mMid);
+
+        // Grand Iwan (arche ogivale centrale)
+        px(g, cx - 26, my + 12, 52, mh - 12, archCol);
+        px(g, cx - 20, my + 4, 40, 10, archCol);
+        px(g, cx - 12, my - 2, 24, 8, archCol);
+        px(g, cx - 10, my + 46, 20, 50, darkMode ? '#0f172a' : '#36445e');
+
+        // Niches latérales (2 étages de chaque côté)
+        for (const side of [-1, 1]) {
+          for (const nxOff of [60, 84]) {
+            const nx = cx + side * nxOff - 8;
+            px(g, nx, my + 14, 16, 30, archCol);
+            px(g, nx + 2, my + 10, 12, 6, archCol);
+            px(g, nx, my + 54, 16, 34, archCol);
+            px(g, nx + 2, my + 50, 12, 6, archCol);
+          }
+        }
+
+        // Grand dôme bulbeux central
+        const domeBaseY = my - 14;
+        const domeH = 74;
+        for (let row = 0; row < domeH; row += 2) {
+          const t = row / domeH; // 0 bas -> 1 pointe
+          const profile = Math.sin(Math.pow(t, 0.72) * Math.PI);
+          const halfW = Math.max(2, Math.floor((t < 0.16 ? 34 : 44 * profile + 4)));
+          const y = domeBaseY - row;
+          px(g, cx - halfW, y, halfW * 2, 2, mMid);
+          px(g, cx - halfW, y, Math.max(2, Math.floor(halfW * 1.1)), 2, mLit);
+          if (halfW > 10) px(g, cx + Math.floor(halfW * 0.45), y, Math.floor(halfW * 0.55), 2, mShd);
+        }
+        // Flèche dorée du dôme
+        px(g, cx - 2, domeBaseY - domeH - 22, 4, 24, gold);
+        px(g, cx - 4, domeBaseY - domeH - 14, 8, 4, gold);
+
+        // 2 petits chhatris (dômes latéraux)
+        for (const side of [-1, 1]) {
+          const sx = cx + side * 68;
+          px(g, sx - 12, my - 14, 24, 14, mMid);
+          px(g, sx - 8, my - 12, 16, 12, archCol);
+          for (let r = 0; r < 22; r += 2) {
+            const hw = Math.max(2, Math.floor(Math.sin((r / 22) * Math.PI) * 16));
+            px(g, sx - hw, my - 14 - r, hw * 2, 2, mLit);
+          }
+          px(g, sx - 1, my - 42, 2, 8, gold);
+        }
+
+        // Jardins & grand bassin miroir central
+        px(g, PLAY_LEFT, baseY, PLAY_W, PLAY_BOTTOM - baseY, darkMode ? '#162922' : '#3a7043');
+        // Allées de grès
+        px(g, cx - 86, baseY, 172, PLAY_BOTTOM - baseY, darkMode ? '#524943' : '#d6c3ab');
+        // Bassin reflétant le Taj Mahal
+        px(g, cx - 54, baseY + 4, 108, PLAY_BOTTOM - baseY - 4, darkMode ? '#182b52' : '#4a89bd');
+        for (let ry = baseY + 10; ry < PLAY_BOTTOM - 4; ry += 6) {
+          const rw = Math.max(12, Math.floor(42 - (ry - baseY) * 0.35));
+          px(g, cx - rw, ry, rw * 2, 3, darkMode ? '#64748b' : '#f2ede4');
+        }
+        // Cyprès alignés le long du bassin
+        for (const cxp of [118, 182, 250, 590, 658, 722]) {
+          drawCypress(
+            g, cxp, baseY + 56, 56,
+            darkMode ? '#0f2419' : '#1b4728',
+            darkMode ? '#1b3d2b' : '#2d6e3b',
+            darkMode ? '#29573d' : '#4ca153'
+          );
+        }
+      }
+
+      // ---- 6. ALPES — MONTAGNES ALPINES & CHÂTEAU ----
+      function drawAlpsBackdrop(g, timeMode) {
+        const darkMode = timeMode === 2;
+        const lakeY = 384;
+
+        // Chaîne alpine monumentale (3 sommets dentelés enneigés)
+        function drawPeak(cx, baseY, halfW, h) {
+          const rockLit = darkMode ? '#3c4d75' : '#6f85ad';
+          const rockShd = darkMode ? '#212d4a' : '#425578';
+          const snowLit = darkMode ? '#d8e3f2' : '#ffffff';
+          const snowShd = darkMode ? '#8da3c7' : '#bfd8f2';
+
+          for (let row = 0; row < h; row += 2) {
+            const t = row / h;
+            const y = baseY - h + row;
+            const jag = Math.sin(row * 0.12 + cx) * 4;
+            const lw = Math.floor(t * halfW + jag);
+            const rw = Math.floor(t * halfW - jag);
+            const ridge = cx + Math.floor(Math.sin(t * 4) * 8);
+
+            const isSnow = t < 0.42 + Math.sin(row * 0.08) * 0.06;
+            px(g, cx - lw, y, Math.max(2, ridge - (cx - lw)), 2, isSnow ? snowLit : rockLit);
+            px(g, ridge, y, Math.max(2, (cx + rw) - ridge), 2, isSnow ? snowShd : rockShd);
+          }
+        }
+
+        drawPeak(190, lakeY, 175, 220);
+        drawPeak(640, lakeY, 195, 236);
+        drawPeak(425, lakeY, 210, 274);
+
+        // Lac alpin turquoise
+        px(g, PLAY_LEFT, lakeY, PLAY_W, 40, darkMode ? '#142a47' : '#2f82a8');
+        for (let ry = lakeY + 6; ry < lakeY + 34; ry += 6) {
+          px(g, 330 + ((ry * 5) % 40), ry, 160, 2, darkMode ? '#33537d' : '#8ed1e8');
+        }
+
+        // Prairies alpines + falaise rocheuse
+        px(g, PLAY_LEFT, 412, PLAY_W, 62, darkMode ? '#162920' : '#3a7a42');
+        px(g, PLAY_LEFT, 444, PLAY_W, 30, darkMode ? '#24302a' : '#4f8c46');
+
+        // Château alpin pittoresque perché sur un promontoire (à droite x = 640)
+        const cX = 638;
+        const cY = 398;
+        px(g, cX - 42, cY - 12, 86, 36, darkMode ? '#333d52' : '#6d7585');
+        px(g, cX - 28, cY - 56, 56, 46, darkMode ? '#94a3b8' : '#e8e4d8');
+        px(g, cX - 36, cY - 72, 16, 62, darkMode ? '#cbd5e1' : '#f5f2e8');
+        px(g, cX + 20, cY - 82, 18, 72, darkMode ? '#cbd5e1' : '#f5f2e8');
+        // Toits coniques rouges
+        for (let r = 0; r < 22; r += 2) {
+          const hw = Math.floor((r / 22) * 12);
+          px(g, cX - 28 - hw, cY - 94 + r, hw * 2 + 2, 2, darkMode ? '#7f1d1d' : '#c92a2a');
+          px(g, cX + 29 - hw, cY - 104 + r, hw * 2 + 2, 2, darkMode ? '#7f1d1d' : '#c92a2a');
+        }
+        // Fenêtres illuminées
+        for (const [fx, fy] of [[cX - 30, cY - 58], [cX - 10, cY - 40], [cX + 6, cY - 40], [cX + 26, cY - 64]]) {
+          px(g, fx, fy, 6, 8, darkMode ? '#fde047' : '#2c354d');
+        }
+
+        // Forêt de sapins alpins
+        const pines = [52, 84, 122, 166, 212, 540, 742, 784];
+        for (const pxPos of pines) {
+          drawPineTree(
+            g, pxPos, 452, 62 + ((pxPos * 11) % 28),
+            darkMode ? '#0d211b' : '#16422c',
+            darkMode ? '#16362c' : '#246642',
+            darkMode ? '#225242' : '#40945e'
+          );
+        }
+      }
+
+      // ==================== CONCEPTION DES NIVEAUX (INFINIS) ====================
+      function getGravity() {
+        return BASE_GRAVITY * DIFF_CONFIG[difficulty].gravMult;
+      }
+
+      function createBall(x, y, size, dir, colorIdx, vyInit) {
+        const tier = BALL_TIERS[size];
+        const diff = DIFF_CONFIG[difficulty];
+        const stageSpeedScale = 1 + Math.min(0.42, (level - 1) * 0.032);
+        return {
+          x,
+          y,
+          r: tier.r,
+          size,
+          vx: dir * tier.speed * diff.speedMult * stageSpeedScale,
+          vy: vyInit !== undefined ? vyInit : -60,
+          colorIdx: colorIdx % BALL_PALETTES.length,
+          squash: 0,
+          splitGrace: 0
+        };
+      }
+
+      function buildStage(stageNum) {
+        platforms = [];
+        ladders = [];
+        balls = [];
+        harpoons = [];
+        powerups = [];
+        ambientParticles = [];
+
+        const diff = DIFF_CONFIG[difficulty];
+        stageTimer = diff.stageTime;
+        slowTimer = 0;
+        freezeTimer = 0;
+        comboCount = 0;
+        comboTimer = 0;
+
+        // Réinitialisation position joueur au centre bas
+        player.x = W / 2;
+        player.y = PLAY_BOTTOM;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+        player.onLadder = false;
+        player.currentLadder = null;
+        player.invuln = 1.6;
+        player.shootAnim = 0;
+        player.fireCooldown = 0;
+
+        const template = (stageNum - 1) % 6;
+        const loop = Math.floor((stageNum - 1) / 6);
+
+        function addDestructibleRow(startX, y, count, brickW) {
+          const bw = brickW || 40;
+          for (let k = 0; k < count; k++) {
+            platforms.push({ x: startX + k * bw, y, w: bw, h: 16, destructible: true, hp: 1 });
+          }
+        }
+
+        // Géométrie plateformes + briques destructibles individuelles + échelles
+        if (template === 0) {
+          // Paris : 2 plateformes latérales avec échelles + pont central de briques destructibles
+          platforms.push({ x: 96,  y: 344, w: 144, h: 16, destructible: false });
+          platforms.push({ x: 600, y: 344, w: 144, h: 16, destructible: false });
+          addDestructibleRow(340, 248, 4, 40);
+          ladders.push({ x: 152, topY: 344, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 656, topY: 344, bottomY: PLAY_BOTTOM, w: 32 });
+        } else if (template === 1) {
+          // Mont Fuji : Grande plateforme pagode centrale + 2 échelles + briques destructibles hautes
+          platforms.push({ x: 268, y: 340, w: 304, h: 16, destructible: false });
+          addDestructibleRow(104, 226, 3, 36);
+          addDestructibleRow(628, 226, 3, 36);
+          ladders.push({ x: 296, topY: 340, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 512, topY: 340, bottomY: PLAY_BOTTOM, w: 32 });
+        } else if (template === 2) {
+          // Gizeh : Terrasses en pyramide + échelles + clef de voûte destructible
+          platforms.push({ x: 132, y: 356, w: 164, h: 16, destructible: false });
+          platforms.push({ x: 544, y: 356, w: 164, h: 16, destructible: false });
+          platforms.push({ x: 328, y: 244, w: 184, h: 16, destructible: false });
+          addDestructibleRow(360, 162, 3, 40);
+          ladders.push({ x: 228, topY: 356, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 580, topY: 356, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 404, topY: 244, bottomY: PLAY_BOTTOM, w: 32 });
+        } else if (template === 3) {
+          // Colisée : 3 plateformes d'arène + briques destructibles en arches
+          platforms.push({ x: 84,  y: 346, w: 140, h: 16, destructible: false });
+          platforms.push({ x: 344, y: 318, w: 152, h: 16, destructible: false });
+          platforms.push({ x: 616, y: 346, w: 140, h: 16, destructible: false });
+          addDestructibleRow(236, 214, 2, 42);
+          addDestructibleRow(520, 214, 2, 42);
+          ladders.push({ x: 138, topY: 346, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 404, topY: 318, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 670, topY: 346, bottomY: PLAY_BOTTOM, w: 32 });
+        } else if (template === 4) {
+          // Taj Mahal : Architecture symétrique à 2 étages + boucliers destructibles
+          platforms.push({ x: 148, y: 350, w: 200, h: 16, destructible: false });
+          platforms.push({ x: 492, y: 350, w: 200, h: 16, destructible: false });
+          addDestructibleRow(288, 234, 2, 42);
+          addDestructibleRow(468, 234, 2, 42);
+          ladders.push({ x: 208, topY: 350, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 600, topY: 350, bottomY: PLAY_BOTTOM, w: 32 });
+        } else {
+          // Alpes : Falaises décalées + haute échelle + rochers destructibles
+          platforms.push({ x: 92,  y: 364, w: 168, h: 16, destructible: false });
+          platforms.push({ x: 320, y: 274, w: 200, h: 16, destructible: false });
+          platforms.push({ x: 580, y: 364, w: 168, h: 16, destructible: false });
+          addDestructibleRow(160, 192, 2, 44);
+          addDestructibleRow(592, 192, 2, 44);
+          ladders.push({ x: 180, topY: 364, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 404, topY: 274, bottomY: PLAY_BOTTOM, w: 32 });
+          ladders.push({ x: 628, topY: 364, bottomY: PLAY_BOTTOM, w: 32 });
+        }
+
+        // Sur les boucles supérieures (niveaux 7+), ajout de blocs destructibles aléatoires tactiques
+        if (loop >= 1) {
+          const extraBricks = Math.min(3, loop);
+          for (let i = 0; i < extraBricks; i++) {
+            const bx = 136 + Math.floor(((stageNum * 97 + i * 211) % 480));
+            const by = 192 + ((i * 54 + stageNum * 23) % 72);
+            const overlap = platforms.some(p =>
+              bx < p.x + p.w + 22 && bx + 80 > p.x - 22 && Math.abs(by - p.y) < 42
+            );
+            if (!overlap) {
+              addDestructibleRow(bx, by, 2, 40);
+            }
+          }
+        }
+
+        // Génération progressive des ballons (toujours dans la moitié supérieure, jamais sur le joueur)
+        const baseColor = (stageNum - 1) % BALL_PALETTES.length;
+        const spawnQueue = [];
+
+        if (stageNum === 1) {
+          spawnQueue.push({ x: 240, y: 122, size: 3, dir: 1, col: 0 });
+          if (diff.extraBalls >= 0) spawnQueue.push({ x: 600, y: 138, size: 2, dir: -1, col: 1 });
+          if (diff.extraBalls > 0) spawnQueue.push({ x: 420, y: 108, size: 2, dir: 1, col: 2 });
+        } else if (stageNum === 2) {
+          spawnQueue.push({ x: 210, y: 124, size: 3, dir: 1, col: 1 });
+          spawnQueue.push({ x: 630, y: 124, size: 3, dir: -1, col: 2 });
+          if (diff.extraBalls > 0) spawnQueue.push({ x: 420, y: 112, size: 1, dir: 1, col: 4 });
+        } else if (stageNum === 3) {
+          spawnQueue.push({ x: 190, y: 122, size: 3, dir: 1, col: 4 });
+          spawnQueue.push({ x: 650, y: 122, size: 3, dir: -1, col: 0 });
+          if (diff.extraBalls >= 0) spawnQueue.push({ x: 420, y: 100, size: 2, dir: -1, col: 3 });
+        } else {
+          // Progression infinie dynamique avec variété aléatoire contrôlée
+          const xlCount = Math.min(3, 1 + Math.floor((stageNum + (diff.extraBalls > 0 ? 2 : 0)) / 3));
+          const medCount = Math.min(4, Math.max(0, Math.floor(stageNum / 2) + diff.extraBalls));
+          const total = Math.max(2, Math.min(6, xlCount + medCount));
+
+          for (let i = 0; i < total; i++) {
+            const frac = (i + 1) / (total + 1);
+            const sx = PLAY_LEFT + 70 + frac * (PLAY_W - 140) + (Math.random() * 28 - 14);
+            const sz = i < xlCount ? 3 : (i % 2 === 0 ? 2 : 1);
+            const sy = PLAY_TOP + BALL_TIERS[sz].r + 18 + (i % 2) * 32;
+            const dir = (i % 2 === 0) ? 1 : -1;
+            spawnQueue.push({
+              x: Math.max(PLAY_LEFT + 60, Math.min(PLAY_RIGHT - 60, sx)),
+              y: sy,
+              size: sz,
+              dir,
+              col: (baseColor + i) % BALL_PALETTES.length
+            });
+          }
+        }
+
+        for (const s of spawnQueue) {
+          const r = BALL_TIERS[s.size].r;
+          let sy = s.y;
+          for (const p of platforms) {
+            if (circleRectHit(s.x, sy, r + 4, p.x, p.y, p.w, p.h)) {
+              sy = Math.max(PLAY_TOP + r + 4, p.y - r - 8);
+            }
+          }
+          balls.push(createBall(s.x, sy, s.size, s.dir, s.col, -40));
+        }
+
+        // Particules d'ambiance subtiles selon la destination
+        const themeId = DESTINATIONS[template].id;
+        if (themeId === 'fuji') {
+          for (let i = 0; i < 18; i++) {
+            ambientParticles.push({
+              kind: 'sakura',
+              x: PLAY_LEFT + Math.random() * PLAY_W,
+              y: PLAY_TOP + Math.random() * PLAY_H,
+              vx: -18 - Math.random() * 18,
+              vy: 14 + Math.random() * 14,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+        } else if (themeId === 'alps') {
+          for (let i = 0; i < 20; i++) {
+            ambientParticles.push({
+              kind: 'snow',
+              x: PLAY_LEFT + Math.random() * PLAY_W,
+              y: PLAY_TOP + Math.random() * PLAY_H,
+              vx: -10 + Math.random() * 20,
+              vy: 18 + Math.random() * 18,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+        } else {
+          for (let i = 0; i < 5; i++) {
+            ambientParticles.push({
+              kind: 'bird',
+              x: PLAY_LEFT + Math.random() * PLAY_W,
+              y: PLAY_TOP + 36 + Math.random() * 90,
+              vx: (i % 2 === 0 ? 1 : -1) * (24 + Math.random() * 18),
+              vy: 0,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+        }
+
+        updateHUD();
+      }
+
+      // ==================== SCORE & HUD ====================
+      function addScore(pts, popupX, popupY, customText, customColor) {
+        score += pts;
+        if (score > bestScore) {
+          bestScore = score;
+          saveBestScore(bestScore);
+        }
+        if (score >= nextExtraLifeScore) {
+          nextExtraLifeScore += 20000;
+          if (lives < 6) {
+            lives++;
+            spawnFloatingText(player.x, player.y - 44, '1UP !', '#6ee71b', 1.25);
+          } else {
+            score += 2000;
+            spawnFloatingText(player.x, player.y - 44, '+2000 MAX VIES', '#facc15', 1.1);
+          }
+        }
+        if (popupX !== undefined) {
+          spawnFloatingText(popupX, popupY, customText || `+${pts}`, customColor || '#facc15', 1);
+        }
+        updateHUD();
+      }
+
+      function updateHUD() {
+        scoreEl.textContent = String(score);
+        bestEl.textContent = String(bestScore);
+        levelEl.textContent = String(level);
+        livesEl.textContent = String(Math.max(0, lives));
+        timeEl.textContent = String(Math.max(0, Math.ceil(stageTimer)));
+      }
+
+      // ==================== PARTICULES & TEXTES FLOTTANTS ====================
+      function spawnFloatingText(x, y, text, color, scale) {
+        floatingTexts.push({
+          x,
+          y,
+          text,
+          color: color || '#facc15',
+          scale: scale || 1,
+          life: 1.05,
+          maxLife: 1.05
+        });
+      }
+
+      function spawnBalloonPopFX(ball) {
+        const pal = BALL_PALETTES[ball.colorIdx % BALL_PALETTES.length];
+        // Anneau d'onde de choc
+        particles.push({
+          kind: 'ring',
+          x: ball.x,
+          y: ball.y,
+          r: Math.max(8, ball.r * 0.45),
+          maxR: ball.r * 1.9 + 12,
+          color: pal.spec,
+          life: 0.24,
+          maxLife: 0.24
+        });
+
+        // Confettis + étincelles lumineuses
+        const count = 14 + ball.size * 6;
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+          const spd = 75 + Math.random() * (140 + ball.size * 35);
+          const isSpark = i % 3 === 0;
+          particles.push({
+            kind: isSpark ? 'spark' : 'confetti',
+            x: ball.x + Math.cos(ang) * (ball.r * 0.35),
+            y: ball.y + Math.sin(ang) * (ball.r * 0.35),
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 55,
+            size: isSpark ? 4 : (3 + Math.floor(Math.random() * 4)),
+            color: isSpark ? '#ffffff' : (i % 2 === 0 ? pal.bright : (i % 5 === 0 ? '#facc15' : pal.mid)),
+            life: 0.38 + Math.random() * 0.34,
+            maxLife: 0.72,
+            grav: isSpark ? 180 : 420
+          });
+        }
+      }
+
+      function spawnBrickDebris(plat) {
+        for (let i = 0; i < 16; i++) {
+          const bx = plat.x + Math.random() * plat.w;
+          const by = plat.y + Math.random() * plat.h;
+          particles.push({
+            kind: 'confetti',
+            x: bx,
+            y: by,
+            vx: (Math.random() - 0.5) * 210,
+            vy: -80 - Math.random() * 140,
+            size: 4 + Math.floor(Math.random() * 4),
+            color: i % 3 === 0 ? '#f59e0b' : (i % 2 === 0 ? '#c2410c' : '#7c2d12'),
+            life: 0.45 + Math.random() * 0.35,
+            maxLife: 0.8,
+            grav: 520
+          });
+        }
+      }
+
+      function spawnSparks(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 50 + Math.random() * 140;
+          particles.push({
+            kind: 'spark',
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 20,
+            size: 3,
+            color,
+            life: 0.22 + Math.random() * 0.18,
+            maxLife: 0.4,
+            grav: 240
+          });
+        }
+      }
+
+      // ==================== BONUS / POWER-UPS ====================
+      function maybeSpawnPowerup(x, y, guaranteed) {
+        const chance = guaranteed ? 0.55 : DIFF_CONFIG[difficulty].dropChance;
+        if (Math.random() > chance) return;
+
+        // Sélection équilibrée des 7 types de bonus
+        const r = Math.random();
+        let type = 'fruit';
+        let fruitIdx = Math.min(FRUIT_TYPES.length - 1, Math.floor((level - 1) / 2) + Math.floor(Math.random() * 2));
+
+        if (r < 0.17) type = 'double';
+        else if (r < 0.33) type = 'sticky';
+        else if (r < 0.48) type = 'shield';
+        else if (r < 0.61) type = 'hourglass';
+        else if (r < 0.73) type = 'clock';
+        else if (r < 0.83) type = 'dynamite';
+        else type = 'fruit';
+
+        // Si le joueur a déjà l'arme tirée, favorise un autre bonus utile
+        if (type === player.weapon && Math.random() < 0.5) {
+          type = Math.random() < 0.5 ? 'shield' : 'fruit';
+        }
+
+        powerups.push({
+          type,
+          fruitIdx: Math.max(0, Math.min(FRUIT_TYPES.length - 1, fruitIdx)),
+          x: Math.max(PLAY_LEFT + 22, Math.min(PLAY_RIGHT - 22, x)),
+          y: Math.max(PLAY_TOP + 24, y),
+          vy: -70,
+          w: 24,
+          h: 24,
+          onGround: false,
+          life: 8.5,
+          bob: Math.random() * Math.PI * 2
+        });
+      }
+
+      function applyPowerup(pu) {
+        spawnSparks(pu.x, pu.y, '#fef08a', 12);
+        if (pu.type === 'double') {
+          if (player.weapon === 'double') {
+            addScore(500, pu.x, pu.y - 14, 'DOUBLE +500', '#facc15');
+          } else {
+            player.weapon = 'double';
+            addScore(250, pu.x, pu.y - 14, 'DOUBLE GRAPPIN !', '#facc15');
+          }
+        } else if (pu.type === 'sticky') {
+          if (player.weapon === 'sticky') {
+            addScore(500, pu.x, pu.y - 14, 'GRAPPIN FIXE +500', '#38bdf8');
+          } else {
+            player.weapon = 'sticky';
+            addScore(250, pu.x, pu.y - 14, 'GRAPPIN FIXE !', '#38bdf8');
+          }
+        } else if (pu.type === 'shield') {
+          if (player.shield) {
+            addScore(500, pu.x, pu.y - 14, 'BOUCLIER +500', '#22d3ee');
+          } else {
+            player.shield = true;
+            addScore(200, pu.x, pu.y - 14, 'BOUCLIER !', '#22d3ee');
+          }
+        } else if (pu.type === 'hourglass') {
+          slowTimer = 6.5;
+          addScore(250, pu.x, pu.y - 14, 'SABLIER !', '#fbbf24');
+        } else if (pu.type === 'clock') {
+          freezeTimer = 4.0;
+          addScore(250, pu.x, pu.y - 14, 'HORLOGE 4s !', '#93c5fd');
+        } else if (pu.type === 'dynamite') {
+          triggerDynamite(pu.x, pu.y);
+        } else if (pu.type === 'fruit') {
+          const fr = FRUIT_TYPES[pu.fruitIdx];
+          addScore(fr.pts, pu.x, pu.y - 14, `${fr.label} +${fr.pts}`, '#6ee71b');
+        }
+      }
+
+      // Dynamite : divise tous les ballons présents d'un coup !
+      function triggerDynamite(pxOrigin, pyOrigin) {
+        screenShake = 8;
+        dynamiteFlash = 0.28;
+        spawnFloatingText(pxOrigin, pyOrigin - 20, 'DYNAMITE BOOM !', '#ff4d6d', 1.25);
+        addScore(400);
+
+        const snapshot = balls.slice();
+        balls = [];
+        for (const b of snapshot) {
+          spawnBalloonPopFX(b);
+          const pts = BALL_TIERS[b.size].score;
+          addScore(pts);
+          if (b.size > 0) {
+            const nextSize = b.size - 1;
+            const nextTier = BALL_TIERS[nextSize];
+            const liftVy = -Math.sqrt(2 * getGravity() * (nextTier.splitLift + 16));
+            const leftBall = createBall(
+              Math.max(PLAY_LEFT + nextTier.r + 2, b.x - nextTier.r * 0.55),
+              Math.min(PLAY_BOTTOM - nextTier.r - 18, b.y),
+              nextSize, -1, b.colorIdx, liftVy
+            );
+            const rightBall = createBall(
+              Math.min(PLAY_RIGHT - nextTier.r - 2, b.x + nextTier.r * 0.55),
+              Math.min(PLAY_BOTTOM - nextTier.r - 18, b.y),
+              nextSize, 1, b.colorIdx, liftVy
+            );
+            leftBall.splitGrace = 0.14;
+            rightBall.splitGrace = 0.14;
+            balls.push(leftBall, rightBall);
+          }
+        }
+      }
+
+      // ==================== TIR DU GRAPPIN ====================
+      function tryFireHarpoon() {
+        if (state !== 'playing' || hitFreezeTimer > 0) return;
+        if (player.fireCooldown > 0) return;
+
+        if (player.weapon === 'normal') {
+          if (harpoons.length >= 1) return;
+        } else if (player.weapon === 'double') {
+          if (harpoons.length >= 2) return;
+        } else if (player.weapon === 'sticky') {
+          // Permet 1 piège collé + 1 tir actif (quand le nouveau se colle, l'ancien piège se libère)
+          const risingCount = harpoons.filter(h => !h.stuck).length;
+          if (risingCount >= 1) return;
+        }
+
+        const anchorY = player.onLadder ? Math.min(PLAY_BOTTOM, player.y) : player.y;
+        const speed = player.weapon === 'double' ? 585 : (player.weapon === 'sticky' ? 565 : 545);
+
+        harpoons.push({
+          x: Math.round(player.x),
+          baseY: anchorY,
+          tipY: player.y - player.h + 4,
+          speed,
+          kind: player.weapon,
+          stuck: false,
+          stuckTimer: 0
+        });
+
+        player.shootAnim = 0.18;
+        player.fireCooldown = 0.16;
+        spawnSparks(player.x, player.y - player.h, '#bae6fd', 5);
+      }
+
+      // ==================== COLLISION CERCLE / RECTANGLE ====================
+      function circleRectHit(cx, cy, cr, rx, ry, rw, rh) {
+        const nearX = Math.max(rx, Math.min(cx, rx + rw));
+        const nearY = Math.max(ry, Math.min(cy, ry + rh));
+        const dx = cx - nearX;
+        const dy = cy - nearY;
+        return (dx * dx + dy * dy) <= cr * cr;
+      }
+
+      // ==================== ÉCLATEMENT D'UN BALLON ====================
+      function popBall(index) {
+        const b = balls[index];
+        balls.splice(index, 1);
+
+        comboCount++;
+        comboTimer = 2.4;
+        if (comboCount > lastComboBest) lastComboBest = comboCount;
+
+        const basePts = BALL_TIERS[b.size].score;
+        const mult = comboCount >= 5 ? 3 : (comboCount >= 3 ? 2 : 1);
+        const totalPts = basePts * mult;
+        const label = mult > 1 ? `+${totalPts} x${mult}` : `+${totalPts}`;
+        addScore(totalPts, b.x, b.y - b.r * 0.4, label, mult > 1 ? '#ff6b9d' : '#facc15');
+
+        spawnBalloonPopFX(b);
+        maybeSpawnPowerup(b.x, b.y, false);
+
+        if (b.size > 0) {
+          const nextSize = b.size - 1;
+          const nextTier = BALL_TIERS[nextSize];
+          const grav = getGravity();
+          const liftVy = -Math.sqrt(2 * grav * nextTier.splitLift);
+
+          const leftX = Math.max(PLAY_LEFT + nextTier.r + 2, b.x - nextTier.r * 0.45);
+          const rightX = Math.min(PLAY_RIGHT - nextTier.r - 2, b.x + nextTier.r * 0.45);
+          const safeY = Math.max(PLAY_TOP + nextTier.r + 2, Math.min(PLAY_BOTTOM - nextTier.r - 2, b.y));
+
+          const bLeft = createBall(leftX, safeY, nextSize, -1, b.colorIdx, liftVy);
+          const bRight = createBall(rightX, safeY, nextSize, 1, b.colorIdx, liftVy);
+          bLeft.splitGrace = 0.08;
+          bRight.splitGrace = 0.08;
+          balls.push(bLeft, bRight);
+        }
+      }
+
+      // ==================== DOMMAGE AU JOUEUR ====================
+      function damagePlayer(fromTimer) {
+        if (!fromTimer && player.invuln > 0) return;
+
+        // Bouclier absorbe 1 choc !
+        if (!fromTimer && player.shield) {
+          player.shield = false;
+          player.invuln = 1.6;
+          screenShake = 6;
+          spawnFloatingText(player.x, player.y - 46, 'BOUCLIER BRISÉ !', '#38bdf8', 1.1);
+          spawnSparks(player.x, player.y - 18, '#67e8f9', 22);
+          // Repousse doucement les ballons très proches vers le haut
+          for (const b of balls) {
+            const dist = Math.hypot(b.x - player.x, b.y - (player.y - 18));
+            if (dist < 130) {
+              b.vy = -Math.abs(b.vy) - 180;
+              b.vx = (b.x < player.x ? -1 : 1) * Math.abs(b.vx);
+            }
+          }
+          return;
+        }
+
+        lives--;
+        screenShake = 8;
+        comboCount = 0;
+        comboTimer = 0;
+        player.weapon = 'normal';
+        player.shield = false;
+        harpoons = [];
+        spawnSparks(player.x, player.y - 18, '#ff1b7c', 24);
+        updateHUD();
+
+        if (lives <= 0) {
+          state = 'gameover';
+          if (score > bestScore) {
+            bestScore = score;
+            saveBestScore(bestScore);
+            updateHUD();
+          }
+          showOverlay(
+            'GAME OVER',
+            `Score final : ${score} pts • Record : ${bestScore} pts • Niveau atteint : ${level} (${DESTINATIONS[(level - 1) % DESTINATIONS.length].name})`,
+            'REJOUER'
+          );
+          return;
+        }
+
+        // Encore des vies : brève pause d'impact + invulnérabilité sûre
+        hitFreezeTimer = 0.55;
+        player.invuln = 2.4;
+        if (fromTimer) {
+          stageTimer = DIFF_CONFIG[difficulty].stageTime;
+          spawnFloatingText(player.x, player.y - 46, 'TEMPS ÉCOULÉ !', '#f97316', 1.15);
+        } else {
+          spawnFloatingText(player.x, player.y - 46, 'TOUCHÉ !', '#ff1b7c', 1.15);
+        }
+        // Écarte en douceur les ballons directement sur le joueur pour éviter tout piège
+        for (const b of balls) {
+          const dist = Math.hypot(b.x - player.x, b.y - (player.y - 18));
+          if (dist < 145) {
+            b.y = Math.max(PLAY_TOP + b.r + 6, b.y - 48);
+            b.vy = -260;
+            b.vx = (b.x < player.x ? -1 : 1) * Math.abs(b.vx);
+          }
+        }
+      }
+
+      // ==================== MISE À JOUR LOGIQUE (60 FPS) ====================
+      function update(dt) {
+        globalTime += dt;
+
+        // Mise à jour particules d'ambiance
+        for (const ap of ambientParticles) {
+          ap.phase += dt * 3;
+          ap.x += ap.vx * dt;
+          ap.y += (ap.vy + (ap.kind === 'bird' ? Math.sin(ap.phase) * 10 : Math.sin(ap.phase) * 8)) * dt;
+          if (ap.x < PLAY_LEFT - 12) ap.x = PLAY_RIGHT + 10;
+          if (ap.x > PLAY_RIGHT + 12) ap.x = PLAY_LEFT - 10;
+          if (ap.y > PLAY_BOTTOM + 6) ap.y = PLAY_TOP - 4;
+        }
+
+        // Mise à jour effets visuels (toujours fluides)
+        updateEffects(dt);
+
+        if (state === 'stageclear') {
+          stageClearTimer -= dt;
+          if (Math.random() < dt * 7) {
+            const fx = PLAY_LEFT + 80 + Math.random() * (PLAY_W - 160);
+            const fy = PLAY_TOP + 60 + Math.random() * 200;
+            const cols = ['#facc15', '#ff1b7c', '#38bdf8', '#6ee71b', '#c084fc'];
+            spawnSparks(fx, fy, cols[Math.floor(Math.random() * cols.length)], 14);
+          }
+          if (stageClearTimer <= 0) {
+            level++;
+            buildStage(level);
+            state = 'playing';
+          }
+          return;
+        }
+
+        if (state !== 'playing') return;
+
+        if (hitFreezeTimer > 0) {
+          hitFreezeTimer -= dt;
+          return;
+        }
+
+        // Chronomètre de niveau
+        stageTimer -= dt;
+        if (stageTimer <= 0) {
+          stageTimer = 0;
+          updateHUD();
+          damagePlayer(true);
+          return;
+        }
+        timeEl.textContent = String(Math.max(0, Math.ceil(stageTimer)));
+
+        // Timers de bonus
+        if (slowTimer > 0) slowTimer = Math.max(0, slowTimer - dt);
+        if (freezeTimer > 0) freezeTimer = Math.max(0, freezeTimer - dt);
+        if (comboTimer > 0) {
+          comboTimer -= dt;
+          if (comboTimer <= 0) comboCount = 0;
+        }
+
+        // 1. Mise à jour du joueur
+        updatePlayer(dt);
+
+        // 2. Tir du grappin
+        if (fireQueued || keys.fire) {
+          tryFireHarpoon();
+          fireQueued = false;
+        }
+
+        // 3. Mise à jour des grappins + collisions briques/plafond/ballons
+        updateHarpoons(dt);
+
+        // 4. Mise à jour des ballons
+        updateBalls(dt);
+
+        // 5. Mise à jour et ramassage des bonus
+        updatePowerups(dt);
+
+        // 6. Vérification victoire du niveau
+        if (balls.length === 0 && state === 'playing') {
+          stageClearBonus = Math.ceil(stageTimer) * 25;
+          addScore(stageClearBonus);
+          stageClearTimer = 2.0;
+          state = 'stageclear';
+          harpoons = [];
+          spawnFloatingText(W / 2, H / 2 - 40, `BONUS TEMPS +${stageClearBonus}`, '#6ee71b', 1.3);
+        }
+      }
+
+      function updateEffects(dt) {
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 26);
+        if (dynamiteFlash > 0) dynamiteFlash = Math.max(0, dynamiteFlash - dt);
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          if (p.kind === 'ring') {
+            const t = 1 - p.life / p.maxLife;
+            p.r = p.r + (p.maxR - p.r) * Math.min(1, dt * 16 + t * 0.15);
+          } else {
+            p.vy += (p.grav || 360) * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+          }
+        }
+
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const ft = floatingTexts[i];
+          ft.life -= dt;
+          ft.y -= 36 * dt;
+          if (ft.life <= 0) floatingTexts.splice(i, 1);
+        }
+      }
+
+      function findOverlappingLadder(pxPos, pyPos, dirY) {
+        for (const lad of ladders) {
+          const ladCenter = lad.x + lad.w / 2;
+          if (Math.abs(pxPos - ladCenter) <= 18) {
+            if (dirY < 0 && pyPos <= lad.bottomY + 4 && pyPos > lad.topY + 2) {
+              return lad;
+            }
+            if (dirY > 0 && pyPos >= lad.topY - 4 && pyPos < lad.bottomY - 2) {
+              return lad;
+            }
+            if (dirY === 0 && pyPos >= lad.topY && pyPos <= lad.bottomY) {
+              return lad;
+            }
+          }
+        }
+        return null;
+      }
+
+      function updatePlayer(dt) {
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+        if (player.shootAnim > 0) player.shootAnim = Math.max(0, player.shootAnim - dt);
+        if (player.fireCooldown > 0) player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+
+        const moveSpeed = 248;
+        const climbSpeed = 162;
+        const moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+        const moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+
+        if (moveX !== 0) player.facing = moveX;
+
+        // Entrée sur une échelle
+        if (!player.onLadder && moveY !== 0) {
+          const lad = findOverlappingLadder(player.x, player.y, moveY);
+          if (lad) {
+            player.onLadder = true;
+            player.currentLadder = lad;
+            player.x = lad.x + lad.w / 2;
+            player.vy = 0;
+            player.onGround = false;
+          }
+        }
+
+        if (player.onLadder && player.currentLadder) {
+          const lad = player.currentLadder;
+          // Centrage doux sur l'échelle
+          player.x += ((lad.x + lad.w / 2) - player.x) * Math.min(1, dt * 16);
+
+          if (moveY !== 0) {
+            player.y += moveY * climbSpeed * dt;
+            player.climbAnim += dt * 10;
+          }
+
+          // Sortie en haut de l'échelle sur la plateforme
+          if (player.y <= lad.topY) {
+            player.y = lad.topY;
+            player.onLadder = false;
+            player.currentLadder = null;
+            player.onGround = true;
+          } else if (player.y >= lad.bottomY) {
+            // Sortie en bas au sol
+            player.y = lad.bottomY;
+            player.onLadder = false;
+            player.currentLadder = null;
+            player.onGround = true;
+          } else if (moveX !== 0 && moveY === 0) {
+            // Quitter l'échelle latéralement (sur plateforme, au sol, ou esquive rapide)
+            const nearPlatform = platforms.find(p =>
+              Math.abs(player.y - p.y) <= 10 &&
+              player.x + moveX * 14 >= p.x &&
+              player.x + moveX * 14 <= p.x + p.w
+            );
+            if (nearPlatform) {
+              player.y = nearPlatform.y;
+              player.onGround = true;
+            } else if (Math.abs(player.y - PLAY_BOTTOM) <= 10) {
+              player.y = PLAY_BOTTOM;
+              player.onGround = true;
+            } else {
+              player.onGround = false;
+              player.vy = 20;
+            }
+            player.onLadder = false;
+            player.currentLadder = null;
+            player.x += moveX * 6;
+          }
+        } else {
+          // Mouvement horizontal normal
+          const prevY = player.y;
+          player.x += moveX * moveSpeed * dt;
+          if (moveX !== 0 && player.onGround) {
+            player.walkAnim += dt * 12;
+          } else if (moveX === 0) {
+            player.walkAnim = 0;
+          }
+
+          // Limites des murs de pierre
+          const halfW = player.w / 2;
+          if (player.x - halfW < PLAY_LEFT) player.x = PLAY_LEFT + halfW;
+          if (player.x + halfW > PLAY_RIGHT) player.x = PLAY_RIGHT - halfW;
+
+          // Gravité & support plateformes / sol
+          if (!player.onGround) {
+            player.vy += 980 * dt;
+            player.y += player.vy * dt;
+          }
+
+          let supported = false;
+          if (player.y >= PLAY_BOTTOM) {
+            player.y = PLAY_BOTTOM;
+            player.vy = 0;
+            supported = true;
+          } else if (player.vy >= 0) {
+            for (const p of platforms) {
+              if (player.x + 8 > p.x && player.x - 8 < p.x + p.w) {
+                if (prevY <= p.y + 4 && player.y >= p.y) {
+                  player.y = p.y;
+                  player.vy = 0;
+                  supported = true;
+                  break;
+                }
+              }
+            }
+          }
+          player.onGround = supported;
+        }
+      }
+
+      function updateHarpoons(dt) {
+        for (let i = harpoons.length - 1; i >= 0; i--) {
+          const h = harpoons[i];
+          let removeHarpoon = false;
+
+          if (h.stuck) {
+            h.stuckTimer -= dt;
+            if (h.stuckTimer <= 0) {
+              removeHarpoon = true;
+            }
+          } else {
+            const prevTipY = h.tipY;
+            h.tipY -= h.speed * dt;
+
+            // Vérification impact plateformes & briques destructibles (du bas vers le haut, sans tunneling)
+            let hitIdx = -1;
+            let hitBottomY = -Infinity;
+            for (let pi = 0; pi < platforms.length; pi++) {
+              const p = platforms[pi];
+              if (h.x >= p.x - 2 && h.x <= p.x + p.w + 2) {
+                // Le harpon ne bloque que les plateformes situées au-dessus de sa base
+                if (p.y + p.h <= h.baseY - 4 && prevTipY >= p.y && h.tipY <= p.y + p.h) {
+                  if (p.y + p.h > hitBottomY) {
+                    hitBottomY = p.y + p.h;
+                    hitIdx = pi;
+                  }
+                }
+              }
+            }
+
+            if (hitIdx !== -1) {
+              const p = platforms[hitIdx];
+              if (p.destructible) {
+                spawnBrickDebris(p);
+                addScore(50, p.x + p.w / 2, p.y, '+50', '#fb923c');
+                maybeSpawnPowerup(p.x + p.w / 2, p.y + 8, true);
+                platforms.splice(hitIdx, 1);
+                removeHarpoon = true;
+              } else if (h.kind === 'sticky') {
+                h.tipY = p.y + p.h;
+                latchStickyHarpoon(h);
+              } else {
+                spawnSparks(h.x, p.y + p.h + 2, '#cbd5e1', 6);
+                removeHarpoon = true;
+              }
+            }
+
+            // Vérification impact plafond
+            if (!removeHarpoon && !h.stuck && h.tipY <= PLAY_TOP) {
+              h.tipY = PLAY_TOP;
+              if (h.kind === 'sticky') {
+                latchStickyHarpoon(h);
+              } else {
+                spawnSparks(h.x, PLAY_TOP + 3, '#cbd5e1', 6);
+                removeHarpoon = true;
+              }
+            }
+          }
+
+          // Collision chaîne/pointe du harpon avec tous les ballons
+          if (!removeHarpoon) {
+            const wireTop = h.tipY;
+            const wireH = Math.max(4, h.baseY - h.tipY);
+            for (let bi = balls.length - 1; bi >= 0; bi--) {
+              const b = balls[bi];
+              if (b.splitGrace > 0) continue;
+              if (circleRectHit(b.x, b.y, b.r, h.x - 4, wireTop, 8, wireH)) {
+                popBall(bi);
+                removeHarpoon = true;
+                break;
+              }
+            }
+          }
+
+          if (removeHarpoon) {
+            harpoons.splice(i, 1);
+          }
+        }
+      }
+
+      function latchStickyHarpoon(newHarpoon) {
+        // Si un autre grappin fixe était déjà accroché, on le libère
+        for (let j = harpoons.length - 1; j >= 0; j--) {
+          if (harpoons[j] !== newHarpoon && harpoons[j].stuck) {
+            harpoons.splice(j, 1);
+          }
+        }
+        newHarpoon.stuck = true;
+        newHarpoon.stuckTimer = 4.0;
+        spawnSparks(newHarpoon.x, newHarpoon.tipY + 3, '#38bdf8', 10);
+      }
+
+      function updateBalls(dt) {
+        const grav = getGravity();
+        const frozen = freezeTimer > 0;
+        const timeScale = frozen ? 0 : (slowTimer > 0 ? 0.45 : 1.0);
+        const effDt = dt * timeScale;
+
+        // Hitbox généreuse du joueur
+        const pRx = player.x - 9;
+        const pRy = player.y - player.h + 5;
+        const pRw = 18;
+        const pRh = player.h - 6;
+
+        for (let i = 0; i < balls.length; i++) {
+          const b = balls[i];
+          if (b.splitGrace > 0) b.splitGrace = Math.max(0, b.splitGrace - dt);
+          if (b.squash > 0) b.squash = Math.max(0, b.squash - dt * 5.5);
+
+          if (!frozen) {
+            b.vy += grav * effDt;
+            b.x += b.vx * effDt;
+            b.y += b.vy * effDt;
+
+            // Murs gauche & droite
+            if (b.x - b.r < PLAY_LEFT) {
+              b.x = PLAY_LEFT + b.r;
+              b.vx = Math.abs(b.vx);
+              b.squash = 0.65;
+            } else if (b.x + b.r > PLAY_RIGHT) {
+              b.x = PLAY_RIGHT - b.r;
+              b.vx = -Math.abs(b.vx);
+              b.squash = 0.65;
+            }
+
+            // Plafond
+            if (b.y - b.r < PLAY_TOP) {
+              b.y = PLAY_TOP + b.r;
+              b.vy = Math.max(85, Math.abs(b.vy) * 0.65);
+            }
+
+            // Sol : rebond authentique Pang à hauteur constante par taille !
+            if (b.y + b.r >= PLAY_BOTTOM) {
+              b.y = PLAY_BOTTOM - b.r;
+              const tier = BALL_TIERS[b.size];
+              b.vy = -Math.sqrt(2 * grav * tier.bounceH);
+              b.squash = 1.0;
+            }
+
+            // Rebond sur les plateformes (4 côtés)
+            for (const p of platforms) {
+              if (!circleRectHit(b.x, b.y, b.r, p.x, p.y, p.w, p.h)) continue;
+
+              const nearX = Math.max(p.x, Math.min(b.x, p.x + p.w));
+              const nearY = Math.max(p.y, Math.min(b.y, p.y + p.h));
+              const dx = b.x - nearX;
+              const dy = b.y - nearY;
+
+              if (Math.abs(dy) >= Math.abs(dx)) {
+                if (dy <= 0) {
+                  // Rebond sur le dessus de la plateforme
+                  b.y = p.y - b.r;
+                  const tier = BALL_TIERS[b.size];
+                  const platBounceH = Math.min(tier.bounceH * 0.78, Math.max(70, (p.y - PLAY_TOP) - b.r * 2 - 14));
+                  b.vy = -Math.sqrt(2 * grav * platBounceH);
+                  b.squash = 0.9;
+                } else {
+                  // Rebond contre le dessous de la plateforme
+                  b.y = p.y + p.h + b.r;
+                  b.vy = Math.max(70, Math.abs(b.vy) * 0.75);
+                }
+              } else {
+                if (dx < 0) {
+                  b.x = p.x - b.r;
+                  b.vx = -Math.abs(b.vx);
+                } else {
+                  b.x = p.x + p.w + b.r;
+                  b.vx = Math.abs(b.vx);
+                }
+                b.squash = 0.6;
+              }
+            }
+          }
+
+          // Collision ballon <-> joueur (uniquement si non gelé ou si le joueur fonce dedans)
+          if (player.invuln <= 0 && circleRectHit(b.x, b.y, b.r * 0.88, pRx, pRy, pRw, pRh)) {
+            damagePlayer(false);
+            return;
+          }
+        }
+      }
+
+      function updatePowerups(dt) {
+        for (let i = powerups.length - 1; i >= 0; i--) {
+          const pu = powerups[i];
+          pu.bob += dt * 5;
+
+          if (!pu.onGround) {
+            const prevY = pu.y;
+            pu.vy += 380 * dt;
+            pu.y += pu.vy * dt;
+
+            // Atterrissage sur une plateforme
+            for (const p of platforms) {
+              if (pu.x + 8 > p.x && pu.x - 8 < p.x + p.w) {
+                if (prevY + 12 <= p.y + 4 && pu.y + 12 >= p.y && pu.vy >= 0) {
+                  pu.y = p.y - 12;
+                  pu.vy = 0;
+                  pu.onGround = true;
+                  break;
+                }
+              }
+            }
+            // Atterrissage au sol
+            if (pu.y + 12 >= PLAY_BOTTOM) {
+              pu.y = PLAY_BOTTOM - 12;
+              pu.vy = 0;
+              pu.onGround = true;
+            }
+          } else {
+            // Vérifie si une brique destructible dessous a disparu
+            if (pu.y + 12 < PLAY_BOTTOM - 2) {
+              const stillSupported = platforms.some(p =>
+                pu.x + 8 > p.x && pu.x - 8 < p.x + p.w && Math.abs((pu.y + 12) - p.y) <= 4
+              );
+              if (!stillSupported) pu.onGround = false;
+            }
+            pu.life -= dt;
+            if (pu.life <= 0) {
+              powerups.splice(i, 1);
+              continue;
+            }
+          }
+
+          // Ramassage par le joueur
+          if (
+            Math.abs(pu.x - player.x) < 22 &&
+            pu.y + 12 > player.y - player.h &&
+            pu.y - 12 < player.y
+          ) {
+            applyPowerup(pu);
+            powerups.splice(i, 1);
+          }
+        }
+      }
+
+      // ==================== RENDU PIXEL ART ====================
+      function render() {
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+
+        if (screenShake > 0.2) {
+          const sx = Math.round((Math.random() - 0.5) * screenShake * 2);
+          const sy = Math.round((Math.random() - 0.5) * screenShake * 2);
+          ctx.translate(sx, sy);
+        }
+
+        const themeIdx = (level - 1) % DESTINATIONS.length;
+        const timeMode = Math.floor((level - 1) / DESTINATIONS.length) % 3;
+
+        // 1. Décor monument pré-rendu
+        ctx.drawImage(getBackdrop(themeIdx, timeMode), 0, 0);
+
+        // 2. Effets d'ambiance animés (pétales sakura / neige / oiseaux)
+        drawAmbientParticles();
+
+        // 3. Teinte subtile Sablier / Horloge
+        if (freezeTimer > 0) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+          ctx.fillRect(PLAY_LEFT, PLAY_TOP, PLAY_W, PLAY_H);
+        } else if (slowTimer > 0) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.09)';
+          ctx.fillRect(PLAY_LEFT, PLAY_TOP, PLAY_W, PLAY_H);
+        }
+
+        // 4. Échelles pixel art
+        for (const lad of ladders) drawLadder(lad);
+
+        // 5. Plateformes en pierre & briques destructibles
+        for (const p of platforms) drawPlatform(p);
+
+        // 6. Grappins / harpons
+        for (const h of harpoons) drawHarpoon(h);
+
+        // 7. Ombres au sol des ballons
+        for (const b of balls) drawBallShadow(b);
+
+        // 8. Ballons brillants pixel art
+        for (const b of balls) drawBall(b);
+
+        // 9. Bonus / power-ups
+        for (const pu of powerups) drawPowerup(pu);
+
+        // 10. Explorateur joueur
+        drawPlayer();
+
+        // 11. Particules, confettis, ondes de choc
+        drawParticles();
+
+        // 12. Flash Dynamite
+        if (dynamiteFlash > 0) {
+          ctx.fillStyle = `rgba(255, 248, 210, ${Math.min(0.75, dynamiteFlash * 2.5)})`;
+          ctx.fillRect(PLAY_LEFT, PLAY_TOP, PLAY_W, PLAY_H);
+        }
+
+        // 13. Cadre en pierre sculptée & console basse arcade
+        ctx.drawImage(getStoneFrame(), 0, 0);
+        drawInGameFrameHUD(themeIdx, timeMode);
+
+        // 14. Textes flottants (scores / bonus)
+        drawFloatingTexts();
+
+        // 15. Bannière de niveau terminé
+        if (state === 'stageclear') {
+          drawStageClearBanner(themeIdx);
+        }
+
+        ctx.restore();
+      }
+
+      function drawAmbientParticles() {
+        for (const ap of ambientParticles) {
+          if (ap.kind === 'sakura') {
+            px(ctx, ap.x, ap.y, 4, 2, '#fbcfe8');
+            px(ctx, ap.x + 2, ap.y + 2, 2, 2, '#f472b6');
+          } else if (ap.kind === 'snow') {
+            px(ctx, ap.x, ap.y, 3, 3, 'rgba(255,255,255,0.85)');
+          } else if (ap.kind === 'bird') {
+            const wing = Math.sin(ap.phase * 2.5) > 0 ? -2 : 2;
+            const bx = Math.floor(ap.x);
+            const by = Math.floor(ap.y);
+            px(ctx, bx - 4, by + wing, 4, 2, 'rgba(20,26,48,0.55)');
+            px(ctx, bx, by, 2, 2, 'rgba(20,26,48,0.65)');
+            px(ctx, bx + 2, by + wing, 4, 2, 'rgba(20,26,48,0.55)');
+          }
+        }
+      }
+
+      function drawLadder(lad) {
+        const x = Math.floor(lad.x);
+        const y0 = Math.floor(lad.topY);
+        const y1 = Math.floor(lad.bottomY);
+        const h = y1 - y0;
+
+        // Ombre portée légère
+        ctx.fillStyle = 'rgba(10,14,28,0.35)';
+        ctx.fillRect(x + 3, y0 + 2, lad.w, h);
+
+        // Montants bois/fer gauche & droit
+        px(ctx, x, y0, 5, h, '#5c3317');
+        px(ctx, x + 1, y0, 2, h, '#b4692c');
+        px(ctx, x + lad.w - 5, y0, 5, h, '#5c3317');
+        px(ctx, x + lad.w - 4, y0, 2, h, '#b4692c');
+
+        // Barreaux régulièrement espacés
+        for (let ry = y0 + 8; ry < y1 - 4; ry += 14) {
+          px(ctx, x + 4, ry, lad.w - 8, 5, '#4a2810');
+          px(ctx, x + 4, ry, lad.w - 8, 2, '#d98a44');
+          // Rivets métalliques
+          px(ctx, x + 2, ry + 1, 2, 2, '#cbd5e1');
+          px(ctx, x + lad.w - 4, ry + 1, 2, 2, '#cbd5e1');
+        }
+      }
+
+      function drawPlatform(p) {
+        const x = Math.floor(p.x);
+        const y = Math.floor(p.y);
+        const w = Math.floor(p.w);
+        const h = Math.floor(p.h);
+
+        // Ombre sous la plateforme
+        ctx.fillStyle = 'rgba(7, 10, 22, 0.42)';
+        ctx.fillRect(x + 2, y + h, w, 5);
+
+        if (p.destructible) {
+          // Briques destructibles ocre/terracotta fissurées
+          px(ctx, x, y, w, h, '#3d1908');
+          const segW = 24;
+          for (let bx = x; bx < x + w; bx += segW) {
+            const bw = Math.min(segW, x + w - bx);
+            px(ctx, bx + 1, y + 1, bw - 2, h - 2, '#c2410c');
+            px(ctx, bx + 1, y + 1, bw - 2, 3, '#fb923c');
+            px(ctx, bx + 1, y + h - 3, bw - 2, 2, '#7c2d12');
+            // Fissures caractéristiques
+            px(ctx, bx + Math.floor(bw * 0.42), y + 4, 2, 4, '#431407');
+            px(ctx, bx + Math.floor(bw * 0.42) + 2, y + 7, 2, 5, '#431407');
+            px(ctx, bx + Math.floor(bw * 0.42) - 2, y + 9, 2, 3, '#431407');
+            // Clou doré de repère
+            px(ctx, bx + 4, y + 5, 2, 2, '#fde047');
+          }
+        } else {
+          // Plateforme en pierre de taille solide
+          px(ctx, x, y, w, h, '#141826');
+          const segW = 28;
+          for (let bx = x; bx < x + w; bx += segW) {
+            const bw = Math.min(segW, x + w - bx);
+            px(ctx, bx + 1, y + 1, bw - 2, h - 2, '#4f5a78');
+            px(ctx, bx + 1, y + 1, bw - 2, 3, '#94a3c4');
+            px(ctx, bx + 1, y + h - 3, bw - 2, 2, '#272d42');
+            px(ctx, bx + 4, y + 6, 3, 2, '#6c7a9e');
+            px(ctx, bx + bw - 8, y + 9, 3, 2, '#343c54');
+          }
+        }
+      }
+
+      function drawHarpoon(h) {
+        const x = Math.floor(h.x);
+        const topY = Math.floor(h.tipY);
+        const botY = Math.floor(h.baseY);
+
+        // Clignotement de fin de piège pour Grappin Fixe
+        if (h.stuck && h.stuckTimer < 1.1 && Math.floor(h.stuckTimer * 14) % 2 === 0) {
+          return;
+        }
+
+        const isDouble = h.kind === 'double';
+        const isSticky = h.kind === 'sticky';
+
+        const linkA = isSticky ? '#38bdf8' : (isDouble ? '#facc15' : '#e2e8f0');
+        const linkB = isSticky ? '#0284c7' : (isDouble ? '#ea580c' : '#64748b');
+        const dark = '#0f172a';
+
+        // Chaîne tressée pixel art du bas jusqu'à la pointe
+        let idx = 0;
+        for (let y = botY - 4; y >= topY + 10; y -= 6) {
+          const zig = (idx & 1) === 0 ? -2 : 1;
+          px(ctx, x - 3, y, 6, 6, dark);
+          px(ctx, x + zig - 1, y + 1, 3, 4, (idx & 1) === 0 ? linkA : linkB);
+          px(ctx, x - zig - 1, y + 2, 2, 2, '#ffffff');
+          idx++;
+        }
+
+        // Pointe de harpon barbelée (ou ancre lumineuse si Grappin Fixe)
+        if (isSticky) {
+          px(ctx, x - 8, topY, 16, 4, '#0f172a');
+          px(ctx, x - 7, topY + 1, 14, 2, '#67e8f9');
+          px(ctx, x - 4, topY + 4, 8, 8, '#0284c7');
+          px(ctx, x - 2, topY + 2, 4, 10, '#e0f2fe');
+          if (h.stuck) {
+            // Petit éclat d'ancrage + barre miniature de durée restante
+            const pulse = Math.sin(globalTime * 16) > 0 ? '#fef08a' : '#38bdf8';
+            px(ctx, x - 10, topY, 4, 4, pulse);
+            px(ctx, x + 6, topY, 4, 4, pulse);
+          }
+        } else {
+          px(ctx, x - 1, topY, 2, 12, '#ffffff');
+          px(ctx, x - 3, topY + 2, 6, 8, linkA);
+          px(ctx, x - 6, topY + 6, 12, 4, dark);
+          px(ctx, x - 5, topY + 6, 10, 3, linkA);
+          px(ctx, x - 2, topY + 3, 4, 4, '#ffffff');
+        }
+      }
+
+      function drawBallShadow(b) {
+        // Trouve la surface la plus proche directement sous le ballon
+        let surfaceY = PLAY_BOTTOM;
+        for (const p of platforms) {
+          if (b.x >= p.x - b.r * 0.4 && b.x <= p.x + p.w + b.r * 0.4 && p.y >= b.y + b.r * 0.5) {
+            if (p.y < surfaceY) surfaceY = p.y;
+          }
+        }
+        const dist = Math.max(0, surfaceY - (b.y + b.r));
+        const factor = Math.max(0.22, 1 - dist / 340);
+        const sw = Math.floor(b.r * 1.45 * factor);
+        const sh = Math.max(3, Math.floor(b.r * 0.24 * factor));
+        ctx.fillStyle = `rgba(8, 11, 24, ${(0.36 * factor).toFixed(2)})`;
+        ctx.fillRect(Math.floor(b.x - sw), Math.floor(surfaceY - sh * 0.4), sw * 2, sh);
+      }
+
+      function drawBall(b) {
+        const sprite = getBallSprite(b.size, b.colorIdx);
+        const sx = 1 + b.squash * 0.16;
+        const sy = 1 - b.squash * 0.14;
+        const dw = Math.round(sprite.width * sx);
+        const dh = Math.round(sprite.height * sy);
+        const dx = Math.round(b.x - dw / 2);
+        const dy = Math.round(b.y - dh / 2);
+
+        // Traînée dorée pendant le Sablier
+        if (slowTimer > 0 && freezeTimer <= 0) {
+          ctx.globalAlpha = 0.28;
+          ctx.drawImage(sprite, Math.round(dx - b.vx * 0.04), Math.round(dy - b.vy * 0.04), dw, dh);
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.drawImage(sprite, dx, dy, dw, dh);
+
+        // Givre cristallin si l'Horloge gèle les ballons
+        if (freezeTimer > 0) {
+          const blink = freezeTimer < 1.0 && Math.floor(freezeTimer * 12) % 2 === 0;
+          if (!blink) {
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.34)';
+            ctx.beginPath();
+            ctx.arc(Math.round(b.x), Math.round(b.y), Math.max(4, b.r - 1), 0, Math.PI * 2);
+            ctx.fill();
+            // Petits cristaux de glace pixel
+            px(ctx, b.x - b.r * 0.4, b.y - b.r * 0.4, 4, 4, '#ffffff');
+            px(ctx, b.x + b.r * 0.25, b.y + b.r * 0.2, 4, 4, '#e0f2fe');
+          }
+        }
+      }
+
+      function drawPowerup(pu) {
+        // Clignotement avant disparition
+        if (pu.onGround && pu.life < 2.2 && Math.floor(pu.life * 10) % 2 === 0) return;
+
+        const cx = Math.floor(pu.x);
+        const cy = Math.floor(pu.y + (pu.onGround ? Math.sin(pu.bob) * 2 : 0));
+
+        // Capsule arcade lumineuse (sauf fruits qui ont un halo doux)
+        if (pu.type !== 'fruit') {
+          px(ctx, cx - 13, cy - 13, 26, 26, '#0f172a');
+          px(ctx, cx - 12, cy - 12, 24, 24, '#1e293b');
+          const borderCol =
+            pu.type === 'double' ? '#facc15' :
+            pu.type === 'sticky' ? '#38bdf8' :
+            pu.type === 'shield' ? '#22d3ee' :
+            pu.type === 'hourglass' ? '#fbbf24' :
+            pu.type === 'clock' ? '#93c5fd' : '#ef4444';
+          px(ctx, cx - 12, cy - 12, 24, 2, borderCol);
+          px(ctx, cx - 12, cy + 10, 24, 2, borderCol);
+          px(ctx, cx - 12, cy - 12, 2, 24, borderCol);
+          px(ctx, cx + 10, cy - 12, 2, 24, borderCol);
+        }
+
+        if (pu.type === 'double') {
+          // 2 flèches de harpon dorées
+          for (const ox of [-5, 3]) {
+            px(ctx, cx + ox, cy - 4, 2, 12, '#facc15');
+            px(ctx, cx + ox - 2, cy - 6, 6, 3, '#fef08a');
+            px(ctx, cx + ox, cy - 8, 2, 2, '#ffffff');
+          }
+        } else if (pu.type === 'sticky') {
+          // Grappin ancre bleu cyan
+          px(ctx, cx - 7, cy - 8, 14, 3, '#38bdf8');
+          px(ctx, cx - 1, cy - 8, 3, 15, '#e0f2fe');
+          px(ctx, cx - 6, cy + 3, 12, 3, '#0284c7');
+          px(ctx, cx - 7, cy + 1, 3, 4, '#67e8f9');
+          px(ctx, cx + 4, cy + 1, 3, 4, '#67e8f9');
+        } else if (pu.type === 'shield') {
+          // Bouclier énergétique
+          px(ctx, cx - 7, cy - 8, 14, 10, '#06b6d4');
+          px(ctx, cx - 5, cy + 2, 10, 4, '#0891b2');
+          px(ctx, cx - 3, cy + 6, 6, 3, '#0e7490');
+          px(ctx, cx - 5, cy - 6, 5, 7, '#a5f3fc');
+          px(ctx, cx - 1, cy - 4, 2, 6, '#ffffff');
+        } else if (pu.type === 'hourglass') {
+          // Sablier doré
+          px(ctx, cx - 7, cy - 9, 14, 3, '#d97706');
+          px(ctx, cx - 7, cy + 6, 14, 3, '#d97706');
+          px(ctx, cx - 5, cy - 6, 10, 4, '#fde68a');
+          px(ctx, cx - 2, cy - 2, 4, 4, '#f59e0b');
+          px(ctx, cx - 5, cy + 2, 10, 4, '#fbbf24');
+          px(ctx, cx - 1, cy - 1, 2, 4, '#ffffff');
+        } else if (pu.type === 'clock') {
+          // Horloge / réveil
+          px(ctx, cx - 8, cy - 9, 5, 3, '#facc15');
+          px(ctx, cx + 3, cy - 9, 5, 3, '#facc15');
+          px(ctx, cx - 7, cy - 6, 14, 14, '#e2e8f0');
+          px(ctx, cx - 5, cy - 4, 10, 10, '#ffffff');
+          px(ctx, cx - 1, cy - 3, 2, 5, '#1e293b');
+          px(ctx, cx, cy, 4, 2, '#ef4444');
+        } else if (pu.type === 'dynamite') {
+          // Faisceau TNT + mèche étincelante
+          px(ctx, cx - 7, cy - 4, 4, 12, '#dc2626');
+          px(ctx, cx - 2, cy - 4, 4, 12, '#ef4444');
+          px(ctx, cx + 3, cy - 4, 4, 12, '#b91c1c');
+          px(ctx, cx - 8, cy, 16, 3, '#1e293b');
+          px(ctx, cx - 1, cy - 8, 3, 4, '#d97706');
+          const spark = Math.floor(globalTime * 16) % 2 === 0 ? '#fef08a' : '#fb923c';
+          px(ctx, cx, cy - 11, 4, 4, spark);
+        } else if (pu.type === 'fruit') {
+          drawPixelFruit(cx, cy, FRUIT_TYPES[pu.fruitIdx].id);
+        }
+      }
+
+      function drawPixelFruit(cx, cy, id) {
+        // Petit halo clair pour détacher les fruits du décor
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.fillRect(cx - 11, cy - 11, 22, 22);
+
+        if (id === 'cherry') {
+          px(ctx, cx - 1, cy - 10, 2, 8, '#4ade80');
+          px(ctx, cx - 5, cy - 6, 2, 6, '#22c55e');
+          px(ctx, cx + 3, cy - 6, 2, 6, '#22c55e');
+          px(ctx, cx - 9, cy, 8, 8, '#dc2626');
+          px(ctx, cx + 1, cy + 1, 8, 8, '#ef4444');
+          px(ctx, cx - 7, cy + 2, 2, 2, '#fecaca');
+          px(ctx, cx + 3, cy + 3, 2, 2, '#fecaca');
+        } else if (id === 'strawberry') {
+          px(ctx, cx - 5, cy - 9, 10, 4, '#22c55e');
+          px(ctx, cx - 7, cy - 5, 14, 8, '#ef4444');
+          px(ctx, cx - 5, cy + 3, 10, 5, '#dc2626');
+          px(ctx, cx - 2, cy + 8, 4, 2, '#b91c1c');
+          px(ctx, cx - 4, cy - 2, 2, 2, '#fef08a');
+          px(ctx, cx + 2, cy - 1, 2, 2, '#fef08a');
+          px(ctx, cx - 1, cy + 3, 2, 2, '#fef08a');
+        } else if (id === 'banana') {
+          px(ctx, cx + 4, cy - 9, 4, 4, '#854d0e');
+          px(ctx, cx + 2, cy - 6, 6, 8, '#facc15');
+          px(ctx, cx - 4, cy, 10, 6, '#fde047');
+          px(ctx, cx - 9, cy + 2, 8, 5, '#eab308');
+          px(ctx, cx - 2, cy + 1, 6, 2, '#fef9c3');
+        } else if (id === 'grape') {
+          px(ctx, cx - 1, cy - 10, 3, 4, '#22c55e');
+          const pts = [[-5,-5],[0,-5],[5,-5],[-4,0],[1,0],[5,0],[-2,5],[3,5],[0,8]];
+          for (const [gx, gy] of pts) {
+            px(ctx, cx + gx - 2, cy + gy - 2, 5, 5, '#9333ea');
+            px(ctx, cx + gx - 1, cy + gy - 1, 2, 2, '#e9d5ff');
+          }
+        } else if (id === 'melon') {
+          px(ctx, cx - 10, cy + 2, 20, 6, '#15803d');
+          px(ctx, cx - 8, cy - 5, 16, 8, '#ef4444');
+          px(ctx, cx - 5, cy - 8, 10, 4, '#fb7185');
+          px(ctx, cx - 4, cy - 2, 2, 2, '#1e293b');
+          px(ctx, cx + 1, cy - 4, 2, 2, '#1e293b');
+          px(ctx, cx + 4, cy - 1, 2, 2, '#1e293b');
+        } else {
+          // Ananas
+          px(ctx, cx - 4, cy - 11, 8, 6, '#16a34a');
+          px(ctx, cx - 6, cy - 9, 4, 4, '#4ade80');
+          px(ctx, cx + 2, cy - 9, 4, 4, '#4ade80');
+          px(ctx, cx - 7, cy - 5, 14, 14, '#eab308');
+          px(ctx, cx - 5, cy - 3, 10, 10, '#facc15');
+          px(ctx, cx - 3, cy - 2, 2, 2, '#b45309');
+          px(ctx, cx + 2, cy + 2, 2, 2, '#b45309');
+          px(ctx, cx - 2, cy + 4, 2, 2, '#b45309');
+        }
+      }
+
+      // Explorateur / Aventurier pixel art détaillé avec casquette rouge et lance-grappin !
+      function drawPlayer() {
+        if (player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0) return;
+
+        const cx = Math.round(player.x);
+        const by = Math.round(player.y);
+        const f = player.facing;
+
+        // Ombre au sol
+        ctx.fillStyle = 'rgba(7, 10, 22, 0.38)';
+        ctx.fillRect(cx - 12, by - 2, 24, 5);
+
+        // Aura Bouclier si actif
+        if (player.shield) {
+          const pulse = 0.5 + 0.5 * Math.sin(globalTime * 8);
+          ctx.strokeStyle = `rgba(103, 232, 249, ${(0.65 + pulse * 0.35).toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, by - 19, 25 + pulse * 2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+          ctx.fill();
+          // Points brillants orbitants
+          const ox = Math.round(cx + Math.cos(globalTime * 5) * 25);
+          const oy = Math.round(by - 19 + Math.sin(globalTime * 5) * 25);
+          px(ctx, ox - 2, oy - 2, 4, 4, '#ffffff');
+        }
+
+        if (player.onLadder) {
+          // Vue de dos en train de grimper à l'échelle
+          const step = Math.sin(player.climbAnim) > 0 ? 1 : -1;
+          // Bottes
+          px(ctx, cx - 8, by - 6 + (step > 0 ? -3 : 0), 6, 6, '#451a03');
+          px(ctx, cx + 2, by - 6 + (step < 0 ? -3 : 0), 6, 6, '#451a03');
+          // Pantalon kaki
+          px(ctx, cx - 8, by - 14, 6, 9, '#a16207');
+          px(ctx, cx + 2, by - 14, 6, 9, '#854d0e');
+          // Veste bleue + sac à dos d'explorateur
+          px(ctx, cx - 9, by - 26, 18, 13, '#1d4ed8');
+          px(ctx, cx - 6, by - 24, 12, 10, '#92400e');
+          px(ctx, cx - 5, by - 23, 10, 3, '#d97706');
+          // Bras qui agrippent les barreaux
+          px(ctx, cx - 12, by - 28 + (step > 0 ? -3 : 2), 4, 9, '#2563eb');
+          px(ctx, cx + 8,  by - 28 + (step < 0 ? -3 : 2), 4, 9, '#2563eb');
+          px(ctx, cx - 12, by - 30 + (step > 0 ? -3 : 2), 4, 3, '#fdba74');
+          px(ctx, cx + 8,  by - 30 + (step < 0 ? -3 : 2), 4, 3, '#fdba74');
+          // Tête + casquette rouge vue de dos
+          px(ctx, cx - 6, by - 35, 12, 8, '#3b2416');
+          px(ctx, cx - 7, by - 39, 14, 6, '#dc2626');
+          px(ctx, cx - 5, by - 40, 10, 3, '#ef4444');
+          px(ctx, cx - 3, by - 35, 6, 2, '#f8fafc');
+          return;
+        }
+
+        // Animation de course (4 phases)
+        const stride = Math.sin(player.walkAnim);
+        const legOff = Math.round(stride * 4);
+        const bob = player.shootAnim > 0 ? 1 : (Math.abs(stride) > 0.5 ? -1 : 0);
+
+        // Bottes d'explorateur
+        px(ctx, cx - 8 - legOff, by - 5, 7, 5, '#451a03');
+        px(ctx, cx + 1 + legOff, by - 5, 7, 5, '#5c2408');
+        px(ctx, cx - 7 - legOff, by - 5, 4, 2, '#92400e');
+
+        // Pantalon aventurier kaki
+        px(ctx, cx - 7 - Math.round(legOff * 0.6), by - 14, 6, 9, '#a16207');
+        px(ctx, cx + 1 + Math.round(legOff * 0.6), by - 14, 6, 9, '#ca8a04');
+
+        // Ceinture utilitaire + boucle dorée
+        px(ctx, cx - 8, by - 16 + bob, 16, 3, '#451a03');
+        px(ctx, cx - 2, by - 16 + bob, 4, 3, '#facc15');
+
+        // Torse : veste bleue d'aventurier + gilet clair + foulard
+        px(ctx, cx - 9, by - 27 + bob, 18, 12, '#1d4ed8');
+        px(ctx, cx - 5, by - 26 + bob, 10, 10, '#3b82f6');
+        px(ctx, cx - 2, by - 26 + bob, 4, 10, '#e2e8f0');
+        // Foulard rouge-orange autour du cou
+        px(ctx, cx - 7, by - 28 + bob, 14, 3, '#f97316');
+
+        // Sac à dos grappin dans le dos
+        const packX = f > 0 ? cx - 13 : cx + 8;
+        px(ctx, packX, by - 26 + bob, 5, 11, '#78350f');
+        px(ctx, packX + 1, by - 25 + bob, 3, 4, '#d97706');
+
+        // Tête & visage expressif
+        px(ctx, cx - 6, by - 36 + bob, 12, 9, '#fed7aa');
+        px(ctx, cx - 6, by - 31 + bob, 12, 4, '#fdba74');
+        // Cheveux sous casquette
+        px(ctx, f > 0 ? cx - 7 : cx + 3, by - 35 + bob, 4, 5, '#451a03');
+        // Yeux
+        const eyeX = f > 0 ? cx + 1 : cx - 4;
+        px(ctx, eyeX, by - 33 + bob, 2, 3, '#0f172a');
+        px(ctx, eyeX + (f > 0 ? 3 : -3), by - 33 + bob, 2, 3, '#0f172a');
+
+        // Casquette rouge emblématique avec visière & écusson blanc !
+        px(ctx, cx - 7, by - 41 + bob, 14, 6, '#dc2626');
+        px(ctx, cx - 5, by - 42 + bob, 10, 3, '#ef4444');
+        // Écusson blanc frontal
+        px(ctx, f > 0 ? cx + 1 : cx - 4, by - 40 + bob, 3, 3, '#ffffff');
+        // Visière orientée vers le regard
+        px(ctx, f > 0 ? cx + 2 : cx - 11, by - 37 + bob, 9, 3, '#991b1b');
+        px(ctx, f > 0 ? cx + 2 : cx - 10, by - 37 + bob, 8, 1, '#f87171');
+
+        // Lance-grappin & bras
+        const gunColor = player.weapon === 'double' ? '#facc15' : (player.weapon === 'sticky' ? '#38bdf8' : '#94a3b8');
+        if (player.shootAnim > 0) {
+          // Pose de tir vers le haut !
+          px(ctx, cx - 10, by - 30 + bob, 4, 8, '#2563eb');
+          px(ctx, cx + 6,  by - 30 + bob, 4, 8, '#2563eb');
+          px(ctx, cx - 3, by - 44 + bob, 6, 16, '#334155');
+          px(ctx, cx - 2, by - 44 + bob, 4, 14, gunColor);
+          px(ctx, cx - 4, by - 46 + bob, 8, 3, '#fef08a');
+        } else {
+          // Lance-grappin tenu prêt à tirer
+          const gx = f > 0 ? cx + 6 : cx - 12;
+          px(ctx, gx, by - 27 + bob, 6, 11, '#334155');
+          px(ctx, gx + 1, by - 29 + bob, 4, 11, gunColor);
+          px(ctx, gx + 1, by - 31 + bob, 4, 3, '#f8fafc');
+          // Main sur la poignée
+          px(ctx, gx + 1, by - 20 + bob, 4, 4, '#fdba74');
+        }
+      }
+
+      function drawParticles() {
+        for (const p of particles) {
+          const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+          if (p.kind === 'ring') {
+            ctx.strokeStyle = p.color;
+            ctx.globalAlpha = alpha * 0.85;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(Math.round(p.x), Math.round(p.y), Math.round(p.r), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.globalAlpha = alpha;
+            px(ctx, p.x - p.size / 2, p.y - p.size / 2, p.size, p.size, p.color);
+            ctx.globalAlpha = 1;
+          }
+        }
+      }
+
+      function drawFloatingTexts() {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const ft of floatingTexts) {
+          const alpha = Math.max(0, Math.min(1, ft.life / ft.maxLife));
+          ctx.globalAlpha = alpha;
+          const sz = Math.round(13 * ft.scale);
+          ctx.font = `700 ${sz}px "Silkscreen", monospace`;
+          ctx.fillStyle = '#090b1c';
+          ctx.fillText(ft.text, Math.round(ft.x) + 2, Math.round(ft.y) + 2);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      function drawInGameFrameHUD(themeIdx, timeMode) {
+        const dest = DESTINATIONS[themeIdx];
+        const phaseTxt = timeMode === 0 ? '' : (timeMode === 1 ? ' • CRÉPUSCULE' : ' • NUIT');
+
+        // Plaque gravée en haut au centre du cadre de pierre
+        ctx.font = '700 11px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const title = `STAGE ${level} — ${dest.name}${phaseTxt}`;
+        const tw = Math.min(540, ctx.measureText(title).width + 26);
+        px(ctx, W / 2 - tw / 2, 4, tw, 18, '#101426');
+        px(ctx, W / 2 - tw / 2 + 1, 5, tw - 2, 1, '#5a668a');
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(title, W / 2, 13);
+
+        // Console basse (y = 490..518) : Arme active, Bonus actifs, Combo, Ballons restants
+        const cy = 504;
+        ctx.textAlign = 'left';
+        ctx.font = '700 11px "Silkscreen", monospace';
+
+        // Badge Arme
+        const weapName =
+          player.weapon === 'double' ? 'DOUBLE GRAPPIN' :
+          player.weapon === 'sticky' ? 'GRAPPIN FIXE' : 'GRAPPIN SIMPLE';
+        const weapCol =
+          player.weapon === 'double' ? '#facc15' :
+          player.weapon === 'sticky' ? '#38bdf8' : '#cbd5e1';
+        px(ctx, 24, 493, 184, 21, '#181e36');
+        px(ctx, 24, 493, 4, 21, weapCol);
+        ctx.fillStyle = weapCol;
+        ctx.fillText(weapName, 36, cy);
+
+        // Badges Buffs actifs (Bouclier / Sablier / Horloge)
+        let bx = 222;
+        if (player.shield) {
+          px(ctx, bx, 493, 108, 21, '#0c2b3a');
+          px(ctx, bx, 493, 3, 21, '#22d3ee');
+          ctx.fillStyle = '#67e8f9';
+          ctx.fillText('BOUCLIER', bx + 10, cy);
+          bx += 116;
+        }
+        if (freezeTimer > 0) {
+          px(ctx, bx, 493, 118, 21, '#12254a');
+          const ratio = Math.min(1, freezeTimer / 4.0);
+          px(ctx, bx, 511, Math.round(118 * ratio), 3, '#60a5fa');
+          ctx.fillStyle = '#bfdbfe';
+          ctx.fillText(`GEL ${freezeTimer.toFixed(1)}s`, bx + 10, cy);
+          bx += 126;
+        }
+        if (slowTimer > 0) {
+          px(ctx, bx, 493, 126, 21, '#33250c');
+          const ratio = Math.min(1, slowTimer / 6.5);
+          px(ctx, bx, 511, Math.round(126 * ratio), 3, '#fbbf24');
+          ctx.fillStyle = '#fde68a';
+          ctx.fillText(`LENT ${slowTimer.toFixed(1)}s`, bx + 10, cy);
+          bx += 134;
+        }
+
+        // Combo au milieu-droite si >= 2
+        if (comboCount >= 2 && comboTimer > 0) {
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#ff6b9d';
+          ctx.fillText(`COMBO x${comboCount}`, 620, cy);
+        }
+
+        // Compteur de ballons à droite
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#94a3c4';
+        ctx.fillText(`BALLONS : `, W - 52, cy);
+        ctx.fillStyle = balls.length <= 2 ? '#6ee71b' : '#f8fafc';
+        ctx.fillText(String(balls.length), W - 26, cy);
+      }
+
+      function drawStageClearBanner(themeIdx) {
+        const dest = DESTINATIONS[themeIdx];
+        px(ctx, W / 2 - 220, H / 2 - 66, 440, 124, 'rgba(9, 12, 28, 0.88)');
+        ctx.strokeStyle = '#6ee71b';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(W / 2 - 220, H / 2 - 66, 440, 124);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '700 22px "Silkscreen", monospace';
+        ctx.fillStyle = '#6ee71b';
+        ctx.fillText(`NIVEAU ${level} TERMINÉ !`, W / 2, H / 2 - 30);
+
+        ctx.font = '700 12px "Silkscreen", monospace';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(dest.name, W / 2, H / 2 + 2);
+
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(`BONUS TEMPS : +${stageClearBonus} PTS`, W / 2, H / 2 + 30);
+      }
+
+      // ==================== OVERLAY & CONTRÔLES ====================
+      function showOverlay(title, sub, btnLabel) {
+        overlayTitle.textContent = title;
+        overlaySub.textContent = sub;
+        btnStart.textContent = btnLabel;
+        overlay.classList.remove('hidden');
+      }
+
+      function hideOverlay() {
+        overlay.classList.add('hidden');
+      }
+
+      function clearKeys() {
+        keys.left = false;
+        keys.right = false;
+        keys.up = false;
+        keys.down = false;
+        keys.fire = false;
+        fireQueued = false;
+      }
+
+      function resetGame(autoStart) {
+        clearKeys();
+        const cfg = DIFF_CONFIG[difficulty];
+        score = 0;
+        level = 1;
+        lives = cfg.lives;
+        nextExtraLifeScore = 20000;
+        lastComboBest = 0;
+        hitFreezeTimer = 0;
+        screenShake = 0;
+        dynamiteFlash = 0;
+        particles = [];
+        floatingTexts = [];
+        player.weapon = 'normal';
+        player.shield = false;
+
+        buildStage(1);
+        btnPause.textContent = 'PAUSE';
+        btnPause.classList.remove('active');
+
+        if (autoStart) {
+          state = 'playing';
+          hideOverlay();
+        } else {
+          state = 'title';
+          showOverlay(
+            'PANG / BUSTER BROS.',
+            `Difficulté ${cfg.label} (${cfg.lives} vies) — Éclate tous les ballons avec ton grappin à travers 6 monuments du monde !`,
+            'LANCER LA PARTIE'
+          );
+        }
+        updateHUD();
+      }
+
+      function togglePause() {
+        if (state === 'playing') {
+          state = 'paused';
+          clearKeys();
+          btnPause.textContent = 'REPRENDRE';
+          btnPause.classList.add('active');
+          showOverlay(
+            'PAUSE',
+            'Partie en pause. Appuie sur P ou clique sur REPRENDRE pour continuer.',
+            'REPRENDRE'
+          );
+        } else if (state === 'paused') {
+          state = 'playing';
+          btnPause.textContent = 'PAUSE';
+          btnPause.classList.remove('active');
+          hideOverlay();
+        }
+      }
+
+      // Boutons difficulté
+      diffBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const newDiff = btn.dataset.diff;
+          if (!DIFF_CONFIG[newDiff]) return;
+          difficulty = newDiff;
+          diffBtns.forEach((b) => b.classList.toggle('diff-active', b === btn));
+          if (state === 'title') {
+            resetGame(false);
+          } else {
+            resetGame(true);
+          }
+        });
+      });
+
+      btnPause.addEventListener('click', () => {
+        if (state === 'playing' || state === 'paused') togglePause();
+      });
+
+      // #btnRestart appelle immédiatement resetGame(true) (requis pour Mode Duo & Solo)
+      btnRestart.addEventListener('click', () => {
+        resetGame(true);
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (state === 'paused') {
+          togglePause();
+        } else {
+          resetGame(true);
+        }
+      });
+
+      // Clavier sur window (compatible Solo + événements synthétiques Mode Duo)
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const code = e.code;
+
+        if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA') {
+          e.preventDefault();
+          keys.left = true;
+        } else if (code === 'ArrowRight' || code === 'KeyD') {
+          e.preventDefault();
+          keys.right = true;
+        } else if (code === 'ArrowUp' || code === 'KeyZ' || code === 'KeyW') {
+          e.preventDefault();
+          keys.up = true;
+        } else if (code === 'ArrowDown' || code === 'KeyS') {
+          e.preventDefault();
+          keys.down = true;
+        } else if (code === 'Space') {
+          e.preventDefault();
+          if (!keys.fire) fireQueued = true;
+          keys.fire = true;
+        } else if (code === 'KeyP' && !e.repeat) {
+          if (state === 'playing' || state === 'paused') {
+            e.preventDefault();
+            togglePause();
+          }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const code = e.code;
+        if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA') {
+          keys.left = false;
+        } else if (code === 'ArrowRight' || code === 'KeyD') {
+          keys.right = false;
+        } else if (code === 'ArrowUp' || code === 'KeyZ' || code === 'KeyW') {
+          keys.up = false;
+        } else if (code === 'ArrowDown' || code === 'KeyS') {
+          keys.down = false;
+        } else if (code === 'Space') {
+          keys.fire = false;
+        }
+      });
+
+      // Clic gauche sur le canvas pour lancer le grappin
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (state === 'playing') {
+          e.preventDefault();
+          tryFireHarpoon();
+        }
+      });
+
+      window.addEventListener('blur', clearKeys);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) clearKeys();
+      });
+
+      // ==================== BOUCLE PRINCIPALE ====================
+      let lastTime = performance.now();
+
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // Initialisation propre sur écran d'accueil avec décor Paris prêt
+      resetGame(false);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
