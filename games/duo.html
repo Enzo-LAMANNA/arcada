@@ -98,6 +98,38 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pane-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pane-restart-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.6rem;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: #fff;
+      transition: transform 0.1s ease, filter 0.15s ease;
+    }
+
+    .pane-restart-btn:hover { filter: brightness(1.18); }
+    .pane-restart-btn:active { transform: scale(0.96); }
+
+    .pane-blue .pane-restart-btn {
+      background-color: #0891b2;
+      border: 1px solid #67e8f9;
+    }
+
+    .pane-red .pane-restart-btn {
+      background-color: #dc2626;
+      border: 1px solid #fca5a5;
     }
 
     .pane-blue .pane-header { background-color: rgba(6, 182, 212, 0.2); color: #67e8f9; border-bottom: 1px solid rgba(6, 182, 212, 0.45); }
@@ -122,12 +154,12 @@
       <span>ARCADA DUO :</span>
       <span id="gameNameEl" style="color: var(--yellow);">JEU</span>
       <span>—</span>
-      <span class="p1-tag">J1 BLEU (ZQSD + ESPACE)</span>
+      <span class="p1-tag">J1 BLEU (ZQSD • R = REJOUER)</span>
       <span>VS</span>
-      <span class="p2-tag">J2 ROUGE (FLÈCHES + SHIFT D / 0)</span>
+      <span class="p2-tag">J2 ROUGE (FLÈCHES • ENTRÉE = REJOUER)</span>
     </div>
     <div class="duo-actions">
-      <button type="button" id="btnDuoRestart" class="duo-btn restart">REJOUER LES 2 [ENTRÉE]</button>
+      <button type="button" id="btnDuoRestart" class="duo-btn restart">REJOUER LES 2</button>
       <a id="btnSoloLink" href="../index.html" class="duo-btn">MODE 1J</a>
       <a href="../index.html" class="duo-btn">DASHBOARD [H]</a>
     </div>
@@ -137,7 +169,10 @@
     <section class="pane pane-blue">
       <div class="pane-header">
         <span>JOUEUR 1 — ÉQUIPE BLEUE</span>
-        <span>Z Q S D • ESPACE / E</span>
+        <div class="pane-controls">
+          <span>Z Q S D • ESPACE / E</span>
+          <button type="button" id="btnRestartP1" class="pane-restart-btn">REJOUER [R]</button>
+        </div>
       </div>
       <iframe id="frameP1" title="Joueur 1 Bleu"></iframe>
     </section>
@@ -145,7 +180,10 @@
     <section class="pane pane-red">
       <div class="pane-header">
         <span>JOUEUR 2 — ÉQUIPE ROUGE</span>
-        <span>↑ ← ↓ → • SHIFT D / M / 0</span>
+        <div class="pane-controls">
+          <span>↑ ← ↓ → • SHIFT D / M / 0</span>
+          <button type="button" id="btnRestartP2" class="pane-restart-btn">REJOUER [ENTRÉE]</button>
+        </div>
       </div>
       <iframe id="frameP2" title="Joueur 2 Rouge"></iframe>
     </section>
@@ -166,6 +204,8 @@
 
     const P1_CODES = new Set(['KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyL']);
     const P2_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftRight', 'Numpad0', 'KeyM', 'ControlRight']);
+    const P1_RESTART_CODE = 'KeyR';
+    const P2_RESTART_CODES = new Set(['Enter', 'NumpadEnter']);
 
     function sendTo(frame, eventType, code, key) {
       if (frame && frame.contentWindow) {
@@ -173,18 +213,29 @@
       }
     }
 
-    function restartBoth() {
-      if (frameP1.contentWindow) frameP1.contentWindow.postMessage({ type: 'arcada-duo-restart' }, '*');
-      if (frameP2.contentWindow) frameP2.contentWindow.postMessage({ type: 'arcada-duo-restart' }, '*');
+    function restartPlayer(player) {
+      const target = player === 1 ? frameP1 : frameP2;
+      if (target && target.contentWindow) {
+        target.contentWindow.postMessage({ type: 'arcada-duo-restart' }, '*');
+      }
     }
 
-    function routeKey(eventType, code, key) {
+    function restartBoth() {
+      restartPlayer(1);
+      restartPlayer(2);
+    }
+
+    function routeKey(eventType, code, key, repeat) {
       if (eventType === 'keydown' && (key === 'h' || key === 'H')) {
         window.location.href = '../index.html';
         return;
       }
-      if (eventType === 'keydown' && code === 'Enter') {
-        restartBoth();
+      if (code === P1_RESTART_CODE) {
+        if (eventType === 'keydown' && !repeat) restartPlayer(1);
+        return;
+      }
+      if (P2_RESTART_CODES.has(code)) {
+        if (eventType === 'keydown' && !repeat) restartPlayer(2);
         return;
       }
       if (P1_CODES.has(code)) {
@@ -202,22 +253,39 @@
     }
 
     window.addEventListener('keydown', (e) => {
-      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || e.code === 'Enter') e.preventDefault();
-      routeKey('keydown', e.code, e.key);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || e.code === P1_RESTART_CODE || P2_RESTART_CODES.has(e.code)) {
+        e.preventDefault();
+      }
+      routeKey('keydown', e.code, e.key, e.repeat);
     });
 
     window.addEventListener('keyup', (e) => {
-      if (P1_CODES.has(e.code) || P2_CODES.has(e.code)) e.preventDefault();
-      routeKey('keyup', e.code, e.key);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || e.code === P1_RESTART_CODE || P2_RESTART_CODES.has(e.code)) {
+        e.preventDefault();
+      }
+      routeKey('keyup', e.code, e.key, false);
     });
 
     // Réception des touches interceptées quand le focus est dans une des deux iframes
     window.addEventListener('message', (e) => {
       if (!e.data || e.data.type !== 'arcada-duo-relay') return;
-      routeKey(e.data.eventType, e.data.code, e.data.key);
+      routeKey(e.data.eventType, e.data.code, e.data.key, Boolean(e.data.repeat));
     });
 
-    document.getElementById('btnDuoRestart').addEventListener('click', restartBoth);
+    document.getElementById('btnRestartP1').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      restartPlayer(1);
+    });
+    document.getElementById('btnRestartP2').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      restartPlayer(2);
+    });
+    document.getElementById('btnDuoRestart').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      restartBoth();
+    });
   </script>
 </body>
 </html>

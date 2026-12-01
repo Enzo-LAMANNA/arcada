@@ -48,21 +48,24 @@
     let isSynthetic = false;
     const P1_CODES = new Set(['KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyL']);
     const P2_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftRight', 'Numpad0', 'KeyM', 'ControlRight']);
+    const DUO_RESTART_CODES = new Set(['KeyR', 'Enter', 'NumpadEnter']);
 
     function interceptForDuo(e) {
       if (isSynthetic) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') return;
 
       // Toujours relayer les touches vers la fenêtre Duo parente pour gérer les 2 joueurs simultanément
-      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || e.code === 'Enter' || (!disableH && (e.key === 'h' || e.key === 'H'))) {
+      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || DUO_RESTART_CODES.has(e.code) || (!disableH && (e.key === 'h' || e.key === 'H'))) {
         e.preventDefault();
         e.stopImmediatePropagation();
         window.parent.postMessage({
           type: 'arcada-duo-relay',
           eventType: e.type,
           code: e.code,
-          key: e.key
+          key: e.key,
+          repeat: e.repeat
         }, '*');
       }
     }
