@@ -12,15 +12,22 @@
   const disableH = document.body && document.body.dataset.disableHShortcut === 'true';
   const allowDuo = !(document.body && document.body.dataset.noDuo === 'true');
 
-  // ==================== MODE INVITÉ STRICT & INTERCEPTION DES SCORES ====================
-  // Exécuté AVANT le script inline du jeu : en Mode Invité (sans session Supabase),
-  // aucun score n'est persisté dans localStorage. Une fois connecté (Solo uniquement),
-  // les meilleurs scores sont synchronisés de façon sécurisée vers Supabase via RPC.
+  // ==================== MODE INVITÉ & MODE 2J STRICTEMENT NON CLASSÉS ====================
+  // Exécuté AVANT le script inline du jeu :
+  // - En Mode Invité : aucun score n'est persisté.
+  // - En Mode 2 Joueurs (Mode Duo OU mode 2J intégré via #btnMode2P.active) : aucun score n'est enregistré.
+  // - Seul le Mode Solo d'un joueur connecté enregistre ses meilleurs scores au classement mondial.
   const rawGetItem = Storage.prototype.getItem;
   const rawSetItem = Storage.prototype.setItem;
 
   function isSystemStorageKey(k) {
     return typeof k === 'string' && (k.startsWith('sb-') || k.startsWith('supabase.'));
+  }
+
+  function isTwoPlayerActive() {
+    if (isDuoChild) return true;
+    const btn2p = document.getElementById('btnMode2P');
+    return Boolean(btn2p && btn2p.classList.contains('active'));
   }
 
   function hasActiveSupabaseSessionSync() {
@@ -39,11 +46,27 @@
   const sessionMemoryStore = new Map();
   let isLoggedInSync = hasActiveSupabaseSessionSync();
   let lastSubmittedScore = null;
+  let liveBestDisplayScore = 0;
   let scoreSubmitTimer = null;
+  let rankPanelUpdater = null;
   const UNRANKED_GAMES = new Set(['horror-terminal']);
 
+  function updateLiveRankScore(numericVal) {
+    if (!Number.isFinite(numericVal) || numericVal <= 0) return;
+    if (gameSlug === 'rc-racing') {
+      if (liveBestDisplayScore <= 0 || numericVal < liveBestDisplayScore) {
+        liveBestDisplayScore = numericVal;
+      }
+    } else if (numericVal > liveBestDisplayScore) {
+      liveBestDisplayScore = numericVal;
+    }
+    if (typeof rankPanelUpdater === 'function') {
+      rankPanelUpdater(liveBestDisplayScore);
+    }
+  }
+
   function queueCloudScoreSubmit(rawVal, keyHint) {
-    if (isDuoChild || !gameSlug || UNRANKED_GAMES.has(gameSlug) || !isLoggedInSync) return;
+    if (isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
     let numeric = Number(rawVal);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
 
@@ -52,20 +75,25 @@
       if (keyHint && !String(keyHint).includes('arcada_rc_best_')) return;
       numeric = Math.round(numeric * 100);
       if (numeric < 500) return;
+      updateLiveRankScore(numeric);
+      if (!isLoggedInSync) return;
       if (lastSubmittedScore !== null && numeric >= lastSubmittedScore) return;
     } else {
       numeric = Math.round(numeric);
+      updateLiveRankScore(numeric);
+      if (!isLoggedInSync) return;
       if (lastSubmittedScore !== null && numeric <= lastSubmittedScore) return;
     }
 
     lastSubmittedScore = numeric;
     clearTimeout(scoreSubmitTimer);
     scoreSubmitTimer = setTimeout(() => {
+      if (isTwoPlayerActive()) return;
       if (window.ArcadaAuth && !window.ArcadaAuth.getState().isGuest) {
         window.ArcadaAuth.submitScore(gameSlug, lastSubmittedScore).then((res) => {
           if (res && res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
-            if (b) b.textContent = `NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !`;
+            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
           }
         }).catch(() => {});
       }
@@ -74,7 +102,7 @@
 
   Storage.prototype.getItem = function (key) {
     if (this === window.localStorage && !isSystemStorageKey(key)) {
-      if (!isLoggedInSync || isDuoChild) {
+      if (!isLoggedInSync || isTwoPlayerActive()) {
         return sessionMemoryStore.has(key) ? sessionMemoryStore.get(key) : null;
       }
     }
@@ -84,9 +112,15 @@
   Storage.prototype.setItem = function (key, value) {
     if (this === window.localStorage && !isSystemStorageKey(key)) {
       const strVal = String(value);
-      if (!isLoggedInSync || isDuoChild) {
-        // Mode Invité (ou Duo) : aucune persistance sur disque
+      // Mode Invité OU Mode 2 Joueurs : jamais sauvegardé sur disque ni envoyé au classement !
+      if (!isLoggedInSync || isTwoPlayerActive()) {
         sessionMemoryStore.set(key, strVal);
+        if (!isTwoPlayerActive() && /best|record|score/i.test(String(key))) {
+          const n = Number(strVal);
+          if (Number.isFinite(n) && n > 0) {
+            updateLiveRankScore(gameSlug === 'rc-racing' ? Math.round(n * 100) : Math.round(n));
+          }
+        }
         return;
       }
       rawSetItem.call(this, key, strVal);
@@ -98,7 +132,7 @@
     return rawSetItem.call(this, key, value);
   };
 
-  // Injecter le logo Borne d'Arcade + rendre "ARCADA" cliquable vers le Dashboard en haut de chaque jeu
+  // Injecter le logo Borne d'Arcade + rendre "ARCADA" cliquable vers le Tableau de jeu en haut de chaque jeu
   const brandMini = document.querySelector('.brand-mini');
   if (brandMini && !isDuoChild) {
     const arcadeLogoSvg = `
@@ -145,7 +179,6 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') return;
 
-      // Toujours relayer les touches vers la fenêtre Duo parente pour gérer les 2 joueurs simultanément
       if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || DUO_RESTART_CODES.has(e.code) || (!disableH && (e.key === 'h' || e.key === 'H'))) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -185,182 +218,41 @@
       }
     });
 
-    // Lancer automatiquement le jeu si un bouton Start d'overlay est présent
     window.addEventListener('load', () => {
       setTimeout(() => {
         const startBtn = document.getElementById('btnStart');
         if (startBtn) startBtn.click();
       }, 150);
     });
-  } else {
-    // Mode Solo normal : ajouter automatiquement le bouton MODE DUO si le jeu le supporte
-    if (allowDuo) {
-      const controlsBar = document.querySelector('.controls-bar');
-      if (controlsBar && gameSlug) {
-        const duoLink = document.createElement('a');
-        duoLink.href = `../duo.html?game=${encodeURIComponent(gameSlug)}`;
-        duoLink.className = 'ctrl-btn btn-duo-mode';
-        duoLink.textContent = 'DUO 2J (BLEU/ROUGE)';
-        controlsBar.appendChild(duoLink);
-      }
-    }
-
-    // Charger la couche Compte & Classement sur les pages de jeu Solo
-    const accCss = document.createElement('link');
-    accCss.rel = 'stylesheet';
-    accCss.href = '../../css/account.css?v=3';
-    document.head.appendChild(accCss);
-
-    const authScript = document.createElement('script');
-    authScript.src = '../../js/arcada-auth.js?v=3';
-    authScript.onload = () => {
-      if (!window.ArcadaAuth) return;
-
-      // Ajouter lien CLASSEMENT + slot compte dans la topbar du jeu
-      const topbarInner = document.querySelector('.topbar-inner');
-      const existingNav = topbarInner && topbarInner.querySelector('.topbar-nav');
-      if (topbarInner && existingNav) {
-        const navWrap = document.createElement('div');
-        navWrap.className = 'nav-right';
-        const lbLink = document.createElement('a');
-        lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
-        lbLink.className = 'topbar-nav';
-        lbLink.textContent = 'CLASSEMENT';
-        const accSlot = document.createElement('div');
-        accSlot.className = 'nav-account-slot';
-        existingNav.parentNode.insertBefore(navWrap, existingNav);
-        navWrap.append(existingNav, lbLink, accSlot);
-        window.ArcadaAuth.renderNavbarAccount(accSlot, { rootPrefix: '../../' });
-      }
-
-      // Bandeau discret Mode Invité / Connecté sous l'en-tête du jeu
-      const gameHeader = document.querySelector('.game-header');
-      let banner = null;
-      if (gameHeader && !UNRANKED_GAMES.has(gameSlug)) {
-        banner = document.createElement('div');
-        banner.className = 'guest-game-banner';
-        gameHeader.insertAdjacentElement('afterend', banner);
-      }
-
-      function updateBanner(snap) {
-        isLoggedInSync = Boolean(snap.user);
-        if (!banner) return;
-        banner.innerHTML = '';
-        if (snap.user && snap.profile) {
-          banner.classList.add('connected');
-          const txt = document.createElement('span');
-          txt.id = 'arcCloudBestText';
-          txt.textContent = `CONNECTÉ EN TANT QUE ${snap.profile.username.toUpperCase()} — Tes meilleurs scores sont enregistrés au classement mondial.`;
-          const lbBtn = document.createElement('a');
-          lbBtn.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
-          lbBtn.className = 'arc-btn';
-          lbBtn.textContent = 'VOIR LE TOP';
-          banner.append(txt, lbBtn);
-
-          window.ArcadaAuth.getMyBestScore(gameSlug).then((cloudBest) => {
-            if (cloudBest !== null) {
-              lastSubmittedScore = cloudBest;
-              const unit = gameSlug === 'rc-racing' ? 'cs' : 'pts';
-              const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
-              txt.textContent = `RECORD MONDIAL PERSO (${snap.profile.username}) : ${window.ArcadaAuth.formatScore(cloudBest, unit, sort)}`;
-            }
-          });
-        } else {
-          banner.classList.remove('connected');
-          const txt = document.createElement('span');
-          txt.textContent = 'MODE INVITÉ — Tu peux jouer librement, mais tes scores ne sont pas sauvegardés.';
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'arc-btn arc-btn-primary';
-          btn.textContent = 'SE CONNECTER';
-          btn.addEventListener('click', () => window.ArcadaAuth.openAuthModal('login'));
-          banner.append(txt, btn);
-        }
-      }
-
-      window.ArcadaAuth.onChange(updateBanner);
-      window.ArcadaAuth.ready().then(updateBanner);
-
-      // Observateur universel des éléments HUD de score pour les jeux qui n'écrivent pas dans localStorage
-      if (!UNRANKED_GAMES.has(gameSlug) && gameSlug !== 'rc-racing') {
-        const watchedIds =
-          gameSlug === 'hangman' ? ['streakEl'] :
-          gameSlug === 'platformer' ? ['levelEl'] :
-          gameSlug === 'pong' ? ['scoreP1'] :
-          ['scoreEl', 'bestEl'];
-
-        const readAndSubmit = () => {
-          if (!isLoggedInSync) return;
-          for (const id of watchedIds) {
-            const el = document.getElementById(id);
-            if (!el) continue;
-            const raw = String(el.textContent || '').replace(/[^0-9]/g, '');
-            const val = parseInt(raw, 10);
-            if (Number.isFinite(val) && val > 0) {
-              queueCloudScoreSubmit(val, id);
-            }
-          }
-        };
-
-        watchedIds.forEach((id) => {
-          const el = document.getElementById(id);
-          if (el) {
-            new MutationObserver(readAndSubmit).observe(el, { childList: true, characterData: true, subtree: true });
-          }
-        });
-      }
-    };
-    document.head.appendChild(authScript);
-
-    // Raccourcis globaux en mode solo : H = retour, Entrée = rejouer
-    window.addEventListener('keydown', (e) => {
-      const modal = document.getElementById('arcAuthModal');
-      if (modal && !modal.classList.contains('hidden')) return;
-
-      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) {
-        return;
-      }
-
-      if (!disableH && (e.key === 'h' || e.key === 'H')) {
-        window.location.href = homeUrl;
-        return;
-      }
-
-      if (disableH && e.key === 'Escape' && !document.fullscreenElement) {
-        window.location.href = homeUrl;
-        return;
-      }
-
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (document.activeElement && typeof document.activeElement.blur === 'function') {
-          document.activeElement.blur();
-        }
-        const restartBtn = document.getElementById('btnRestart');
-        if (restartBtn) {
-          restartBtn.click();
-        }
-      }
-    });
+    return;
   }
 
-  // Empêcher la barre Espace d'activer le dernier bouton cliqué
-  document.addEventListener('click', (e) => {
-    if (e.target && e.target.tagName === 'BUTTON') {
-      e.target.blur();
-    }
-  });
+  // ==================== MODE SOLO : BOUTONS DUO, PLEIN ÉCRAN, RANGS & COMPTES ====================
+  const controlsBar = document.querySelector('.controls-bar');
+  if (allowDuo && controlsBar && gameSlug) {
+    const duoLink = document.createElement('a');
+    duoLink.href = `../duo.html?game=${encodeURIComponent(gameSlug)}`;
+    duoLink.className = 'ctrl-btn btn-duo-mode';
+    duoLink.textContent = 'DUO 2J (BLEU/ROUGE)';
+    controlsBar.appendChild(duoLink);
+  }
 
-  // Bouton plein écran discret sur la zone de jeu (en mode solo)
-  const stage = document.querySelector('.game-stage');
-  if (!stage || isDuoChild) return;
+  // ---- VRAI PLEIN ÉCRAN FIABLE + FALLBACK IMMERSIF ----
+  let fsCtrlBtn = null;
+  let fsStageBtn = null;
 
-  const fsBtn = document.createElement('button');
-  fsBtn.type = 'button';
-  fsBtn.className = 'fullscreen-btn';
-  fsBtn.title = 'Plein écran';
-  fsBtn.setAttribute('aria-label', 'Basculer en plein écran');
+  function isNativeFullscreen() {
+    return Boolean(
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement
+    );
+  }
+
+  function isFullscreenActive() {
+    return isNativeFullscreen() || document.body.classList.contains('arc-fullscreen');
+  }
 
   const enterIcon = `
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" shape-rendering="crispEdges" aria-hidden="true">
@@ -386,22 +278,377 @@
       <rect x="10" y="9" width="5" height="2" fill="currentColor"/>
     </svg>`;
 
-  function updateFsIcon() {
-    const active = document.fullscreenElement === stage;
-    fsBtn.innerHTML = active ? exitIcon : enterIcon;
-    fsBtn.title = active ? 'Quitter le plein écran' : 'Plein écran';
+  function syncFullscreenUI() {
+    const active = isFullscreenActive();
+    if (fsStageBtn) {
+      fsStageBtn.innerHTML = active ? exitIcon : enterIcon;
+      fsStageBtn.title = active ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)';
+    }
+    if (fsCtrlBtn) {
+      fsCtrlBtn.textContent = active ? '✕ QUITTER PLEIN ÉCRAN' : '⛶ PLEIN ÉCRAN';
+    }
   }
 
-  fsBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (document.fullscreenElement === stage) {
-      document.exitFullscreen().catch(() => {});
-    } else if (stage.requestFullscreen) {
-      stage.requestFullscreen().catch(() => {});
+  function enterFullscreen() {
+    document.body.classList.add('arc-fullscreen');
+    const target = document.documentElement;
+    const req =
+      target.requestFullscreen ||
+      target.webkitRequestFullscreen ||
+      target.mozRequestFullScreen ||
+      target.msRequestFullscreen;
+    if (typeof req === 'function') {
+      try {
+        const res = req.call(target);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (_) {}
+    }
+    syncFullscreenUI();
+  }
+
+  function exitFullscreen() {
+    document.body.classList.remove('arc-fullscreen');
+    if (isNativeFullscreen()) {
+      const ex =
+        document.exitFullscreen ||
+        document.webkitExitFullscreen ||
+        document.mozCancelFullScreen ||
+        document.msExitFullscreen;
+      if (typeof ex === 'function') {
+        try {
+          const res = ex.call(document);
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } catch (_) {}
+      }
+    }
+    syncFullscreenUI();
+  }
+
+  function toggleFullscreen(e) {
+    if (e) e.stopPropagation();
+    if (isFullscreenActive()) exitFullscreen();
+    else enterFullscreen();
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!isNativeFullscreen()) {
+      document.body.classList.remove('arc-fullscreen');
+    }
+    syncFullscreenUI();
+  });
+  document.addEventListener('webkitfullscreenchange', () => {
+    if (!isNativeFullscreen()) {
+      document.body.classList.remove('arc-fullscreen');
+    }
+    syncFullscreenUI();
+  });
+
+  if (controlsBar) {
+    fsCtrlBtn = document.createElement('button');
+    fsCtrlBtn.type = 'button';
+    fsCtrlBtn.className = 'ctrl-btn btn-fs-ctrl';
+    fsCtrlBtn.textContent = '⛶ PLEIN ÉCRAN';
+    fsCtrlBtn.title = 'Activer le plein écran (F)';
+    fsCtrlBtn.addEventListener('click', toggleFullscreen);
+    controlsBar.appendChild(fsCtrlBtn);
+  }
+
+  const stage = document.querySelector('.game-stage');
+  if (stage) {
+    fsStageBtn = document.createElement('button');
+    fsStageBtn.type = 'button';
+    fsStageBtn.className = 'fullscreen-btn';
+    fsStageBtn.setAttribute('aria-label', 'Basculer en plein écran');
+    fsStageBtn.addEventListener('click', toggleFullscreen);
+    stage.appendChild(fsStageBtn);
+    syncFullscreenUI();
+  }
+
+  // ---- CHARGEMENT COMPTE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
+  const accCss = document.createElement('link');
+  accCss.rel = 'stylesheet';
+  accCss.href = '../../css/account.css?v=4';
+  document.head.appendChild(accCss);
+
+  function buildGameRanksPanel() {
+    if (UNRANKED_GAMES.has(gameSlug) || !window.ArcadaRanks || !stage) return;
+    if (document.getElementById('arcGameRanksPanel')) return;
+
+    const cfg = window.ArcadaRanks.GAME_THRESHOLDS[gameSlug];
+    if (!cfg) return;
+
+    const panel = document.createElement('section');
+    panel.id = 'arcGameRanksPanel';
+    panel.className = 'game-ranks-panel';
+
+    const head = document.createElement('div');
+    head.className = 'game-ranks-head';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'game-ranks-title';
+    const titleLabel = document.createElement('span');
+    titleLabel.textContent = 'RANGS DU JEU :';
+    const currentBadgeSlot = document.createElement('span');
+    titleWrap.append(titleLabel, currentBadgeSlot);
+
+    const nextSlot = document.createElement('div');
+    nextSlot.className = 'game-ranks-next';
+    head.append(titleWrap, nextSlot);
+
+    const track = document.createElement('div');
+    track.className = 'rank-progress-track';
+    const fill = document.createElement('div');
+    fill.className = 'rank-progress-fill';
+    track.appendChild(fill);
+
+    const grid = document.createElement('div');
+    grid.className = 'rank-targets-grid';
+
+    const tiers = window.ArcadaRanks.TIERS.slice(1); // Bronze .. Arcadien
+    const cardRefs = tiers.map((t, idx) => {
+      const thr = cfg.t[idx];
+      const card = document.createElement('div');
+      card.className = 'rank-target-card';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'rank-target-name';
+      nameEl.style.color = t.color;
+      nameEl.textContent = `${t.icon} ${t.name}`;
+
+      const scEl = document.createElement('span');
+      scEl.className = 'rank-target-score';
+      scEl.textContent = cfg.asc
+        ? `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`
+        : `${Number(thr).toLocaleString('fr-FR')}+`;
+
+      const chkEl = document.createElement('span');
+      chkEl.className = 'rank-target-check';
+      card.append(nameEl, scEl, chkEl);
+      grid.appendChild(card);
+      return { tier: t, thr, card, chkEl };
+    });
+
+    panel.append(head, track, grid);
+    stage.insertAdjacentElement('afterend', panel);
+
+    rankPanelUpdater = function (scoreVal) {
+      const tier = window.ArcadaRanks.getGameTier(gameSlug, scoreVal);
+      currentBadgeSlot.innerHTML = '';
+      currentBadgeSlot.appendChild(window.ArcadaRanks.createBadgeEl(tier));
+
+      let unlockedCount = 0;
+      let nextTarget = null;
+      cardRefs.forEach((ref) => {
+        const achieved = scoreVal > 0 && (cfg.asc ? scoreVal <= ref.thr : scoreVal >= ref.thr);
+        if (achieved) unlockedCount++;
+        else if (!nextTarget) nextTarget = ref;
+        ref.card.classList.toggle('unlocked', achieved);
+        ref.card.classList.toggle('current', tier.id === ref.tier.id);
+        ref.chkEl.textContent = achieved ? '✓ ATTEINT' : '';
+      });
+
+      // Calcul progression vers le palier suivant
+      let pct = 0;
+      if (unlockedCount >= cardRefs.length) {
+        pct = 100;
+        nextSlot.innerHTML = '';
+        const doneTxt = document.createElement('span');
+        doneTxt.style.color = '#facc15';
+        doneTxt.textContent = '👑 RANG MAXIMUM ARCADIEN ATTEINT !';
+        nextSlot.appendChild(doneTxt);
+      } else {
+        const prevThr = unlockedCount > 0 ? cardRefs[unlockedCount - 1].thr : (cfg.asc ? cfg.t[0] * 1.4 : 0);
+        const nxtThr = nextTarget.thr;
+        let stepFrac = 0;
+        if (scoreVal > 0) {
+          stepFrac = cfg.asc
+            ? Math.max(0, Math.min(1, (prevThr - scoreVal) / Math.max(1, prevThr - nxtThr)))
+            : Math.max(0, Math.min(1, (scoreVal - prevThr) / Math.max(1, nxtThr - prevThr)));
+        }
+        pct = Math.round(((unlockedCount + stepFrac) / cardRefs.length) * 100);
+
+        nextSlot.innerHTML = '';
+        const lbl = document.createElement('span');
+        lbl.textContent = 'PROCHAIN :';
+        const val = document.createElement('span');
+        val.style.color = '#facc15';
+        val.textContent = cfg.asc
+          ? `≤ ${window.ArcadaAuth.formatScore(nxtThr, 'cs', 'asc')}`
+          : `${Number(nxtThr).toLocaleString('fr-FR')}`;
+        nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
+      }
+      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    };
+
+    rankPanelUpdater(liveBestDisplayScore);
+  }
+
+  const authScript = document.createElement('script');
+  authScript.src = '../../js/arcada-auth.js?v=4';
+  authScript.onload = () => {
+    if (!window.ArcadaAuth) return;
+
+    const topbarInner = document.querySelector('.topbar-inner');
+    const existingNav = topbarInner && topbarInner.querySelector('.topbar-nav');
+    if (topbarInner && existingNav) {
+      const navWrap = document.createElement('div');
+      navWrap.className = 'nav-right';
+      const lbLink = document.createElement('a');
+      lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
+      lbLink.className = 'topbar-nav';
+      lbLink.textContent = 'CLASSEMENT';
+      const accSlot = document.createElement('div');
+      accSlot.className = 'nav-account-slot';
+      existingNav.parentNode.insertBefore(navWrap, existingNav);
+      navWrap.append(existingNav, lbLink, accSlot);
+      window.ArcadaAuth.renderNavbarAccount(accSlot, { rootPrefix: '../../' });
+    }
+
+    const gameHeader = document.querySelector('.game-header');
+    let banner = null;
+    if (gameHeader && !UNRANKED_GAMES.has(gameSlug)) {
+      banner = document.createElement('div');
+      banner.className = 'guest-game-banner';
+      gameHeader.insertAdjacentElement('afterend', banner);
+    }
+
+    function updateBanner(snap) {
+      isLoggedInSync = Boolean(snap.user);
+      if (!banner) return;
+      banner.innerHTML = '';
+
+      if (isTwoPlayerActive()) {
+        banner.classList.remove('connected');
+        const txt = document.createElement('span');
+        txt.textContent = 'MODE 2 JOUEURS — Partie fun non classée : les scores ne sont enregistrés qu\'en Mode Solo.';
+        banner.appendChild(txt);
+        return;
+      }
+
+      if (snap.user && snap.profile) {
+        banner.classList.add('connected');
+        const txt = document.createElement('span');
+        txt.id = 'arcCloudBestText';
+        txt.textContent = `MODE SOLO CLASSÉ (${snap.profile.username}) — Tes meilleurs scores sont sauvegardés.`;
+        const lbBtn = document.createElement('a');
+        lbBtn.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
+        lbBtn.className = 'arc-btn';
+        lbBtn.textContent = 'VOIR LE TOP';
+        banner.append(txt, lbBtn);
+
+        window.ArcadaAuth.getMyBestScore(gameSlug).then((cloudBest) => {
+          if (cloudBest !== null) {
+            lastSubmittedScore = cloudBest;
+            updateLiveRankScore(cloudBest);
+            const unit = gameSlug === 'rc-racing' ? 'cs' : 'pts';
+            const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
+            txt.textContent = `RECORD MONDIAL PERSO (${snap.profile.username}) : ${window.ArcadaAuth.formatScore(cloudBest, unit, sort)}`;
+          }
+        });
+      } else {
+        banner.classList.remove('connected');
+        const txt = document.createElement('span');
+        txt.textContent = 'MODE INVITÉ — Tu peux jouer librement, mais tes scores ne sont pas sauvegardés.';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'arc-btn arc-btn-primary';
+        btn.textContent = 'SE CONNECTER';
+        btn.addEventListener('click', () => window.ArcadaAuth.openAuthModal('login'));
+        banner.append(txt, btn);
+      }
+    }
+
+    window.ArcadaAuth.onChange(updateBanner);
+    window.ArcadaAuth.ready().then((snap) => {
+      buildGameRanksPanel();
+      updateBanner(snap);
+    });
+
+    // Surveiller le basculement vers le mode 2J natif (#btnMode2P)
+    const btn2p = document.getElementById('btnMode2P');
+    if (btn2p) {
+      new MutationObserver(() => updateBanner(window.ArcadaAuth.getState()))
+        .observe(btn2p, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // Observateur universel des éléments HUD de score pour les jeux qui n'écrivent pas dans localStorage
+    if (!UNRANKED_GAMES.has(gameSlug) && gameSlug !== 'rc-racing') {
+      const watchedIds =
+        gameSlug === 'hangman' ? ['streakEl'] :
+        gameSlug === 'platformer' ? ['levelEl'] :
+        gameSlug === 'pong' ? ['scoreP1'] :
+        ['scoreEl', 'bestEl'];
+
+      const readAndSubmit = () => {
+        if (isTwoPlayerActive()) return;
+        for (const id of watchedIds) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          const raw = String(el.textContent || '').replace(/[^0-9]/g, '');
+          const val = parseInt(raw, 10);
+          if (Number.isFinite(val) && val > 0) {
+            queueCloudScoreSubmit(val, id);
+          }
+        }
+      };
+
+      watchedIds.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          new MutationObserver(readAndSubmit).observe(el, { childList: true, characterData: true, subtree: true });
+        }
+      });
+    }
+  };
+  document.head.appendChild(authScript);
+
+  // Raccourcis globaux en mode solo : H = retour, F = plein écran, Échap = quitter plein écran, Entrée = rejouer
+  window.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('arcAuthModal');
+    if (modal && !modal.classList.contains('hidden')) return;
+
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+
+    if (e.key === 'Escape' && isFullscreenActive()) {
+      exitFullscreen();
+      return;
+    }
+
+    if (!disableH && (e.key === 'f' || e.key === 'F')) {
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    }
+
+    if (!disableH && (e.key === 'h' || e.key === 'H')) {
+      window.location.href = homeUrl;
+      return;
+    }
+
+    if (disableH && e.key === 'Escape' && !isFullscreenActive()) {
+      window.location.href = homeUrl;
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      const restartBtn = document.getElementById('btnRestart');
+      if (restartBtn) {
+        restartBtn.click();
+      }
     }
   });
 
-  document.addEventListener('fullscreenchange', updateFsIcon);
-  updateFsIcon();
-  stage.appendChild(fsBtn);
+  // Empêcher la barre Espace d'activer le dernier bouton cliqué
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.tagName === 'BUTTON') {
+      e.target.blur();
+    }
+  });
 })();
