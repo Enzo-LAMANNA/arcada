@@ -129,7 +129,7 @@
 
     <div class="controls-bar">
       <button type="button" id="btnMode1P" class="ctrl-btn active">1J (VS 7 IA)</button>
-      <button type="button" id="btnMode2P" class="ctrl-btn">2 ÉCRANS (BLEU VS ROUGE)</button>
+      <button type="button" id="btnMode2P" class="ctrl-btn">2 ÉCRANS (DUEL)</button>
 
       <div class="ctrl-group">
         <span class="ctrl-group-label">MODE :</span>
@@ -159,12 +159,12 @@
 
     <div class="hud-bar">
       <div class="hud-item">
-        <span class="hud-label">J1 BLEU</span>
+        <span class="hud-label" id="hudP1Label">JOUEUR 1</span>
         <span class="hud-value" style="color: var(--cyan); font-size: 0.96rem;" id="hudP1">1ER/8 • T1/3</span>
       </div>
       <div class="hud-item" id="hudP2Box" style="display: none;">
-        <span class="hud-label">J2 ROUGE</span>
-        <span class="hud-value" style="color: #ef4444; font-size: 0.96rem;" id="hudP2">2E/8 • T1/3</span>
+        <span class="hud-label" id="hudP2Label">JOUEUR 2</span>
+        <span class="hud-value" style="color: #ff1b7c; font-size: 0.96rem;" id="hudP2">2E/8 • T1/3</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">CHRONO</span>
@@ -186,8 +186,8 @@
     </div>
 
     <div class="keys-help">
-      <span><strong>J1 BLEU :</strong> Z Q S D (ou Flèches en 1J)</span>
-      <span><strong>J2 ROUGE (2 ÉCRANS) :</strong> ↑ ← ↓ →</span>
+      <span><strong>JOUEUR 1 :</strong> Z Q S D (ou Flèches en 1J)</span>
+      <span><strong>JOUEUR 2 (2 ÉCRANS) :</strong> ↑ ← ↓ →</span>
       <span><strong>PAUSE :</strong> P</span>
       <span><strong>PLEIN ÉCRAN :</strong> F</span>
       <span><strong>ENTRÉE :</strong> Rejouer</span>
@@ -206,6 +206,8 @@
 
     const hudP1 = document.getElementById('hudP1');
     const hudP2 = document.getElementById('hudP2');
+    const hudP1Label = document.getElementById('hudP1Label');
+    const hudP2Label = document.getElementById('hudP2Label');
     const hudP2Box = document.getElementById('hudP2Box');
     const hudTime = document.getElementById('hudTime');
     const hudBest = document.getElementById('hudBest');
@@ -375,8 +377,39 @@
     let lastTime = 0;
     let animTime = 0;
 
+    const RC_PVP_PAIRS = [
+      {
+        p1: { name: 'J1 CYAN',    main: '#06b6d4', light: '#67e8f9', dark: '#0e7490', stripe: '#ffffff' },
+        p2: { name: 'J2 MAGENTA', main: '#ff1b7c', light: '#f9a8d4', dark: '#9d174d', stripe: '#fef08a' }
+      },
+      {
+        p1: { name: 'J1 ÉMERAUDE', main: '#10b981', light: '#6ee7b7', dark: '#047857', stripe: '#ffffff' },
+        p2: { name: 'J2 ORANGE',   main: '#f97316', light: '#fdba74', dark: '#c2410c', stripe: '#fef08a' }
+      },
+      {
+        p1: { name: 'J1 VIOLET', main: '#a855f7', light: '#e9d5ff', dark: '#6b21a8', stripe: '#ffffff' },
+        p2: { name: 'J2 OR',     main: '#facc15', light: '#fef08a', dark: '#a16207', stripe: '#090b1c' }
+      },
+      {
+        p1: { name: 'J1 LIME',    main: '#84cc16', light: '#d9f99d', dark: '#3f6212', stripe: '#ffffff' },
+        p2: { name: 'J2 FUCHSIA', main: '#e879f9', light: '#f5d0fe', dark: '#86198f', stripe: '#fef08a' }
+      },
+      {
+        p1: { name: 'J1 TURQUOISE', main: '#2dd4bf', light: '#99f6e4', dark: '#0f766e', stripe: '#ffffff' },
+        p2: { name: 'J2 CORAIL',    main: '#fb7185', light: '#fecdd3', dark: '#be123c', stripe: '#fef08a' }
+      },
+      {
+        p1: { name: 'J1 CIEL',  main: '#38bdf8', light: '#bae6fd', dark: '#0369a1', stripe: '#ffffff' },
+        p2: { name: 'J2 AMBRE', main: '#fbbf24', light: '#fde68a', dark: '#b45309', stripe: '#090b1c' }
+      }
+    ];
+    let activePvpPair = RC_PVP_PAIRS[0];
+    function rollPvpPair() {
+      activePvpPair = RC_PVP_PAIRS[Math.floor(Math.random() * RC_PVP_PAIRS.length)];
+    }
+
     function getP1DisplayName() {
-      if (mode === '2P') return 'J1 BLEU';
+      if (mode === '2P') return activePvpPair.p1.name;
       if (window.ArcadaAuth) {
         const st = window.ArcadaAuth.getState();
         if (st && st.profile && st.profile.username) return st.profile.username.slice(0, 10).toUpperCase();
@@ -717,7 +750,12 @@
       buildThemedEnvironment(tr.theme);
       skidMarks = [];
       particles = [];
+      if (mode === '2P') rollPvpPair();
       hudP2Box.style.display = mode === '2P' ? 'flex' : 'none';
+      if (hudP1Label) hudP1Label.textContent = mode === '2P' ? activePvpPair.p1.name : 'JOUEUR 1';
+      if (hudP2Label) hudP2Label.textContent = activePvpPair.p2.name;
+      hudP1.style.color = mode === '2P' ? activePvpPair.p1.main : 'var(--cyan)';
+      hudP2.style.color = activePvpPair.p2.main;
       loadBestTime();
 
       const p1Label = getP1DisplayName();
@@ -731,13 +769,14 @@
         const isHuman = i === 0 || (mode === '2P' && i === 1);
         const baseLane = ((i % 4) - 1.5) * 30;
         const tierBoost = i <= 2 ? 0.965 : (i <= 5 ? 0.935 : 0.90);
-        const driverName = i === 0 ? p1Label : (mode === '2P' && i === 1 ? 'J2 ROUGE' : CAR_COLORS[i].name);
+        const driverName = i === 0 ? p1Label : (mode === '2P' && i === 1 ? activePvpPair.p2.name : CAR_COLORS[i].name);
+        const carPal = (mode === '2P' && i === 0) ? activePvpPair.p1 : ((mode === '2P' && i === 1) ? activePvpPair.p2 : CAR_COLORS[i]);
 
         cars.push({
           id: i,
           human: isHuman ? (i === 0 ? 'p1' : 'p2') : null,
           driverName,
-          pal: CAR_COLORS[i],
+          pal: carPal,
           x: p.x + p.nx * side,
           y: p.y + p.ny * side,
           angle: ang,
@@ -782,7 +821,7 @@
         overlayTitle.textContent = tr.name;
         const lapTxt = totalLaps === 0 ? 'Entraînement (∞)' : '3 tours';
         overlaySub.textContent = mode === '2P'
-          ? `2 Écrans (J1 Bleu vs J2 Rouge) • ${lapTxt} — Reste sur la piste !`
+          ? `2 Écrans (${activePvpPair.p1.name} vs ${activePvpPair.p2.name}) • ${lapTxt} — Reste sur la piste !`
           : `1J vs 7 IA • ${lapTxt} — Reste sur la piste !`;
         btnStart.textContent = 'LANCER LA COURSE';
         overlay.classList.remove('hidden');
@@ -1057,10 +1096,10 @@
           }
 
           overlayTitle.textContent = mode === '2P'
-            ? (p1Pos < p2Pos ? 'J1 BLEU GAGNE !' : 'J2 ROUGE GAGNE !')
+            ? (p1Pos < p2Pos ? `${activePvpPair.p1.name} GAGNE !` : `${activePvpPair.p2.name} GAGNE !`)
             : (p1Pos === 1 ? 'VICTOIRE — 1ER / 8 !' : `ARRIVÉE : ${p1Pos}E / 8`);
           overlaySub.textContent = mode === '2P'
-            ? `J1 Bleu : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • J2 Rouge : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • Non classé en 2J • ENTRÉE pour rejouer`
+            ? `${activePvpPair.p1.name} : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • ${activePvpPair.p2.name} : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • Non classé en 2J • ENTRÉE pour rejouer`
             : `${tr.name} — Chrono : ${formatChrono(cars[0].finishTime)} • ENTRÉE pour rejouer`;
           btnStart.textContent = 'REJOUER';
           overlay.classList.remove('hidden');
@@ -1750,8 +1789,8 @@
     function draw() {
       ctx.fillStyle = '#070917'; ctx.fillRect(0, 0, W, H);
       if (mode === '2P') {
-        renderViewport(cars[0], 0, 0, W / 2 - 2, H, '#06b6d4');
-        renderViewport(cars[1], W / 2 + 2, 0, W / 2 - 2, H, '#ef4444');
+        renderViewport(cars[0], 0, 0, W / 2 - 2, H, activePvpPair.p1.main);
+        renderViewport(cars[1], W / 2 + 2, 0, W / 2 - 2, H, activePvpPair.p2.main);
         ctx.fillStyle = '#facc15'; ctx.fillRect(W / 2 - 2, 0, 4, H);
       } else {
         renderViewport(cars[0], 0, 0, W, H, '#38bdf8');

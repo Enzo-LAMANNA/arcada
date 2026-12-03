@@ -6,7 +6,7 @@
 
 ## Jeux inclus
 - **Course** : **★ RC Racing** (mieux noté — vue du dessus, 8 pilotes, 3/5/infini tours, chrono MM:SS.CC, 5 circuits : Grand Stade, Désert Canyon, Néon City, Forêt Rallye, Arène Trèfle, 1J ou 2 écrans), Paperboy, Turbo Dash
-- **Action** : Space Invaders, Poulet Road, Asteroids, Piano Tiles, Jetpack Joyride, Joust, Missile Command, Tempest, Tapper, Pang
+- **Action** : Space Invaders, Poulet Road, Asteroids, Piano Tiles, Jetpack Évasion, Joust, Missile Command, Tempest, Tapper, Pang
 - **Aventure** : Dig Dug, VOID.EXE (mode horreur mystérieux à codes secrets), Pac-Man (niveaux infinis), Snake (5 fruits + skins)
 - **Puzzle** : Q*bert, RoBoulon (niveaux infinis & hangar), Tetris Neon (HOLD), Sudoku (Facile / Medium / Hard / Impossible), Pendu (FR / EN aléatoire), Échecs (IA & animations fluides), Dames (IA & animations fluides), 2048 (glissements fluides)
 - **Plateforme** : BurgerTime, Bubble Bobble, Snow Bros, Magma Slam, Astro Vac, Flappy Bird, Pixel Jump (niveaux infinis), Dino Runner (mode nuit 666→1000 + météorites)

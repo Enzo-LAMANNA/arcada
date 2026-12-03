@@ -195,9 +195,11 @@
     brandMini.replaceWith(link);
   }
 
-  // ==================== MODE DUO : THÈME BLEU / ROUGE & ROUTAGE CLAVIER ====================
+  // ==================== MODE DUO : COULEURS ALÉATOIRES HARMONIEUSES & ROUTAGE CLAVIER ====================
   if (isDuoChild) {
-    document.body.classList.add('duo-child', duoTheme === 'red' ? 'duo-red' : 'duo-blue');
+    const duoCol = params.get('col') || (duoTheme === 'red' ? '#ff1b7c' : '#06b6d4');
+    document.body.classList.add('duo-child', 'duo-dynamic');
+    document.documentElement.style.setProperty('--duo-accent', duoCol);
 
     let isSynthetic = false;
     const P1_CODES = new Set(['KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyL']);
@@ -264,7 +266,7 @@
     const duoLink = document.createElement('a');
     duoLink.href = `../duo.html?game=${encodeURIComponent(gameSlug)}`;
     duoLink.className = 'ctrl-btn btn-duo-mode';
-    duoLink.textContent = 'DUO 2J (BLEU/ROUGE)';
+    duoLink.textContent = 'DUO 2J (VS)';
     controlsBar.appendChild(duoLink);
   }
 

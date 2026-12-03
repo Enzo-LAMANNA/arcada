@@ -267,16 +267,58 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.fillStyle = '#ef4444'; ctx.fillText('VOID.EXE // CODE?', 160, 144);
     ctx.textAlign = 'left';
   } else if (gameId === 'jetpack-joyride') {
-    px(0, 0, W, 24, '#1e254d'); px(0, 158, W, 32, '#1e254d');
-    // Vitre de labo en fond
-    px(176, 36, 114, 96, '#0c2742'); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.strokeRect(176, 36, 114, 96);
-    // Laser rouge
-    px(222, 48, 12, 86, '#f59e0b'); px(225, 52, 6, 78, '#ff1b7c');
-    // Cobaye + jetpack + flammes
-    px(64, 72, 12, 26, '#64748b'); px(64, 98, 10, 26, '#f97316'); px(66, 98, 6, 16, '#facc15');
-    px(76, 74, 24, 24, '#f97316'); px(78, 56, 20, 18, '#fed7aa'); px(88, 61, 12, 6, '#06b6d4');
+    // Nouvelle jaquette haute qualité : JETPACK ÉVASION (formes fluides, reflets labo, flammes, laser)
+    const gj2 = ctx.createLinearGradient(0, 0, 0, H);
+    gj2.addColorStop(0, '#0b1026'); gj2.addColorStop(0.55, '#171f47'); gj2.addColorStop(1, '#0d1229');
+    ctx.fillStyle = gj2; ctx.fillRect(0, 0, W, H);
+    // Sol & plafond métalliques avec rivets
+    px(0, 0, W, 20, '#1e293b'); px(0, 18, W, 3, '#38bdf8');
+    px(0, 162, W, 28, '#1e293b'); px(0, 160, W, 3, '#475569');
+    for (let x = 14; x < W; x += 28) { px(x, 8, 4, 4, '#64748b'); px(x, 172, 6, 4, '#facc15'); }
+    // Grande baie vitrée panoramique de labo + cuves en fond
+    ctx.fillStyle = '#071b33'; ctx.fillRect(148, 30, 152, 108);
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.strokeRect(148, 30, 152, 108);
+    ctx.fillStyle = 'rgba(56,189,248,0.12)';
+    ctx.beginPath(); ctx.moveTo(156, 34); ctx.lineTo(192, 34); ctx.lineTo(164, 134); ctx.lineTo(152, 134); ctx.closePath(); ctx.fill();
+    // Cuve verte avec silhouette cobaye derrière la vitre
+    ctx.fillStyle = 'rgba(16,185,129,0.28)'; ctx.fillRect(246, 46, 36, 76);
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2; ctx.strokeRect(246, 46, 36, 76);
+    ctx.fillStyle = '#6ee7b7'; ctx.beginPath(); ctx.arc(264, 72, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(258, 80, 12, 22);
+    // Rayon laser plasma incliné avec bobines lumineuses
+    ctx.strokeStyle = 'rgba(255,27,124,0.35)'; ctx.lineWidth = 14;
+    ctx.beginPath(); ctx.moveTo(198, 42); ctx.lineTo(226, 130); ctx.stroke();
+    ctx.strokeStyle = '#ff1b7c'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(198, 42); ctx.lineTo(226, 130); ctx.stroke();
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(198, 42); ctx.lineTo(226, 130); ctx.stroke();
+    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(198, 42, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(226, 130, 8, 0, Math.PI * 2); ctx.fill();
+    // Flammes dynamiques du jetpack + étincelles
+    const flGrad = ctx.createLinearGradient(68, 92, 54, 152);
+    flGrad.addColorStop(0, '#fef9c3'); flGrad.addColorStop(0.45, '#f97316'); flGrad.addColorStop(1, 'rgba(239,68,68,0)');
+    ctx.fillStyle = flGrad;
+    ctx.beginPath(); ctx.moveTo(56, 94); ctx.lineTo(74, 94); ctx.lineTo(62, 152); ctx.lineTo(44, 138); ctx.closePath(); ctx.fill();
+    // Jetpack métallique arrondi
+    ctx.fillStyle = '#475569'; ctx.fillRect(58, 66, 16, 30);
+    ctx.fillStyle = '#94a3b8'; ctx.fillRect(60, 68, 6, 24);
+    ctx.fillStyle = '#38bdf8'; ctx.fillRect(62, 74, 8, 5);
+    // Cobaye en fuite (formes arrondies et dynamiques)
+    ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.ellipse(86, 84, 14, 16, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.ellipse(88, 82, 9, 11, -0.2, 0, Math.PI * 2); ctx.fill();
+    // Tête + casque/visière cyan
+    ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(92, 60, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(98, 59, 7, -0.8, 0.8); ctx.fill();
+    ctx.fillStyle = '#38bdf8'; ctx.fillRect(93, 56, 11, 5);
+    ctx.fillStyle = '#e0f2fe'; ctx.fillRect(96, 57, 5, 2);
     // Scientifique paniqué en bas
-    px(140, 134, 14, 20, '#f8fafc'); px(142, 124, 10, 10, '#fed7aa'); px(136, 128, 4, 10, '#f8fafc'); px(154, 128, 4, 10, '#f8fafc');
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.ellipse(158, 144, 9, 13, 0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(158, 126, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(142, 124); ctx.moveTo(166, 138); ctx.lineTo(174, 124); ctx.stroke();
+    // Titre stylé
+    ctx.font = '700 13px Silkscreen, monospace'; ctx.fillStyle = '#fef08a';
+    ctx.fillText('JETPACK ÉVASION', 14, 38);
   } else if (gameId === 'rc-racing') {
     // Circuit pixel art + Voiture BLEUE + Voiture ROUGE + COUPE dorée au centre !
     px(0, 0, W, H, '#0f291c');

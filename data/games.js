@@ -55,7 +55,7 @@ window.ARCADA_GAMES = [
   },
   {
     id: 'jetpack-joyride',
-    name: 'Jetpack Joyride',
+    name: 'Jetpack Évasion',
     genre: 'action',
     genreLabel: 'ACTION',
     accent: 'pink',

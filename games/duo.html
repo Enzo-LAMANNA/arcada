@@ -10,8 +10,8 @@
   <style>
     :root {
       --bg: #070917;
-      --blue: #06b6d4;
-      --red: #ef4444;
+      --p1: #06b6d4;
+      --p2: #ff1b7c;
       --yellow: #facc15;
     }
 
@@ -45,8 +45,8 @@
       gap: 10px;
     }
 
-    .duo-title .p1-tag { color: var(--blue); }
-    .duo-title .p2-tag { color: var(--red); }
+    .duo-title .p1-tag { color: var(--p1); }
+    .duo-title .p2-tag { color: var(--p2); }
 
     .duo-actions {
       display: flex;
@@ -108,8 +108,8 @@
       min-height: 0;
     }
 
-    .pane-blue { border: 3px solid var(--blue); box-shadow: inset 0 0 24px rgba(6, 182, 212, 0.16); }
-    .pane-red  { border: 3px solid var(--red);  box-shadow: inset 0 0 24px rgba(239, 68, 68, 0.16); }
+    .pane-blue { border: 3px solid var(--p1); box-shadow: inset 0 0 24px color-mix(in srgb, var(--p1) 18%, transparent); }
+    .pane-red  { border: 3px solid var(--p2); box-shadow: inset 0 0 24px color-mix(in srgb, var(--p2) 18%, transparent); }
 
     .pane-header {
       padding: 7px 14px;
@@ -135,7 +135,7 @@
       padding: 4px 9px;
       border-radius: 5px;
       cursor: pointer;
-      color: #fff;
+      color: #060918;
       transition: transform 0.1s ease, filter 0.15s ease;
     }
 
@@ -143,17 +143,25 @@
     .pane-restart-btn:active { transform: scale(0.96); }
 
     .pane-blue .pane-restart-btn {
-      background-color: #0891b2;
-      border: 1px solid #67e8f9;
+      background-color: var(--p1);
+      border: 1px solid #ffffff;
     }
 
     .pane-red .pane-restart-btn {
-      background-color: #dc2626;
-      border: 1px solid #fca5a5;
+      background-color: var(--p2);
+      border: 1px solid #ffffff;
     }
 
-    .pane-blue .pane-header { background-color: rgba(6, 182, 212, 0.2); color: #67e8f9; border-bottom: 1px solid rgba(6, 182, 212, 0.45); }
-    .pane-red  .pane-header { background-color: rgba(239, 68, 68, 0.22); color: #fca5a5; border-bottom: 1px solid rgba(239, 68, 68, 0.45); }
+    .pane-blue .pane-header {
+      background-color: color-mix(in srgb, var(--p1) 20%, #090b1c);
+      color: var(--p1);
+      border-bottom: 1px solid color-mix(in srgb, var(--p1) 48%, transparent);
+    }
+    .pane-red .pane-header {
+      background-color: color-mix(in srgb, var(--p2) 20%, #090b1c);
+      color: var(--p2);
+      border-bottom: 1px solid color-mix(in srgb, var(--p2) 48%, transparent);
+    }
 
     iframe {
       flex: 1;
@@ -174,9 +182,9 @@
       <span>ARCADA DUO :</span>
       <span id="gameNameEl" style="color: var(--yellow);">JEU</span>
       <span>—</span>
-      <span class="p1-tag">J1 BLEU (ZQSD • R = REJOUER)</span>
+      <span class="p1-tag" id="p1TopTag">J1 (ZQSD • R = REJOUER)</span>
       <span>VS</span>
-      <span class="p2-tag">J2 ROUGE (FLÈCHES • ENTRÉE = REJOUER)</span>
+      <span class="p2-tag" id="p2TopTag">J2 (FLÈCHES • ENTRÉE = REJOUER)</span>
     </div>
     <div class="duo-actions">
       <span class="duo-unranked-tag">NON CLASSÉ (SOLO UNIQUEMENT)</span>
@@ -194,24 +202,24 @@
   <main class="split-grid">
     <section class="pane pane-blue">
       <div class="pane-header">
-        <span>JOUEUR 1 — ÉQUIPE BLEUE</span>
+        <span id="p1HeaderName">JOUEUR 1</span>
         <div class="pane-controls">
           <span>Z Q S D • ESPACE / E</span>
           <button type="button" id="btnRestartP1" class="pane-restart-btn">REJOUER [R]</button>
         </div>
       </div>
-      <iframe id="frameP1" title="Joueur 1 Bleu"></iframe>
+      <iframe id="frameP1" title="Joueur 1"></iframe>
     </section>
 
     <section class="pane pane-red">
       <div class="pane-header">
-        <span>JOUEUR 2 — ÉQUIPE ROUGE</span>
+        <span id="p2HeaderName">JOUEUR 2</span>
         <div class="pane-controls">
           <span>↑ ← ↓ → • SHIFT D / M / 0</span>
           <button type="button" id="btnRestartP2" class="pane-restart-btn">REJOUER [ENTRÉE]</button>
         </div>
       </div>
-      <iframe id="frameP2" title="Joueur 2 Rouge"></iframe>
+      <iframe id="frameP2" title="Joueur 2"></iframe>
     </section>
   </main>
 
@@ -223,10 +231,29 @@
     document.getElementById('gameNameEl').textContent = gameSlug.toUpperCase();
     document.getElementById('btnSoloLink').href = gamePath;
 
+    // Paire de couleurs aléatoires harmonieuses à chaque lancement du Mode Duo
+    const HARMONIOUS_PAIRS = [
+      { p1: '#06b6d4', p1Name: 'CYAN',      p2: '#ff1b7c', p2Name: 'MAGENTA' },
+      { p1: '#10b981', p1Name: 'ÉMERAUDE',  p2: '#f97316', p2Name: 'ORANGE' },
+      { p1: '#a855f7', p1Name: 'VIOLET',    p2: '#facc15', p2Name: 'OR' },
+      { p1: '#3b82f6', p1Name: 'COBALT',    p2: '#fb7185', p2Name: 'CORAIL' },
+      { p1: '#84cc16', p1Name: 'LIME',      p2: '#d946ef', p2Name: 'FUCHSIA' },
+      { p1: '#14b8a6', p1Name: 'TURQUOISE', p2: '#f59e0b', p2Name: 'AMBRE' },
+      { p1: '#38bdf8', p1Name: 'CIEL',      p2: '#f43f5e', p2Name: 'RUBIS' },
+      { p1: '#6366f1', p1Name: 'INDIGO',    p2: '#34d399', p2Name: 'MENTHE' }
+    ];
+    const pair = HARMONIOUS_PAIRS[Math.floor(Math.random() * HARMONIOUS_PAIRS.length)];
+    document.documentElement.style.setProperty('--p1', pair.p1);
+    document.documentElement.style.setProperty('--p2', pair.p2);
+    document.getElementById('p1TopTag').textContent = `J1 ${pair.p1Name} (ZQSD • R = REJOUER)`;
+    document.getElementById('p2TopTag').textContent = `J2 ${pair.p2Name} (FLÈCHES • ENTRÉE = REJOUER)`;
+    document.getElementById('p1HeaderName').textContent = `JOUEUR 1 — ${pair.p1Name}`;
+    document.getElementById('p2HeaderName').textContent = `JOUEUR 2 — ${pair.p2Name}`;
+
     const frameP1 = document.getElementById('frameP1');
     const frameP2 = document.getElementById('frameP2');
-    frameP1.src = `${gamePath}?duo=p1&theme=blue`;
-    frameP2.src = `${gamePath}?duo=p2&theme=red`;
+    frameP1.src = `${gamePath}?duo=p1&col=${encodeURIComponent(pair.p1)}`;
+    frameP2.src = `${gamePath}?duo=p2&col=${encodeURIComponent(pair.p2)}`;
 
     const P1_CODES = new Set(['KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyL']);
     const P2_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftRight', 'Numpad0', 'KeyM', 'ControlRight']);

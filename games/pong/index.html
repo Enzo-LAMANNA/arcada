@@ -7,7 +7,92 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=7">
+  <link rel="stylesheet" href="../common.css?v=8">
+  <style>
+    .hud-score-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .player-swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      flex-shrink: 0;
+    }
+
+    .hud-target {
+      padding: 4px 12px;
+      border-radius: 6px;
+      background: rgba(9, 11, 28, 0.72);
+      border: 1px solid #2a336b;
+      font-size: 0.62rem;
+      color: var(--yellow);
+      letter-spacing: 0.05em;
+    }
+
+    .ctrl-btn.super-active {
+      background-color: var(--yellow);
+      color: #161102;
+      border-color: var(--yellow);
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+    }
+
+    .legend-bar {
+      width: 100%;
+      max-width: 1080px;
+      background: rgba(16, 19, 43, 0.92);
+      border: 1px solid #2b3570;
+      border-radius: 10px;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 10px 18px;
+      font-size: 0.6rem;
+      color: #cbd5e1;
+    }
+
+    .legend-bar.hidden {
+      display: none;
+    }
+
+    .legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(7, 9, 23, 0.75);
+      border: 1px solid #263063;
+      border-radius: 6px;
+      padding: 5px 9px;
+    }
+
+    .legend-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .legend-pill strong {
+      color: #ffffff;
+    }
+
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.62rem;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      background: rgba(250, 204, 21, 0.12);
+      color: #fde047;
+      letter-spacing: 0.06em;
+    }
+  </style>
 </head>
 <body data-no-duo="true">
   <header class="topbar">
@@ -19,18 +104,20 @@
 
   <main class="game-wrapper">
     <div class="game-header">
-      <h1>PONG</h1>
-      <p>Catégorie SPORT — Premier à 7 points gagne</p>
+      <h1 id="gameTitle">PONG</h1>
+      <p id="gameSubtitle">Catégorie SPORT — Mode Classique : premier à 7 points gagne</p>
     </div>
 
     <div class="controls-bar">
-      <button type="button" id="btnMode1P" class="ctrl-btn active">1 JOUEUR (VS IA)</button>
-      <button type="button" id="btnMode2P" class="ctrl-btn">2 JOUEURS</button>
       <div class="ctrl-group">
-        <span class="ctrl-group-label">IA :</span>
-        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
-        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
-        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+        <span class="ctrl-group-label">VARIANTE :</span>
+        <button type="button" id="btnClassic" class="ctrl-btn active">CLASSIQUE (7 PTS)</button>
+        <button type="button" id="btnSuper" class="ctrl-btn">SUPER PONG (10 PTS)</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">MODE :</span>
+        <button type="button" id="btnMode1P" class="ctrl-btn active">1J (VS IA)</button>
+        <button type="button" id="btnMode2P" class="ctrl-btn">2 JOUEURS</button>
       </div>
       <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
       <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
@@ -38,27 +125,46 @@
 
     <div class="hud-bar">
       <div class="hud-item">
-        <span class="hud-label">JOUEUR 1</span>
-        <span class="hud-value" style="color: var(--cyan)" id="scoreP1">0</span>
+        <span class="hud-score-wrap">
+          <span class="player-swatch" id="swatchP1"></span>
+          <span class="hud-label" id="labelP1">JOUEUR 1</span>
+        </span>
+        <span class="hud-value" id="scoreP1">0</span>
       </div>
+
       <div class="hud-item">
-        <span class="hud-label" id="labelP2">IA</span>
-        <span class="hud-value" style="color: var(--pink)" id="scoreP2">0</span>
+        <span class="hud-target" id="targetDisplay">CLASSIQUE • 7 PTS</span>
+      </div>
+
+      <div class="hud-item">
+        <span class="hud-score-wrap">
+          <span class="player-swatch" id="swatchP2"></span>
+          <span class="hud-label" id="labelP2">IA</span>
+        </span>
+        <span class="hud-value" id="scoreP2">0</span>
       </div>
     </div>
 
     <div class="game-stage">
       <canvas id="pongCanvas" width="840" height="480"></canvas>
       <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">CLASSIQUE • PREMIER À 7 POINTS</span>
         <h2 class="overlay-title" id="overlayTitle">PONG</h2>
-        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Appuie sur ENTRÉE à tout moment pour rejouer.</p>
+        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Choisis CLASSIQUE (7 pts) ou SUPER PONG (10 pts avec 4 super pouvoirs) puis clique sur LANCER LA PARTIE.</p>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
     </div>
 
+    <div class="legend-bar hidden" id="superLegend">
+      <span class="legend-pill"><span class="legend-dot" style="background:#22d3ee"></span><strong>BARRE GÉANTE</strong> (3s)</span>
+      <span class="legend-pill"><span class="legend-dot" style="background:#f97316"></span><strong>FRAPPE TURBO</strong> (3s)</span>
+      <span class="legend-pill"><span class="legend-dot" style="background:#a78bfa"></span><strong>MUR BOUCLIER</strong> (3s)</span>
+      <span class="legend-pill"><span class="legend-dot" style="background:#f43f5e"></span><strong>BLOC OBSTACLE</strong> (5s)</span>
+    </div>
+
     <div class="keys-help">
       <span><strong>J1 :</strong> Z / S (ou ↑ / ↓ en 1J)</span>
-      <span id="p2Help"><strong>IA :</strong> Adversaire auto</span>
+      <span id="p2Help"><strong>IA :</strong> Adversaire auto (niveau MAX)</span>
       <span><strong>PAUSE :</strong> P</span>
       <span><strong>ENTRÉE :</strong> Rejouer</span>
     </div>
@@ -68,20 +174,32 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=7"></script>
+  <script src="../common.js?v=8"></script>
   <script>
     const canvas = document.getElementById('pongCanvas');
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
+    const gameTitleEl = document.getElementById('gameTitle');
+    const gameSubtitleEl = document.getElementById('gameSubtitle');
+    const targetDisplayEl = document.getElementById('targetDisplay');
+    const superLegendEl = document.getElementById('superLegend');
+
     const scoreP1El = document.getElementById('scoreP1');
     const scoreP2El = document.getElementById('scoreP2');
+    const labelP1El = document.getElementById('labelP1');
     const labelP2El = document.getElementById('labelP2');
+    const swatchP1El = document.getElementById('swatchP1');
+    const swatchP2El = document.getElementById('swatchP2');
     const p2HelpEl = document.getElementById('p2Help');
+
     const overlay = document.getElementById('overlay');
+    const overlayBadge = document.getElementById('overlayBadge');
     const overlayTitle = document.getElementById('overlayTitle');
     const overlaySub = document.getElementById('overlaySub');
     const btnStart = document.getElementById('btnStart');
+    const btnClassic = document.getElementById('btnClassic');
+    const btnSuper = document.getElementById('btnSuper');
     const btnMode1P = document.getElementById('btnMode1P');
     const btnMode2P = document.getElementById('btnMode2P');
     const btnPause = document.getElementById('btnPause');
@@ -89,65 +207,323 @@
 
     const W = canvas.width;
     const H = canvas.height;
+    const WALL_T = 10;
     const PADDLE_W = 16;
-    const PADDLE_H = 98;
+    const PADDLE_H = 96;
+    const GIANT_PADDLE_H = 176;
     const BALL_SIZE = 14;
-    const WIN_SCORE = 7;
 
+    // Difficulté native MAX (aucun sélecteur visible)
     const DIFFS = {
-      easy: { aiMax: 250, react: 4.5, ballBase: 360 },
-      medium: { aiMax: 385, react: 7.0, ballBase: 420 },
-      hard: { aiMax: 560, react: 11.5, ballBase: 490 }
+      hard: { aiMax: 515, react: 11.2, ballBase: 470, ballStep: 28, ballCap: 830 }
     };
     let diff = 'hard';
-    let mode = '1P';
+
+    // Paires de couleurs néon harmonieuses (jamais bleu/rouge fixe)
+    const NEON_PAIRS = [
+      [
+        { name: 'CYAN', main: '#06b6d4', light: '#67e8f9', dark: '#0e7490', rgb: '6, 182, 212' },
+        { name: 'MAGENTA', main: '#ff1b7c', light: '#fda4af', dark: '#9d174d', rgb: '255, 27, 124' }
+      ],
+      [
+        { name: 'ÉMÉRAUDE', main: '#10b981', light: '#6ee7b7', dark: '#047857', rgb: '16, 185, 129' },
+        { name: 'ORANGE', main: '#f97316', light: '#fdba74', dark: '#c2410c', rgb: '249, 115, 22' }
+      ],
+      [
+        { name: 'VIOLET', main: '#a855f7', light: '#d8b4fe', dark: '#6b21a8', rgb: '168, 85, 247' },
+        { name: 'OR', main: '#facc15', light: '#fef08a', dark: '#a16207', rgb: '250, 204, 21' }
+      ],
+      [
+        { name: 'LIME', main: '#84cc16', light: '#bef264', dark: '#4d7c0f', rgb: '132, 204, 22' },
+        { name: 'FUCHSIA', main: '#e879f9', light: '#f5d0fe', dark: '#a21caf', rgb: '232, 121, 249' }
+      ],
+      [
+        { name: 'TURQUOISE', main: '#14b8a6', light: '#5eead4', dark: '#0f766e', rgb: '20, 184, 166' },
+        { name: 'CORAIL', main: '#fb7185', light: '#fecdd3', dark: '#be123c', rgb: '251, 113, 133' }
+      ],
+      [
+        { name: 'CIEL', main: '#38bdf8', light: '#bae6fd', dark: '#0369a1', rgb: '56, 189, 248' },
+        { name: 'AMBRE', main: '#f59e0b', light: '#fde68a', dark: '#b45309', rgb: '245, 158, 11' }
+      ],
+      [
+        { name: 'MENTHE', main: '#34d399', light: '#a7f3d0', dark: '#059669', rgb: '52, 211, 153' },
+        { name: 'RUBIS', main: '#f43f5e', light: '#fda4af', dark: '#9f1239', rgb: '244, 63, 94' }
+      ],
+      [
+        { name: 'INDIGO', main: '#818cf8', light: '#c7d2fe', dark: '#4338ca', rgb: '129, 140, 248' },
+        { name: 'CITRON', main: '#fde047', light: '#fef9c3', dark: '#ca8a04', rgb: '253, 224, 71' }
+      ]
+    ];
+
+    const POWER_DEFS = {
+      giant: {
+        id: 'giant',
+        name: 'BARRE GÉANTE',
+        short: 'GÉANT',
+        duration: 3.0,
+        color: '#22d3ee',
+        light: '#a5f3fc',
+        dark: '#0e7490',
+        rgb: '34, 211, 238'
+      },
+      turbo: {
+        id: 'turbo',
+        name: 'FRAPPE TURBO',
+        short: 'TURBO',
+        duration: 3.0,
+        color: '#f97316',
+        light: '#fef08a',
+        dark: '#9a3412',
+        rgb: '249, 115, 22'
+      },
+      shield: {
+        id: 'shield',
+        name: 'MUR BOUCLIER',
+        short: 'MUR',
+        duration: 3.0,
+        color: '#a78bfa',
+        light: '#ede9fe',
+        dark: '#5b21b6',
+        rgb: '167, 139, 250'
+      },
+      obstacle: {
+        id: 'obstacle',
+        name: 'BLOC OBSTACLE',
+        short: 'BLOC',
+        duration: 5.0,
+        color: '#f43f5e',
+        light: '#fecdd3',
+        dark: '#881337',
+        rgb: '244, 63, 94'
+      }
+    };
+    const POWER_KEYS = ['giant', 'turbo', 'shield', 'obstacle'];
+
+    let variant = 'classic'; // 'classic' (7 pts) | 'super' (10 pts)
+    let mode = '1P';         // '1P' | '2P'
     let running = false;
     let paused = false;
     let gameOver = false;
     let shakeTime = 0;
+    let shakeAmp = 6;
     let lastTime = 0;
+    let animClock = 0;
+    let serveTimer = 0;
+    let serveDir = 1;
+    let lastPaletteIdx = -1;
+    let palette = [NEON_PAIRS[0][0], NEON_PAIRS[0][1]];
+
     const keys = {};
 
-    const p1 = { x: 28, y: H / 2 - PADDLE_H / 2, vy: 0, speed: 480, score: 0, flash: 0 };
-    const p2 = { x: W - 28 - PADDLE_W, y: H / 2 - PADDLE_H / 2, vy: 0, speed: 480, score: 0, flash: 0 };
-    const ball = { x: W / 2, y: H / 2, vx: 380, vy: 150, speed: 410, trail: [] };
+    function createPaddle(x) {
+      return {
+        x,
+        y: H / 2 - PADDLE_H / 2,
+        h: PADDLE_H,
+        vy: 0,
+        speed: 495,
+        score: 0,
+        flash: 0,
+        giantTimer: 0,
+        turboTimer: 0,
+        shieldTimer: 0,
+        shieldFlash: 0
+      };
+    }
+
+    const p1 = createPaddle(30);
+    const p2 = createPaddle(W - 30 - PADDLE_W);
+
+    const ball = {
+      x: W / 2 - BALL_SIZE / 2,
+      y: H / 2 - BALL_SIZE / 2,
+      vx: 0,
+      vy: 0,
+      speed: DIFFS.hard.ballBase,
+      trail: [],
+      lastHitBy: null, // 'p1' | 'p2' | null
+      turbo: false,
+      turboOwner: null
+    };
+
+    // État IA réaliste (niveau hard avec légères variations d'angle)
+    const aiState = {
+      aimOffset: 0,
+      errorBias: 0,
+      reactDelay: 0
+    };
+
+    // Éléments dynamiques Super Pong & effets
+    let powerOrbs = [];
+    let obstacles = [];
+    let orbSpawnTimer = 3.8;
+    let toasts = [];
+    let shockwaves = [];
     let particles = [];
 
-    function spawnSparks(x, y, color, count = 14) {
+    function getWinScore() {
+      return variant === 'super' ? 10 : 7;
+    }
+
+    function pickRandomPalette() {
+      let idx = Math.floor(Math.random() * NEON_PAIRS.length);
+      if (idx === lastPaletteIdx) {
+        idx = (idx + 1 + Math.floor(Math.random() * (NEON_PAIRS.length - 1))) % NEON_PAIRS.length;
+      }
+      lastPaletteIdx = idx;
+      const pair = NEON_PAIRS[idx];
+      palette = Math.random() < 0.5 ? [pair[0], pair[1]] : [pair[1], pair[0]];
+      applyPaletteToHud();
+    }
+
+    function applyPaletteToHud() {
+      const c1 = palette[0];
+      const c2 = palette[1];
+      scoreP1El.style.color = c1.main;
+      scoreP1El.style.textShadow = `0 0 12px rgba(${c1.rgb}, 0.55)`;
+      scoreP2El.style.color = c2.main;
+      scoreP2El.style.textShadow = `0 0 12px rgba(${c2.rgb}, 0.55)`;
+
+      labelP1El.style.color = c1.light;
+      labelP2El.style.color = c2.light;
+      swatchP1El.style.backgroundColor = c1.main;
+      swatchP1El.style.boxShadow = `0 0 8px rgba(${c1.rgb}, 0.75)`;
+      swatchP2El.style.backgroundColor = c2.main;
+      swatchP2El.style.boxShadow = `0 0 8px rgba(${c2.rgb}, 0.75)`;
+    }
+
+    function syncVariantUI() {
+      const isSuper = variant === 'super';
+      const winPts = getWinScore();
+      btnClassic.classList.toggle('active', !isSuper);
+      btnSuper.classList.toggle('active', isSuper);
+      btnSuper.classList.toggle('super-active', isSuper);
+
+      gameTitleEl.textContent = isSuper ? 'SUPER PONG' : 'PONG';
+      gameSubtitleEl.textContent = isSuper
+        ? `Catégorie SPORT — Mode Super Pouvoirs : premier à ${winPts} points gagne`
+        : `Catégorie SPORT — Mode Classique : premier à ${winPts} points gagne`;
+      targetDisplayEl.textContent = isSuper ? `SUPER PONG • ${winPts} PTS` : `CLASSIQUE • ${winPts} PTS`;
+      superLegendEl.classList.toggle('hidden', !isSuper);
+    }
+
+    function spawnSparks(x, y, color, count = 14, speedMult = 1) {
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 80 + Math.random() * 240;
+        const spd = (80 + Math.random() * 230) * speedMult;
+        const life = 0.22 + Math.random() * 0.28;
         particles.push({
-          x, y,
+          x,
+          y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          life: 0.25 + Math.random() * 0.28,
-          maxLife: 0.53,
+          life,
+          maxLife: life,
           size: Math.random() < 0.5 ? 4 : 6,
           color
         });
       }
     }
 
+    function spawnShockwave(x, y, color, maxRadius = 46) {
+      shockwaves.push({
+        x,
+        y,
+        r: 6,
+        maxR: maxRadius,
+        life: 0.34,
+        maxLife: 0.34,
+        color
+      });
+    }
+
+    function addToast(text, color, subText = '') {
+      toasts.push({
+        text,
+        subText,
+        color,
+        life: 2.0,
+        maxLife: 2.0
+      });
+      if (toasts.length > 3) toasts.shift();
+    }
+
+    function triggerShake(duration, amp = 6) {
+      shakeTime = Math.max(shakeTime, duration);
+      shakeAmp = Math.max(shakeAmp, amp);
+    }
+
+    function rerollAiPlan() {
+      // Variation d'angle naturelle + petite imprécision humaine pour que l'IA reste battable
+      aiState.aimOffset = (Math.random() * 2 - 1) * 0.62;
+      aiState.errorBias = (Math.random() * 2 - 1) * 16;
+    }
+
+    function findSafeCenterY(halfHeight) {
+      const candidates = [H / 2, H * 0.28, H * 0.72, H * 0.38, H * 0.62];
+      for (const cy of candidates) {
+        const blocked = obstacles.some(ob =>
+          Math.abs(W / 2 - (ob.x + ob.w / 2)) < ob.w / 2 + BALL_SIZE + 16 &&
+          cy + halfHeight > ob.y - 10 &&
+          cy - halfHeight < ob.y + ob.h + 10
+        );
+        if (!blocked) return cy;
+      }
+      return H / 2;
+    }
+
     function resetBall(dir = 1) {
+      const cy = findSafeCenterY(BALL_SIZE / 2);
       ball.x = W / 2 - BALL_SIZE / 2;
-      ball.y = H / 2 - BALL_SIZE / 2;
+      ball.y = cy - BALL_SIZE / 2;
       ball.speed = DIFFS[diff].ballBase;
-      const angle = Math.random() * 0.68 - 0.34;
-      ball.vx = Math.cos(angle) * ball.speed * dir;
-      ball.vy = Math.sin(angle) * ball.speed;
+      ball.vx = 0;
+      ball.vy = 0;
       ball.trail = [];
+      ball.lastHitBy = null;
+      ball.turbo = false;
+      ball.turboOwner = null;
+      serveDir = dir;
+      serveTimer = 0.48;
+      rerollAiPlan();
+    }
+
+    function launchServedBall() {
+      const angle = (Math.random() * 0.64 - 0.32);
+      ball.speed = DIFFS[diff].ballBase;
+      ball.vx = Math.cos(angle) * ball.speed * serveDir;
+      ball.vy = Math.sin(angle) * ball.speed;
+    }
+
+    function clearPaddleBuffs(p) {
+      p.h = PADDLE_H;
+      p.y = H / 2 - PADDLE_H / 2;
+      p.vy = 0;
+      p.flash = 0;
+      p.giantTimer = 0;
+      p.turboTimer = 0;
+      p.shieldTimer = 0;
+      p.shieldFlash = 0;
     }
 
     function resetMatch(startNow = false) {
+      pickRandomPalette();
+      syncVariantUI();
+
       p1.score = 0;
       p2.score = 0;
-      p1.y = H / 2 - PADDLE_H / 2;
-      p2.y = H / 2 - PADDLE_H / 2;
-      p1.flash = 0;
-      p2.flash = 0;
+      clearPaddleBuffs(p1);
+      clearPaddleBuffs(p2);
+
       particles = [];
+      shockwaves = [];
+      powerOrbs = [];
+      obstacles = [];
+      toasts = [];
+      orbSpawnTimer = 3.2 + Math.random() * 1.4;
       shakeTime = 0;
+      shakeAmp = 6;
+
       scoreP1El.textContent = '0';
       scoreP2El.textContent = '0';
       gameOver = false;
@@ -160,13 +536,28 @@
         overlay.classList.add('hidden');
       } else {
         running = false;
-        overlayTitle.textContent = 'PONG';
+        const winPts = getWinScore();
+        const isSuper = variant === 'super';
+        overlayBadge.textContent = isSuper
+          ? `SUPER PONG • PREMIER À ${winPts} POINTS • 4 SUPER POUVOIRS`
+          : `CLASSIQUE • PREMIER À ${winPts} POINTS`;
+        overlayTitle.textContent = isSuper ? 'SUPER PONG' : 'PONG';
         overlaySub.textContent = mode === '1P'
-          ? 'Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette.'
-          : 'J1 : Z / S (ou W / S) — J2 : flèches ↑ / ↓.';
+          ? (isSuper
+            ? 'Z / S ou ↑ / ↓ pour jouer. Touche la balle en dernier vers un orbe central pour activer Barre Géante, Frappe Turbo, Mur Bouclier ou Bloc Obstacle !'
+            : 'Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Premier à 7 points remporte le match !')
+          : (isSuper
+            ? 'J1 : Z / S (ou W / S) — J2 : flèches ↑ / ↓. Récupérez les orbes au centre pour déclencher des super pouvoirs !'
+            : 'J1 : Z / S (ou W / S) — J2 : flèches ↑ / ↓. Duel classique jusqu’à 7 points !');
         btnStart.textContent = 'LANCER LA PARTIE';
         overlay.classList.remove('hidden');
       }
+    }
+
+    function setVariant(newVariant) {
+      if (variant === newVariant && !gameOver) return;
+      variant = newVariant;
+      resetMatch(false);
     }
 
     function setMode(newMode) {
@@ -174,7 +565,9 @@
       btnMode1P.classList.toggle('active', mode === '1P');
       btnMode2P.classList.toggle('active', mode === '2P');
       labelP2El.textContent = mode === '1P' ? 'IA' : 'JOUEUR 2';
-      p2HelpEl.innerHTML = mode === '1P' ? '<strong>IA :</strong> Adversaire auto' : '<strong>J2 :</strong> Flèches ↑ / ↓';
+      p2HelpEl.innerHTML = mode === '1P'
+        ? '<strong>IA :</strong> Adversaire auto (niveau MAX)'
+        : '<strong>J2 :</strong> Flèches ↑ / ↓';
       resetMatch(false);
     }
 
@@ -182,111 +575,263 @@
       if (!running || gameOver) return;
       paused = !paused;
       btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      overlayBadge.textContent = variant === 'super' ? 'SUPER PONG • EN PAUSE' : 'CLASSIQUE • EN PAUSE';
       overlayTitle.textContent = 'PAUSE';
-      overlaySub.textContent = 'Appuie sur ESPACE pour reprendre ou ENTRÉE pour rejouer.';
+      overlaySub.textContent = 'Appuie sur P ou clique sur REPRENDRE pour continuer la partie.';
       btnStart.textContent = 'REPRENDRE';
       overlay.classList.toggle('hidden', !paused);
     }
 
-    function update(dt) {
-      if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
-      if (p1.flash > 0) p1.flash = Math.max(0, p1.flash - dt);
-      if (p2.flash > 0) p2.flash = Math.max(0, p2.flash - dt);
+    // ==================== SUPER POUVOIRS (MODE SUPER PONG) ====================
+    function spawnPowerOrb() {
+      if (powerOrbs.length >= 2) return;
+      const type = POWER_KEYS[Math.floor(Math.random() * POWER_KEYS.length)];
+      const radius = 21;
+      let ox = W / 2;
+      let oy = H / 2;
+      let placed = false;
 
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.vx *= 0.96;
-        pt.vy *= 0.96;
-        pt.life -= dt;
-        if (pt.life <= 0) particles.splice(i, 1);
+      for (let attempt = 0; attempt < 24; attempt++) {
+        ox = W * 0.30 + Math.random() * (W * 0.40);
+        oy = 74 + Math.random() * (H - 148);
+
+        const nearOrb = powerOrbs.some(o => Math.hypot(o.x - ox, o.y - oy) < 84);
+        const nearBall = Math.hypot(ball.x + BALL_SIZE / 2 - ox, ball.y + BALL_SIZE / 2 - oy) < 76;
+        const nearObs = obstacles.some(ob =>
+          ox + radius + 12 > ob.x && ox - radius - 12 < ob.x + ob.w &&
+          oy + radius + 12 > ob.y && oy - radius - 12 < ob.y + ob.h
+        );
+        if (!nearOrb && !nearBall && !nearObs) {
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) return;
+
+      const def = POWER_DEFS[type];
+      powerOrbs.push({
+        type,
+        x: ox,
+        y: oy,
+        baseY: oy,
+        r: radius,
+        age: 0,
+        phase: Math.random() * Math.PI * 2
+      });
+      spawnShockwave(ox, oy, def.color, 36);
+      spawnSparks(ox, oy, def.color, 10, 0.7);
+    }
+
+    function spawnObstacleBlock(ownerId) {
+      const obW = 34;
+      const obH = 96;
+      let bx = W / 2 - obW / 2;
+      let by = H / 2 - obH / 2;
+      let found = false;
+
+      for (let attempt = 0; attempt < 30; attempt++) {
+        bx = Math.round(W * 0.42 + Math.random() * (W * 0.16) - obW / 2);
+        by = Math.round(52 + Math.random() * (H - 104 - obH));
+        const ballCx = ball.x + BALL_SIZE / 2;
+        const ballCy = ball.y + BALL_SIZE / 2;
+        const overlapsBall =
+          ballCx + BALL_SIZE + 26 > bx && ballCx - BALL_SIZE - 26 < bx + obW &&
+          ballCy + BALL_SIZE + 26 > by && ballCy - BALL_SIZE - 26 < by + obH;
+        const overlapsObs = obstacles.some(ob =>
+          bx < ob.x + ob.w + 14 && bx + obW + 14 > ob.x &&
+          by < ob.y + ob.h + 14 && by + obH + 14 > ob.y
+        );
+        if (!overlapsBall && !overlapsObs) {
+          found = true;
+          break;
+        }
       }
 
-      if (!running || paused || gameOver) return;
-
-      const p1Up = keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']);
-      const p1Down = keys['KeyS'] || (mode === '1P' && keys['ArrowDown']);
-
-      p1.vy = ((p1Down ? 1 : 0) - (p1Up ? 1 : 0)) * p1.speed;
-      p1.y += p1.vy * dt;
-
-      if (mode === '2P') {
-        p2.vy = ((keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0)) * p2.speed;
-        p2.y += p2.vy * dt;
-      } else {
-        const target = ball.vx > 0 ? (ball.y + BALL_SIZE / 2 - PADDLE_H / 2) : (H / 2 - PADDLE_H / 2);
-        const deltaY = target - p2.y;
-        const aiMax = DIFFS[diff].aiMax;
-        p2.y += Math.max(-aiMax * dt, Math.min(aiMax * dt, deltaY * DIFFS[diff].react * dt));
+      if (!found) {
+        // Repli garanti à l'opposé vertical de la balle
+        bx = Math.round(W / 2 - obW / 2);
+        by = (ball.y + BALL_SIZE / 2 > H / 2) ? 62 : (H - 62 - obH);
       }
 
-      p1.y = Math.max(12, Math.min(H - PADDLE_H - 12, p1.y));
-      p2.y = Math.max(12, Math.min(H - PADDLE_H - 12, p2.y));
-
-      ball.trail.push({ x: ball.x, y: ball.y });
-      if (ball.trail.length > 10) ball.trail.shift();
-
-      ball.x += ball.vx * dt;
-      ball.y += ball.vy * dt;
-
-      if (ball.y <= 10) {
-        ball.y = 10;
-        ball.vy = Math.abs(ball.vy);
-        spawnSparks(ball.x + BALL_SIZE / 2, 12, '#38bdf8', 7);
-      } else if (ball.y + BALL_SIZE >= H - 10) {
-        ball.y = H - 10 - BALL_SIZE;
-        ball.vy = -Math.abs(ball.vy);
-        spawnSparks(ball.x + BALL_SIZE / 2, H - 12, '#38bdf8', 7);
+      if (obstacles.length >= 2) {
+        obstacles.shift();
       }
+      obstacles.push({
+        x: bx,
+        y: by,
+        w: obW,
+        h: obH,
+        timer: POWER_DEFS.obstacle.duration,
+        maxTimer: POWER_DEFS.obstacle.duration,
+        flash: 0.25,
+        ownerId
+      });
+      spawnShockwave(bx + obW / 2, by + obH / 2, POWER_DEFS.obstacle.color, 64);
+      spawnSparks(bx + obW / 2, by + obH / 2, POWER_DEFS.obstacle.color, 18, 1.0);
+    }
 
-      // Collision raquette gauche
-      if (ball.vx < 0 && ball.x <= p1.x + PADDLE_W && ball.x + BALL_SIZE >= p1.x &&
-          ball.y + BALL_SIZE >= p1.y && ball.y <= p1.y + PADDLE_H) {
-        const hit = ((ball.y + BALL_SIZE / 2) - (p1.y + PADDLE_H / 2)) / (PADDLE_H / 2);
-        ball.speed = Math.min(820, ball.speed + 28);
-        const angle = Math.max(-1.0, Math.min(1.0, hit)) * 0.95;
-        ball.vx = Math.cos(angle) * ball.speed;
-        ball.vy = Math.sin(angle) * ball.speed;
-        ball.x = p1.x + PADDLE_W;
-        p1.flash = 0.14;
-        spawnSparks(p1.x + PADDLE_W, ball.y + BALL_SIZE / 2, '#06b6d4', 14);
-      }
+    function activatePower(type, ownerId, orbX, orbY) {
+      const def = POWER_DEFS[type];
+      const owner = ownerId === 'p1' ? p1 : p2;
+      const ownerColor = ownerId === 'p1' ? palette[0] : palette[1];
+      const ownerLabel = ownerId === 'p1' ? 'J1' : (mode === '1P' ? 'IA' : 'J2');
 
-      // Collision raquette droite
-      if (ball.vx > 0 && ball.x + BALL_SIZE >= p2.x && ball.x <= p2.x + PADDLE_W &&
-          ball.y + BALL_SIZE >= p2.y && ball.y <= p2.y + PADDLE_H) {
-        const hit = ((ball.y + BALL_SIZE / 2) - (p2.y + PADDLE_H / 2)) / (PADDLE_H / 2);
-        ball.speed = Math.min(820, ball.speed + 28);
-        const angle = Math.max(-1.0, Math.min(1.0, hit)) * 0.95;
-        ball.vx = -Math.cos(angle) * ball.speed;
-        ball.vy = Math.sin(angle) * ball.speed;
-        ball.x = p2.x - BALL_SIZE;
-        p2.flash = 0.14;
-        spawnSparks(p2.x, ball.y + BALL_SIZE / 2, '#ff1b7c', 14);
-      }
+      spawnShockwave(orbX, orbY, def.color, 54);
+      spawnSparks(orbX, orbY, def.color, 18, 1.1);
+      spawnSparks(orbX, orbY, ownerColor.light, 10, 0.85);
+      triggerShake(0.14, 4);
 
-      if (ball.x + BALL_SIZE < 0) {
-        p2.score++;
-        scoreP2El.textContent = p2.score;
-        shakeTime = 0.2;
-        spawnSparks(12, ball.y + BALL_SIZE / 2, '#ff1b7c', 22);
-        if (!checkWin()) resetBall(1);
-      } else if (ball.x > W) {
-        p1.score++;
-        scoreP1El.textContent = p1.score;
-        shakeTime = 0.2;
-        spawnSparks(W - 12, ball.y + BALL_SIZE / 2, '#06b6d4', 22);
-        if (!checkWin()) resetBall(-1);
+      if (type === 'giant') {
+        owner.giantTimer = def.duration;
+        addToast(`${ownerLabel} : ${def.name} !`, def.color, '3 SECONDES');
+      } else if (type === 'turbo') {
+        owner.turboTimer = def.duration;
+        addToast(`${ownerLabel} : ${def.name} !`, def.color, 'PROCHAINE FRAPPE (3S)');
+      } else if (type === 'shield') {
+        owner.shieldTimer = def.duration;
+        owner.shieldFlash = 0.22;
+        addToast(`${ownerLabel} : ${def.name} !`, def.color, 'CÔTÉ PROTÉGÉ (3S)');
+      } else if (type === 'obstacle') {
+        spawnObstacleBlock(ownerId);
+        addToast(`${ownerLabel} : ${def.name} !`, def.color, 'MILIEU DU TERRAIN (5S)');
       }
     }
 
+    // ==================== IA SOLIDE (NIVEAU HARD NATIF) ====================
+    function predictBallYAtX(targetX) {
+      if (ball.vx <= 10) return H / 2;
+      const t = (targetX - (ball.x + BALL_SIZE)) / ball.vx;
+      if (t <= 0 || t > 3.2) return ball.y + BALL_SIZE / 2;
+      const minY = WALL_T + BALL_SIZE / 2;
+      const maxY = H - WALL_T - BALL_SIZE / 2;
+      const span = maxY - minY;
+      let raw = (ball.y + BALL_SIZE / 2) + ball.vy * t - minY;
+      const period = span * 2;
+      raw = ((raw % period) + period) % period;
+      const reflected = raw > span ? (period - raw) : raw;
+      return minY + reflected;
+    }
+
+    function updateAI(dt) {
+      const cfg = DIFFS[diff];
+      let targetCenter = H / 2;
+
+      if (ball.vx > 0 && serveTimer <= 0) {
+        const predicted = predictBallYAtX(p2.x);
+        // Légère difficulté supplémentaire sur une Frappe Turbo pour récompenser le joueur
+        const turboMistake = ball.turbo ? (aiState.errorBias * 1.9) : aiState.errorBias;
+        targetCenter = predicted + aiState.aimOffset * (p2.h * 0.42) + turboMistake;
+      } else {
+        targetCenter = H / 2 + Math.sin(animClock * 1.9) * 28;
+      }
+
+      const desiredY = targetCenter - p2.h / 2;
+      const deltaY = desiredY - p2.y;
+      const aiCap = ball.turbo ? cfg.aiMax * 0.90 : cfg.aiMax;
+      const step = Math.max(-aiCap * dt, Math.min(aiCap * dt, deltaY * cfg.react * dt));
+      p2.y += step;
+    }
+
+    // ==================== COLLISIONS & PHYSIQUE ====================
+    function resolveObstacleCollision(ob) {
+      const bx1 = ball.x;
+      const by1 = ball.y;
+      const bx2 = ball.x + BALL_SIZE;
+      const by2 = ball.y + BALL_SIZE;
+
+      if (bx2 <= ob.x || bx1 >= ob.x + ob.w || by2 <= ob.y || by1 >= ob.y + ob.h) {
+        return;
+      }
+
+      const overlapLeft = bx2 - ob.x;
+      const overlapRight = (ob.x + ob.w) - bx1;
+      const overlapTop = by2 - ob.y;
+      const overlapBottom = (ob.y + ob.h) - by1;
+      const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+      if (minOverlap === overlapLeft) {
+        ball.x = ob.x - BALL_SIZE;
+        ball.vx = -Math.abs(ball.vx);
+      } else if (minOverlap === overlapRight) {
+        ball.x = ob.x + ob.w;
+        ball.vx = Math.abs(ball.vx);
+      } else if (minOverlap === overlapTop) {
+        ball.y = ob.y - BALL_SIZE;
+        ball.vy = -Math.abs(ball.vy);
+      } else {
+        ball.y = ob.y + ob.h;
+        ball.vy = Math.abs(ball.vy);
+      }
+
+      // Évite les trajectoires trop verticales
+      const curSpd = Math.hypot(ball.vx, ball.vy) || ball.speed;
+      const minVx = curSpd * 0.42;
+      if (Math.abs(ball.vx) < minVx) {
+        const sx = ball.vx >= 0 ? 1 : -1;
+        const sy = ball.vy >= 0 ? 1 : -1;
+        ball.vx = sx * minVx;
+        ball.vy = sy * Math.sqrt(Math.max(1, curSpd * curSpd - minVx * minVx));
+      }
+
+      ob.flash = 0.22;
+      triggerShake(0.11, 5);
+      spawnSparks(ball.x + BALL_SIZE / 2, ball.y + BALL_SIZE / 2, POWER_DEFS.obstacle.light, 12, 1.05);
+      rerollAiPlan();
+    }
+
+    function handlePaddleHit(paddle, side) {
+      const isLeft = side === 'p1';
+      const pColor = isLeft ? palette[0] : palette[1];
+      const hitNorm = ((ball.y + BALL_SIZE / 2) - (paddle.y + paddle.h / 2)) / (paddle.h / 2);
+      const clampedHit = Math.max(-1.0, Math.min(1.0, hitNorm));
+      const angle = clampedHit * 0.94;
+
+      const cfg = DIFFS[diff];
+      let nextSpeed = Math.min(cfg.ballCap, Math.max(ball.speed, cfg.ballBase) + cfg.ballStep);
+      let isTurboStrike = false;
+
+      if (variant === 'super' && paddle.turboTimer > 0) {
+        // FRAPPE TURBO consommée : propulsion très forte + effet enflammé/éclair
+        isTurboStrike = true;
+        paddle.turboTimer = 0;
+        nextSpeed = Math.min(1040, Math.max(nextSpeed * 1.46, 880));
+        ball.turbo = true;
+        ball.turboOwner = side;
+        triggerShake(0.24, 9);
+        spawnShockwave(isLeft ? paddle.x + PADDLE_W : paddle.x, ball.y + BALL_SIZE / 2, '#f97316', 62);
+        spawnSparks(isLeft ? paddle.x + PADDLE_W : paddle.x, ball.y + BALL_SIZE / 2, '#facc15', 24, 1.45);
+        spawnSparks(isLeft ? paddle.x + PADDLE_W : paddle.x, ball.y + BALL_SIZE / 2, '#f97316', 18, 1.3);
+      } else {
+        // Retour normal : désactive une éventuelle frappe turbo adverse et ramène une vitesse maîtrisée
+        if (ball.turbo) {
+          nextSpeed = Math.min(cfg.ballCap, Math.max(cfg.ballBase + 130, ball.speed * 0.78));
+        }
+        ball.turbo = false;
+        ball.turboOwner = null;
+        spawnSparks(isLeft ? paddle.x + PADDLE_W : paddle.x, ball.y + BALL_SIZE / 2, pColor.main, 14, 1.0);
+        spawnSparks(isLeft ? paddle.x + PADDLE_W : paddle.x, ball.y + BALL_SIZE / 2, pColor.light, 6, 0.75);
+      }
+
+      ball.speed = nextSpeed;
+      ball.vx = (isLeft ? 1 : -1) * Math.cos(angle) * ball.speed;
+      ball.vy = Math.sin(angle) * ball.speed;
+      ball.x = isLeft ? (paddle.x + PADDLE_W) : (paddle.x - BALL_SIZE);
+      ball.lastHitBy = side;
+      paddle.flash = isTurboStrike ? 0.24 : 0.14;
+      rerollAiPlan();
+    }
+
     function checkWin() {
-      if (p1.score >= WIN_SCORE || p2.score >= WIN_SCORE) {
+      const winScore = getWinScore();
+      if (p1.score >= winScore || p2.score >= winScore) {
         gameOver = true;
         running = false;
-        overlayTitle.textContent = p1.score >= WIN_SCORE ? 'JOUEUR 1 GAGNE !' : (mode === '1P' ? "L'IA GAGNE !" : 'JOUEUR 2 GAGNE !');
-        overlaySub.textContent = `Score final : ${p1.score} - ${p2.score} • Appuie sur ENTRÉE pour rejouer`;
+        const p1Won = p1.score >= winScore;
+        overlayBadge.textContent = variant === 'super' ? 'FIN DE PARTIE • SUPER PONG' : 'FIN DE PARTIE • CLASSIQUE';
+        overlayTitle.textContent = p1Won
+          ? 'JOUEUR 1 GAGNE !'
+          : (mode === '1P' ? "L'IA GAGNE !" : 'JOUEUR 2 GAGNE !');
+        overlaySub.textContent = `Score final : ${p1.score} - ${p2.score} • Clique sur REJOUER ou appuie sur ENTRÉE pour relancer avec de nouvelles couleurs !`;
         btnStart.textContent = 'REJOUER';
         overlay.classList.remove('hidden');
         return true;
@@ -294,48 +839,678 @@
       return false;
     }
 
-    function drawPaddle(p, main, light, dark) {
+    function updatePaddleHeight(p, dt) {
+      const targetH = (variant === 'super' && p.giantTimer > 0) ? GIANT_PADDLE_H : PADDLE_H;
+      if (Math.abs(p.h - targetH) > 0.5) {
+        const oldCenter = p.y + p.h / 2;
+        p.h += (targetH - p.h) * Math.min(1, dt * 14);
+        p.y = oldCenter - p.h / 2;
+      } else {
+        p.h = targetH;
+      }
+      p.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p.h, p.y));
+    }
+
+    function update(dt) {
+      animClock += dt;
+
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+        if (shakeTime <= 0) shakeAmp = 6;
+      }
+      if (p1.flash > 0) p1.flash = Math.max(0, p1.flash - dt);
+      if (p2.flash > 0) p2.flash = Math.max(0, p2.flash - dt);
+      if (p1.shieldFlash > 0) p1.shieldFlash = Math.max(0, p1.shieldFlash - dt);
+      if (p2.shieldFlash > 0) p2.shieldFlash = Math.max(0, p2.shieldFlash - dt);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.95;
+        pt.vy *= 0.95;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.life -= dt;
+        const progress = 1 - Math.max(0, sw.life / sw.maxLife);
+        sw.r = 6 + (sw.maxR - 6) * progress;
+        if (sw.life <= 0) shockwaves.splice(i, 1);
+      }
+
+      for (let i = toasts.length - 1; i >= 0; i--) {
+        toasts[i].life -= dt;
+        if (toasts[i].life <= 0) toasts.splice(i, 1);
+      }
+
+      if (!running || paused || gameOver) return;
+
+      // Décompte des timers Super Pouvoirs
+      if (variant === 'super') {
+        [p1, p2].forEach((pl, idx) => {
+          if (pl.giantTimer > 0) pl.giantTimer = Math.max(0, pl.giantTimer - dt);
+          if (pl.turboTimer > 0) {
+            pl.turboTimer = Math.max(0, pl.turboTimer - dt);
+            // Étincelles électriques pendant que la Frappe Turbo est armée
+            if (Math.random() < dt * 18) {
+              const sx = idx === 0 ? pl.x + PADDLE_W : pl.x;
+              const sy = pl.y + Math.random() * pl.h;
+              particles.push({
+                x: sx,
+                y: sy,
+                vx: (idx === 0 ? 1 : -1) * (35 + Math.random() * 80),
+                vy: (Math.random() - 0.5) * 90,
+                life: 0.16 + Math.random() * 0.12,
+                maxLife: 0.28,
+                size: 4,
+                color: Math.random() < 0.5 ? '#facc15' : '#f97316'
+              });
+            }
+          }
+          if (pl.shieldTimer > 0) pl.shieldTimer = Math.max(0, pl.shieldTimer - dt);
+        });
+
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          const ob = obstacles[i];
+          ob.timer -= dt;
+          if (ob.flash > 0) ob.flash = Math.max(0, ob.flash - dt);
+          if (ob.timer <= 0) {
+            spawnSparks(ob.x + ob.w / 2, ob.y + ob.h / 2, POWER_DEFS.obstacle.color, 14, 0.8);
+            obstacles.splice(i, 1);
+          }
+        }
+
+        // Apparition aléatoire des orbes toutes les ~4–5 secondes
+        orbSpawnTimer -= dt;
+        if (orbSpawnTimer <= 0) {
+          spawnPowerOrb();
+          orbSpawnTimer = 4.0 + Math.random() * 1.15;
+        }
+
+        for (let i = powerOrbs.length - 1; i >= 0; i--) {
+          const orb = powerOrbs[i];
+          orb.age += dt;
+          orb.y = orb.baseY + Math.sin(animClock * 3.8 + orb.phase) * 7;
+          if (orb.age > 16) {
+            powerOrbs.splice(i, 1);
+          }
+        }
+      }
+
+      // Déplacement des raquettes
+      const p1Up = keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']);
+      const p1Down = keys['KeyS'] || (mode === '1P' && keys['ArrowDown']);
+      p1.vy = ((p1Down ? 1 : 0) - (p1Up ? 1 : 0)) * p1.speed;
+      p1.y += p1.vy * dt;
+
+      if (mode === '2P') {
+        p2.vy = ((keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0)) * p2.speed;
+        p2.y += p2.vy * dt;
+      } else {
+        updateAI(dt);
+      }
+
+      updatePaddleHeight(p1, dt);
+      updatePaddleHeight(p2, dt);
+
+      // Temps d'attente court avant engagement
+      if (serveTimer > 0) {
+        serveTimer -= dt;
+        if (serveTimer <= 0) {
+          launchServedBall();
+        }
+        return;
+      }
+
+      // Traînée visuelle
+      ball.trail.push({ x: ball.x, y: ball.y, turbo: ball.turbo });
+      const maxTrail = ball.turbo ? 16 : 10;
+      while (ball.trail.length > maxTrail) ball.trail.shift();
+
+      // Particules enflammées/éclair pendant une Frappe Turbo
+      if (ball.turbo && Math.random() < dt * 55) {
+        particles.push({
+          x: ball.x + BALL_SIZE / 2 + (Math.random() - 0.5) * 8,
+          y: ball.y + BALL_SIZE / 2 + (Math.random() - 0.5) * 8,
+          vx: -ball.vx * 0.14 + (Math.random() - 0.5) * 70,
+          vy: -ball.vy * 0.14 + (Math.random() - 0.5) * 70,
+          life: 0.16 + Math.random() * 0.14,
+          maxLife: 0.3,
+          size: Math.random() < 0.5 ? 4 : 6,
+          color: Math.random() < 0.45 ? '#fef08a' : (Math.random() < 0.5 ? '#f97316' : '#ef4444')
+        });
+      }
+
+      // Sous-étapes physiques pour empêcher tout tunnel même en Frappe Turbo
+      const totalDist = Math.hypot(ball.vx, ball.vy) * dt;
+      const subSteps = Math.max(1, Math.ceil(totalDist / 6));
+      const subDt = dt / subSteps;
+
+      for (let s = 0; s < subSteps; s++) {
+        ball.x += ball.vx * subDt;
+        ball.y += ball.vy * subDt;
+
+        // Rebonds haut / bas
+        if (ball.y <= WALL_T) {
+          ball.y = WALL_T;
+          ball.vy = Math.abs(ball.vy);
+          spawnSparks(ball.x + BALL_SIZE / 2, WALL_T + 2, ball.turbo ? '#facc15' : '#7dd3fc', 7, 0.85);
+        } else if (ball.y + BALL_SIZE >= H - WALL_T) {
+          ball.y = H - WALL_T - BALL_SIZE;
+          ball.vy = -Math.abs(ball.vy);
+          spawnSparks(ball.x + BALL_SIZE / 2, H - WALL_T - 2, ball.turbo ? '#facc15' : '#7dd3fc', 7, 0.85);
+        }
+
+        // Collision raquette gauche (J1)
+        if (
+          ball.vx < 0 &&
+          ball.x <= p1.x + PADDLE_W &&
+          ball.x + BALL_SIZE >= p1.x &&
+          ball.y + BALL_SIZE >= p1.y &&
+          ball.y <= p1.y + p1.h
+        ) {
+          handlePaddleHit(p1, 'p1');
+        }
+
+        // Collision raquette droite (J2 / IA)
+        if (
+          ball.vx > 0 &&
+          ball.x + BALL_SIZE >= p2.x &&
+          ball.x <= p2.x + PADDLE_W &&
+          ball.y + BALL_SIZE >= p2.y &&
+          ball.y <= p2.y + p2.h
+        ) {
+          handlePaddleHit(p2, 'p2');
+        }
+
+        // Collisions Super Pong : Murs Boucliers, Blocs Obstacles, Orbes
+        if (variant === 'super') {
+          // Mur bouclier gauche (protège tout le côté derrière J1)
+          if (p1.shieldTimer > 0 && ball.vx < 0 && ball.x <= 14) {
+            ball.x = 14;
+            ball.vx = Math.abs(ball.vx);
+            ball.lastHitBy = 'p1';
+            ball.turbo = false;
+            ball.turboOwner = null;
+            p1.shieldFlash = 0.25;
+            triggerShake(0.14, 5);
+            spawnShockwave(12, ball.y + BALL_SIZE / 2, palette[0].light, 48);
+            spawnSparks(14, ball.y + BALL_SIZE / 2, palette[0].light, 16, 1.1);
+            rerollAiPlan();
+          }
+
+          // Mur bouclier droit (protège tout le côté derrière J2 / IA)
+          if (p2.shieldTimer > 0 && ball.vx > 0 && ball.x + BALL_SIZE >= W - 14) {
+            ball.x = W - 14 - BALL_SIZE;
+            ball.vx = -Math.abs(ball.vx);
+            ball.lastHitBy = 'p2';
+            ball.turbo = false;
+            ball.turboOwner = null;
+            p2.shieldFlash = 0.25;
+            triggerShake(0.14, 5);
+            spawnShockwave(W - 12, ball.y + BALL_SIZE / 2, palette[1].light, 48);
+            spawnSparks(W - 14, ball.y + BALL_SIZE / 2, palette[1].light, 16, 1.1);
+          }
+
+          // Blocs obstacles au milieu du terrain
+          for (let i = 0; i < obstacles.length; i++) {
+            resolveObstacleCollision(obstacles[i]);
+          }
+
+          // Ramassage d'orbes par le joueur qui a touché la balle en dernier
+          if (ball.lastHitBy !== null) {
+            const bcx = ball.x + BALL_SIZE / 2;
+            const bcy = ball.y + BALL_SIZE / 2;
+            for (let i = powerOrbs.length - 1; i >= 0; i--) {
+              const orb = powerOrbs[i];
+              if (Math.hypot(bcx - orb.x, bcy - orb.y) <= orb.r + BALL_SIZE * 0.65) {
+                powerOrbs.splice(i, 1);
+                activatePower(orb.type, ball.lastHitBy, orb.x, orb.y);
+              }
+            }
+          }
+        }
+
+        // Buts
+        if (ball.x + BALL_SIZE < 0) {
+          p2.score++;
+          scoreP2El.textContent = String(p2.score);
+          triggerShake(0.22, 8);
+          spawnShockwave(12, ball.y + BALL_SIZE / 2, palette[1].main, 60);
+          spawnSparks(12, ball.y + BALL_SIZE / 2, palette[1].main, 24, 1.2);
+          if (!checkWin()) resetBall(1);
+          break;
+        } else if (ball.x > W) {
+          p1.score++;
+          scoreP1El.textContent = String(p1.score);
+          triggerShake(0.22, 8);
+          spawnShockwave(W - 12, ball.y + BALL_SIZE / 2, palette[0].main, 60);
+          spawnSparks(W - 12, ball.y + BALL_SIZE / 2, palette[0].main, 24, 1.2);
+          if (!checkWin()) resetBall(-1);
+          break;
+        }
+      }
+    }
+
+    // ==================== RENDU PIXEL ART ====================
+    function drawPowerIcon(type, cx, cy, col) {
+      const x = Math.round(cx);
+      const y = Math.round(cy);
+      ctx.fillStyle = col;
+
+      if (type === 'giant') {
+        // Double flèche verticale + barre élargie
+        ctx.fillRect(x - 2, y - 10, 4, 20);
+        ctx.fillRect(x - 6, y - 6, 12, 3);
+        ctx.fillRect(x - 4, y - 9, 8, 3);
+        ctx.fillRect(x - 6, y + 3, 12, 3);
+        ctx.fillRect(x - 4, y + 6, 8, 3);
+      } else if (type === 'turbo') {
+        // Éclair pixel art
+        ctx.fillRect(x - 1, y - 10, 6, 4);
+        ctx.fillRect(x - 4, y - 6, 6, 4);
+        ctx.fillRect(x - 6, y - 2, 12, 4);
+        ctx.fillRect(x - 1, y + 2, 6, 4);
+        ctx.fillRect(x - 4, y + 6, 6, 4);
+      } else if (type === 'shield') {
+        // Bouclier / mur d'énergie pixel art
+        ctx.fillRect(x - 7, y - 9, 14, 3);
+        ctx.fillRect(x - 7, y - 6, 3, 9);
+        ctx.fillRect(x + 4, y - 6, 3, 9);
+        ctx.fillRect(x - 5, y + 3, 10, 3);
+        ctx.fillRect(x - 3, y + 6, 6, 3);
+        ctx.fillRect(x - 2, y - 4, 4, 6);
+      } else if (type === 'obstacle') {
+        // Bloc solide avec motif brique
+        ctx.fillRect(x - 8, y - 8, 16, 16);
+        ctx.fillStyle = '#090b1c';
+        ctx.fillRect(x - 6, y - 1, 12, 2);
+        ctx.fillRect(x - 1, y - 6, 2, 5);
+        ctx.fillRect(x - 5, y + 1, 2, 5);
+        ctx.fillRect(x + 3, y + 1, 2, 5);
+      }
+    }
+
+    function drawShieldWall(p, side, col) {
+      if (variant !== 'super' || p.shieldTimer <= 0) return;
+      const isLeft = side === 'p1';
+      const blink = p.shieldTimer < 0.7 && Math.floor(animClock * 18) % 2 === 0;
+      if (blink) return;
+
+      const x = isLeft ? 4 : (W - 14);
+      const wallH = H - WALL_T * 2;
+      const ratio = Math.max(0, Math.min(1, p.shieldTimer / POWER_DEFS.shield.duration));
+
+      // Halo lumineux du mur bouclier
+      ctx.fillStyle = `rgba(${col.rgb}, ${p.shieldFlash > 0 ? 0.52 : 0.25})`;
+      ctx.fillRect(isLeft ? 0 : W - 26, WALL_T, 26, wallH);
+
+      // Mur d'énergie principal
+      ctx.fillStyle = p.shieldFlash > 0 ? '#ffffff' : col.main;
+      ctx.fillRect(x, WALL_T, 10, wallH);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 3, WALL_T, 4, wallH);
+
+      // Segments d'énergie animés
+      const offset = Math.floor(animClock * 90) % 24;
+      ctx.fillStyle = POWER_DEFS.shield.light;
+      for (let sy = WALL_T + offset; sy < H - WALL_T - 6; sy += 24) {
+        ctx.fillRect(x + 1, sy, 8, 6);
+      }
+
+      // Barre verticale de durée restante du bouclier
+      const barH = Math.round((wallH - 40) * ratio);
+      const barX = isLeft ? 16 : (W - 20);
+      ctx.fillStyle = 'rgba(7, 9, 23, 0.75)';
+      ctx.fillRect(barX, WALL_T + 20, 4, wallH - 40);
+      ctx.fillStyle = POWER_DEFS.shield.color;
+      ctx.fillRect(barX, WALL_T + 20 + ((wallH - 40) - barH), 4, barH);
+    }
+
+    function drawPaddle(p, side, col) {
       const x = Math.round(p.x);
       const y = Math.round(p.y);
+      const h = Math.round(p.h);
+      const isLeft = side === 'p1';
+
+      // Halo néon ambiant de la couleur aléatoire du joueur
+      const glowPad = p.giantTimer > 0 ? 8 : 5;
+      ctx.fillStyle = `rgba(${col.rgb}, ${p.flash > 0 ? 0.45 : 0.22})`;
+      ctx.fillRect(x - glowPad, y - glowPad, PADDLE_W + glowPad * 2, h + glowPad * 2);
+
+      // Aura spéciale FRAPPE TURBO armée
+      if (variant === 'super' && p.turboTimer > 0) {
+        const pulse = 0.28 + Math.sin(animClock * 20) * 0.14;
+        ctx.fillStyle = `rgba(249, 115, 22, ${pulse})`;
+        ctx.fillRect(x - 7, y - 5, PADDLE_W + 14, h + 10);
+      }
+
       // Ombre portée
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(x + 4, y + 4, PADDLE_W, PADDLE_H);
-      // Corps métallique pixel art biseauté
-      ctx.fillStyle = dark;
-      ctx.fillRect(x, y, PADDLE_W, PADDLE_H);
-      ctx.fillStyle = p.flash > 0 ? '#ffffff' : main;
-      ctx.fillRect(x + 2, y + 2, PADDLE_W - 4, PADDLE_H - 4);
-      // Reflet interne + embouts
-      ctx.fillStyle = light;
-      ctx.fillRect(x + 3, y + 6, 4, PADDLE_H - 12);
+      ctx.fillRect(x + 4, y + 4, PADDLE_W, h);
+
+      // Corps pixel art biseauté
+      ctx.fillStyle = col.dark;
+      ctx.fillRect(x, y, PADDLE_W, h);
+      ctx.fillStyle = p.flash > 0 ? '#ffffff' : col.main;
+      ctx.fillRect(x + 2, y + 2, PADDLE_W - 4, h - 4);
+
+      // Reflet interne + rainures mécaniques
+      ctx.fillStyle = p.turboTimer > 0 ? '#fef08a' : col.light;
+      ctx.fillRect(isLeft ? x + 3 : x + PADDLE_W - 7, y + 6, 4, h - 12);
+
       ctx.fillStyle = '#090b1c';
       ctx.fillRect(x + 2, y + 12, PADDLE_W - 4, 3);
-      ctx.fillRect(x + 2, y + PADDLE_H - 15, PADDLE_W - 4, 3);
+      ctx.fillRect(x + 2, y + h - 15, PADDLE_W - 4, 3);
+
+      // Jauge visuelle directement à côté de la barre pour BARRE GÉANTE ou FRAPPE TURBO
+      if (variant === 'super') {
+        const gaugeX = isLeft ? (x - 9) : (x + PADDLE_W + 5);
+        if (p.giantTimer > 0) {
+          const ratio = Math.max(0, Math.min(1, p.giantTimer / POWER_DEFS.giant.duration));
+          const fillH = Math.round(h * ratio);
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.85)';
+          ctx.fillRect(gaugeX, y, 4, h);
+          ctx.fillStyle = POWER_DEFS.giant.color;
+          ctx.fillRect(gaugeX, y + (h - fillH), 4, fillH);
+        } else if (p.turboTimer > 0) {
+          const ratio = Math.max(0, Math.min(1, p.turboTimer / POWER_DEFS.turbo.duration));
+          const fillH = Math.round(h * ratio);
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.85)';
+          ctx.fillRect(gaugeX, y, 4, h);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(gaugeX, y + (h - fillH), 4, fillH);
+        }
+      }
+    }
+
+    function drawObstacles() {
+      for (const ob of obstacles) {
+        const x = Math.round(ob.x);
+        const y = Math.round(ob.y);
+        const ratio = Math.max(0, Math.min(1, ob.timer / ob.maxTimer));
+        const blink = ob.timer < 0.85 && Math.floor(animClock * 16) % 2 === 0;
+
+        // Halo
+        ctx.fillStyle = `rgba(244, 63, 94, ${blink ? 0.35 : 0.18})`;
+        ctx.fillRect(x - 5, y - 5, ob.w + 10, ob.h + 10);
+
+        // Ombre
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(x + 4, y + 4, ob.w, ob.h);
+
+        // Corps armé pixel art
+        ctx.fillStyle = ob.flash > 0 ? '#ffffff' : POWER_DEFS.obstacle.dark;
+        ctx.fillRect(x, y, ob.w, ob.h);
+        ctx.fillStyle = ob.flash > 0 ? '#fef08a' : '#1e1b3a';
+        ctx.fillRect(x + 3, y + 3, ob.w - 6, ob.h - 6);
+
+        // Bordure lumineuse + bandes danger
+        ctx.fillStyle = ob.flash > 0 ? '#ffffff' : POWER_DEFS.obstacle.color;
+        ctx.fillRect(x + 3, y + 3, ob.w - 6, 4);
+        ctx.fillRect(x + 3, y + ob.h - 7, ob.w - 6, 4);
+        for (let sy = y + 14; sy < y + ob.h - 14; sy += 14) {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+          ctx.fillRect(x + 6, sy, ob.w - 12, 5);
+        }
+
+        // Jauge de temps restante intégrée sur le bloc
+        const barW = ob.w - 10;
+        const barH = 8;
+        const barX = x + 5;
+        const barY = y + Math.round(ob.h / 2) - 4;
+        ctx.fillStyle = '#070917';
+        ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+        ctx.fillStyle = ob.timer < 1.2 ? '#facc15' : '#f43f5e';
+        ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
+
+        // Compte à rebours chiffré au-dessus du bloc
+        ctx.font = 'bold 10px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fecdd3';
+        ctx.fillText(`${ob.timer.toFixed(1)}S`, x + ob.w / 2, y - 7);
+      }
+    }
+
+    function drawPowerOrbs() {
+      for (const orb of powerOrbs) {
+        const def = POWER_DEFS[orb.type];
+        const cx = Math.round(orb.x);
+        const cy = Math.round(orb.y);
+        const pulse = Math.sin(animClock * 6 + orb.phase) * 3;
+        const box = Math.round(orb.r * 2);
+
+        // Halo externe animé
+        ctx.fillStyle = `rgba(${def.rgb}, 0.16)`;
+        ctx.fillRect(cx - orb.r - 6 - pulse, cy - orb.r - 6 - pulse, box + 12 + pulse * 2, box + 12 + pulse * 2);
+
+        // Cadre octogonal pixel art
+        ctx.fillStyle = def.color;
+        ctx.fillRect(cx - orb.r + 4, cy - orb.r, box - 8, box);
+        ctx.fillRect(cx - orb.r, cy - orb.r + 4, box, box - 8);
+
+        // Intérieur sombre contrasté
+        ctx.fillStyle = '#0b1028';
+        ctx.fillRect(cx - orb.r + 5, cy - orb.r + 3, box - 10, box - 6);
+        ctx.fillRect(cx - orb.r + 3, cy - orb.r + 5, box - 6, box - 10);
+
+        // Icône claire au centre
+        drawPowerIcon(orb.type, cx, cy, def.light);
+
+        // Étiquette courte sous l'orbe
+        ctx.font = 'bold 9px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = def.light;
+        ctx.fillText(def.short, cx, cy + orb.r + 12);
+      }
+    }
+
+    function drawActiveBuffBars() {
+      if (variant !== 'super') return;
+
+      const drawPlayerBuffs = (p, side, col) => {
+        const isLeft = side === 'p1';
+        const active = [];
+        if (p.giantTimer > 0) active.push({ def: POWER_DEFS.giant, t: p.giantTimer });
+        if (p.turboTimer > 0) active.push({ def: POWER_DEFS.turbo, t: p.turboTimer });
+        if (p.shieldTimer > 0) active.push({ def: POWER_DEFS.shield, t: p.shieldTimer });
+
+        active.forEach((item, idx) => {
+          const w = 136;
+          const h = 22;
+          const x = isLeft ? 28 : (W - 28 - w);
+          const y = 20 + idx * 27;
+          const ratio = Math.max(0, Math.min(1, item.t / item.def.duration));
+
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.86)';
+          ctx.fillRect(x, y, w, h);
+          ctx.strokeStyle = item.def.color;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, y, w, h);
+
+          // Barre de durée
+          ctx.fillStyle = `rgba(${item.def.rgb}, 0.30)`;
+          ctx.fillRect(x + 2, y + 2, Math.round((w - 4) * ratio), h - 4);
+
+          ctx.font = 'bold 9px Silkscreen, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = item.def.light;
+          ctx.fillText(item.def.short, x + 7, y + 14);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(`${item.t.toFixed(1)}S`, x + w - 7, y + 14);
+        });
+      };
+
+      drawPlayerBuffs(p1, 'p1', palette[0]);
+      drawPlayerBuffs(p2, 'p2', palette[1]);
+    }
+
+    function drawToasts() {
+      if (toasts.length === 0) return;
+      toasts.forEach((toast, idx) => {
+        const alpha = Math.min(1, toast.life * 1.6);
+        const slide = Math.max(0, (1 - (toast.maxLife - toast.life) * 6)) * -12;
+        const bw = 340;
+        const bh = toast.subText ? 40 : 28;
+        const bx = Math.round(W / 2 - bw / 2);
+        const by = Math.round(20 + idx * 46 + slide);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(7, 9, 23, 0.92)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = toast.color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
+
+        ctx.font = 'bold 12px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = toast.color;
+        ctx.fillText(toast.text, W / 2, by + 18);
+
+        if (toast.subText) {
+          ctx.font = '9px Silkscreen, monospace';
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(toast.subText, W / 2, by + 32);
+        }
+        ctx.restore();
+      });
+    }
+
+    function drawBall() {
+      // Traînée
+      ball.trail.forEach((pos, idx) => {
+        const ratio = (idx + 1) / (ball.trail.length + 1);
+        if (pos.turbo) {
+          const pad = Math.round((1 - ratio) * 2);
+          const flameCol = ratio > 0.65
+            ? `rgba(254, 240, 138, ${ratio * 0.78})`
+            : (ratio > 0.35 ? `rgba(249, 115, 22, ${ratio * 0.7})` : `rgba(239, 68, 68, ${ratio * 0.55})`);
+          ctx.fillStyle = flameCol;
+          ctx.fillRect(
+            Math.round(pos.x) + pad - 2,
+            Math.round(pos.y) + pad - 2,
+            BALL_SIZE - pad * 2 + 4,
+            BALL_SIZE - pad * 2 + 4
+          );
+        } else {
+          const pad = Math.round((1 - ratio) * 4);
+          const trailRgb = ball.lastHitBy === 'p1'
+            ? palette[0].rgb
+            : (ball.lastHitBy === 'p2' ? palette[1].rgb : '250, 204, 21');
+          ctx.fillStyle = `rgba(${trailRgb}, ${ratio * 0.42})`;
+          ctx.fillRect(Math.round(pos.x) + pad, Math.round(pos.y) + pad, BALL_SIZE - pad * 2, BALL_SIZE - pad * 2);
+        }
+      });
+
+      // Éclairs animés sur la traînée lors d'une Frappe Turbo
+      if (ball.turbo && ball.trail.length >= 4) {
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < ball.trail.length; i += 2) {
+          const p = ball.trail[i];
+          const jx = (Math.random() - 0.5) * 8;
+          const jy = (Math.random() - 0.5) * 10;
+          const px = p.x + BALL_SIZE / 2 + jx;
+          const py = p.y + BALL_SIZE / 2 + jy;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      const bx = Math.round(ball.x);
+      const by = Math.round(ball.y);
+
+      // Indicateur subtil du dernier joueur ayant touché la balle en mode Super Pong
+      if (variant === 'super' && ball.lastHitBy !== null && !ball.turbo) {
+        const ownerCol = ball.lastHitBy === 'p1' ? palette[0] : palette[1];
+        ctx.fillStyle = `rgba(${ownerCol.rgb}, 0.34)`;
+        ctx.fillRect(bx - 3, by - 3, BALL_SIZE + 6, BALL_SIZE + 6);
+      }
+
+      if (ball.turbo) {
+        // Halo incandescent FRAPPE TURBO
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.45)';
+        ctx.fillRect(bx - 5, by - 5, BALL_SIZE + 10, BALL_SIZE + 10);
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(bx + 1, by - 1, BALL_SIZE - 2, BALL_SIZE + 2);
+        ctx.fillRect(bx - 1, by + 1, BALL_SIZE + 2, BALL_SIZE - 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(bx + 2, by + 2, BALL_SIZE - 4, BALL_SIZE - 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx + 4, by + 4, 6, 6);
+      } else {
+        // Sphère pixel art 14x14 avec reflet
+        ctx.fillStyle = '#ca8a04';
+        ctx.fillRect(bx + 2, by, BALL_SIZE - 4, BALL_SIZE);
+        ctx.fillRect(bx, by + 2, BALL_SIZE, BALL_SIZE - 4);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(bx + 2, by + 2, BALL_SIZE - 4, BALL_SIZE - 4);
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(bx + 3, by + 3, 4, 4);
+      }
+
+      // Flèche directionnelle pendant la courte pause d'engagement
+      if (running && !paused && !gameOver && serveTimer > 0) {
+        const pulse = Math.sin(animClock * 18) * 3;
+        const ax = Math.round(bx + BALL_SIZE / 2 + serveDir * (22 + pulse));
+        const ay = Math.round(by + BALL_SIZE / 2);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(ax - 3, ay - 3, 6, 6);
+        ctx.fillRect(ax + serveDir * 5 - 2, ay - 2, 4, 4);
+      }
     }
 
     function draw() {
       ctx.save();
       if (shakeTime > 0) {
-        ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+        ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2);
       }
+
+      const c1 = palette[0];
+      const c2 = palette[1];
 
       // Sol du terrain pixel art
       ctx.fillStyle = '#070917';
       ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#0b0f26';
+
+      // Teinte ambiante subtile sur chaque moitié selon la paire de couleurs aléatoire
+      ctx.fillStyle = `rgba(${c1.rgb}, 0.045)`;
+      ctx.fillRect(0, WALL_T, W / 2, H - WALL_T * 2);
+      ctx.fillStyle = `rgba(${c2.rgb}, 0.045)`;
+      ctx.fillRect(W / 2, WALL_T, W / 2, H - WALL_T * 2);
+
+      // Grille rétro
+      ctx.fillStyle = '#0c112b';
       for (let gx = 0; gx < W; gx += 40) ctx.fillRect(gx, 0, 2, H);
       for (let gy = 0; gy < H; gy += 40) ctx.fillRect(0, gy, W, 2);
 
-      // Bordures métalliques haut/bas
-      ctx.fillStyle = '#1b224a';
-      ctx.fillRect(0, 0, W, 10);
-      ctx.fillRect(0, H - 10, W, 10);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(0, 8, W, 2);
-      ctx.fillRect(0, H - 10, W, 2);
+      // Bandes de but latérales discrètes aux couleurs des joueurs
+      ctx.fillStyle = `rgba(${c1.rgb}, 0.35)`;
+      ctx.fillRect(0, WALL_T, 3, H - WALL_T * 2);
+      ctx.fillStyle = `rgba(${c2.rgb}, 0.35)`;
+      ctx.fillRect(W - 3, WALL_T, 3, H - WALL_T * 2);
 
-      // Cercle central + filet pixel art
-      ctx.strokeStyle = '#1d2554';
+      // Bordures métalliques haut / bas bicolores
+      ctx.fillStyle = '#1b224a';
+      ctx.fillRect(0, 0, W, WALL_T);
+      ctx.fillRect(0, H - WALL_T, W, WALL_T);
+      ctx.fillStyle = c1.main;
+      ctx.fillRect(0, WALL_T - 2, W / 2, 2);
+      ctx.fillRect(0, H - WALL_T, W / 2, 2);
+      ctx.fillStyle = c2.main;
+      ctx.fillRect(W / 2, WALL_T - 2, W / 2, 2);
+      ctx.fillRect(W / 2, H - WALL_T, W / 2, 2);
+
+      // Zone centrale + filet pixel art
+      ctx.strokeStyle = variant === 'super' ? '#2c387a' : '#1d2554';
       ctx.lineWidth = 4;
       ctx.strokeRect(W / 2 - 48, H / 2 - 48, 96, 96);
 
@@ -344,27 +1519,39 @@
         ctx.fillRect(W / 2 - 3, y, 6, 12);
       }
 
-      drawPaddle(p1, '#06b6d4', '#67e8f9', '#0e7490');
-      drawPaddle(p2, '#ff1b7c', '#fda4af', '#9d174d');
+      // Noms discrets sur le terrain aux couleurs aléatoires des joueurs
+      ctx.font = 'bold 11px Silkscreen, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = `rgba(${c1.rgb}, 0.52)`;
+      ctx.fillText('J1', 56, H - 20);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = `rgba(${c2.rgb}, 0.52)`;
+      ctx.fillText(mode === '1P' ? 'IA' : 'J2', W - 56, H - 20);
 
-      // Traînée lisse
-      ball.trail.forEach((pos, idx) => {
-        const ratio = (idx + 1) / (ball.trail.length + 1);
-        const pad = Math.round((1 - ratio) * 4);
-        ctx.fillStyle = `rgba(250, 204, 21, ${ratio * 0.42})`;
-        ctx.fillRect(Math.round(pos.x) + pad, Math.round(pos.y) + pad, BALL_SIZE - pad * 2, BALL_SIZE - pad * 2);
-      });
+      // Éléments Super Pong
+      if (variant === 'super') {
+        drawShieldWall(p1, 'p1', c1);
+        drawShieldWall(p2, 'p2', c2);
+        drawObstacles();
+        drawPowerOrbs();
+      }
 
-      // Balle pixel art détaillée (sphère pixel 14x14 avec reflet)
-      const bx = Math.round(ball.x);
-      const by = Math.round(ball.y);
-      ctx.fillStyle = '#ca8a04';
-      ctx.fillRect(bx + 2, by, BALL_SIZE - 4, BALL_SIZE);
-      ctx.fillRect(bx, by + 2, BALL_SIZE, BALL_SIZE - 4);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(bx + 2, by + 2, BALL_SIZE - 4, BALL_SIZE - 4);
-      ctx.fillStyle = '#fef9c3';
-      ctx.fillRect(bx + 3, by + 3, 4, 4);
+      // Raquettes
+      drawPaddle(p1, 'p1', c1);
+      drawPaddle(p2, 'p2', c2);
+
+      // Ondes de choc
+      for (const sw of shockwaves) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.75;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(Math.round(sw.x - sw.r), Math.round(sw.y - sw.r), Math.round(sw.r * 2), Math.round(sw.r * 2));
+        ctx.restore();
+      }
+
+      // Balle
+      drawBall();
 
       // Particules
       for (const pt of particles) {
@@ -373,6 +1560,11 @@
         ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
       }
       ctx.globalAlpha = 1;
+
+      // HUD des pouvoirs actifs + popups toast
+      drawActiveBuffBars();
+      drawToasts();
+
       ctx.restore();
     }
 
@@ -384,31 +1576,33 @@
       requestAnimationFrame(loop);
     }
 
+    // Raccourcis jeu uniquement (Enter, KeyH, KeyR, KeyF gérés par common.js)
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+      if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
       keys[e.code] = true;
       if (e.code === 'KeyP') togglePause();
     });
-    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-
-    document.querySelectorAll('[data-diff]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        diff = btn.dataset.diff;
-        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
-        resetMatch(true);
-      });
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
     });
 
     btnStart.addEventListener('click', () => {
       if (gameOver) resetMatch(true);
       else if (paused) togglePause();
-      else { running = true; overlay.classList.add('hidden'); }
+      else {
+        running = true;
+        overlay.classList.add('hidden');
+      }
     });
+
+    btnClassic.addEventListener('click', () => setVariant('classic'));
+    btnSuper.addEventListener('click', () => setVariant('super'));
     btnMode1P.addEventListener('click', () => setMode('1P'));
     btnMode2P.addEventListener('click', () => setMode('2P'));
     btnPause.addEventListener('click', togglePause);
     btnRestart.addEventListener('click', () => resetMatch(true));
 
+    // Initialisation propre sans démarrage automatique
     resetMatch(false);
     requestAnimationFrame(loop);
   </script>

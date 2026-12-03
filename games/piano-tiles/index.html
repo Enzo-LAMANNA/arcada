@@ -7,7 +7,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=7">
+  <link rel="stylesheet" href="../common.css?v=8">
+  <style>
+    #gameCanvas {
+      touch-action: none;
+      cursor: pointer;
+    }
+    .heart-on {
+      color: var(--pink);
+      text-shadow: 0 0 8px rgba(255, 27, 124, 0.55);
+    }
+    .heart-off {
+      color: #272e57;
+    }
+  </style>
 </head>
 <body>
   <header class="topbar">
@@ -20,24 +33,22 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>PIANO TILES</h1>
-      <p>Catégorie ACTION — Appuie sur la bonne flèche quand la tuile atteint la ligne</p>
+      <p>Catégorie ACTION — Frappe chaque tuile sur la ligne lumineuse au bon rythme</p>
     </div>
 
     <div class="controls-bar">
-      <div class="ctrl-group">
-        <span class="ctrl-group-label">DIFF :</span>
-        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
-        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
-        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
-      </div>
       <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
       <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
     </div>
 
-    <div class="hud-bar" style="max-width: 680px;">
+    <div class="hud-bar" style="max-width: 720px;">
       <div class="hud-item">
         <span class="hud-label">SCORE</span>
         <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">COMBO</span>
@@ -45,7 +56,7 @@
       </div>
       <div class="hud-item">
         <span class="hud-label">VIES</span>
-        <span class="hud-value" style="color: var(--pink)" id="livesEl">♥♥♥</span>
+        <span class="hud-value" style="color: var(--pink)" id="livesEl">♥♥♥♥♥</span>
       </div>
     </div>
 
@@ -53,15 +64,15 @@
       <canvas id="gameCanvas" width="480" height="580"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">PIANO TILES</h2>
-        <p class="overlay-sub" id="overlaySub">Appuie sur ← ↓ ↑ → (ou Q S Z D) dès qu'une tuile passe sur la zone lumineuse en bas !</p>
+        <p class="overlay-sub" id="overlaySub">Appuie sur ← ↓ ↑ → (ou Q S Z D / 1 2 3 4 / clic) dès qu'une tuile passe sur la ligne lumineuse. Tu as 5 vies et 1,5 s pour te préparer !</p>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
     </div>
 
-    <div class="keys-help" style="max-width: 680px;">
-      <span><strong>TOUCHES :</strong> ← ↓ ↑ → (ou Q S Z D)</span>
+    <div class="keys-help" style="max-width: 720px;">
+      <span><strong>COLONNES :</strong> ← ↓ ↑ → / Q S Z D / 1 2 3 4 / Clic</span>
       <span><strong>PAUSE :</strong> P</span>
-      <span><strong>ENTRÉE :</strong> Rejouer</span>
+      <span><strong>REJOUER :</strong> ENTRÉE</span>
     </div>
   </main>
 
@@ -69,13 +80,14 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=7"></script>
+  <script src="../common.js?v=8"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
     const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
     const comboEl = document.getElementById('comboEl');
     const livesEl = document.getElementById('livesEl');
     const overlay = document.getElementById('overlay');
@@ -89,93 +101,241 @@
     const H = canvas.height;
     const LANES = 4;
     const LANE_W = W / LANES;
-    const HIT_Y = H - 92;
-    const TILE_H = 92;
+    const HIT_Y = H - 96;
+    const TILE_H = 90;
+    const KEY_Y = H - 62;
+    const KEY_H = 48;
+
+    const MAX_LIVES = 5;
+    const READY_DELAY = 1.5;
+    const BEST_KEY = 'arcada_piano_best';
+
+    // Courbe de vitesse progressive (départ confortable -> intense à haut score)
+    const BASE_SPEED = 225;
+    const MAX_SPEED = 665;
+    const BASE_SPAWN = 0.78;
+    const MIN_SPAWN = 0.215;
 
     const LANE_META = [
-      { sym: '←', alt: 'Q', color: '#ff1b7c', light: '#fda4af' },
-      { sym: '↓', alt: 'S', color: '#06b6d4', light: '#67e8f9' },
-      { sym: '↑', alt: 'Z', color: '#6ee71b', light: '#bef264' },
-      { sym: '→', alt: 'D', color: '#facc15', light: '#fef08a' }
+      { sym: '←', alt: 'Q / 1', color: '#ff1b7c', mid: '#be125c', light: '#fda4af', rgb: '255,27,124' },
+      { sym: '↓', alt: 'S / 2', color: '#06b6d4', mid: '#0e7490', light: '#67e8f9', rgb: '6,182,212' },
+      { sym: '↑', alt: 'Z / 3', color: '#6ee71b', mid: '#4d9f12', light: '#bef264', rgb: '110,231,27' },
+      { sym: '→', alt: 'D / 4', color: '#facc15', mid: '#b48907', light: '#fef08a', rgb: '250,204,21' }
     ];
-
-    const DIFFS = {
-      easy:   { spd: 250, spawn: 0.62 },
-      medium: { spd: 345, spawn: 0.44 },
-      hard:   { spd: 460, spawn: 0.31 }
-    };
 
     let diff = 'hard';
     let score = 0;
+    let best = 0;
+    try {
+      best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+    } catch (_) {
+      best = 0;
+    }
+    bestEl.textContent = best;
+
     let combo = 0;
     let bestCombo = 0;
-    let lives = 3;
+    let perfectCount = 0;
+    let lives = MAX_LIVES;
     let running = false;
     let paused = false;
     let gameOver = false;
-    let speed = 345;
+
+    let readyTimer = 0;
+    let speed = BASE_SPEED;
+    let targetSpeed = BASE_SPEED;
     let spawnTimer = 0;
+    let gridOffset = 0;
+    let beatPulse = 0;
     let lastTime = 0;
 
     let tiles = [];
     let laneFlash = [0, 0, 0, 0];
+    let laneErrorFlash = [0, 0, 0, 0];
+    let keyHeld = [false, false, false, false];
     let feedbacks = [];
     let particles = [];
+    let rings = [];
+
+    let damageFlash = 0;
+    let shakeTimer = 0;
+    let comboBannerScale = 0;
+    let goBannerTimer = 0;
+
+    // Générateur rythmique pour des motifs agréables et variés
+    let lastLane = -1;
+    let repeatCount = 0;
+    let patternQueue = [];
+
+    function renderLives() {
+      let html = '';
+      for (let i = 0; i < MAX_LIVES; i++) {
+        html += i < lives
+          ? '<span class="heart-on">♥</span>'
+          : '<span class="heart-off">♥</span>';
+      }
+      livesEl.innerHTML = html;
+    }
+
+    function saveBestIfNeeded() {
+      if (score > best) {
+        best = score;
+        bestEl.textContent = best;
+        try {
+          localStorage.setItem(BEST_KEY, String(best));
+        } catch (_) {}
+      }
+    }
+
+    function computeDifficultyCurve(sc) {
+      // Progression fluide asymptotique alignée sur les paliers (0 -> 6500+)
+      const p = 1 - Math.exp(-sc / 2200);
+      const spd = BASE_SPEED + (MAX_SPEED - BASE_SPEED) * p;
+      const spw = BASE_SPAWN - (BASE_SPAWN - MIN_SPAWN) * Math.pow(p, 0.88);
+      return { spd, spw };
+    }
+
+    function nextLane() {
+      if (patternQueue.length > 0) {
+        const ln = patternQueue.shift();
+        lastLane = ln;
+        return ln;
+      }
+
+      // Parfois injecter un petit motif musical (montée, descente, aller-retour)
+      if (score >= 120 && Math.random() < 0.28) {
+        const patterns = [
+          [0, 1, 2, 3],
+          [3, 2, 1, 0],
+          [0, 2, 1, 3],
+          [3, 1, 2, 0],
+          [1, 2, 3, 2],
+          [2, 1, 0, 1]
+        ];
+        const chosen = patterns[Math.floor(Math.random() * patterns.length)];
+        patternQueue = chosen.slice(1);
+        lastLane = chosen[0];
+        repeatCount = 1;
+        return chosen[0];
+      }
+
+      let lane = Math.floor(Math.random() * LANES);
+      if (lane === lastLane) {
+        repeatCount++;
+        if (repeatCount >= 2) {
+          lane = (lane + 1 + Math.floor(Math.random() * (LANES - 1))) % LANES;
+          repeatCount = 1;
+        }
+      } else {
+        repeatCount = 1;
+      }
+      lastLane = lane;
+      return lane;
+    }
 
     function resetGame(startNow = false) {
       tiles = [];
       feedbacks = [];
       particles = [];
+      rings = [];
+      patternQueue = [];
       laneFlash = [0, 0, 0, 0];
+      laneErrorFlash = [0, 0, 0, 0];
+      keyHeld = [false, false, false, false];
+      lastLane = -1;
+      repeatCount = 0;
+
       score = 0;
       combo = 0;
       bestCombo = 0;
-      lives = 3;
-      speed = DIFFS[diff].spd;
-      spawnTimer = 0.25;
+      perfectCount = 0;
+      lives = MAX_LIVES;
+      speed = BASE_SPEED;
+      targetSpeed = BASE_SPEED;
+      spawnTimer = 0;
+      damageFlash = 0;
+      shakeTimer = 0;
+      comboBannerScale = 0;
+      goBannerTimer = 0;
+
       gameOver = false;
       paused = false;
       scoreEl.textContent = '0';
       comboEl.textContent = '0';
-      livesEl.textContent = '♥♥♥';
+      renderLives();
       btnPause.textContent = 'PAUSE';
 
       if (startNow) {
         running = true;
+        readyTimer = READY_DELAY;
         overlay.classList.add('hidden');
       } else {
         running = false;
+        readyTimer = 0;
         overlayTitle.textContent = 'PIANO TILES';
-        overlaySub.textContent = 'Appuie sur ← ↓ ↑ → (ou Q S Z D) au moment où la tuile passe la ligne !';
+        overlaySub.textContent = 'Appuie sur ← ↓ ↑ → (ou Q S Z D / 1 2 3 4 / clic) dès qu\'une tuile passe sur la ligne lumineuse. Tu as 5 vies et 1,5 s pour te préparer !';
         btnStart.textContent = 'LANCER LA PARTIE';
         overlay.classList.remove('hidden');
       }
     }
 
-    function addFeedback(lane, text, color) {
-      feedbacks.push({ x: lane * LANE_W + LANE_W / 2, y: HIT_Y - 18, text, color, life: 0.55, maxLife: 0.55 });
+    function addFeedback(lane, text, color, yOffset = 0) {
+      feedbacks.push({
+        x: lane * LANE_W + LANE_W / 2,
+        y: HIT_Y - 24 + yOffset,
+        text,
+        color,
+        life: 0.6,
+        maxLife: 0.6
+      });
     }
 
-    function spawnSparks(lane, color) {
+    function spawnSparks(lane, color, count = 12, isPerfect = false) {
       const cx = lane * LANE_W + LANE_W / 2;
-      for (let i = 0; i < 10; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const s = 60 + Math.random() * 140;
-        particles.push({ x: cx, y: HIT_Y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.3, maxLife: 0.3, color });
+      for (let i = 0; i < count; i++) {
+        const angle = -Math.PI + Math.random() * Math.PI * 2;
+        const vel = (isPerfect ? 90 : 65) + Math.random() * (isPerfect ? 175 : 120);
+        const size = isPerfect && i % 3 === 0 ? 6 : 4;
+        particles.push({
+          x: cx + (Math.random() - 0.5) * 28,
+          y: HIT_Y + (Math.random() - 0.5) * 14,
+          vx: Math.cos(angle) * vel,
+          vy: Math.sin(angle) * vel - 40,
+          size,
+          life: 0.34 + Math.random() * 0.14,
+          maxLife: 0.48,
+          color: isPerfect && i % 4 === 0 ? '#ffffff' : color
+        });
       }
+      rings.push({
+        x: cx,
+        y: HIT_Y,
+        radius: 10,
+        maxRadius: isPerfect ? 58 : 42,
+        life: 0.28,
+        maxLife: 0.28,
+        color: isPerfect ? '#ffffff' : color
+      });
     }
 
     function loseLife(lane, label) {
       combo = 0;
       comboEl.textContent = '0';
-      lives--;
-      livesEl.textContent = lives > 0 ? '♥'.repeat(lives) : '✕';
-      addFeedback(lane, label, '#ff1b7c');
+      lives = Math.max(0, lives - 1);
+      renderLives();
+      damageFlash = 0.42;
+      shakeTimer = 0.22;
+      if (lane >= 0 && lane < LANES) {
+        laneErrorFlash[lane] = 0.34;
+        addFeedback(lane, label, '#ff1b7c');
+      }
+
       if (lives <= 0) {
+        saveBestIfNeeded();
         gameOver = true;
         running = false;
         overlayTitle.textContent = 'PARTIE TERMINÉE';
-        overlaySub.textContent = `Score : ${score} — Meilleur combo : ${bestCombo} • ENTRÉE pour rejouer`;
+        overlaySub.textContent = `Score : ${score} (Record : ${best}) — Meilleur combo : ${bestCombo} • Parfaits : ${perfectCount}`;
         btnStart.textContent = 'REJOUER';
         overlay.classList.remove('hidden');
       }
@@ -183,9 +343,14 @@
 
     function hitLane(lane) {
       if (!running || paused || gameOver) return;
-      laneFlash[lane] = 0.16;
+      laneFlash[lane] = 0.18;
 
-      // Trouver la tuile la plus proche de la zone de frappe dans cette colonne
+      // Pendant le décompte de 1,5s : échauffement libre sans perte de vie
+      if (readyTimer > 0) {
+        spawnSparks(lane, LANE_META[lane].light, 5, false);
+        return;
+      }
+
       let bestIdx = -1;
       let bestDist = Infinity;
       for (let i = 0; i < tiles.length; i++) {
@@ -193,20 +358,34 @@
         if (t.lane !== lane) continue;
         const center = t.y + TILE_H / 2;
         const dist = Math.abs(center - HIT_Y);
-        if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
       }
 
       if (bestIdx !== -1 && bestDist <= 74) {
         tiles.splice(bestIdx, 1);
         combo++;
         if (combo > bestCombo) bestCombo = combo;
-        const perfect = bestDist <= 32;
-        const mult = 1 + Math.floor(combo / 10);
-        score += (perfect ? 20 : 10) * mult;
+        const perfect = bestDist <= 30;
+        if (perfect) perfectCount++;
+
+        const mult = Math.min(5, 1 + Math.floor(combo / 10));
+        const pts = (perfect ? 20 : 10) * mult;
+        score += pts;
         scoreEl.textContent = score;
         comboEl.textContent = combo;
-        addFeedback(lane, perfect ? 'PARFAIT!' : 'BIEN', perfect ? '#6ee71b' : '#facc15');
-        spawnSparks(lane, LANE_META[lane].color);
+        comboBannerScale = 1;
+        saveBestIfNeeded();
+
+        const label = perfect ? (mult > 1 ? `PARFAIT x${mult}` : 'PARFAIT!') : 'BIEN';
+        addFeedback(lane, label, perfect ? '#6ee71b' : '#facc15');
+        spawnSparks(lane, LANE_META[lane].color, perfect ? 14 : 9, perfect);
+
+        if (combo > 0 && combo % 10 === 0) {
+          addFeedback(lane, `COMBO ${combo}!`, '#38bdf8', -20);
+        }
       } else {
         loseLife(lane, 'RATÉ');
       }
@@ -217,38 +396,77 @@
       paused = !paused;
       btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
       overlayTitle.textContent = 'PAUSE';
-      overlaySub.textContent = 'Appuie sur P pour reprendre ou ENTRÉE pour rejouer.';
+      overlaySub.textContent = 'Appuie sur P pour reprendre ou sur REJOUER pour recommencer.';
       btnStart.textContent = 'REPRENDRE';
       overlay.classList.toggle('hidden', !paused);
     }
 
     function update(dt) {
-      for (let i = 0; i < 4; i++) laneFlash[i] = Math.max(0, laneFlash[i] - dt);
+      for (let i = 0; i < LANES; i++) {
+        laneFlash[i] = Math.max(0, laneFlash[i] - dt);
+        laneErrorFlash[i] = Math.max(0, laneErrorFlash[i] - dt);
+      }
+      damageFlash = Math.max(0, damageFlash - dt * 1.4);
+      shakeTimer = Math.max(0, shakeTimer - dt);
+      comboBannerScale = Math.max(0, comboBannerScale - dt * 4.5);
+      goBannerTimer = Math.max(0, goBannerTimer - dt);
+
       for (let i = feedbacks.length - 1; i >= 0; i--) {
-        feedbacks[i].y -= 42 * dt;
+        feedbacks[i].y -= 48 * dt;
         feedbacks[i].life -= dt;
         if (feedbacks[i].life <= 0) feedbacks.splice(i, 1);
       }
+
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 320 * dt;
+        p.life -= dt;
         if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        r.life -= dt;
+        const t = 1 - Math.max(0, r.life / r.maxLife);
+        r.radius = 10 + (r.maxRadius - 10) * t;
+        if (r.life <= 0) rings.splice(i, 1);
       }
 
       if (!running || paused || gameOver) return;
 
-      speed = Math.min(720, speed + 4.5 * dt);
+      beatPulse = (beatPulse + dt * (speed / 120)) % (Math.PI * 2);
+
+      // Décompte de préparation de 1,5 seconde avant la première tuile
+      if (readyTimer > 0) {
+        readyTimer = Math.max(0, readyTimer - dt);
+        gridOffset = (gridOffset + (BASE_SPEED * 0.45) * dt) % 64;
+        if (readyTimer === 0) {
+          goBannerTimer = 0.65;
+          spawnTimer = 0; // Fait descendre la 1ère note dès la fin des 1,5s
+        }
+        return;
+      }
+
+      // Accélération progressive fluide liée au score
+      const curve = computeDifficultyCurve(score);
+      targetSpeed = curve.spd;
+      speed += (targetSpeed - speed) * Math.min(1, dt * 3.5);
+      gridOffset = (gridOffset + speed * dt) % 64;
+
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
-        const lane = Math.floor(Math.random() * LANES);
+        const lane = nextLane();
         tiles.push({ lane, y: -TILE_H });
-        const ratio = DIFFS[diff].spd / speed;
-        spawnTimer = Math.max(0.22, DIFFS[diff].spawn * ratio);
+        // Assurer un espacement lisible et rythmique
+        const minSafeGap = (TILE_H + 18) / speed;
+        spawnTimer = Math.max(MIN_SPAWN, minSafeGap, curve.spw);
       }
 
       for (let i = tiles.length - 1; i >= 0; i--) {
         tiles[i].y += speed * dt;
-        if (tiles[i].y > H - 18) {
+        if (tiles[i].y > H - 16) {
           const missedLane = tiles[i].lane;
           tiles.splice(i, 1);
           loseLife(missedLane, 'MANQUÉ');
@@ -257,119 +475,381 @@
       }
     }
 
+    function drawPixelRect(x, y, w, h, fill) {
+      ctx.fillStyle = fill;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function drawReadyCountdown() {
+      const progress = Math.max(0, Math.min(1, 1 - readyTimer / READY_DELAY));
+      const boxW = 310;
+      const boxH = 128;
+      const bx = Math.round((W - boxW) / 2);
+      const by = Math.round(H / 2 - boxH / 2 - 22);
+
+      // Ombre et panneau pixel-art centré
+      ctx.fillStyle = 'rgba(4, 6, 18, 0.88)';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(bx + 1.5, by + 1.5, boxW - 3, boxH - 3);
+
+      // Coins lumineux
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx, by, 8, 8);
+      ctx.fillRect(bx + boxW - 8, by, 8, 8);
+      ctx.fillRect(bx, by + boxH - 8, 8, 8);
+      ctx.fillRect(bx + boxW - 8, by + boxH - 8, 8, 8);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '700 14px Silkscreen, monospace';
+      ctx.fillText(readyTimer <= 0.45 ? 'ATTENTION...' : 'PRÊT...', W / 2, by + 30);
+
+      // Chronomètre 1.5s -> 0.1s
+      ctx.fillStyle = '#facc15';
+      ctx.font = '700 32px Silkscreen, monospace';
+      ctx.fillText(`${readyTimer.toFixed(1)}s`, W / 2, by + 68);
+
+      // Barre de progression segmentée
+      const barX = bx + 26;
+      const barY = by + 84;
+      const barW = boxW - 52;
+      const barH = 14;
+      ctx.fillStyle = '#0e1433';
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.strokeStyle = '#2b3670';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(barX, barY, barW, barH);
+
+      const fillW = Math.round((barW - 4) * progress);
+      if (fillW > 0) {
+        const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+        grad.addColorStop(0, '#06b6d4');
+        grad.addColorStop(0.55, '#6ee71b');
+        grad.addColorStop(1, '#facc15');
+        ctx.fillStyle = grad;
+        ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
+      }
+
+      ctx.fillStyle = '#94a3c4';
+      ctx.font = '400 10px Silkscreen, monospace';
+      ctx.fillText('PRÉPARE TES DOIGTS !', W / 2, by + 115);
+    }
+
     function draw() {
+      ctx.save();
+      if (shakeTimer > 0) {
+        const mag = Math.ceil((shakeTimer / 0.22) * 6);
+        const sx = Math.round((Math.random() - 0.5) * 2 * mag);
+        const sy = Math.round((Math.random() - 0.5) * 2 * mag);
+        ctx.translate(sx, sy);
+      }
+
+      // Fond
       ctx.fillStyle = '#070917';
       ctx.fillRect(0, 0, W, H);
 
-      // Colonnes + flash
+      // Colonnes + glow de touche + flash d'erreur
       for (let i = 0; i < LANES; i++) {
         const x = i * LANE_W;
-        ctx.fillStyle = i % 2 === 0 ? '#0b0f26' : '#0e1330';
+        const meta = LANE_META[i];
+        ctx.fillStyle = i % 2 === 0 ? '#0a0e24' : '#0e1330';
         ctx.fillRect(x, 0, LANE_W, H);
-        if (laneFlash[i] > 0) {
-          ctx.fillStyle = LANE_META[i].color + '33';
+
+        if (laneFlash[i] > 0 || keyHeld[i]) {
+          const alpha = Math.max(keyHeld[i] ? 0.16 : 0, (laneFlash[i] / 0.18) * 0.34);
+          const colGrad = ctx.createLinearGradient(0, HIT_Y + 40, 0, 80);
+          colGrad.addColorStop(0, `rgba(${meta.rgb}, ${alpha.toFixed(3)})`);
+          colGrad.addColorStop(1, `rgba(${meta.rgb}, 0)`);
+          ctx.fillStyle = colGrad;
           ctx.fillRect(x, 0, LANE_W, H);
         }
-        ctx.fillStyle = '#1e2550';
-        ctx.fillRect(x, 0, 2, H);
+
+        if (laneErrorFlash[i] > 0) {
+          const errAlpha = (laneErrorFlash[i] / 0.34) * 0.42;
+          ctx.fillStyle = `rgba(255, 27, 90, ${errAlpha.toFixed(3)})`;
+          ctx.fillRect(x, 0, LANE_W, H);
+        }
       }
 
-      // Zone de frappe
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-      ctx.fillRect(0, HIT_Y - 34, W, 68);
+      // Lignes horizontales de tempo défilantes
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      for (let y = Math.floor(gridOffset) - 64; y < H; y += 64) {
+        ctx.fillRect(0, y, W, 2);
+      }
+
+      // Séparateurs de colonnes
+      for (let i = 1; i < LANES; i++) {
+        ctx.fillStyle = '#1f2757';
+        ctx.fillRect(i * LANE_W - 1, 0, 2, H);
+      }
+
+      // Bande de frappe lumineuse
+      const pulse = 0.05 + 0.03 * Math.sin(beatPulse);
+      ctx.fillStyle = `rgba(56, 189, 248, ${pulse.toFixed(3)})`;
+      ctx.fillRect(0, HIT_Y - 36, W, 72);
+
+      // Repères cibles individuels sur chaque colonne
+      for (let i = 0; i < LANES; i++) {
+        const meta = LANE_META[i];
+        const cx = i * LANE_W + 10;
+        const cw = LANE_W - 20;
+        const lit = laneFlash[i] > 0 || keyHeld[i];
+        ctx.fillStyle = lit ? `rgba(${meta.rgb}, 0.28)` : 'rgba(15, 22, 54, 0.72)';
+        ctx.fillRect(cx, HIT_Y - 24, cw, 48);
+        ctx.strokeStyle = lit ? meta.light : `rgba(${meta.rgb}, 0.55)`;
+        ctx.lineWidth = lit ? 3 : 2;
+        ctx.strokeRect(cx + 1, HIT_Y - 23, cw - 2, 46);
+      }
+
+      // Ligne centrale de timing parfait
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(0, HIT_Y - 2, W, 4);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fillRect(0, HIT_Y - 1, W, 2);
 
-      // Tuiles qui tombent
+      // Tuiles qui descendent
+      const speedRatio = Math.max(0, (speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED));
       for (const t of tiles) {
         const meta = LANE_META[t.lane];
         const tx = t.lane * LANE_W + 10;
         const ty = Math.round(t.y);
         const tw = LANE_W - 20;
-        ctx.fillStyle = meta.color;
-        ctx.fillRect(tx, ty, tw, TILE_H);
-        ctx.fillStyle = meta.light;
-        ctx.fillRect(tx + 4, ty + 4, tw - 8, 8);
+
+        // Légère traînée lumineuse à haute vitesse
+        if (speedRatio > 0.2) {
+          const trailH = Math.round(16 + speedRatio * 28);
+          const tGrad = ctx.createLinearGradient(0, ty - trailH, 0, ty);
+          tGrad.addColorStop(0, `rgba(${meta.rgb}, 0)`);
+          tGrad.addColorStop(1, `rgba(${meta.rgb}, ${(0.25 * speedRatio).toFixed(2)})`);
+          ctx.fillStyle = tGrad;
+          ctx.fillRect(tx + 4, ty - trailH, tw - 8, trailH);
+        }
+
+        // Corps pixel-art biseauté
+        drawPixelRect(tx, ty, tw, TILE_H, meta.mid);
+        drawPixelRect(tx + 3, ty + 3, tw - 6, TILE_H - 9, meta.color);
+        drawPixelRect(tx + 5, ty + 5, tw - 10, 9, meta.light);
+        drawPixelRect(tx + 5, ty + TILE_H - 11, tw - 10, 5, '#090b1c');
+
+        // Cadre interne brillant quand la tuile approche de la ligne
+        const distToHit = Math.abs((ty + TILE_H / 2) - HIT_Y);
+        if (distToHit <= 74) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(tx + 1, ty + 1, tw - 2, TILE_H - 2);
+        }
+
+        // Symbole directionnel net
         ctx.fillStyle = '#090b1c';
-        ctx.font = '700 24px Silkscreen, monospace';
+        ctx.font = '700 26px Silkscreen, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(meta.sym, tx + tw / 2, ty + TILE_H / 2 + 9);
+        ctx.fillText(meta.sym, tx + tw / 2, ty + TILE_H / 2 + 8);
       }
 
-      // Touches en bas
+      // Touches piano en bas
       for (let i = 0; i < LANES; i++) {
         const meta = LANE_META[i];
-        const bx = i * LANE_W + 10;
-        const by = H - 64;
-        const bw = LANE_W - 20;
-        ctx.fillStyle = laneFlash[i] > 0 ? meta.color : '#151b3d';
-        ctx.fillRect(bx, by, bw, 48);
-        ctx.strokeStyle = meta.color;
+        const pressed = laneFlash[i] > 0 || keyHeld[i];
+        const bx = i * LANE_W + 8;
+        const by = KEY_Y + (pressed ? 3 : 0);
+        const bw = LANE_W - 16;
+        const bh = KEY_H - (pressed ? 3 : 0);
+
+        // Ombre sous la touche
+        if (!pressed) {
+          drawPixelRect(bx, KEY_Y + KEY_H - 2, bw, 5, '#050713');
+        }
+
+        drawPixelRect(bx, by, bw, bh, pressed ? meta.color : '#141a3d');
+        if (pressed) {
+          drawPixelRect(bx + 3, by + 3, bw - 6, 5, meta.light);
+        } else {
+          drawPixelRect(bx + 2, by + 2, bw - 4, 4, '#242e66');
+        }
+        ctx.strokeStyle = pressed ? '#ffffff' : meta.color;
         ctx.lineWidth = 2;
-        ctx.strokeRect(bx, by, bw, 48);
-        ctx.fillStyle = laneFlash[i] > 0 ? '#090b1c' : meta.light;
-        ctx.font = '700 18px Silkscreen, monospace';
+        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+
         ctx.textAlign = 'center';
-        ctx.fillText(meta.sym, bx + bw / 2, by + 25);
+        ctx.fillStyle = pressed ? '#090b1c' : meta.light;
+        ctx.font = '700 18px Silkscreen, monospace';
+        ctx.fillText(meta.sym, bx + bw / 2, by + 23);
+
         ctx.font = '400 10px Silkscreen, monospace';
-        ctx.fillStyle = laneFlash[i] > 0 ? '#090b1c' : '#94a3c4';
-        ctx.fillText(meta.alt, bx + bw / 2, by + 40);
+        ctx.fillStyle = pressed ? '#090b1c' : '#94a3c4';
+        ctx.fillText(meta.alt, bx + bw / 2, by + 38);
       }
 
-      // Feedbacks & particules
-      ctx.font = '700 13px Silkscreen, monospace';
-      for (const f of feedbacks) {
-        ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
-        ctx.fillStyle = f.color;
-        ctx.fillText(f.text, Math.round(f.x), Math.round(f.y));
+      // Ondes de choc sur note frappée
+      for (const r of rings) {
+        ctx.globalAlpha = Math.max(0, r.life / r.maxLife) * 0.85;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.stroke();
       }
+      ctx.globalAlpha = 1;
+
+      // Particules pixel-art
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
-        ctx.fillRect(Math.round(p.x), Math.round(p.y), 5, 5);
+        ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
       }
       ctx.globalAlpha = 1;
+
+      // Feedbacks texte (PARFAIT!, BIEN, RATÉ, MANQUÉ)
+      ctx.textAlign = 'center';
+      ctx.font = '700 13px Silkscreen, monospace';
+      for (const f of feedbacks) {
+        ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
+        ctx.fillStyle = '#070917';
+        ctx.fillText(f.text, Math.round(f.x) + 2, Math.round(f.y) + 2);
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text, Math.round(f.x), Math.round(f.y));
+      }
+      ctx.globalAlpha = 1;
+
+      // Bandeau discret de vitesse progressive en haut du plateau
+      const multSpeed = (speed / BASE_SPEED).toFixed(1);
+      ctx.fillStyle = 'rgba(7, 9, 23, 0.72)';
+      ctx.fillRect(0, 0, W, 24);
+      ctx.fillStyle = '#1b224d';
+      ctx.fillRect(0, 23, W, 1);
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 10px Silkscreen, monospace';
+      ctx.fillStyle = '#94a3c4';
+      ctx.fillText(`RYTHME x${multSpeed}`, 12, 15);
+
+      // Jauge de vitesse
+      const gaugeX = 118;
+      const gaugeY = 8;
+      const gaugeW = 110;
+      ctx.fillStyle = '#111738';
+      ctx.fillRect(gaugeX, gaugeY, gaugeW, 8);
+      const gaugeFill = Math.max(6, Math.round(gaugeW * speedRatio));
+      ctx.fillStyle = speedRatio > 0.7 ? '#ff1b7c' : speedRatio > 0.35 ? '#facc15' : '#06b6d4';
+      ctx.fillRect(gaugeX, gaugeY, gaugeFill, 8);
+
+      // Indicateur de multiplicateur de combo à droite
+      const mult = Math.min(5, 1 + Math.floor(combo / 10));
+      ctx.textAlign = 'right';
+      ctx.fillStyle = mult > 1 ? '#facc15' : '#64748b';
+      ctx.fillText(`MULTI x${mult}`, W - 12, 15);
+
+      // Compteur de combo flottant au centre haut quand combo >= 5
+      if (running && readyTimer <= 0 && combo >= 5) {
+        const pop = 1 + comboBannerScale * 0.16;
+        ctx.save();
+        ctx.translate(W / 2, 62);
+        ctx.scale(pop, pop);
+        ctx.textAlign = 'center';
+        ctx.font = '700 22px Silkscreen, monospace';
+        ctx.fillStyle = 'rgba(7, 9, 23, 0.85)';
+        ctx.fillText(`${combo} COMBO`, 2, 2);
+        ctx.fillStyle = combo >= 30 ? '#ff1b7c' : combo >= 15 ? '#facc15' : '#38bdf8';
+        ctx.fillText(`${combo} COMBO`, 0, 0);
+        ctx.restore();
+      }
+
+      // Décompte visuel de 1,5s au lancement
+      if (running && readyTimer > 0) {
+        drawReadyCountdown();
+      }
+
+      // Flash bref "GO !" à l'instant où la première tuile démarre
+      if (goBannerTimer > 0) {
+        const alpha = Math.min(1, goBannerTimer / 0.35);
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = 'center';
+        ctx.font = '700 34px Silkscreen, monospace';
+        ctx.fillStyle = '#070917';
+        ctx.fillText('GO !', W / 2 + 3, H / 2 - 20 + 3);
+        ctx.fillStyle = '#6ee71b';
+        ctx.fillText('GO !', W / 2, H / 2 - 20);
+        ctx.globalAlpha = 1;
+      }
+
+      // Flash rouge périphérique à chaque vie perdue
+      if (damageFlash > 0) {
+        const a = Math.min(0.65, damageFlash);
+        ctx.fillStyle = `rgba(255, 27, 90, ${(a * 0.32).toFixed(3)})`;
+        ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = `rgba(255, 27, 90, ${(a * 0.95).toFixed(3)})`;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(5, 5, W - 10, H - 10);
+      }
+
+      ctx.restore();
       ctx.textAlign = 'left';
     }
 
     function loop(ts) {
-      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTime) / 1000));
       lastTime = ts;
       update(dt);
       draw();
       requestAnimationFrame(loop);
     }
 
+    function codeToLane(code) {
+      if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA' || code === 'Digit1') return 0;
+      if (code === 'ArrowDown' || code === 'KeyS' || code === 'Digit2') return 1;
+      if (code === 'ArrowUp' || code === 'KeyZ' || code === 'KeyW' || code === 'Digit3') return 2;
+      if (code === 'ArrowRight' || code === 'KeyD' || code === 'Digit4') return 3;
+      return -1;
+    }
+
     window.addEventListener('keydown', (e) => {
-      if (['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+      }
       if (e.repeat) return;
-      if (e.code === 'KeyP') { togglePause(); return; }
-      if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') hitLane(0);
-      if (e.code === 'ArrowDown' || e.code === 'KeyS') hitLane(1);
-      if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') hitLane(2);
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') hitLane(3);
+      if (e.code === 'KeyP') {
+        togglePause();
+        return;
+      }
+      const lane = codeToLane(e.code);
+      if (lane !== -1) {
+        keyHeld[lane] = true;
+        hitLane(lane);
+      }
     });
 
-    canvas.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
+    window.addEventListener('keyup', (e) => {
+      const lane = codeToLane(e.code);
+      if (lane !== -1) {
+        keyHeld[lane] = false;
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      keyHeld = [false, false, false, false];
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
       const rect = canvas.getBoundingClientRect();
       const lane = Math.floor(((e.clientX - rect.left) / rect.width) * LANES);
-      if (lane >= 0 && lane < LANES) hitLane(lane);
-    });
-
-    document.querySelectorAll('[data-diff]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        diff = btn.dataset.diff;
-        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
-        resetGame(true);
-      });
+      if (lane >= 0 && lane < LANES) {
+        hitLane(lane);
+      }
     });
 
     btnStart.addEventListener('click', () => {
-      if (gameOver) resetGame(true);
-      else if (paused) togglePause();
-      else { running = true; overlay.classList.add('hidden'); }
+      if (paused) {
+        togglePause();
+      } else {
+        resetGame(true);
+      }
     });
+
     btnPause.addEventListener('click', togglePause);
     btnRestart.addEventListener('click', () => resetGame(true));
 

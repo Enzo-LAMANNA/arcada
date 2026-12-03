@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=7">
+  <link rel="stylesheet" href="../common.css?v=8">
 </head>
 <body data-no-duo="true">
   <header class="topbar">
@@ -41,11 +41,11 @@
         <span class="hud-value" style="color: var(--cyan); font-size: 1.05rem;" id="turnEl">CYAN (TOI)</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">PIONS CYAN</span>
+        <span class="hud-label" id="p1LabelEl">PIONS J1</span>
         <span class="hud-value" style="color: var(--cyan)" id="cyanCountEl">12</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">PIONS ROSE</span>
+        <span class="hud-label" id="p2LabelEl">PIONS J2</span>
         <span class="hud-value" style="color: var(--pink)" id="pinkCountEl">12</span>
       </div>
     </div>
@@ -69,15 +69,25 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=7"></script>
+  <script src="../common.js?v=8"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
     const turnEl = document.getElementById('turnEl');
+    const p1LabelEl = document.getElementById('p1LabelEl');
+    const p2LabelEl = document.getElementById('p2LabelEl');
     const cyanCountEl = document.getElementById('cyanCountEl');
     const pinkCountEl = document.getElementById('pinkCountEl');
+    const CHECKERS_PAIRS = [
+      { p1: { name: 'CYAN', main: '#06b6d4', dark: '#0e7490', light: '#67e8f9' }, p2: { name: 'MAGENTA', main: '#ff1b7c', dark: '#9d174d', light: '#fda4af' } },
+      { p1: { name: 'ÉMERAUDE', main: '#10b981', dark: '#047857', light: '#6ee7b7' }, p2: { name: 'ORANGE', main: '#f97316', dark: '#c2410c', light: '#fdba74' } },
+      { p1: { name: 'VIOLET', main: '#a855f7', dark: '#6b21a8', light: '#e9d5ff' }, p2: { name: 'OR', main: '#facc15', dark: '#a16207', light: '#fef08a' } },
+      { p1: { name: 'LIME', main: '#84cc16', dark: '#3f6212', light: '#d9f99d' }, p2: { name: 'FUCHSIA', main: '#e879f9', dark: '#86198f', light: '#f5d0fe' } },
+      { p1: { name: 'TURQUOISE', main: '#2dd4bf', dark: '#0f766e', light: '#99f6e4' }, p2: { name: 'CORAIL', main: '#fb7185', dark: '#be123c', light: '#fecdd3' } }
+    ];
+    let discPair = CHECKERS_PAIRS[0];
     const overlay = document.getElementById('overlay');
     const overlayTitle = document.getElementById('overlayTitle');
     const overlaySub = document.getElementById('overlaySub');
@@ -206,6 +216,11 @@
     }
 
     function resetGame() {
+      discPair = CHECKERS_PAIRS[Math.floor(Math.random() * CHECKERS_PAIRS.length)];
+      p1LabelEl.textContent = `PIONS ${discPair.p1.name}`;
+      p2LabelEl.textContent = `PIONS ${discPair.p2.name}`;
+      cyanCountEl.style.color = discPair.p1.main;
+      pinkCountEl.style.color = discPair.p2.main;
       board = Array.from({ length: N }, () => Array(N).fill(0));
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < N; c++) if ((r + c) % 2 === 1) board[r][c] = -1;
@@ -239,14 +254,14 @@
       if (cCount === 0 || pCount === 0 || legalMoves.length === 0) {
         gameOver = true;
         const winner = (pCount === 0 || (turn === -1 && legalMoves.length === 0))
-          ? 'CYAN GAGNE !'
-          : (mode === '1P' ? "L'IA ROSE GAGNE !" : 'ROSE GAGNE !');
+          ? `${discPair.p1.name} GAGNE !`
+          : (mode === '1P' ? `L'IA ${discPair.p2.name} GAGNE !` : `${discPair.p2.name} GAGNE !`);
         overlayTitle.textContent = winner;
-        overlaySub.textContent = `Cyan : ${cCount} — Rose : ${pCount} • ENTRÉE pour rejouer`;
+        overlaySub.textContent = `${discPair.p1.name} : ${cCount} — ${discPair.p2.name} : ${pCount} • ENTRÉE pour rejouer`;
         overlay.classList.remove('hidden');
       } else {
-        turnEl.textContent = turn === 1 ? (mode === '1P' ? 'CYAN (TOI)' : 'JOUEUR CYAN') : (mode === '1P' ? 'IA ROSE...' : 'JOUEUR ROSE');
-        turnEl.style.color = turn === 1 ? 'var(--cyan)' : 'var(--pink)';
+        turnEl.textContent = turn === 1 ? (mode === '1P' ? `${discPair.p1.name} (TOI)` : `JOUEUR ${discPair.p1.name}`) : (mode === '1P' ? `IA ${discPair.p2.name}...` : `JOUEUR ${discPair.p2.name}`);
+        turnEl.style.color = turn === 1 ? discPair.p1.main : discPair.p2.main;
       }
 
       draw();
@@ -337,13 +352,14 @@
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.fillRect(x + 3 + lift * 0.4, y + 6 + lift * 0.6, s, s);
         const ly = Math.round(y - lift);
-        ctx.fillStyle = isCyan ? '#0e7490' : '#9d174d';
+        const pal = isCyan ? discPair.p1 : discPair.p2;
+        ctx.fillStyle = pal.dark;
         ctx.fillRect(x + 4, ly, s - 8, s);
         ctx.fillRect(x, ly + 4, s, s - 8);
-        ctx.fillStyle = isCyan ? '#06b6d4' : '#ff1b7c';
+        ctx.fillStyle = pal.main;
         ctx.fillRect(x + 6, ly + 4, s - 12, s - 8);
         ctx.fillRect(x + 4, ly + 6, s - 8, s - 12);
-        ctx.fillStyle = isCyan ? '#67e8f9' : '#fda4af';
+        ctx.fillStyle = pal.light;
         ctx.fillRect(x + 10, ly + 8, s - 22, 6);
         if (isKing) {
           ctx.fillStyle = '#facc15';
