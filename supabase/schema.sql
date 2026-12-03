@@ -57,6 +57,7 @@ INSERT INTO public.games_meta (game_id, is_ranked, sort_order, score_unit, min_p
   ('rc-racing-neoncity', true,  'asc',  'cs',    500,  360000),
   ('rc-racing-forest',   true,  'asc',  'cs',    500,  360000),
   ('rc-racing-clover',   true,  'asc',  'cs',    500,  360000),
+  ('rc-racing-rainbow',  true,  'asc',  'cs',    500,  480000),
   ('space-invaders',  true,  'desc', 'pts',   1,    5000000),
   ('crossy-chicken',  true,  'desc', 'pts',   1,    100000),
   ('asteroids',       true,  'desc', 'pts',   1,    5000000),

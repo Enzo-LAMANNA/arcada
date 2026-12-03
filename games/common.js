@@ -148,42 +148,20 @@
     return rawSetItem.call(this, key, value);
   };
 
-  // ==================== VERROUILLAGE DIFFICULTÉ MAX (ÉQUITÉ CLASSEMENT) ====================
-  // Sur tous les jeux (Solo & Duo), l'IA / difficulté est verrouillée au niveau MAX
-  // pour que tous les joueurs aient exactement la même dureté.
+  // ==================== VERROUILLAGE DIFFICULTÉ MAX (SANS LANCEMENT AUTO) ====================
+  // Chaque jeu démarre nativement en difficulté MAX ('hard' / 'impossible') dans son code,
+  // et les boutons de difficulté sont simplement masqués/désactivés sans jamais auto-lancer la partie.
   function lockMaxDifficulty() {
     const diffBtns = Array.from(document.querySelectorAll('[data-diff]'));
-    if (!diffBtns.length) return;
-
-    const maxBtn =
-      diffBtns.find((b) => b.dataset.diff === 'impossible') ||
-      diffBtns.find((b) => b.dataset.diff === 'hard') ||
-      diffBtns[diffBtns.length - 1];
-
-    if (maxBtn) {
-      try { maxBtn.click(); } catch (_) {}
-    }
-
     diffBtns.forEach((b) => {
       b.disabled = true;
       const grp = b.closest('.ctrl-group');
       if (grp) grp.classList.add('arc-diff-hidden');
       else b.style.display = 'none';
     });
-
-    const bar = document.querySelector('.controls-bar');
-    if (bar && !isDuoChild && !bar.querySelector('.btn-max-diff-badge')) {
-      const badge = document.createElement('span');
-      badge.className = 'ctrl-btn btn-max-diff-badge';
-      badge.textContent = '★ IA MAX';
-      badge.title = 'Difficulté verrouillée au maximum pour un classement mondial équitable';
-      bar.prepend(badge);
-    }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    setTimeout(lockMaxDifficulty, 0);
-  });
+  window.addEventListener('DOMContentLoaded', lockMaxDifficulty);
 
   // Injecter le logo Borne d'Arcade + rendre "ARCADA" cliquable vers le Tableau de jeu en haut de chaque jeu
   const brandMini = document.querySelector('.brand-mini');
@@ -420,7 +398,7 @@
   // ---- CHARGEMENT COMPTE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=5';
+  accCss.href = '../../css/account.css?v=7';
   document.head.appendChild(accCss);
 
   // Rappel clair : en Mode Duo, les scores ne sont pas comptabilisés
@@ -548,7 +526,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=5';
+  authScript.src = '../../js/arcada-auth.js?v=7';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -634,6 +612,15 @@
         if (!d.trackId) return;
         liveBestDisplayScore = Number(d.bestCs || 0);
         buildGameRanksPanel(`rc-racing-${d.trackId}`);
+        if (d.training && banner) {
+          banner.classList.remove('connected');
+          banner.innerHTML = '';
+          const txt = document.createElement('span');
+          txt.textContent = 'MODE ENTRAÎNEMENT (∞) — Compte les tours à l\'infini sans comptabiliser dans le score/classement mondial.';
+          banner.appendChild(txt);
+        } else {
+          updateBanner(window.ArcadaAuth.getState());
+        }
       });
     }
 

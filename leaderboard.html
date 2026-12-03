@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=4">
-  <link rel="stylesheet" href="css/account.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="css/account.css?v=7">
 </head>
 <body>
   <header class="navbar">
@@ -123,10 +123,20 @@
         <!-- ONGLET CLASSEMENT PAR MINI-JEU -->
         <div id="panelGame" style="display:none;">
           <div class="arcade-board-controls">
-            <span id="selectedGameTitle" style="font-size:0.74rem;color:#38bdf8;">TOP 50 PAR MINI-JEU</span>
+            <span id="selectedGameTitle" style="font-size:0.78rem;color:#38bdf8;">TOP 50 PAR MINI-JEU</span>
             <div class="arc-row-actions" style="align-items:center;">
-              <select id="gameSelect" class="arc-select" style="width:auto;min-width:240px;"></select>
+              <select id="gameSelect" class="arc-select" style="width:auto;min-width:260px;"></select>
               <a id="playSelectedGameBtn" href="index.html" class="arc-btn arc-btn-green">JOUER</a>
+            </div>
+          </div>
+
+          <!-- Aperçu pixel art du jeu sélectionné -->
+          <div class="lb-game-banner" id="lbGameBanner">
+            <canvas id="lbGameThumb" width="320" height="190" class="lb-game-thumb"></canvas>
+            <div class="lb-game-banner-info">
+              <span class="lb-game-banner-tag" id="lbGameTag">COURSE</span>
+              <h2 id="lbGameName" style="color:#facc15;font-size:1.1rem;">RC RACING</h2>
+              <p id="lbGameDesc" style="font-size:0.7rem;color:#cbd5e1;line-height:1.5;"></p>
             </div>
           </div>
 
@@ -165,17 +175,19 @@
   </div>
 
   <script src="data/games.js"></script>
-  <script src="config/supabase-config.js?v=6"></script>
-  <script src="js/countries.js?v=6"></script>
-  <script src="js/ranks.js?v=6"></script>
-  <script src="js/arcada-auth.js?v=6"></script>
+  <script src="data/thumbnails.js"></script>
+  <script src="config/supabase-config.js?v=7"></script>
+  <script src="js/countries.js?v=7"></script>
+  <script src="js/ranks.js?v=7"></script>
+  <script src="js/arcada-auth.js?v=7"></script>
   <script>
     const RC_TRACK_ENTRIES = [
-      { id: 'rc-racing-stade8',   name: 'RC Racing — 1. Grand Stade',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html' },
-      { id: 'rc-racing-desert',   name: 'RC Racing — 2. Désert Canyon', genreLabel: 'COURSE', url: 'games/rc-racing/index.html' },
-      { id: 'rc-racing-neoncity', name: 'RC Racing — 3. Néon City',     genreLabel: 'COURSE', url: 'games/rc-racing/index.html' },
-      { id: 'rc-racing-forest',   name: 'RC Racing — 4. Forêt Rallye',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html' },
-      { id: 'rc-racing-clover',   name: 'RC Racing — 5. Arène Trèfle',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html' }
+      { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — 1. Grand Stade (F1)',         genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
+      { id: 'rc-racing-desert',   thumbId: 'rc-racing', name: 'RC Racing — 2. Désert Canyon (Buggy)',    genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Course tout-terrain en Buggy Baja au milieu des cactus et canyons.' },
+      { id: 'rc-racing-neoncity', thumbId: 'rc-racing', name: 'RC Racing — 3. Néon City (Cyber)',        genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Long tracé urbain nocturne sinueux en Supercar Cyber Néon.' },
+      { id: 'rc-racing-forest',   thumbId: 'rc-racing', name: 'RC Racing — 4. Forêt Rallye (4x4)',       genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Grand rallye forestier plein de virages avec public au bord.' },
+      { id: 'rc-racing-clover',   thumbId: 'rc-racing', name: 'RC Racing — 5. Arène Trèfle (Muscle GT)', genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Long circuit technique en trèfle au volant de Muscle Cars GT.' },
+      { id: 'rc-racing-rainbow',  thumbId: 'rc-racing', name: '★ RC Racing — 6. Route Arc-en-Ciel',      genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'La course ultime la plus longue et difficile dans l\'espace en Hover-Kart !' }
     ];
     const rankedGames = [
       ...(window.ARCADA_GAMES || []).filter((g) => g.id !== 'horror-terminal'),
@@ -422,6 +434,18 @@
       gameSelect.value = g.id;
       selectedGameTitle.textContent = `TOP 50 — ${g.name.toUpperCase()}`;
       playSelectedGameBtn.href = g.url;
+
+      // Afficher l'image miniature du jeu sélectionné au-dessus du classement !
+      const thumbCanvas = document.getElementById('lbGameThumb');
+      const lbGameName = document.getElementById('lbGameName');
+      const lbGameTag = document.getElementById('lbGameTag');
+      const lbGameDesc = document.getElementById('lbGameDesc');
+      if (thumbCanvas && window.renderGameThumbnail) {
+        window.renderGameThumbnail(thumbCanvas, g.thumbId || g.id);
+      }
+      if (lbGameName) lbGameName.textContent = g.name.toUpperCase();
+      if (lbGameTag) lbGameTag.textContent = g.genreLabel || 'ARCADE';
+      if (lbGameDesc) lbGameDesc.textContent = g.description || '';
 
       const cfg = window.ArcadaRanks.GAME_THRESHOLDS[g.id] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
       renderLegend(gameTierLegend, cfg.t, cfg.asc, '');
