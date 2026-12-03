@@ -1,0 +1,2216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snow Bros — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    .hud-score { color: var(--yellow); }
+    .hud-best { color: var(--cyan); }
+    .hud-level { color: var(--green); }
+    .hud-lives { color: var(--pink); }
+    .hud-combo { color: var(--orange); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ SNOW BROS</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>SNOW BROS</h1>
+      <p>Catégorie PLATEFORME — Gèle les monstres en boules de neige et déclenche des avalanches</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value hud-score" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value hud-best" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value hud-level" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value hud-lives" id="livesEl">3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">AVALANCHE</span>
+        <span class="hud-value hud-combo" id="comboEl">x1</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">SNOW BROS</h2>
+        <p class="overlay-sub" id="overlaySub">
+          Gèle les monstres en boules de neige, puis pousse-les pour écraser toute la salle en une avalanche !<br>
+          Ramasse les potions magiques (Rouge : Vitesse · Bleue : Portée · Jaune : Gros Tirs) et les trésors.
+        </p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>&larr; / &rarr;</strong> ou <strong>Q / D</strong> : Courir</span>
+      <span><strong>&uarr;</strong> / <strong>Z</strong> / <strong>W</strong> : Sauter</span>
+      <span><strong>&darr;</strong> + <strong>Saut</strong> : Descendre</span>
+      <span><strong>ESPACE</strong> ou <strong>CLIC</strong> : Tirer neige / Pousser boule</span>
+      <span><strong>P</strong> : Pause</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = 840;
+    const H = 520;
+    const LEFT_WALL = 24;
+    const RIGHT_WALL = W - 24;
+    const TOP_WALL = 24;
+    const FLOOR_Y = 492;
+
+    const STORAGE_BEST_KEY = 'arcada_best_snow-bros';
+
+    // DOM elements
+    const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
+    const levelEl = document.getElementById('levelEl');
+    const livesEl = document.getElementById('livesEl');
+    const comboEl = document.getElementById('comboEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+    const diffBtns = document.querySelectorAll('[data-diff]');
+
+    // Difficulty configurations
+    const DIFFICULTIES = {
+      easy: {
+        label: 'FACILE',
+        lives: 4,
+        enemySpeed: 0.82,
+        fireRate: 0.72,
+        thawRate: 0.75,
+        scoreMult: 1.0
+      },
+      medium: {
+        label: 'MOYEN',
+        lives: 3,
+        enemySpeed: 1.0,
+        fireRate: 1.0,
+        thawRate: 1.0,
+        scoreMult: 1.25
+      },
+      hard: {
+        label: 'DIFFICILE',
+        lives: 2,
+        enemySpeed: 1.22,
+        fireRate: 1.35,
+        thawRate: 1.28,
+        scoreMult: 1.5
+      }
+    };
+
+    let currentDiff = 'medium';
+    let bestScore = Number(localStorage.getItem(STORAGE_BEST_KEY) || 0);
+    bestEl.textContent = String(bestScore);
+
+    // Game state
+    let state = 'menu'; // 'menu' | 'playing' | 'paused' | 'levelclear' | 'gameover'
+    let score = 0;
+    let level = 1;
+    let lives = 3;
+    let maxComboDisplay = 1;
+    let levelClearTimer = 0;
+    let levelIntroTimer = 0;
+    let levelTimer = 0;
+    let shakeTime = 0;
+    let shakeIntensity = 0;
+    let globalTime = 0;
+    let fullClearTriggered = false;
+    let levelStartEnemies = 0;
+    let avalancheBannerTimer = 0;
+    let avalancheBannerText = '';
+
+    // Physics constants
+    const GRAVITY = 1280;
+    const JUMP_VY = -555;
+    const MAX_FALL = 620;
+    const ROLL_SPEED = 475;
+
+    // Input tracking
+    const keys = {};
+    let jumpPressedThisFrame = false;
+    let shootPressedThisFrame = false;
+    let mouseDown = false;
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === 'KeyP' && !e.repeat) {
+        togglePause();
+        return;
+      }
+      if (!keys[e.code]) {
+        if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') {
+          jumpPressedThisFrame = true;
+        }
+        if (e.code === 'Space') {
+          shootPressedThisFrame = true;
+        }
+      }
+      keys[e.code] = true;
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    window.addEventListener('blur', () => {
+      for (const k in keys) keys[k] = false;
+      mouseDown = false;
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button === 0) {
+        mouseDown = true;
+        shootPressedThisFrame = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) mouseDown = false;
+    });
+
+    function isLeft() { return Boolean(keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']); }
+    function isRight() { return Boolean(keys['ArrowRight'] || keys['KeyD']); }
+    function isDown() { return Boolean(keys['ArrowDown'] || keys['KeyS']); }
+    function isShootHeld() { return Boolean(keys['Space'] || mouseDown); }
+
+    // Offscreen static canvases for 60 FPS
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    const bgCtx = bgCanvas.getContext('2d');
+    bgCtx.imageSmoothingEnabled = false;
+
+    const levelCanvas = document.createElement('canvas');
+    levelCanvas.width = W;
+    levelCanvas.height = H;
+    const levelCtx = levelCanvas.getContext('2d');
+    levelCtx.imageSmoothingEnabled = false;
+
+    // Stars & parallax snow
+    const stars = [];
+    for (let i = 0; i < 65; i++) {
+      stars.push({
+        x: LEFT_WALL + ((i * 97 + 31) % (RIGHT_WALL - LEFT_WALL)),
+        y: TOP_WALL + 4 + ((i * 53 + 17) % 210),
+        size: (i % 5 === 0) ? 2 : 1,
+        phase: i * 0.7,
+        speed: 1.4 + (i % 4) * 0.6
+      });
+    }
+
+    const bgSnow = [];
+    for (let i = 0; i < 72; i++) {
+      const layer = i % 3;
+      bgSnow.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        layer,
+        vx: (layer === 0 ? -10 : layer === 1 ? -18 : -28) + (Math.random() - 0.5) * 10,
+        vy: layer === 0 ? 18 : layer === 1 ? 34 : 54,
+        size: layer === 0 ? 2 : layer === 1 ? 3 : 4,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // Pre-render rich polar pixel-art background
+    function buildStaticBackground() {
+      const c = bgCtx;
+      // 1. Stepped polar night sky bands
+      const skyBands = [
+        { y: 0, h: 64, col: '#05091a' },
+        { y: 64, h: 64, col: '#08112d' },
+        { y: 128, h: 64, col: '#0c1b42' },
+        { y: 192, h: 72, col: '#122758' },
+        { y: 264, h: 80, col: '#18346e' },
+        { y: 344, h: 176, col: '#10244d' }
+      ];
+      for (const b of skyBands) {
+        c.fillStyle = b.col;
+        c.fillRect(0, b.y, W, b.h);
+      }
+
+      // Pixel moon in upper right
+      const mx = 706, my = 86;
+      c.fillStyle = 'rgba(186, 230, 253, 0.12)';
+      c.fillRect(mx - 28, my - 28, 56, 56);
+      c.fillStyle = 'rgba(224, 242, 254, 0.16)';
+      c.fillRect(mx - 22, my - 22, 44, 44);
+      c.fillStyle = '#e0f2fe';
+      c.fillRect(mx - 14, my - 16, 28, 32);
+      c.fillRect(mx - 16, my - 12, 32, 24);
+      c.fillStyle = '#bae6fd';
+      c.fillRect(mx - 8, my - 6, 6, 6);
+      c.fillRect(mx + 4, my + 2, 8, 6);
+      c.fillRect(mx + 2, my - 10, 4, 4);
+
+      // 2. Far snowy mountain peaks
+      const farPeaks = [
+        [24, 340, 120, 178, 230, 340],
+        [160, 340, 290, 152, 420, 340],
+        [340, 340, 470, 186, 590, 340],
+        [520, 340, 650, 148, 790, 340],
+        [690, 340, 790, 200, 840, 340]
+      ];
+      for (const [x1, y1, px, py, x2, y2] of farPeaks) {
+        // Left illuminated slope
+        c.fillStyle = '#1b386b';
+        for (let y = py; y < y1; y += 4) {
+          const t = (y - py) / (y1 - py);
+          const lx = Math.round(px - (px - x1) * t);
+          const rx = Math.round(px + (x2 - px) * t);
+          c.fillRect(lx, y, Math.max(2, px - lx), 4);
+          c.fillStyle = '#132852';
+          c.fillRect(px, y, Math.max(2, rx - px), 4);
+          c.fillStyle = '#1b386b';
+        }
+        // Snow cap
+        const capH = 44;
+        for (let y = py; y < py + capH; y += 4) {
+          const t = (y - py) / (y1 - py);
+          const lx = Math.round(px - (px - x1) * t);
+          const rx = Math.round(px + (x2 - px) * t);
+          c.fillStyle = '#cfefff';
+          c.fillRect(lx, y, Math.max(2, px - lx), 4);
+          c.fillStyle = '#8ecae6';
+          c.fillRect(px, y, Math.max(2, rx - px), 4);
+        }
+      }
+
+      // 3. Midground Ice Fortress silhouette
+      const fortBaseY = 492;
+      c.fillStyle = '#0e1d3f';
+      c.fillRect(100, 326, 640, fortBaseY - 326);
+      // Fortress towers
+      const towers = [
+        { x: 112, y: 248, w: 68 },
+        { x: 268, y: 274, w: 56 },
+        { x: 386, y: 224, w: 68 },
+        { x: 516, y: 274, w: 56 },
+        { x: 660, y: 248, w: 68 }
+      ];
+      for (const t of towers) {
+        c.fillStyle = '#12254d';
+        c.fillRect(t.x, t.y, t.w, fortBaseY - t.y);
+        // Spire roof
+        for (let i = 0; i < 16; i++) {
+          const inset = i * 2;
+          if (t.w - inset * 2 <= 0) break;
+          c.fillStyle = i < 5 ? '#9bd8f5' : '#24477d';
+          c.fillRect(t.x + inset, t.y - (i + 1) * 3, t.w - inset * 2, 3);
+        }
+        // Battlements
+        c.fillStyle = '#1d396e';
+        for (let bx = t.x; bx < t.x + t.w; bx += 12) {
+          c.fillRect(bx, t.y - 4, 8, 6);
+        }
+        // Glowing arched windows
+        const wx = t.x + Math.floor(t.w / 2) - 6;
+        for (let wy = t.y + 24; wy < 430; wy += 52) {
+          c.fillStyle = '#071024';
+          c.fillRect(wx - 2, wy - 2, 16, 24);
+          c.fillStyle = (wy % 104 === 0) ? '#38bdf8' : '#fbbf24';
+          c.fillRect(wx, wy, 12, 20);
+          c.fillStyle = '#ffffff';
+          c.fillRect(wx + 2, wy + 2, 4, 6);
+          c.fillStyle = '#12254d';
+          c.fillRect(wx + 5, wy, 2, 20);
+          c.fillRect(wx, wy + 9, 12, 2);
+        }
+      }
+
+      // Subtle fortress brick lines
+      c.fillStyle = 'rgba(148, 197, 255, 0.05)';
+      for (let y = 336; y < 490; y += 16) {
+        c.fillRect(100, y, 640, 2);
+      }
+
+      // 4. Outer stone walls (Left & Right) + Ceiling
+      drawStoneWallRect(c, 0, 0, LEFT_WALL, H, 'left');
+      drawStoneWallRect(c, RIGHT_WALL, 0, W - RIGHT_WALL, H, 'right');
+      drawCeilingAndStalactites(c);
+    }
+
+    function drawStoneWallRect(c, x, y, w, h, side) {
+      c.fillStyle = '#1a2749';
+      c.fillRect(x, y, w, h);
+      const brickH = 20;
+      for (let by = 0; by < h; by += brickH) {
+        const alt = (by / brickH) % 2 === 0;
+        c.fillStyle = alt ? '#233563' : '#1e2f59';
+        c.fillRect(x + 2, by + 2, w - 4, brickH - 4);
+        // Frost top highlight
+        c.fillStyle = '#476ba3';
+        c.fillRect(x + 2, by + 2, w - 4, 2);
+        // Dark mortar
+        c.fillStyle = '#0d152b';
+        c.fillRect(x, by, w, 2);
+      }
+      // Inner icy rim
+      if (side === 'left') {
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(x + w - 3, 0, 2, h);
+        c.fillStyle = '#e0f2fe';
+        c.fillRect(x + w - 1, 0, 1, h);
+      } else {
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(x + 1, 0, 2, h);
+        c.fillStyle = '#e0f2fe';
+        c.fillRect(x, 0, 1, h);
+      }
+    }
+
+    function drawCeilingAndStalactites(c) {
+      c.fillStyle = '#1b2b52';
+      c.fillRect(LEFT_WALL, 0, RIGHT_WALL - LEFT_WALL, TOP_WALL);
+      for (let bx = LEFT_WALL; bx < RIGHT_WALL; bx += 32) {
+        c.fillStyle = '#263c70';
+        c.fillRect(bx + 2, 2, 28, TOP_WALL - 6);
+        c.fillStyle = '#4f76b3';
+        c.fillRect(bx + 2, 2, 28, 2);
+        c.fillStyle = '#0e1730';
+        c.fillRect(bx, 0, 2, TOP_WALL);
+      }
+      c.fillStyle = '#93c5fd';
+      c.fillRect(LEFT_WALL, TOP_WALL - 3, RIGHT_WALL - LEFT_WALL, 3);
+
+      // Hanging pixel stalactites along the ceiling
+      for (let sx = LEFT_WALL + 14; sx < RIGHT_WALL - 20; sx += 26) {
+        const len = 8 + ((sx * 13) % 18);
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(sx, TOP_WALL, 8, Math.floor(len * 0.4));
+        c.fillStyle = '#bae6fd';
+        c.fillRect(sx + 2, TOP_WALL, 4, Math.floor(len * 0.75));
+        c.fillStyle = '#f0f9ff';
+        c.fillRect(sx + 3, TOP_WALL, 2, len);
+      }
+    }
+
+    // 6 distinct handcrafted platform architectures (y tiers: 400, 308, 216, 124)
+    const LEVEL_LAYOUTS = [
+      // Level 1: Classic Snow Bros Tiers
+      {
+        name: 'FORTERESSE D\'ENTRÉE',
+        platforms: [
+          { x: 24, y: 400, w: 300 }, { x: 516, y: 400, w: 300 },
+          { x: 180, y: 308, w: 480 },
+          { x: 24, y: 216, w: 260 }, { x: 556, y: 216, w: 260 },
+          { x: 230, y: 124, w: 380 }
+        ],
+        spawns: [
+          { x: 150, y: 170, type: 'goblin' },
+          { x: 690, y: 170, type: 'goblin' },
+          { x: 420, y: 80, type: 'goblin' },
+          { x: 320, y: 264, type: 'yeti' },
+          { x: 520, y: 264, type: 'goblin' }
+        ]
+      },
+      // Level 2: Ice Fortress Bridges
+      {
+        name: 'PONTS DE CRISTAL',
+        platforms: [
+          { x: 120, y: 400, w: 220 }, { x: 500, y: 400, w: 220 },
+          { x: 24, y: 308, w: 220 }, { x: 310, y: 308, w: 220 }, { x: 596, y: 308, w: 220 },
+          { x: 140, y: 216, w: 560 },
+          { x: 24, y: 124, w: 210 }, { x: 606, y: 124, w: 210 }
+        ],
+        spawns: [
+          { x: 120, y: 80, type: 'goblin' },
+          { x: 710, y: 80, type: 'goblin' },
+          { x: 420, y: 170, type: 'fireDemon' },
+          { x: 240, y: 170, type: 'yeti' },
+          { x: 600, y: 170, type: 'yeti' },
+          { x: 420, y: 264, type: 'goblin' }
+        ]
+      },
+      // Level 3: Twin Frozen Towers
+      {
+        name: 'TOURS JUMELLES',
+        platforms: [
+          { x: 24, y: 400, w: 240 }, { x: 340, y: 400, w: 160 }, { x: 576, y: 400, w: 240 },
+          { x: 100, y: 308, w: 220 }, { x: 520, y: 308, w: 220 },
+          { x: 24, y: 216, w: 240 }, { x: 330, y: 216, w: 180 }, { x: 576, y: 216, w: 240 },
+          { x: 120, y: 124, w: 240 }, { x: 480, y: 124, w: 240 }
+        ],
+        spawns: [
+          { x: 200, y: 80, type: 'fireDemon' },
+          { x: 600, y: 80, type: 'fireDemon' },
+          { x: 420, y: 170, type: 'iceGhost' },
+          { x: 130, y: 170, type: 'yeti' },
+          { x: 700, y: 170, type: 'yeti' },
+          { x: 210, y: 264, type: 'goblin' },
+          { x: 620, y: 264, type: 'goblin' }
+        ]
+      },
+      // Level 4: Zig-Zag Cascade
+      {
+        name: 'CASCADE GLACÉE',
+        platforms: [
+          { x: 24, y: 400, w: 520 }, { x: 640, y: 400, w: 176 },
+          { x: 24, y: 308, w: 176 }, { x: 296, y: 308, w: 520 },
+          { x: 24, y: 216, w: 520 }, { x: 640, y: 216, w: 176 },
+          { x: 160, y: 124, w: 520 }
+        ],
+        spawns: [
+          { x: 260, y: 80, type: 'fireDemon' },
+          { x: 560, y: 80, type: 'goblin' },
+          { x: 140, y: 170, type: 'yeti' },
+          { x: 430, y: 170, type: 'iceGhost' },
+          { x: 680, y: 264, type: 'fireDemon' },
+          { x: 400, y: 264, type: 'goblin' },
+          { x: 200, y: 356, type: 'yeti' }
+        ]
+      },
+      // Level 5: Diamond Sanctuary
+      {
+        name: 'SANCTUAIRE DIAMANT',
+        platforms: [
+          { x: 260, y: 400, w: 320 },
+          { x: 120, y: 308, w: 230 }, { x: 490, y: 308, w: 230 },
+          { x: 24, y: 216, w: 200 }, { x: 320, y: 216, w: 200 }, { x: 616, y: 216, w: 200 },
+          { x: 170, y: 124, w: 500 }
+        ],
+        spawns: [
+          { x: 260, y: 80, type: 'fireDemon' },
+          { x: 580, y: 80, type: 'fireDemon' },
+          { x: 420, y: 170, type: 'iceGhost' },
+          { x: 110, y: 170, type: 'yeti' },
+          { x: 720, y: 170, type: 'yeti' },
+          { x: 220, y: 264, type: 'goblin' },
+          { x: 620, y: 264, type: 'goblin' },
+          { x: 420, y: 356, type: 'iceGhost' }
+        ]
+      },
+      // Level 6: Grand Polar Pyramid
+      {
+        name: 'PYRAMIDE BORÉALE',
+        platforms: [
+          { x: 24, y: 400, w: 250 }, { x: 310, y: 400, w: 220 }, { x: 566, y: 400, w: 250 },
+          { x: 100, y: 308, w: 640 },
+          { x: 190, y: 216, w: 460 },
+          { x: 280, y: 124, w: 280 }
+        ],
+        spawns: [
+          { x: 420, y: 80, type: 'fireDemon' },
+          { x: 280, y: 170, type: 'iceGhost' },
+          { x: 560, y: 170, type: 'iceGhost' },
+          { x: 180, y: 264, type: 'yeti' },
+          { x: 420, y: 264, type: 'fireDemon' },
+          { x: 660, y: 264, type: 'yeti' },
+          { x: 140, y: 356, type: 'goblin' },
+          { x: 700, y: 356, type: 'goblin' }
+        ]
+      }
+    ];
+
+    let platforms = [];
+    let currentLevelName = '';
+
+    function buildLevelGeometry(lvl) {
+      const idx = (lvl - 1) % LEVEL_LAYOUTS.length;
+      const cycle = Math.floor((lvl - 1) / LEVEL_LAYOUTS.length);
+      const base = LEVEL_LAYOUTS[idx];
+      const mirror = (cycle % 2 === 1);
+
+      currentLevelName = cycle > 0 ? `${base.name} +${cycle}` : base.name;
+
+      platforms = base.platforms.map((p) => {
+        const px = mirror ? (W - p.x - p.w) : p.x;
+        return { x: px, y: p.y, w: p.w, h: 16 };
+      });
+
+      // Render static platforms & floor to levelCanvas
+      const c = levelCtx;
+      c.clearRect(0, 0, W, H);
+
+      // Draw main floor
+      drawSnowPlatform(c, LEFT_WALL, FLOOR_Y, RIGHT_WALL - LEFT_WALL, H - FLOOR_Y, true);
+
+      // Draw all one-way platforms
+      for (const p of platforms) {
+        drawSnowPlatform(c, p.x, p.y, p.w, p.h, false);
+      }
+
+      // Build enemy spawns with scaling for higher cycles
+      const spawns = base.spawns.map((s) => ({
+        x: mirror ? (W - s.x) : s.x,
+        y: s.y,
+        type: s.type
+      }));
+
+      // Add extra enemies in higher cycles (up to +4)
+      const extraCount = Math.min(4, cycle * 2);
+      const extraTypes = ['goblin', 'yeti', 'fireDemon', 'iceGhost'];
+      for (let i = 0; i < extraCount; i++) {
+        const plat = platforms[(i + lvl) % platforms.length];
+        spawns.push({
+          x: plat.x + plat.w * (0.25 + ((i * 0.37) % 0.5)),
+          y: plat.y - 34,
+          type: extraTypes[(lvl + i) % extraTypes.length]
+        });
+      }
+
+      return spawns;
+    }
+
+    function drawSnowPlatform(c, x, y, w, h, isFloor) {
+      // Base frozen stone block
+      c.fillStyle = '#1b2c54';
+      c.fillRect(x, y + 4, w, h - 4);
+
+      // Masonry bricks
+      const brickW = 24;
+      for (let bx = x; bx < x + w; bx += brickW) {
+        const bw = Math.min(brickW - 2, x + w - bx - 1);
+        if (bw <= 0) continue;
+        c.fillStyle = '#29427a';
+        c.fillRect(bx + 1, y + 6, bw, isFloor ? 10 : Math.max(4, h - 9));
+        c.fillStyle = '#3b5fa3';
+        c.fillRect(bx + 1, y + 6, bw, 2);
+        if (isFloor) {
+          c.fillStyle = '#1f3361';
+          c.fillRect(bx + 1, y + 18, bw, 8);
+        }
+      }
+
+      // Bottom shadow border
+      c.fillStyle = '#0d1630';
+      c.fillRect(x, y + h - 2, w, 2);
+
+      // Thick sculpted snow layer on top
+      c.fillStyle = '#93c5fd';
+      c.fillRect(x, y + 3, w, 4);
+      c.fillStyle = '#e0f2fe';
+      c.fillRect(x, y, w, 4);
+      c.fillStyle = '#ffffff';
+      c.fillRect(x + 2, y, Math.max(0, w - 4), 2);
+
+      // Draped snow overhangs
+      for (let sx = x + 4; sx < x + w - 8; sx += 14) {
+        const drop = 4 + ((sx * 7) % 5);
+        c.fillStyle = '#bae6fd';
+        c.fillRect(sx, y + 4, 8, drop);
+        c.fillStyle = '#f0f9ff';
+        c.fillRect(sx + 1, y + 3, 6, Math.max(2, drop - 2));
+      }
+
+      // Hanging pixel icicles under non-floor platforms
+      if (!isFloor) {
+        for (let ix = x + 10; ix < x + w - 12; ix += 22) {
+          const icLen = 5 + ((ix * 11) % 9);
+          c.fillStyle = '#7dd3fc';
+          c.fillRect(ix, y + h, 5, Math.ceil(icLen * 0.45));
+          c.fillStyle = '#e0f2fe';
+          c.fillRect(ix + 1, y + h, 3, Math.ceil(icLen * 0.75));
+          c.fillStyle = '#ffffff';
+          c.fillRect(ix + 2, y + h, 1, icLen);
+        }
+      }
+    }
+
+    // Entities
+    let player = null;
+    let enemies = [];
+    let snowShots = [];
+    let fireballs = [];
+    let rollingBalls = [];
+    let pickups = [];
+    let particles = [];
+    let floatingTexts = [];
+
+    function createPlayer() {
+      return {
+        x: W / 2 - 14,
+        y: FLOOR_Y - 34,
+        w: 28,
+        h: 34,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        onGround: false,
+        coyoteTimer: 0,
+        jumpBuffer: 0,
+        dropTimer: 0,
+        shootCooldown: 0,
+        shootAnim: 0,
+        pushTimer: 0,
+        walkPhase: 0,
+        invulnTimer: 2.0,
+        ridingBall: null,
+        // Potion powerups (persist across stages, lost on death)
+        speedUp: false,
+        rangeUp: false,
+        bigSnow: false
+      };
+    }
+
+    function spawnLevel(lvl) {
+      const spawns = buildLevelGeometry(lvl);
+      enemies = [];
+      snowShots = [];
+      fireballs = [];
+      rollingBalls = [];
+      pickups = [];
+      particles = [];
+      fullClearTriggered = false;
+      levelTimer = 0;
+      levelIntroTimer = 1.6;
+      levelClearTimer = 0;
+
+      // Keep player powerups across levels, reset position cleanly
+      if (!player) {
+        player = createPlayer();
+      } else {
+        player.x = W / 2 - player.w / 2;
+        player.y = FLOOR_Y - player.h;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+        player.ridingBall = null;
+        player.invulnTimer = 1.8;
+      }
+
+      const diff = DIFFICULTIES[currentDiff];
+      const speedScale = diff.enemySpeed * (1 + Math.min(0.45, (lvl - 1) * 0.05));
+
+      for (const s of spawns) {
+        const baseSpeed =
+          s.type === 'goblin' ? 88 :
+          s.type === 'yeti' ? 76 :
+          s.type === 'fireDemon' ? 70 : 82;
+
+        enemies.push({
+          id: Math.random(),
+          type: s.type,
+          x: Math.max(LEFT_WALL + 8, Math.min(RIGHT_WALL - 38, s.x - 15)),
+          y: s.y,
+          w: 30,
+          h: 32,
+          vx: (Math.random() < 0.5 ? -1 : 1) * baseSpeed * speedScale,
+          vy: 0,
+          baseSpeed: baseSpeed * speedScale,
+          facing: Math.random() < 0.5 ? -1 : 1,
+          onGround: false,
+          freeze: 0, // 0..4
+          thawDelay: 0,
+          shakePhase: 0,
+          animPhase: Math.random() * 6,
+          aiTimer: 0.8 + Math.random() * 1.4,
+          fireCooldown: (2.0 + Math.random() * 2.2) / diff.fireRate,
+          fireTelegraph: 0,
+          isSnowball: false,
+          alive: true
+        });
+      }
+
+      levelStartEnemies = enemies.length;
+      updateHUD();
+    }
+
+    function addScore(pts, x, y, label, color) {
+      const gained = Math.round(pts * DIFFICULTIES[currentDiff].scoreMult);
+      score += gained;
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem(STORAGE_BEST_KEY, String(bestScore));
+      }
+      if (x !== undefined && y !== undefined) {
+        floatingTexts.push({
+          x,
+          y,
+          text: label || `+${gained}`,
+          color: color || '#facc15',
+          life: 1.05,
+          maxLife: 1.05,
+          vy: -42,
+          big: Boolean(label && label.includes('AVALANCHE'))
+        });
+      }
+      updateHUD();
+    }
+
+    function updateHUD() {
+      scoreEl.textContent = String(score);
+      bestEl.textContent = String(bestScore);
+      levelEl.textContent = String(level);
+      livesEl.textContent = String(Math.max(0, lives));
+      comboEl.textContent = `x${maxComboDisplay}`;
+    }
+
+    function triggerShake(intensity, duration) {
+      shakeIntensity = Math.max(shakeIntensity, intensity);
+      shakeTime = Math.max(shakeTime, duration);
+    }
+
+    function spawnParticles(x, y, count, colors, speedMin, speedMax, gravityScale) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = speedMin + Math.random() * (speedMax - speedMin);
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 35,
+          size: 2 + Math.floor(Math.random() * 4),
+          color: colors[i % colors.length],
+          life: 0.35 + Math.random() * 0.45,
+          maxLife: 0.8,
+          grav: (gravityScale !== undefined ? gravityScale : 0.6) * GRAVITY
+        });
+      }
+    }
+
+    function spawnDrop(x, y, forceGoldBill) {
+      if (forceGoldBill) {
+        pickups.push({
+          x,
+          y,
+          w: 22,
+          h: 16,
+          vx: (Math.random() - 0.5) * 60,
+          vy: 40 + Math.random() * 60,
+          kind: 'bill',
+          points: 1000,
+          life: 10.5,
+          onGround: false,
+          bob: Math.random() * 6
+        });
+        return;
+      }
+
+      const roll = Math.random();
+      let kind = 'sushi';
+      let points = 300;
+      if (roll < 0.11) {
+        kind = 'potion_red';
+        points = 500;
+      } else if (roll < 0.22) {
+        kind = 'potion_blue';
+        points = 500;
+      } else if (roll < 0.32) {
+        kind = 'potion_yellow';
+        points = 500;
+      } else if (roll < 0.52) {
+        kind = 'diamond';
+        points = 1000;
+      } else if (roll < 0.76) {
+        kind = 'cake';
+        points = 600;
+      } else {
+        kind = 'sushi';
+        points = 300;
+      }
+
+      pickups.push({
+        x: Math.max(LEFT_WALL + 8, Math.min(RIGHT_WALL - 30, x - 10)),
+        y: y - 10,
+        w: 22,
+        h: 22,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -240 - Math.random() * 90,
+        kind,
+        points,
+        life: 9.5,
+        onGround: false,
+        bob: Math.random() * 6
+      });
+    }
+
+    function launchSnowballFromEnemy(enemy, dir) {
+      enemy.alive = false;
+      const ball = {
+        x: enemy.x + enemy.w / 2,
+        y: enemy.y + enemy.h / 2,
+        r: 18,
+        vx: dir * ROLL_SPEED,
+        vy: -60,
+        onGround: false,
+        spin: 0,
+        bounces: 0,
+        bottomBounces: 0,
+        comboCount: 1,
+        kills: 1, // includes the trapped enemy itself
+        trailTimer: 0,
+        alive: true
+      };
+      rollingBalls.push(ball);
+      triggerShake(4, 0.14);
+      spawnParticles(ball.x, ball.y, 12, ['#ffffff', '#bae6fd', '#38bdf8'], 60, 180, 0.5);
+      addScore(500, ball.x, ball.y - 20, '+500', '#e0f2fe');
+    }
+
+    function triggerGoldenBillsRain() {
+      if (fullClearTriggered) return;
+      fullClearTriggered = true;
+      avalancheBannerText = 'AVALANCHE PARFAITE !';
+      avalancheBannerTimer = 2.4;
+      triggerShake(9, 0.35);
+      for (let i = 0; i < 10; i++) {
+        const bx = LEFT_WALL + 40 + ((RIGHT_WALL - LEFT_WALL - 80) * i) / 9;
+        spawnDrop(bx, TOP_WALL + 20 + (i % 3) * 24, true);
+      }
+    }
+
+    // Collision helper for one-way platforms + floor
+    function resolveVerticalLanding(entity, prevBottom, allowDropThrough) {
+      const bottom = entity.y + entity.h;
+      entity.onGround = false;
+
+      // Floor collision (always solid)
+      if (bottom >= FLOOR_Y) {
+        entity.y = FLOOR_Y - entity.h;
+        entity.vy = 0;
+        entity.onGround = true;
+        return;
+      }
+
+      if (entity.vy >= 0 && !allowDropThrough) {
+        const left = entity.x + 4;
+        const right = entity.x + entity.w - 4;
+        for (const p of platforms) {
+          if (right > p.x && left < p.x + p.w) {
+            if (prevBottom <= p.y + 8 && bottom >= p.y) {
+              entity.y = p.y - entity.h;
+              entity.vy = 0;
+              entity.onGround = true;
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    function findPlatformBelow(cx, y) {
+      for (const p of platforms) {
+        if (cx >= p.x && cx <= p.x + p.w && Math.abs(p.y - y) <= 4) {
+          return p;
+        }
+      }
+      return null;
+    }
+
+    function killPlayer() {
+      if (player.invulnTimer > 0) return;
+      lives--;
+      triggerShake(8, 0.3);
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 24, ['#ffffff', '#ef4444', '#7dd3fc'], 80, 260, 0.7);
+      updateHUD();
+
+      if (lives <= 0) {
+        state = 'gameover';
+        showOverlay(
+          'GAME OVER',
+          `Score final : ${score} pts (Niveau ${level}) — Record : ${bestScore} pts.<br>Appuie sur REJOUER ou lance une nouvelle partie !`,
+          'REJOUER'
+        );
+        return;
+      }
+
+      // Respawn Nick safely at bottom center, lose potion powerups
+      player.x = W / 2 - player.w / 2;
+      player.y = FLOOR_Y - player.h;
+      player.vx = 0;
+      player.vy = 0;
+      player.invulnTimer = 2.6;
+      player.ridingBall = null;
+      player.speedUp = false;
+      player.rangeUp = false;
+      player.bigSnow = false;
+    }
+
+    // ==================== UPDATE LOOP ====================
+    function update(dt) {
+      globalTime += dt;
+
+      // Animate background snow always
+      for (const f of bgSnow) {
+        f.x += (f.vx + Math.sin(globalTime * 1.4 + f.phase) * 12) * dt;
+        f.y += f.vy * dt;
+        if (f.y > H) { f.y = -4; f.x = Math.random() * W; }
+        if (f.x < -6) f.x = W + 4;
+        if (f.x > W + 6) f.x = -4;
+      }
+
+      if (state !== 'playing' && state !== 'levelclear') {
+        jumpPressedThisFrame = false;
+        shootPressedThisFrame = false;
+        return;
+      }
+
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+        if (shakeTime === 0) shakeIntensity = 0;
+      }
+
+      if (levelIntroTimer > 0) levelIntroTimer = Math.max(0, levelIntroTimer - dt);
+      if (avalancheBannerTimer > 0) avalancheBannerTimer = Math.max(0, avalancheBannerTimer - dt);
+
+      levelTimer += dt;
+
+      updatePlayer(dt);
+      updateSnowShots(dt);
+      updateEnemies(dt);
+      updateRollingBalls(dt);
+      updateFireballs(dt);
+      updatePickups(dt);
+      updateParticlesAndTexts(dt);
+
+      // Check level completion
+      const aliveEnemies = enemies.filter((e) => e.alive).length;
+      if (state === 'playing' && aliveEnemies === 0 && rollingBalls.length === 0) {
+        state = 'levelclear';
+        levelClearTimer = 2.2;
+        const clearBonus = 1000 + level * 250;
+        addScore(clearBonus, W / 2, H / 2 - 40, `NIVEAU ${level} TERMINÉ ! +${Math.round(clearBonus * DIFFICULTIES[currentDiff].scoreMult)}`, '#6ee71b');
+      }
+
+      if (state === 'levelclear') {
+        levelClearTimer -= dt;
+        if (levelClearTimer <= 0) {
+          level++;
+          state = 'playing';
+          spawnLevel(level);
+        }
+      }
+
+      jumpPressedThisFrame = false;
+      shootPressedThisFrame = false;
+    }
+
+    function updatePlayer(dt) {
+      const p = player;
+      if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+      if (p.shootCooldown > 0) p.shootCooldown = Math.max(0, p.shootCooldown - dt);
+      if (p.shootAnim > 0) p.shootAnim = Math.max(0, p.shootAnim - dt);
+      if (p.dropTimer > 0) p.dropTimer = Math.max(0, p.dropTimer - dt);
+
+      // If riding a rolling snowball
+      if (p.ridingBall) {
+        if (!p.ridingBall.alive) {
+          p.ridingBall = null;
+          p.vy = -260;
+          p.invulnTimer = Math.max(p.invulnTimer, 0.7);
+        } else {
+          p.x = p.ridingBall.x - p.w / 2;
+          p.y = p.ridingBall.y - p.h / 2 - 4;
+          p.vx = p.ridingBall.vx;
+          p.vy = p.ridingBall.vy;
+          p.invulnTimer = Math.max(p.invulnTimer, 0.25);
+          if (jumpPressedThisFrame) {
+            p.ridingBall = null;
+            p.vy = JUMP_VY * 0.92;
+            p.invulnTimer = Math.max(p.invulnTimer, 0.65);
+          }
+          return;
+        }
+      }
+
+      const moveSpeed = p.speedUp ? 295 : 220;
+      let dir = 0;
+      if (isLeft()) dir -= 1;
+      if (isRight()) dir += 1;
+
+      if (dir !== 0) {
+        p.facing = dir;
+        p.vx = dir * moveSpeed;
+        p.walkPhase += dt * (p.speedUp ? 16 : 12);
+      } else {
+        p.vx *= Math.pow(0.0008, dt);
+        if (Math.abs(p.vx) < 8) p.vx = 0;
+      }
+
+      // Coyote time & jump buffer
+      if (p.onGround) {
+        p.coyoteTimer = 0.09;
+      } else {
+        p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+      }
+
+      if (jumpPressedThisFrame) {
+        p.jumpBuffer = 0.1;
+      } else {
+        p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+      }
+
+      // Drop through platform if Down + Jump on a non-floor platform
+      if (p.jumpBuffer > 0 && p.onGround && isDown() && p.y + p.h < FLOOR_Y - 4) {
+        p.dropTimer = 0.22;
+        p.onGround = false;
+        p.coyoteTimer = 0;
+        p.jumpBuffer = 0;
+        p.y += 4;
+        p.vy = 60;
+      } else if (p.jumpBuffer > 0 && p.coyoteTimer > 0) {
+        p.vy = JUMP_VY;
+        p.onGround = false;
+        p.coyoteTimer = 0;
+        p.jumpBuffer = 0;
+        spawnParticles(p.x + p.w / 2, p.y + p.h, 5, ['#e0f2fe', '#ffffff'], 25, 75, 0.4);
+      }
+
+      // Gravity
+      p.vy = Math.min(MAX_FALL, p.vy + GRAVITY * dt);
+
+      // Horizontal move
+      p.x += p.vx * dt;
+      if (p.x < LEFT_WALL) p.x = LEFT_WALL;
+      if (p.x + p.w > RIGHT_WALL) p.x = RIGHT_WALL - p.w;
+
+      // Vertical move & platform landing
+      const prevBottom = p.y + p.h;
+      p.y += p.vy * dt;
+      if (p.y < TOP_WALL) {
+        p.y = TOP_WALL;
+        if (p.vy < 0) p.vy = 0;
+      }
+      resolveVerticalLanding(p, prevBottom, p.dropTimer > 0);
+
+      // Check pushing stationary snowballs by walking into them OR kicking with Space/Click
+      let kickedBall = false;
+      let touchingSnowball = null;
+      for (const e of enemies) {
+        if (!e.alive || !e.isSnowball) continue;
+        const dx = (e.x + e.w / 2) - (p.x + p.w / 2);
+        const dy = Math.abs((e.y + e.h / 2) - (p.y + p.h / 2));
+        if (Math.abs(dx) < 36 && dy < 28) {
+          touchingSnowball = e;
+          // Kick immediately if Space/Click pressed
+          if (shootPressedThisFrame) {
+            const kickDir = dx !== 0 ? Math.sign(dx) : p.facing;
+            p.facing = kickDir;
+            p.shootAnim = 0.18;
+            launchSnowballFromEnemy(e, kickDir);
+            kickedBall = true;
+            break;
+          }
+          // Push by walking steadily into the snowball
+          if (dir !== 0 && Math.sign(dx) === dir && Math.abs(dx) < 30) {
+            p.pushTimer += dt;
+            if (p.pushTimer >= 0.14) {
+              launchSnowballFromEnemy(e, dir);
+              p.pushTimer = 0;
+              kickedBall = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!touchingSnowball) p.pushTimer = 0;
+
+      // Shoot snow
+      if (!kickedBall && (shootPressedThisFrame || isShootHeld()) && p.shootCooldown <= 0) {
+        const fireDelay = p.rangeUp ? 0.14 : 0.19;
+        p.shootCooldown = fireDelay;
+        p.shootAnim = 0.16;
+
+        const shotSpeed = p.rangeUp ? 470 : 370;
+        const shotLife = p.rangeUp ? 0.56 : 0.40;
+        const radius = p.bigSnow ? 11 : 7;
+
+        snowShots.push({
+          x: p.x + p.w / 2 + p.facing * 14,
+          y: p.y + 15,
+          vx: p.facing * shotSpeed,
+          vy: -32,
+          r: radius,
+          life: shotLife,
+          maxLife: shotLife,
+          power: p.bigSnow ? 2.0 : 1.0,
+          big: p.bigSnow
+        });
+
+        spawnParticles(
+          p.x + p.w / 2 + p.facing * 16,
+          p.y + 15,
+          3,
+          ['#ffffff', '#bae6fd'],
+          30,
+          90,
+          0.2
+        );
+      }
+    }
+
+    function updateSnowShots(dt) {
+      for (let i = snowShots.length - 1; i >= 0; i--) {
+        const s = snowShots[i];
+        s.x += s.vx * dt;
+        s.vy += 320 * dt;
+        s.y += s.vy * dt;
+        s.life -= dt;
+
+        let remove = s.life <= 0 || s.x < LEFT_WALL || s.x > RIGHT_WALL || s.y > FLOOR_Y;
+
+        if (!remove) {
+          for (const e of enemies) {
+            if (!e.alive) continue;
+            if (
+              s.x + s.r > e.x &&
+              s.x - s.r < e.x + e.w &&
+              s.y + s.r > e.y &&
+              s.y - s.r < e.y + e.h
+            ) {
+              remove = true;
+              e.freeze = Math.min(4, e.freeze + s.power);
+              e.thawDelay = e.freeze >= 4 ? 5.0 : 2.8;
+              e.fireTelegraph = 0;
+
+              if (e.freeze >= 4 && !e.isSnowball) {
+                e.isSnowball = true;
+                e.vx = 0;
+                addScore(100, e.x + e.w / 2, e.y - 8, 'GELÉ !', '#7dd3fc');
+                spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 10, ['#ffffff', '#bae6fd', '#38bdf8'], 40, 130, 0.4);
+              } else {
+                spawnParticles(s.x, s.y, 5, ['#ffffff', '#e0f2fe'], 30, 95, 0.3);
+              }
+              break;
+            }
+          }
+        }
+
+        if (remove) {
+          if (s.x <= LEFT_WALL || s.x >= RIGHT_WALL) {
+            spawnParticles(s.x, s.y, 4, ['#e0f2fe', '#7dd3fc'], 20, 70, 0.4);
+          }
+          snowShots.splice(i, 1);
+        }
+      }
+    }
+
+    function updateEnemies(dt) {
+      const diff = DIFFICULTIES[currentDiff];
+
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        e.animPhase += dt * 7;
+
+        // Thawing logic
+        if (e.freeze > 0) {
+          if (e.thawDelay > 0) {
+            e.thawDelay -= dt * diff.thawRate;
+          } else {
+            e.freeze = Math.max(0, e.freeze - dt * 0.9 * diff.thawRate);
+            if (e.freeze < 3.6) {
+              e.isSnowball = false;
+            }
+          }
+          if (e.thawDelay <= 1.2) {
+            e.shakePhase += dt * 36;
+          }
+        }
+
+        // If full snowball or nearly frozen (>= 3), just apply gravity
+        if (e.isSnowball || e.freeze >= 3) {
+          e.vx *= Math.pow(0.001, dt);
+          e.vy = Math.min(MAX_FALL, e.vy + GRAVITY * dt);
+          const prevBottom = e.y + e.h;
+          e.y += e.vy * dt;
+          resolveVerticalLanding(e, prevBottom, false);
+          continue;
+        }
+
+        const slowFactor = e.freeze >= 2 ? 0.2 : e.freeze >= 1 ? 0.5 : 1.0;
+
+        if (e.type === 'iceGhost') {
+          // Floating AI
+          e.aiTimer -= dt;
+          if (e.aiTimer <= 0) {
+            e.aiTimer = 1.2 + Math.random() * 1.4;
+            const dx = (player.x - e.x);
+            const dy = (player.y - e.y);
+            const dist = Math.hypot(dx, dy) || 1;
+            e.vx = (dx / dist) * e.baseSpeed * 0.95;
+            e.vy = (dy / dist) * e.baseSpeed * 0.65;
+            if (Math.abs(e.vx) > 5) e.facing = Math.sign(e.vx);
+          }
+          e.x += e.vx * slowFactor * dt;
+          e.y += (e.vy + Math.sin(e.animPhase) * 24) * slowFactor * dt;
+
+          if (e.x < LEFT_WALL + 4) { e.x = LEFT_WALL + 4; e.vx = Math.abs(e.vx); e.facing = 1; }
+          if (e.x + e.w > RIGHT_WALL - 4) { e.x = RIGHT_WALL - 4 - e.w; e.vx = -Math.abs(e.vx); e.facing = -1; }
+          if (e.y < TOP_WALL + 14) { e.y = TOP_WALL + 14; e.vy = Math.abs(e.vy); }
+          if (e.y + e.h > FLOOR_Y - 12) { e.y = FLOOR_Y - 12 - e.h; e.vy = -Math.abs(e.vy); }
+        } else {
+          // Grounded / jumping AI (goblin, yeti, fireDemon)
+          e.aiTimer -= dt;
+
+          if (e.type === 'fireDemon' && e.freeze < 2) {
+            e.fireCooldown -= dt;
+            if (e.fireCooldown <= 0.55 && e.fireCooldown > 0 && e.onGround) {
+              e.fireTelegraph = 0.55 - e.fireCooldown;
+              e.facing = player.x >= e.x ? 1 : -1;
+            } else if (e.fireCooldown <= 0 && e.onGround) {
+              e.fireCooldown = (2.6 + Math.random() * 2.0) / diff.fireRate;
+              e.fireTelegraph = 0;
+              const fdir = player.x >= e.x ? 1 : -1;
+              e.facing = fdir;
+              fireballs.push({
+                x: e.x + e.w / 2 + fdir * 14,
+                y: e.y + 15,
+                vx: fdir * (215 + Math.min(80, level * 8)),
+                r: 7,
+                life: 3.6
+              });
+              spawnParticles(e.x + e.w / 2 + fdir * 14, e.y + 15, 6, ['#f97316', '#facc15', '#ef4444'], 30, 90, 0.2);
+            }
+          }
+
+          const pausedForFire = e.type === 'fireDemon' && e.fireTelegraph > 0;
+          if (!pausedForFire) {
+            e.x += e.vx * slowFactor * dt;
+          }
+
+          // Wall bounce
+          if (e.x < LEFT_WALL) {
+            e.x = LEFT_WALL;
+            e.vx = Math.abs(e.baseSpeed);
+            e.facing = 1;
+          } else if (e.x + e.w > RIGHT_WALL) {
+            e.x = RIGHT_WALL - e.w;
+            e.vx = -Math.abs(e.baseSpeed);
+            e.facing = -1;
+          }
+
+          // Jump decisions
+          if (e.onGround && !pausedForFire && e.aiTimer <= 0) {
+            e.aiTimer = (e.type === 'yeti' ? 1.0 : 1.6) + Math.random() * 1.4;
+            const wantJumpUp = (player.y + 30 < e.y && Math.random() < 0.65) || (e.type === 'yeti' && Math.random() < 0.72);
+            if (wantJumpUp) {
+              e.vy = e.type === 'yeti' ? -565 : -530;
+              e.onGround = false;
+            } else if (Math.random() < 0.35) {
+              // Chase player horizontally
+              const chaseDir = player.x >= e.x ? 1 : -1;
+              e.vx = chaseDir * e.baseSpeed;
+              e.facing = chaseDir;
+            }
+          }
+
+          // Platform edge awareness (sometimes turn around instead of falling)
+          if (e.onGround && e.y + e.h < FLOOR_Y - 4) {
+            const plat = findPlatformBelow(e.x + e.w / 2, e.y + e.h);
+            if (plat) {
+              const nearLeft = e.x < plat.x + 2 && e.vx < 0;
+              const nearRight = e.x + e.w > plat.x + plat.w - 2 && e.vx > 0;
+              if ((nearLeft || nearRight) && player.y <= e.y + 20 && Math.random() < 0.55) {
+                e.vx = -e.vx;
+                e.facing = Math.sign(e.vx);
+              }
+            }
+          }
+
+          e.vy = Math.min(MAX_FALL, e.vy + GRAVITY * dt);
+          const prevBottom = e.y + e.h;
+          e.y += e.vy * dt;
+          resolveVerticalLanding(e, prevBottom, false);
+        }
+
+        // Player collision with active enemy (harmless if freeze >= 2.5)
+        if (e.freeze < 2.5 && !player.ridingBall && player.invulnTimer <= 0) {
+          if (
+            player.x + 5 < e.x + e.w - 5 &&
+            player.x + player.w - 5 > e.x + 5 &&
+            player.y + 5 < e.y + e.h - 4 &&
+            player.y + player.h - 4 > e.y + 5
+          ) {
+            killPlayer();
+          }
+        }
+      }
+    }
+
+    function updateRollingBalls(dt) {
+      for (let i = rollingBalls.length - 1; i >= 0; i--) {
+        const b = rollingBalls[i];
+        b.x += b.vx * dt;
+        b.vy = Math.min(MAX_FALL, b.vy + 1180 * dt);
+        const prevBottom = b.y + b.r;
+        b.y += b.vy * dt;
+        b.spin += (b.vx / b.r) * dt;
+
+        // Snow trail particles
+        b.trailTimer -= dt;
+        if (b.trailTimer <= 0) {
+          b.trailTimer = 0.03;
+          particles.push({
+            x: b.x - Math.sign(b.vx) * 12,
+            y: b.y + b.r - 4,
+            vx: -b.vx * 0.15 + (Math.random() - 0.5) * 40,
+            vy: -30 - Math.random() * 45,
+            size: 3 + Math.floor(Math.random() * 3),
+            color: Math.random() < 0.5 ? '#ffffff' : '#bae6fd',
+            life: 0.28,
+            maxLife: 0.28,
+            grav: 280
+          });
+        }
+
+        // Floor & platform landing for ball
+        b.onGround = false;
+        const bottom = b.y + b.r;
+        if (bottom >= FLOOR_Y) {
+          b.y = FLOOR_Y - b.r;
+          b.vy = 0;
+          b.onGround = true;
+        } else if (b.vy >= 0) {
+          for (const p of platforms) {
+            if (b.x + b.r * 0.6 > p.x && b.x - b.r * 0.6 < p.x + p.w) {
+              if (prevBottom <= p.y + 10 && bottom >= p.y) {
+                b.y = p.y - b.r;
+                b.vy = 0;
+                b.onGround = true;
+                break;
+              }
+            }
+          }
+        }
+
+        // Wall bounces
+        let hitWall = false;
+        if (b.x - b.r <= LEFT_WALL) {
+          b.x = LEFT_WALL + b.r;
+          b.vx = Math.abs(b.vx);
+          hitWall = true;
+        } else if (b.x + b.r >= RIGHT_WALL) {
+          b.x = RIGHT_WALL - b.r;
+          b.vx = -Math.abs(b.vx);
+          hitWall = true;
+        }
+
+        if (hitWall) {
+          b.bounces++;
+          triggerShake(3.5, 0.1);
+          spawnParticles(b.x, b.y, 10, ['#ffffff', '#7dd3fc', '#e0f2fe'], 50, 160, 0.5);
+          if (b.y + b.r >= FLOOR_Y - 2) {
+            b.bottomBounces++;
+          }
+          if (b.bottomBounces >= 2 || b.bounces >= 7) {
+            shatterSnowball(b);
+            rollingBalls.splice(i, 1);
+            continue;
+          }
+        }
+
+        // Crush enemies or chain-launch other stationary snowballs!
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          const ecx = e.x + e.w / 2;
+          const ecy = e.y + e.h / 2;
+          const dist = Math.hypot(b.x - ecx, b.y - ecy);
+          if (dist < b.r + 17) {
+            if (e.isSnowball) {
+              // Chain launch!
+              launchSnowballFromEnemy(e, Math.sign(b.vx) || 1);
+              b.vx = -b.vx;
+            } else {
+              e.alive = false;
+              b.comboCount++;
+              b.kills++;
+              if (b.comboCount > maxComboDisplay) {
+                maxComboDisplay = b.comboCount;
+              }
+              const comboPts = Math.min(16000, 500 * Math.pow(2, b.comboCount - 1));
+              const label = b.comboCount >= 3
+                ? `AVALANCHE x${b.comboCount} ! +${Math.round(comboPts * DIFFICULTIES[currentDiff].scoreMult)}`
+                : `x${b.comboCount} +${Math.round(comboPts * DIFFICULTIES[currentDiff].scoreMult)}`;
+              const col = b.comboCount >= 4 ? '#ff1b7c' : b.comboCount >= 3 ? '#facc15' : '#38bdf8';
+              addScore(comboPts, ecx, ecy - 18, label, col);
+              triggerShake(Math.min(9, 3 + b.comboCount * 1.4), 0.16);
+              spawnParticles(ecx, ecy, 16, ['#ffffff', '#38bdf8', '#facc15', '#ff1b7c'], 70, 220, 0.6);
+              spawnDrop(ecx, ecy, false);
+
+              // Check full-room avalanche clear!
+              const remaining = enemies.filter((en) => en.alive).length;
+              if (remaining === 0 && b.kills >= Math.min(3, levelStartEnemies)) {
+                triggerGoldenBillsRain();
+              }
+            }
+          }
+        }
+
+        // Nick can ride a rolling snowball if he touches it while not already riding
+        if (!player.ridingBall && player.invulnTimer <= 0.1) {
+          const pcx = player.x + player.w / 2;
+          const pcy = player.y + player.h / 2;
+          if (Math.hypot(b.x - pcx, b.y - pcy) < b.r + 10 && b.bounces >= 1) {
+            player.ridingBall = b;
+          }
+        }
+      }
+    }
+
+    function shatterSnowball(b) {
+      b.alive = false;
+      triggerShake(4, 0.12);
+      spawnParticles(b.x, b.y, 18, ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8'], 60, 220, 0.65);
+      // Drop a treasure from the trapped monster inside the snowball
+      spawnDrop(b.x, b.y, false);
+    }
+
+    function updateFireballs(dt) {
+      for (let i = fireballs.length - 1; i >= 0; i--) {
+        const f = fireballs[i];
+        f.x += f.vx * dt;
+        f.life -= dt;
+
+        if (Math.random() < 0.4) {
+          particles.push({
+            x: f.x,
+            y: f.y + (Math.random() - 0.5) * 6,
+            vx: -f.vx * 0.2,
+            vy: -20 - Math.random() * 20,
+            size: 3,
+            color: Math.random() < 0.5 ? '#f97316' : '#facc15',
+            life: 0.2,
+            maxLife: 0.2,
+            grav: -40
+          });
+        }
+
+        if (f.life <= 0 || f.x < LEFT_WALL || f.x > RIGHT_WALL) {
+          fireballs.splice(i, 1);
+          continue;
+        }
+
+        // Hit player
+        if (!player.ridingBall && player.invulnTimer <= 0) {
+          if (
+            f.x + f.r > player.x + 4 &&
+            f.x - f.r < player.x + player.w - 4 &&
+            f.y + f.r > player.y + 4 &&
+            f.y - f.r < player.y + player.h - 4
+          ) {
+            fireballs.splice(i, 1);
+            killPlayer();
+          }
+        }
+      }
+    }
+
+    function updatePickups(dt) {
+      for (let i = pickups.length - 1; i >= 0; i--) {
+        const it = pickups[i];
+        it.life -= dt;
+        it.bob += dt * 5;
+        if (it.life <= 0) {
+          pickups.splice(i, 1);
+          continue;
+        }
+
+        if (it.kind === 'bill') {
+          // Gently flutter down like golden banknotes
+          if (!it.onGround) {
+            it.x += Math.sin(it.bob) * 45 * dt;
+            it.vy = Math.min(85, it.vy + 140 * dt);
+          }
+        } else {
+          it.vx *= Math.pow(0.06, dt);
+          it.vy = Math.min(MAX_FALL, it.vy + GRAVITY * 0.85 * dt);
+          it.x += it.vx * dt;
+        }
+
+        if (it.x < LEFT_WALL + 4) it.x = LEFT_WALL + 4;
+        if (it.x + it.w > RIGHT_WALL - 4) it.x = RIGHT_WALL - 4 - it.w;
+
+        const prevBottom = it.y + it.h;
+        it.y += it.vy * dt;
+        resolveVerticalLanding(it, prevBottom, false);
+
+        // Player collection
+        if (
+          player.x < it.x + it.w &&
+          player.x + player.w > it.x &&
+          player.y < it.y + it.h &&
+          player.y + player.h > it.y
+        ) {
+          let label = `+${Math.round(it.points * DIFFICULTIES[currentDiff].scoreMult)}`;
+          let col = '#facc15';
+          let pts = it.points;
+
+          if (it.kind === 'potion_red') {
+            if (player.speedUp) { pts = 1500; label = 'VITESSE MAX +1500'; }
+            else { player.speedUp = true; label = 'POTION VITESSE !'; }
+            col = '#ff4d6d';
+          } else if (it.kind === 'potion_blue') {
+            if (player.rangeUp) { pts = 1500; label = 'PORTÉE MAX +1500'; }
+            else { player.rangeUp = true; label = 'POTION PORTÉE !'; }
+            col = '#38bdf8';
+          } else if (it.kind === 'potion_yellow') {
+            if (player.bigSnow) { pts = 1500; label = 'GROS TIRS MAX +1500'; }
+            else { player.bigSnow = true; label = 'GROS TIRS NEIGE !'; }
+            col = '#facc15';
+          } else if (it.kind === 'bill') {
+            label = 'BILLET D\'OR +1000';
+            col = '#fde047';
+          }
+
+          addScore(pts, it.x + it.w / 2, it.y - 6, label, col);
+          spawnParticles(it.x + it.w / 2, it.y + it.h / 2, 10, [col, '#ffffff'], 40, 140, 0.3);
+          pickups.splice(i, 1);
+        }
+      }
+    }
+
+    function updateParticlesAndTexts(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += p.grav * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+    }
+
+    // ==================== RENDERING ====================
+    function render() {
+      ctx.save();
+      if (shakeTime > 0) {
+        const sx = Math.round((Math.random() - 0.5) * 2 * shakeIntensity);
+        const sy = Math.round((Math.random() - 0.5) * 2 * shakeIntensity);
+        ctx.translate(sx, sy);
+      }
+
+      // 1. Pre-rendered static polar night sky, mountains, ice fortress, walls
+      ctx.drawImage(bgCanvas, 0, 0);
+
+      // 2. Twinkling pixel stars
+      for (const s of stars) {
+        const alpha = 0.35 + 0.65 * Math.abs(Math.sin(globalTime * s.speed + s.phase));
+        ctx.fillStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+        ctx.fillRect(s.x, s.y, s.size, s.size);
+      }
+
+      // 3. Undulating pixel-art Aurora Borealis ribbons
+      drawAurora();
+
+      // 4. Far & Mid parallax snow behind platforms
+      for (const f of bgSnow) {
+        if (f.layer < 2) {
+          ctx.fillStyle = f.layer === 0 ? 'rgba(203, 238, 255, 0.45)' : 'rgba(240, 249, 255, 0.72)';
+          ctx.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size);
+        }
+      }
+
+      // 5. Pre-rendered platforms & snowdrifts
+      ctx.drawImage(levelCanvas, 0, 0);
+
+      // 6. Pickups (treasures & potions)
+      for (const it of pickups) {
+        if (it.life < 2.0 && Math.floor(it.life * 10) % 2 === 0) continue;
+        drawPickup(it);
+      }
+
+      // 7. Enemies & stationary snowballs
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        drawEnemy(e);
+      }
+
+      // 8. Rolling snowballs
+      for (const b of rollingBalls) {
+        drawRollingBall(b);
+      }
+
+      // 9. Snow shots & fireballs
+      for (const s of snowShots) {
+        drawSnowShot(s);
+      }
+      for (const f of fireballs) {
+        drawFireball(f);
+      }
+
+      // 10. Player (Nick)
+      if (player) {
+        drawPlayer(player);
+      }
+
+      // 11. Particles
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+        ctx.fillStyle = p.color;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // 12. Foreground parallax snow
+      for (const f of bgSnow) {
+        if (f.layer === 2) {
+          const fx = Math.round(f.x);
+          const fy = Math.round(f.y);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+          ctx.fillRect(fx, fy - 1, 2, 4);
+          ctx.fillRect(fx - 1, fy, 4, 2);
+        }
+      }
+
+      // 13. Floating score & combo texts
+      ctx.textAlign = 'center';
+      for (const ft of floatingTexts) {
+        const alpha = Math.min(1, ft.life / (ft.maxLife * 0.45));
+        ctx.globalAlpha = alpha;
+        ctx.font = ft.big ? '700 16px Silkscreen, monospace' : '700 12px Silkscreen, monospace';
+        ctx.fillStyle = '#070917';
+        ctx.fillText(ft.text, Math.round(ft.x) + 2, Math.round(ft.y) + 2);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      }
+      ctx.globalAlpha = 1;
+
+      // 14. Active powerup badges & level intro / avalanche banner
+      drawInCanvasHUD();
+
+      ctx.restore();
+    }
+
+    function drawAurora() {
+      const ribbons = [
+        { yBase: 62, amp: 14, freq: 0.012, speed: 0.9, h: 32, col: 'rgba(52, 211, 153, 0.14)' },
+        { yBase: 86, amp: 18, freq: 0.009, speed: -0.7, h: 28, col: 'rgba(34, 211, 238, 0.13)' },
+        { yBase: 108, amp: 12, freq: 0.015, speed: 1.1, h: 22, col: 'rgba(168, 85, 247, 0.10)' }
+      ];
+      for (const r of ribbons) {
+        ctx.fillStyle = r.col;
+        for (let x = LEFT_WALL; x < RIGHT_WALL; x += 8) {
+          const wave = Math.sin(x * r.freq + globalTime * r.speed) * r.amp +
+                       Math.cos(x * r.freq * 0.5 - globalTime * 0.5) * 6;
+          const ry = Math.round(r.yBase + wave);
+          ctx.fillRect(x, ry, 8, r.h);
+        }
+      }
+    }
+
+    function drawPlayer(p) {
+      if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 14) % 2 === 0 && !p.ridingBall) {
+        return;
+      }
+
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      const f = p.facing;
+      const step = p.onGround && Math.abs(p.vx) > 20 ? Math.round(Math.sin(p.walkPhase) * 2.5) : 0;
+
+      // Shadow
+      if (p.onGround) {
+        ctx.fillStyle = 'rgba(7, 15, 38, 0.45)';
+        ctx.fillRect(x + 4, y + p.h - 2, 20, 3);
+      }
+
+      // Flowing red scarf tail behind Nick
+      const scarfX = f === 1 ? x - 2 : x + 22;
+      const flutter1 = Math.round(Math.sin(globalTime * 14) * 2);
+      const flutter2 = Math.round(Math.sin(globalTime * 14 - 1.2) * 3);
+      ctx.fillStyle = p.speedUp ? '#ff1b7c' : '#dc2626';
+      ctx.fillRect(scarfX - f * 4, y + 14 + flutter1, 8, 4);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(scarfX - f * 9, y + 15 + flutter2, 7, 3);
+
+      // Little boots
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(x + 5, y + 29 + (step > 0 ? -2 : 0), 7, 5);
+      ctx.fillRect(x + 16, y + 29 + (step < 0 ? -2 : 0), 7, 5);
+      ctx.fillStyle = '#60a5fa';
+      ctx.fillRect(x + 5, y + 29 + (step > 0 ? -2 : 0), 7, 2);
+      ctx.fillRect(x + 16, y + 29 + (step < 0 ? -2 : 0), 7, 2);
+
+      // Snowman lower torso
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(x + 4, y + 17, 20, 13);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 6, y + 17, 16, 11);
+      // Blue overalls / buttons
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(x + 6, y + 23, 16, 6);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(x + 9, y + 24, 2, 2);
+      ctx.fillRect(x + 17, y + 24, 2, 2);
+
+      // Red scarf collar
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(x + 5, y + 14, 18, 4);
+      ctx.fillStyle = '#f87171';
+      ctx.fillRect(x + 7, y + 14, 14, 1);
+
+      // Snowman head
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(x + 5, y + 4, 18, 11);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 6, y + 4, 16, 10);
+
+      // Winter hat with pom-pom
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(x + 5, y, 18, 5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(x + 7, y - 2, 14, 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 4, y + 3, 20, 2);
+      // Pom-pom
+      ctx.fillRect(x + 12, y - 5, 4, 4);
+
+      // Eyes & carrot nose
+      const eyeBase = f === 1 ? x + 13 : x + 7;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(eyeBase, y + 7, 3, 4);
+      ctx.fillRect(eyeBase + 5, y + 7, 3, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(eyeBase + (f === 1 ? 1 : 0), y + 7, 1, 2);
+      ctx.fillRect(eyeBase + 5 + (f === 1 ? 1 : 0), y + 7, 1, 2);
+      // Rosy cheek
+      ctx.fillStyle = '#fda4af';
+      ctx.fillRect(f === 1 ? x + 10 : x + 16, y + 11, 3, 2);
+      // Tiny nose
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(f === 1 ? x + 19 : x + 6, y + 10, 3, 2);
+
+      // Shooting arm
+      if (p.shootAnim > 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(f === 1 ? x + 22 : x - 2, y + 17, 8, 5);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(f === 1 ? x + 27 : x - 3, y + 17, 4, 5);
+      }
+    }
+
+    function drawEnemy(e) {
+      const shakeX = (e.freeze > 0 && e.thawDelay <= 1.2) ? Math.round(Math.sin(e.shakePhase) * 2.5) : 0;
+      const x = Math.round(e.x) + shakeX;
+      const y = Math.round(e.y);
+      const bob = Math.round(Math.sin(e.animPhase) * 1.5);
+
+      if (e.isSnowball) {
+        drawSnowballSprite(x + e.w / 2, y + e.h / 2 + 2, 17, 0);
+        // Subtle "PUSH!" sparkle hint when thawing or freshly frozen
+        if (Math.floor(globalTime * 4) % 2 === 0) {
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(x + e.w / 2 - 1, y - 6, 2, 4);
+          ctx.fillRect(x + e.w / 2 - 2, y - 5, 4, 2);
+        }
+        return;
+      }
+
+      if (e.type === 'goblin') {
+        // Red Goblin
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(x + 4, y + 8, 22, 20);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(x + 6, y + 6, 18, 20);
+        // Pointed ears / horns
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x + 4, y + 2, 4, 6);
+        ctx.fillRect(x + 22, y + 2, 4, 6);
+        // Eyes
+        const ex = e.facing === 1 ? x + 14 : x + 7;
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(ex, y + 11, 4, 4);
+        ctx.fillRect(ex + 6, y + 11, 4, 4);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(ex + (e.facing === 1 ? 2 : 0), y + 12, 2, 3);
+        ctx.fillRect(ex + 6 + (e.facing === 1 ? 2 : 0), y + 12, 2, 3);
+        // Feet
+        ctx.fillStyle = '#450a0a';
+        ctx.fillRect(x + 6, y + 27 + (bob > 0 ? -1 : 0), 6, 5);
+        ctx.fillRect(x + 18, y + 27 + (bob < 0 ? -1 : 0), 6, 5);
+      } else if (e.type === 'yeti') {
+        // Blue Bouncy Frost Frog/Yeti
+        ctx.fillStyle = '#0369a1';
+        ctx.fillRect(x + 3, y + 9, 24, 19);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(x + 5, y + 7, 20, 18);
+        // Ice spikes on head
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(x + 7, y + 2, 4, 5);
+        ctx.fillRect(x + 13, y + 1, 4, 6);
+        ctx.fillRect(x + 19, y + 2, 4, 5);
+        // Belly
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillRect(x + 9, y + 17, 12, 8);
+        // Eyes
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 8, y + 10, 5, 5);
+        ctx.fillRect(x + 17, y + 10, 5, 5);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x + (e.facing === 1 ? 10 : 8), y + 11, 3, 3);
+        ctx.fillRect(x + (e.facing === 1 ? 19 : 17), y + 11, 3, 3);
+        // Big springy feet
+        ctx.fillStyle = '#0c4a6e';
+        ctx.fillRect(x + 3, y + 27, 9, 5);
+        ctx.fillRect(x + 18, y + 27, 9, 5);
+      } else if (e.type === 'fireDemon') {
+        // Fire Demon
+        const glow = e.fireTelegraph > 0 && Math.floor(globalTime * 20) % 2 === 0;
+        ctx.fillStyle = glow ? '#fef08a' : '#b91c1c';
+        ctx.fillRect(x + 4, y + 6, 22, 22);
+        ctx.fillStyle = glow ? '#fb923c' : '#f97316';
+        ctx.fillRect(x + 6, y + 8, 18, 18);
+        // Horns
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(x + 3, y, 5, 7);
+        ctx.fillRect(x + 22, y, 5, 7);
+        // Flame crest
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x + 11, y + 2 + bob, 8, 5);
+        // Glowing eyes & mouth
+        const ex = e.facing === 1 ? x + 13 : x + 6;
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(ex, y + 12, 4, 3);
+        ctx.fillRect(ex + 6, y + 12, 4, 3);
+        ctx.fillStyle = '#7f1d1d';
+        ctx.fillRect(ex + 1, y + 19, 9, 4);
+        // Claws/feet
+        ctx.fillStyle = '#450a0a';
+        ctx.fillRect(x + 6, y + 27, 6, 5);
+        ctx.fillRect(x + 18, y + 27, 6, 5);
+      } else {
+        // Ice Ghost
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = '#67e8f9';
+        ctx.fillRect(x + 5, y + 4 + bob, 20, 20);
+        ctx.fillStyle = '#cffafe';
+        ctx.fillRect(x + 7, y + 6 + bob, 16, 16);
+        // Ghostly wavy bottom
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(x + 5, y + 24 + bob, 5, 5);
+        ctx.fillRect(x + 12, y + 24 - bob, 6, 6);
+        ctx.fillRect(x + 20, y + 24 + bob, 5, 5);
+        // Violet eyes
+        const ex = e.facing === 1 ? x + 13 : x + 7;
+        ctx.fillStyle = '#7c3aed';
+        ctx.fillRect(ex, y + 11 + bob, 4, 5);
+        ctx.fillRect(ex + 6, y + 11 + bob, 4, 5);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ex + 1, y + 12 + bob, 2, 2);
+        ctx.fillRect(ex + 7, y + 12 + bob, 2, 2);
+        ctx.globalAlpha = 1;
+      }
+
+      // Snow coating overlay for stages 1, 2, 3
+      if (e.freeze >= 1) {
+        const stage = Math.min(3, Math.floor(e.freeze));
+        const snowH = stage === 1 ? 11 : stage === 2 ? 20 : 28;
+        const snowY = y + e.h - snowH;
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillRect(x + 1, snowY, e.w - 2, snowH);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 3, snowY + 2, e.w - 6, Math.max(4, snowH - 5));
+        // Rounded snow bumps
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(x + 4, snowY - 2, e.w - 8, 3);
+      }
+    }
+
+    function drawSnowballSprite(cx, cy, r, spin) {
+      const x = Math.round(cx);
+      const y = Math.round(cy);
+      // Outer icy rim
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(x - r + 2, y - r, r * 2 - 4, r * 2);
+      ctx.fillRect(x - r, y - r + 2, r * 2, r * 2 - 4);
+      // Mid snow body
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(x - r + 4, y - r + 2, r * 2 - 8, r * 2 - 4);
+      ctx.fillRect(x - r + 2, y - r + 4, r * 2 - 4, r * 2 - 8);
+      // Bright highlight
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - r + 5, y - r + 4, r - 2, r - 2);
+      // Rotating snow texture marks
+      const ox = Math.round(Math.cos(spin) * (r * 0.42));
+      const oy = Math.round(Math.sin(spin) * (r * 0.42));
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillRect(x + ox - 3, y + oy - 2, 6, 4);
+      ctx.fillRect(x - ox - 2, y - oy - 2, 4, 4);
+    }
+
+    function drawRollingBall(b) {
+      // Motion streak behind ball
+      const dir = Math.sign(b.vx) || 1;
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+      ctx.fillRect(Math.round(b.x - dir * 32), Math.round(b.y - 10), 22, 6);
+      ctx.fillRect(Math.round(b.x - dir * 26), Math.round(b.y + 4), 18, 5);
+      drawSnowballSprite(b.x, b.y, b.r, b.spin);
+    }
+
+    function drawSnowShot(s) {
+      const x = Math.round(s.x);
+      const y = Math.round(s.y);
+      const r = s.r;
+      ctx.fillStyle = s.big ? '#7dd3fc' : '#bae6fd';
+      ctx.fillRect(x - r, y - r + 2, r * 2, r * 2 - 4);
+      ctx.fillRect(x - r + 2, y - r, r * 2 - 4, r * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - r + 3, y - r + 2, Math.max(2, r * 2 - 6), Math.max(2, r * 2 - 5));
+    }
+
+    function drawFireball(f) {
+      const x = Math.round(f.x);
+      const y = Math.round(f.y);
+      const pulse = Math.floor(globalTime * 16) % 2;
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(x - 8, y - 6 - pulse, 16, 12 + pulse * 2);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(x - 6, y - 5, 12, 10);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
+
+    function drawPickup(it) {
+      const x = Math.round(it.x);
+      const y = Math.round(it.y + (it.onGround ? Math.sin(it.bob) * 2 : 0));
+
+      if (it.kind.startsWith('potion_')) {
+        const col = it.kind === 'potion_red' ? '#ef4444' : it.kind === 'potion_blue' ? '#0ea5e9' : '#eab308';
+        const light = it.kind === 'potion_red' ? '#fca5a5' : it.kind === 'potion_blue' ? '#7dd3fc' : '#fef08a';
+        // Glow halo
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(x, y + 2, 22, 20);
+        // Cork & neck
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(x + 8, y, 6, 4);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x + 7, y + 4, 8, 3);
+        // Bottle body
+        ctx.fillStyle = col;
+        ctx.fillRect(x + 4, y + 7, 14, 13);
+        ctx.fillRect(x + 6, y + 19, 10, 2);
+        // Highlight
+        ctx.fillStyle = light;
+        ctx.fillRect(x + 6, y + 9, 4, 7);
+      } else if (it.kind === 'diamond') {
+        ctx.fillStyle = '#06b6d4';
+        ctx.fillRect(x + 6, y + 2, 10, 4);
+        ctx.fillRect(x + 3, y + 6, 16, 6);
+        ctx.fillRect(x + 6, y + 12, 10, 4);
+        ctx.fillRect(x + 9, y + 16, 4, 4);
+        ctx.fillStyle = '#cffafe';
+        ctx.fillRect(x + 7, y + 4, 6, 5);
+      } else if (it.kind === 'cake') {
+        // Frosted cupcake
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x + 4, y + 12, 14, 9);
+        ctx.fillStyle = '#f472b6';
+        ctx.fillRect(x + 3, y + 6, 16, 7);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 6, y + 4, 10, 4);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(x + 9, y + 1, 4, 4);
+      } else if (it.kind === 'bill') {
+        // Golden banknote
+        ctx.fillStyle = '#ca8a04';
+        ctx.fillRect(x, y, 22, 14);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x + 2, y + 2, 18, 10);
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(x + 8, y + 4, 6, 6);
+      } else {
+        // Sushi
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + 3, y + 9, 16, 10);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(x + 2, y + 5, 18, 6);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x + 9, y + 5, 4, 14);
+      }
+    }
+
+    function drawInCanvasHUD() {
+      // Active potion icons in top-left of playfield
+      if (player) {
+        let bx = LEFT_WALL + 10;
+        const by = TOP_WALL + 8;
+        const badges = [
+          { active: player.speedUp, label: 'VIT', bg: '#dc2626', border: '#fca5a5' },
+          { active: player.rangeUp, label: 'POR', bg: '#0284c7', border: '#7dd3fc' },
+          { active: player.bigSnow, label: 'GRO', bg: '#ca8a04', border: '#fef08a' }
+        ];
+        ctx.font = '700 10px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        for (const b of badges) {
+          if (!b.active) continue;
+          ctx.fillStyle = b.bg;
+          ctx.fillRect(bx, by, 38, 18);
+          ctx.strokeStyle = b.border;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx + 1, by + 1, 36, 16);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(b.label, bx + 19, by + 13);
+          bx += 44;
+        }
+      }
+
+      // Level intro banner
+      if (levelIntroTimer > 0 && state === 'playing') {
+        const alpha = Math.min(1, levelIntroTimer * 1.6);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(7, 9, 23, 0.78)';
+        ctx.fillRect(W / 2 - 210, H / 2 - 42, 420, 74);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(W / 2 - 210, H / 2 - 42, 420, 74);
+
+        ctx.textAlign = 'center';
+        ctx.font = '700 22px Silkscreen, monospace';
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(`NIVEAU ${level}`, W / 2, H / 2 - 10);
+        ctx.font = '700 11px Silkscreen, monospace';
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText(currentLevelName, W / 2, H / 2 + 16);
+        ctx.globalAlpha = 1;
+      }
+
+      // Perfect Avalanche Banner
+      if (avalancheBannerTimer > 0) {
+        ctx.textAlign = 'center';
+        ctx.font = '700 24px Silkscreen, monospace';
+        ctx.fillStyle = '#070917';
+        ctx.fillText(avalancheBannerText, W / 2 + 3, 96 + 3);
+        ctx.fillStyle = Math.floor(globalTime * 14) % 2 === 0 ? '#fde047' : '#38bdf8';
+        ctx.fillText(avalancheBannerText, W / 2, 96);
+      }
+    }
+
+    // ==================== UI & GAME LIFECYCLE ====================
+    function showOverlay(title, subHtml, btnText) {
+      overlayTitle.textContent = title;
+      overlaySub.innerHTML = subHtml;
+      btnStart.textContent = btnText;
+      overlay.classList.remove('hidden');
+    }
+
+    function hideOverlay() {
+      overlay.classList.add('hidden');
+    }
+
+    function resetGame(autoStart) {
+      score = 0;
+      level = 1;
+      lives = DIFFICULTIES[currentDiff].lives;
+      maxComboDisplay = 1;
+      player = createPlayer();
+      spawnLevel(1);
+      updateHUD();
+
+      if (autoStart) {
+        state = 'playing';
+        btnPause.textContent = 'PAUSE';
+        hideOverlay();
+      } else {
+        state = 'menu';
+        btnPause.textContent = 'PAUSE';
+        showOverlay(
+          'SNOW BROS',
+          'Gèle les monstres en boules de neige, puis pousse-les pour écraser toute la salle en une avalanche !<br>Ramasse les potions magiques (Rouge : Vitesse · Bleue : Portée · Jaune : Gros Tirs) et les trésors.',
+          'LANCER LA PARTIE'
+        );
+      }
+    }
+
+    function togglePause() {
+      if (state === 'playing') {
+        state = 'paused';
+        btnPause.textContent = 'REPRENDRE';
+        showOverlay('PAUSE', 'Appuie sur P ou clique sur REPRENDRE pour continuer.', 'REPRENDRE');
+      } else if (state === 'paused') {
+        state = 'playing';
+        btnPause.textContent = 'PAUSE';
+        hideOverlay();
+      }
+    }
+
+    btnStart.addEventListener('click', () => {
+      if (state === 'paused') {
+        togglePause();
+      } else {
+        resetGame(true);
+      }
+    });
+
+    btnPause.addEventListener('click', () => {
+      togglePause();
+    });
+
+    btnRestart.addEventListener('click', () => {
+      resetGame(true);
+    });
+
+    diffBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentDiff = btn.dataset.diff;
+        diffBtns.forEach((b) => b.classList.toggle('diff-active', b === btn));
+        resetGame(state === 'playing' || state === 'paused' || state === 'levelclear');
+      });
+    });
+
+    // Main loop
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    // Init
+    buildStaticBackground();
+    resetGame(false);
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

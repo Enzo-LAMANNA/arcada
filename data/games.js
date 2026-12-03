@@ -260,6 +260,36 @@ window.ARCADA_GAMES = [
     description: 'Capture les monstres dans des bulles irisées et éclate-les en chaîne pour récolter les fruits.'
   },
   {
+    id: 'snow-bros',
+    name: 'Snow Bros',
+    genre: 'plateforme',
+    genreLabel: 'PLATEFORME',
+    accent: 'yellow',
+    url: 'games/snow-bros/index.html',
+    defaultRating: 4.9,
+    description: 'Gèle les monstres en boules de neige et fais-les dévaler les plateformes pour des combos Avalanche.'
+  },
+  {
+    id: 'magma-slam',
+    name: 'Magma Slam',
+    genre: 'plateforme',
+    genreLabel: 'PLATEFORME',
+    accent: 'yellow',
+    url: 'games/magma-slam/index.html',
+    defaultRating: 4.9,
+    description: 'Frappe le sol au marteau sismique pour retourner les monstres et enchaîner les strikes dans la forge.'
+  },
+  {
+    id: 'astro-vac',
+    name: 'Astro Vac',
+    genre: 'plateforme',
+    genreLabel: 'PLATEFORME',
+    accent: 'yellow',
+    url: 'games/astro-vac/index.html',
+    defaultRating: 4.9,
+    description: 'Aspire jusqu\'à 4 aliens dans ton réservoir plasma et recrache une méga-sphère ricocheuse.'
+  },
+  {
     id: 'flappy-bird',
     name: 'Flappy Bird',
     genre: 'plateforme',

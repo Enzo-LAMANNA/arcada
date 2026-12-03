@@ -526,6 +526,75 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ball(204, 52, 13, '#22c55e', '#bbf7d0');
     // Explorateur en bas
     px(148, 134, 22, 28, '#2563eb'); px(150, 122, 18, 12, '#fed7aa'); px(146, 118, 26, 6, '#ef4444');
+  } else if (gameId === 'snow-bros') {
+    // Nuit polaire + aurore boréale + glacier
+    const gs = ctx.createLinearGradient(0, 0, 0, H);
+    gs.addColorStop(0, '#07142b'); gs.addColorStop(0.6, '#0c2d48'); gs.addColorStop(1, '#1e3a5f');
+    ctx.fillStyle = gs; ctx.fillRect(0, 0, W, H);
+    px(0, 18, W, 18, 'rgba(34,211,238,0.18)'); px(24, 30, 260, 14, 'rgba(74,222,128,0.18)');
+    // Plateformes enneigées
+    px(18, 160, 284, 30, '#334155'); px(18, 160, 284, 8, '#f8fafc');
+    px(26, 108, 168, 14, '#475569'); px(26, 108, 168, 5, '#e0f2fe');
+    px(176, 66, 122, 14, '#475569'); px(176, 66, 122, 5, '#e0f2fe');
+    // Nick bonhomme de neige à gauche avec écharpe rouge
+    px(54, 130, 24, 28, '#f8fafc'); px(58, 116, 16, 16, '#ffffff');
+    px(54, 130, 24, 5, '#ef4444'); px(44, 132, 12, 5, '#dc2626');
+    px(64, 120, 3, 3, '#090b1c'); px(70, 120, 3, 3, '#090b1c');
+    // Rafale de neige + grosse boule de neige roulante
+    px(82, 132, 18, 8, '#bae6fd'); px(104, 128, 14, 10, '#e0f2fe');
+    ctx.fillStyle = '#e0f2fe'; ctx.beginPath(); ctx.arc(176, 136, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(170, 128, 12, 0, Math.PI * 2); ctx.fill();
+    // Monstre rouge surpris devant la boule
+    px(236, 132, 24, 28, '#ef4444'); px(240, 126, 16, 8, '#fca5a5');
+    px(240, 138, 5, 5, '#fff'); px(251, 138, 5, 5, '#fff');
+    // Flocons + potion bleue
+    for (let i = 0; i < 24; i++) px((i * 53) % W, (i * 31) % 150, 3, 3, '#e0f2fe');
+    px(218, 46, 14, 20, '#38bdf8'); px(221, 42, 8, 5, '#facc15');
+  } else if (gameId === 'magma-slam') {
+    // Forge volcanique & temple aztèque
+    const gm2 = ctx.createLinearGradient(0, 0, 0, H);
+    gm2.addColorStop(0, '#18080c'); gm2.addColorStop(0.7, '#3b1115'); gm2.addColorStop(1, '#7c2d12');
+    ctx.fillStyle = gm2; ctx.fillRect(0, 0, W, H);
+    // Cascade de lave en fond
+    px(140, 0, 40, H, '#ea580c'); px(150, 0, 20, H, '#facc15');
+    // Plateformes en basalte et or
+    px(16, 158, 288, 32, '#44403c'); px(16, 158, 288, 5, '#f59e0b');
+    px(24, 102, 120, 14, '#57534e'); px(24, 102, 120, 4, '#f59e0b');
+    px(176, 102, 120, 14, '#57534e'); px(176, 102, 120, 4, '#f59e0b');
+    // Onde de choc sismique dorée au sol
+    px(44, 148, 232, 8, '#facc15'); px(64, 144, 192, 4, '#fef08a');
+    // Ignis le forgeron avec Marteau Sismique
+    px(138, 122, 24, 34, '#b45309'); px(142, 110, 16, 14, '#f59e0b'); px(146, 114, 10, 4, '#fef08a');
+    px(162, 116, 26, 6, '#94a3b8'); px(180, 106, 18, 26, '#f97316'); px(184, 110, 10, 18, '#fef08a');
+    // Monstre retourné sonné + boulet enflammé
+    px(64, 124, 24, 18, '#22c55e'); px(68, 116, 4, 4, '#facc15'); px(80, 116, 4, 4, '#facc15');
+    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(246, 80, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(246, 80, 9, 0, Math.PI * 2); ctx.fill();
+    px(214, 76, 18, 8, '#facc15');
+  } else if (gameId === 'astro-vac') {
+    // Station spatiale néon + planète à anneaux
+    px(0, 0, W, H, '#050819');
+    for (let i = 0; i < 42; i++) px((i * 79) % W, (i * 43) % H, 2, 2, i % 3 ? '#e2e8f0' : '#38bdf8');
+    // Planète à anneaux en baie vitrée
+    ctx.fillStyle = '#7c3aed'; ctx.beginPath(); ctx.arc(246, 54, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(246, 56, 42, 10, -0.25, 0, Math.PI * 2); ctx.stroke();
+    // Passerelles métalliques néon
+    px(16, 158, 288, 24, '#1e293b'); px(16, 158, 288, 4, '#06b6d4');
+    px(30, 104, 130, 12, '#1e293b'); px(30, 104, 130, 3, '#a855f7');
+    px(180, 104, 116, 12, '#1e293b'); px(180, 104, 116, 3, '#a855f7');
+    // Chasseur spatial Nova + réservoir plasma brillant
+    px(54, 126, 14, 24, '#06b6d4'); px(56, 130, 10, 16, '#67e8f9'); // réservoir dorsal
+    px(68, 126, 20, 32, '#f8fafc'); px(70, 112, 16, 14, '#e0f2fe'); px(76, 116, 10, 6, '#38bdf8');
+    // Cône d'aspiration plasma tourbillonnant
+    ctx.fillStyle = 'rgba(6,182,212,0.32)';
+    ctx.beginPath(); ctx.moveTo(90, 136); ctx.lineTo(184, 112); ctx.lineTo(184, 156); ctx.closePath(); ctx.fill();
+    // Alien aspiré dans le faisceau
+    px(150, 126, 22, 20, '#6ee71b'); px(154, 131, 4, 4, '#090b1c'); px(164, 131, 4, 4, '#090b1c');
+    // Méga-sphère plasma chargée rebondissant sur la passerelle haute
+    ctx.fillStyle = 'rgba(255,27,124,0.35)'; ctx.beginPath(); ctx.arc(234, 84, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff1b7c'; ctx.beginPath(); ctx.arc(234, 84, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(230, 80, 6, 0, Math.PI * 2); ctx.fill();
   }
 
   // Subtiles scanlines arcade pour l'aspect pixel art soigné

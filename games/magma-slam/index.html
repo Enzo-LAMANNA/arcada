@@ -1,0 +1,2200 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Magma Slam — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css">
+  <style>
+    .hud-score { color: #facc15; }
+    .hud-best { color: #fb923c; }
+    .hud-level { color: #38bdf8; }
+    .hud-lives { color: #ff1b7c; }
+    .hud-combo { color: #6ee71b; }
+    .game-stage canvas { cursor: crosshair; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ MAGMA SLAM</span></div>
+      <a href="../../index.html" class="topbar-nav">DASHBOARD</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>MAGMA SLAM</h1>
+      <p>Catégorie PLATEFORME — Retourne les monstres au marteau sismique et enchaîne les strikes</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value hud-score" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value hud-best" id="bestEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value hud-level" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <span class="hud-value hud-lives" id="livesEl">♥♥♥</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">COMBO</span>
+        <span class="hud-value hud-combo" id="comboEl">x1</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">MAGMA SLAM</h2>
+        <p class="overlay-sub" id="overlaySub">
+          Frappe le sol avec le Marteau Sismique pour retourner les monstres, puis percute-les pour déclencher des STRIKES enflammés ! En l'air, frappe pour un Plongeon Sismique dévastateur.
+        </p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>← / →</strong> ou <strong>Q / D</strong> : Courir</span>
+      <span><strong>↑ / Z / W</strong> : Sauter</span>
+      <span><strong>↓ / S</strong> : Descendre</span>
+      <span><strong>ESPACE / CLIC</strong> : Marteau Sismique (en l'air : Plongeon)</span>
+      <span><strong>P</strong> : Pause</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
+
+  <script src="../common.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = 840;
+      const H = 520;
+      const WALL_W = 28;
+      const FLOOR_Y = 480;
+      const BEST_KEY = 'arcada_best_magma-slam';
+
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const levelEl = document.getElementById('levelEl');
+      const livesEl = document.getElementById('livesEl');
+      const comboEl = document.getElementById('comboEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+      const diffBtns = Array.from(document.querySelectorAll('[data-diff]'));
+
+      const DIFF_CONFIG = {
+        easy: {
+          lives: 4,
+          enemySpeed: 0.82,
+          stunTime: 6.8,
+          scoreMult: 1.0,
+          powerupChance: 0.34,
+          extraEnemies: 0
+        },
+        medium: {
+          lives: 3,
+          enemySpeed: 1.0,
+          stunTime: 5.5,
+          scoreMult: 1.25,
+          powerupChance: 0.25,
+          extraEnemies: 1
+        },
+        hard: {
+          lives: 2,
+          enemySpeed: 1.24,
+          stunTime: 4.2,
+          scoreMult: 1.6,
+          powerupChance: 0.20,
+          extraEnemies: 2
+        }
+      };
+
+      // 6 architectures distinctes (et variantes procédurales ensuite)
+      const LEVEL_TEMPLATES = [
+        {
+          name: 'PARVIS DE LA FORGE',
+          wrap: true,
+          wrapBands: [[120, 460]],
+          braziers: [[100, 480], [740, 480], [420, 260]],
+          lavaCols: [170, 650],
+          gears: [[110, 170, 44], [720, 210, 54], [420, 120, 38]],
+          platforms: [
+            { x: 0, y: 480, w: 840, h: 40, solid: true },
+            { x: 96, y: 376, w: 230, h: 18 },
+            { x: 514, y: 376, w: 230, h: 18 },
+            { x: 260, y: 268, w: 320, h: 18 },
+            { x: 64, y: 164, w: 210, h: 18 },
+            { x: 566, y: 164, w: 210, h: 18 },
+            { x: 330, y: 98, w: 180, h: 16 }
+          ],
+          spawn: { x: 420, y: 440 },
+          enemySpawns: [
+            { x: 180, y: 340, type: 'slime' },
+            { x: 640, y: 340, type: 'slime' },
+            { x: 420, y: 230, type: 'beetle' },
+            { x: 160, y: 126, type: 'slime' },
+            { x: 670, y: 126, type: 'gargoyle' }
+          ]
+        },
+        {
+          name: 'PYRAMIDE AZTÈQUE',
+          wrap: false,
+          wrapBands: [],
+          braziers: [[76, 480], [764, 480], [420, 124]],
+          lavaCols: [250, 570],
+          gears: [[140, 120, 48], [700, 120, 48], [420, 340, 62]],
+          platforms: [
+            { x: 0, y: 480, w: 840, h: 40, solid: true },
+            { x: 70, y: 386, w: 700, h: 18 },
+            { x: 150, y: 292, w: 540, h: 18 },
+            { x: 240, y: 198, w: 360, h: 18 },
+            { x: 330, y: 112, w: 180, h: 18 }
+          ],
+          spawn: { x: 420, y: 440 },
+          enemySpawns: [
+            { x: 160, y: 350, type: 'beetle' },
+            { x: 680, y: 350, type: 'beetle' },
+            { x: 260, y: 256, type: 'slime' },
+            { x: 580, y: 256, type: 'skull' },
+            { x: 420, y: 160, type: 'gargoyle' },
+            { x: 420, y: 78, type: 'slime' }
+          ]
+        },
+        {
+          name: 'PONTS DE BASALTE',
+          wrap: true,
+          wrapBands: [[100, 460]],
+          braziers: [[420, 480], [160, 270], [680, 270]],
+          lavaCols: [408],
+          gears: [[210, 180, 52], [630, 180, 52], [420, 380, 40]],
+          platforms: [
+            { x: 0, y: 480, w: 840, h: 40, solid: true },
+            { x: 30, y: 378, w: 300, h: 18 },
+            { x: 510, y: 378, w: 300, h: 18 },
+            { x: 110, y: 274, w: 220, h: 18 },
+            { x: 510, y: 274, w: 220, h: 18 },
+            { x: 352, y: 210, w: 136, h: 16 },
+            { x: 30, y: 146, w: 250, h: 18 },
+            { x: 560, y: 146, w: 250, h: 18 }
+          ],
+          spawn: { x: 420, y: 440 },
+          enemySpawns: [
+            { x: 150, y: 340, type: 'slime' },
+            { x: 690, y: 340, type: 'slime' },
+            { x: 200, y: 238, type: 'beetle' },
+            { x: 640, y: 238, type: 'beetle' },
+            { x: 420, y: 174, type: 'skull' },
+            { x: 150, y: 110, type: 'gargoyle' },
+            { x: 690, y: 110, type: 'gargoyle' }
+          ]
+        },
+        {
+          name: 'CREUSET DES ENGRENAGES',
+          wrap: false,
+          wrapBands: [],
+          braziers: [[80, 480], [760, 480], [210, 178], [630, 178]],
+          lavaCols: [130, 412, 690],
+          gears: [[270, 290, 64], [570, 290, 64], [420, 140, 46]],
+          platforms: [
+            { x: 0, y: 480, w: 840, h: 40, solid: true },
+            { x: 56, y: 390, w: 230, h: 18 },
+            { x: 330, y: 336, w: 180, h: 18 },
+            { x: 554, y: 390, w: 230, h: 18 },
+            { x: 96, y: 256, w: 210, h: 18 },
+            { x: 534, y: 256, w: 210, h: 18 },
+            { x: 300, y: 186, w: 240, h: 18 },
+            { x: 74, y: 120, w: 180, h: 16 },
+            { x: 586, y: 120, w: 180, h: 16 }
+          ],
+          spawn: { x: 420, y: 440 },
+          enemySpawns: [
+            { x: 160, y: 354, type: 'beetle' },
+            { x: 660, y: 354, type: 'beetle' },
+            { x: 420, y: 300, type: 'slime' },
+            { x: 190, y: 220, type: 'skull' },
+            { x: 640, y: 220, type: 'skull' },
+            { x: 420, y: 150, type: 'beetle' },
+            { x: 160, y: 84, type: 'gargoyle' }
+          ]
+        },
+        {
+          name: 'SANCTUAIRE DU SOLEIL',
+          wrap: true,
+          wrapBands: [[90, 465]],
+          braziers: [[120, 480], [720, 480], [420, 240]],
+          lavaCols: [290, 530],
+          gears: [[420, 250, 74], [120, 260, 42], [720, 260, 42]],
+          platforms: [
+            { x: 0, y: 480, w: 840, h: 40, solid: true },
+            { x: 240, y: 384, w: 360, h: 18 },
+            { x: 32, y: 304, w: 180, h: 18 },
+            { x: 628, y: 304, w: 180, h: 18 },
+            { x: 270, y: 236, w: 300, h: 18 },
+            { x: 32, y: 162, w: 210, h: 18 },
+            { x: 598, y: 162, w: 210, h: 18 },
+            { x: 310, y: 98, w: 220, h: 16 }
+          ],
+          spawn: { x: 420, y: 440 },
+          enemySpawns: [
+            { x: 310, y: 348, type: 'slime' },
+            { x: 530, y: 348, type: 'slime' },
+            { x: 110, y: 268, type: 'beetle' },
+            { x: 720, y: 268, type: 'beetle' },
+            { x: 420, y: 200, type: 'skull' },
+            { x: 140, y: 126, type: 'gargoyle' },
+            { x: 700, y: 126, type: 'gargoyle' },
+            { x: 420, y: 64, type: 'beetle' }
+          ]
+        },
+        {
+          name: 'CATHÉDRALE DE MAGMA',
+          wrap: false,
+          wrapBands: [],
+          braziers: [[74, 480], [766, 480], [420, 396], [420, 198]],
+          lavaCols: [190, 412, 634],
+          gears: [[150, 330, 50], [690, 330, 50], [420, 140, 58]],
+          platforms: [
+            { x: 0, y: 480, w: 840, h: 40, solid: true },
+            { x: 54, y: 396, w: 220, h: 18 },
+            { x: 320, y: 396, w: 200, h: 18 },
+            { x: 566, y: 396, w: 220, h: 18 },
+            { x: 140, y: 300, w: 560, h: 18 },
+            { x: 54, y: 204, w: 240, h: 18 },
+            { x: 546, y: 204, w: 240, h: 18 },
+            { x: 336, y: 198, w: 168, h: 16 },
+            { x: 200, y: 112, w: 440, h: 18 }
+          ],
+          spawn: { x: 420, y: 440 },
+          enemySpawns: [
+            { x: 150, y: 360, type: 'beetle' },
+            { x: 680, y: 360, type: 'beetle' },
+            { x: 260, y: 264, type: 'slime' },
+            { x: 580, y: 264, type: 'slime' },
+            { x: 160, y: 168, type: 'skull' },
+            { x: 680, y: 168, type: 'skull' },
+            { x: 310, y: 76, type: 'gargoyle' },
+            { x: 530, y: 76, type: 'gargoyle' }
+          ]
+        }
+      ];
+
+      // Offscreen canvas pour le décor statique texturé (60 FPS fluides)
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = W;
+      bgCanvas.height = H;
+      const bgCtx = bgCanvas.getContext('2d');
+      bgCtx.imageSmoothingEnabled = false;
+
+      // État global
+      let difficulty = 'medium';
+      let state = 'title'; // 'title' | 'playing' | 'paused' | 'levelclear' | 'gameover'
+      let score = 0;
+      let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+      let level = 1;
+      let lives = 3;
+      let comboDisplay = 1;
+      let comboTimer = 0;
+      let levelClearTimer = 0;
+      let levelTime = 0;
+      let globalTime = 0;
+      let shakeTime = 0;
+      let shakeMag = 0;
+      let flashAlpha = 0;
+      let currentTemplate = LEVEL_TEMPLATES[0];
+      let platforms = [];
+
+      // Entités
+      let player = null;
+      let enemies = [];
+      let shockwaves = [];
+      let items = [];
+      let particles = [];
+      let floats = [];
+      let bgEmbers = [];
+
+      // Clavier
+      const keys = Object.create(null);
+      let jumpPressedBuffer = 0;
+      let slamPressedBuffer = 0;
+
+      function initBgEmbers() {
+        bgEmbers = [];
+        for (let i = 0; i < 36; i++) {
+          bgEmbers.push({
+            x: Math.random() * W,
+            y: Math.random() * H,
+            vy: 14 + Math.random() * 28,
+            vx: (Math.random() - 0.5) * 14,
+            size: Math.random() < 0.65 ? 2 : 3,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      // ==================== PRÉ-RENDU DU DÉCOR PIXEL ART ====================
+      function seededRand(seed) {
+        let s = seed >>> 0;
+        return function () {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+
+      function prerenderLevelBg(tpl, lvlNum) {
+        const rand = seededRand(lvlNum * 7919 + 1337);
+        const c = bgCtx;
+        c.imageSmoothingEnabled = false;
+
+        // Dégradé volcanique profond par bandes pixelisées
+        const gradBands = [
+          [0, 60, '#120812'],
+          [60, 140, '#180a16'],
+          [140, 240, '#200d18'],
+          [240, 340, '#2a1018'],
+          [340, 420, '#361419'],
+          [420, 520, '#461818']
+        ];
+        for (const [y0, y1, col] of gradBands) {
+          c.fillStyle = col;
+          c.fillRect(0, y0, W, y1 - y0);
+        }
+
+        // Maçonnerie de temple aztèque en basalte en arrière-plan
+        const brickW = 42;
+        const brickH = 22;
+        for (let row = 0; row < Math.ceil(H / brickH); row++) {
+          const offset = (row % 2) * (brickW / 2);
+          for (let col = -1; col < Math.ceil(W / brickW) + 1; col++) {
+            const bx = Math.floor(col * brickW + offset);
+            const by = row * brickH;
+            const shade = rand();
+            if (shade < 0.35) c.fillStyle = 'rgba(10, 5, 12, 0.32)';
+            else if (shade < 0.7) c.fillStyle = 'rgba(42, 20, 28, 0.22)';
+            else c.fillStyle = 'rgba(65, 28, 30, 0.16)';
+            c.fillRect(bx + 1, by + 1, brickW - 2, brickH - 2);
+
+            // Jointure sombre
+            c.fillStyle = 'rgba(8, 3, 10, 0.45)';
+            c.fillRect(bx, by, brickW, 1);
+            c.fillRect(bx, by, 1, brickH);
+
+            // Fissure ou glyphe aztèque discret
+            if (rand() < 0.14) {
+              c.fillStyle = 'rgba(217, 119, 6, 0.12)';
+              c.fillRect(bx + 8, by + 6, brickW - 16, 2);
+              c.fillRect(bx + 12, by + 10, brickW - 24, 2);
+            }
+          }
+        }
+
+        // Colonnes gravées du temple
+        const pillarXs = [92, 304, 520, 732];
+        for (const px of pillarXs) {
+          c.fillStyle = '#1d111a';
+          c.fillRect(px, 0, 26, FLOOR_Y);
+          c.fillStyle = '#2d1a22';
+          c.fillRect(px + 2, 0, 6, FLOOR_Y);
+          c.fillStyle = '#120911';
+          c.fillRect(px + 22, 0, 4, FLOOR_Y);
+          // Motifs aztèques dorés répétés sur la colonne
+          for (let y = 24; y < FLOOR_Y - 24; y += 44) {
+            c.fillStyle = '#5c3416';
+            c.fillRect(px + 5, y, 16, 20);
+            c.fillStyle = '#9a5b1a';
+            c.fillRect(px + 7, y + 2, 12, 2);
+            c.fillRect(px + 7, y + 16, 12, 2);
+            c.fillRect(px + 10, y + 6, 6, 8);
+            c.fillStyle = '#d97706';
+            c.fillRect(px + 12, y + 8, 2, 4);
+          }
+        }
+
+        // Canaux de cascades de lave sculptés (le flux animé est dessiné par-dessus)
+        for (const lx of tpl.lavaCols) {
+          c.fillStyle = '#15080d';
+          c.fillRect(lx - 6, 0, 36, FLOOR_Y);
+          c.fillStyle = '#3b1514';
+          c.fillRect(lx - 2, 0, 28, FLOOR_Y);
+          // Bords sculptés en or/basalte
+          c.fillStyle = '#6b3a19';
+          c.fillRect(lx - 6, 0, 4, FLOOR_Y);
+          c.fillRect(lx + 26, 0, 4, FLOOR_Y);
+        }
+
+        // Frise aztèque dorée au plafond
+        c.fillStyle = '#1a0d16';
+        c.fillRect(0, 0, W, 24);
+        c.fillStyle = '#78350f';
+        c.fillRect(0, 20, W, 4);
+        for (let x = 0; x < W; x += 32) {
+          c.fillStyle = '#b45309';
+          c.fillRect(x + 4, 4, 24, 12);
+          c.fillStyle = '#f59e0b';
+          c.fillRect(x + 8, 6, 16, 2);
+          c.fillRect(x + 12, 10, 8, 4);
+        }
+
+        // Chaînes métalliques pendant du plafond
+        const chainXs = [64, 232, 420, 608, 776];
+        for (const cx of chainXs) {
+          const len = 70 + Math.floor(rand() * 140);
+          for (let y = 24; y < len; y += 10) {
+            c.fillStyle = '#334155';
+            c.fillRect(cx - 3, y, 6, 8);
+            c.fillStyle = '#64748b';
+            c.fillRect(cx - 2, y + 1, 2, 6);
+            c.fillStyle = '#0f172a';
+            c.fillRect(cx - 1, y + 2, 2, 4);
+          }
+        }
+
+        // Murs latéraux en basalte (avec ouvertures lumineuses si wrap-around)
+        drawSideWall(c, 0, tpl);
+        drawSideWall(c, W - WALL_W, tpl);
+
+        // Sol volcanique principal + toutes les plateformes
+        for (const p of platforms) {
+          drawPlatformStatic(c, p, rand);
+        }
+
+        // Socles des braseros
+        for (const [bx, by] of tpl.braziers) {
+          c.fillStyle = '#29171e';
+          c.fillRect(bx - 10, by - 16, 20, 16);
+          c.fillStyle = '#78350f';
+          c.fillRect(bx - 12, by - 18, 24, 5);
+          c.fillStyle = '#d97706';
+          c.fillRect(bx - 8, by - 14, 16, 3);
+          c.fillStyle = '#140a0e';
+          c.fillRect(bx - 6, by - 10, 12, 10);
+        }
+      }
+
+      function drawSideWall(c, x, tpl) {
+        for (let y = 24; y < FLOOR_Y; y += 20) {
+          let open = false;
+          if (tpl.wrap) {
+            for (const [y0, y1] of tpl.wrapBands) {
+              if (y >= y0 && y + 20 <= y1) open = true;
+            }
+          }
+          if (open) {
+            // Arche portail wrap-around lumineuse
+            c.fillStyle = 'rgba(245, 158, 11, 0.14)';
+            c.fillRect(x, y, WALL_W, 20);
+            c.fillStyle = '#d97706';
+            if (x === 0) c.fillRect(0, y, 4, 20);
+            else c.fillRect(W - 4, y, 4, 20);
+          } else {
+            c.fillStyle = '#2b1922';
+            c.fillRect(x, y, WALL_W, 20);
+            c.fillStyle = '#3f242e';
+            c.fillRect(x + 2, y + 2, WALL_W - 4, 6);
+            c.fillStyle = '#140a10';
+            c.fillRect(x, y + 18, WALL_W, 2);
+            // Bordure dorée intérieure
+            c.fillStyle = '#92400e';
+            if (x === 0) c.fillRect(WALL_W - 3, y, 3, 20);
+            else c.fillRect(x, y, 3, 20);
+          }
+        }
+      }
+
+      function drawPlatformStatic(c, p, rand) {
+        if (p.solid) {
+          // Sol principal de la forge avec grilles de magma
+          c.fillStyle = '#29151c';
+          c.fillRect(p.x, p.y, p.w, p.h);
+          // Dalles supérieures en basalte + liseré doré
+          c.fillStyle = '#b45309';
+          c.fillRect(p.x, p.y, p.w, 3);
+          c.fillStyle = '#f59e0b';
+          c.fillRect(p.x, p.y, p.w, 1);
+          c.fillStyle = '#472830';
+          c.fillRect(p.x, p.y + 3, p.w, 6);
+
+          for (let x = 0; x < p.w; x += 28) {
+            c.fillStyle = '#180c12';
+            c.fillRect(x, p.y + 3, 2, p.h - 3);
+            if ((x / 28) % 3 === 1) {
+              // Grille de lave incandescente sous le sol
+              c.fillStyle = '#7f1d1d';
+              c.fillRect(x + 4, p.y + 14, 20, 20);
+              c.fillStyle = '#ea580c';
+              c.fillRect(x + 6, p.y + 18, 16, 12);
+              c.fillStyle = '#facc15';
+              c.fillRect(x + 9, p.y + 22, 10, 4);
+              // Barreaux de fer
+              c.fillStyle = '#1f1218';
+              c.fillRect(x + 9, p.y + 14, 3, 20);
+              c.fillRect(x + 16, p.y + 14, 3, 20);
+            } else {
+              // Rune gravée
+              c.fillStyle = '#573038';
+              c.fillRect(x + 6, p.y + 14, 16, 16);
+              c.fillStyle = '#92400e';
+              c.fillRect(x + 10, p.y + 18, 8, 8);
+            }
+          }
+          return;
+        }
+
+        // Plateforme suspendue en pierre aztèque fissurée + ornements or
+        // Ombre portée
+        c.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        c.fillRect(p.x + 4, p.y + p.h, p.w - 4, 5);
+
+        // Corps principal
+        c.fillStyle = '#331d25';
+        c.fillRect(p.x, p.y, p.w, p.h);
+
+        // Dessus doré/cuivré lumineux (très lisible pour les sauts)
+        c.fillStyle = '#f59e0b';
+        c.fillRect(p.x + 2, p.y, p.w - 4, 2);
+        c.fillStyle = '#b45309';
+        c.fillRect(p.x, p.y + 2, p.w, 3);
+
+        // Biseau bas sombre
+        c.fillStyle = '#180c12';
+        c.fillRect(p.x, p.y + p.h - 3, p.w, 3);
+
+        // Blocs de pierre + fissures incandescentes
+        const segW = 24;
+        for (let sx = p.x; sx < p.x + p.w - 4; sx += segW) {
+          const w = Math.min(segW, p.x + p.w - sx);
+          c.fillStyle = '#472a32';
+          c.fillRect(sx + 2, p.y + 5, Math.max(0, w - 4), p.h - 9);
+          c.fillStyle = '#1c0f15';
+          c.fillRect(sx, p.y + 4, 2, p.h - 6);
+          if (rand() < 0.35 && w >= 18) {
+            // Fissure lumineuse de magma
+            c.fillStyle = '#ea580c';
+            c.fillRect(sx + 8, p.y + 7, 2, 4);
+            c.fillRect(sx + 10, p.y + 10, 4, 2);
+            c.fillStyle = '#fde047';
+            c.fillRect(sx + 9, p.y + 8, 2, 2);
+          }
+        }
+
+        // Embouts bronze/or aux extrémités
+        c.fillStyle = '#d97706';
+        c.fillRect(p.x, p.y + 2, 5, p.h - 4);
+        c.fillRect(p.x + p.w - 5, p.y + 2, 5, p.h - 4);
+        c.fillStyle = '#fde047';
+        c.fillRect(p.x + 1, p.y + 4, 2, 4);
+        c.fillRect(p.x + p.w - 3, p.y + 4, 2, 4);
+      }
+
+      // ==================== GESTION DES NIVEAUX ====================
+      function buildLevel(lvlNum) {
+        const baseIdx = (lvlNum - 1) % LEVEL_TEMPLATES.length;
+        const loopNum = Math.floor((lvlNum - 1) / LEVEL_TEMPLATES.length);
+        const raw = LEVEL_TEMPLATES[baseIdx];
+        const mirror = loopNum % 2 === 1;
+
+        // Copie (et miroir sur les boucles impaires pour varier les architectures)
+        platforms = raw.platforms.map((p) => {
+          if (p.solid || !mirror) return Object.assign({}, p, { flash: 0 });
+          return {
+            x: W - p.x - p.w,
+            y: p.y,
+            w: p.w,
+            h: p.h,
+            solid: false,
+            flash: 0
+          };
+        });
+
+        currentTemplate = {
+          name: loopNum > 0 ? raw.name + ' +' + loopNum : raw.name,
+          wrap: raw.wrap,
+          wrapBands: raw.wrapBands,
+          braziers: raw.braziers.map(([x, y]) => [mirror ? W - x : x, y]),
+          lavaCols: raw.lavaCols.map((x) => (mirror ? W - x - 24 : x)),
+          gears: raw.gears.map(([x, y, r]) => [mirror ? W - x : x, y, r]),
+          spawn: { x: mirror ? W - raw.spawn.x : raw.spawn.x, y: raw.spawn.y }
+        };
+
+        prerenderLevelBg(currentTemplate, lvlNum);
+
+        // Réinitialiser joueur
+        const keepGold = player ? Math.max(0, player.goldHammerTimer * 0.5) : 0;
+        const keepShield = player ? player.hasShield : false;
+        player = {
+          x: currentTemplate.spawn.x - 14,
+          y: currentTemplate.spawn.y,
+          w: 28,
+          h: 34,
+          vx: 0,
+          vy: 0,
+          dir: 1,
+          onGround: false,
+          currentPlatform: null,
+          coyote: 0,
+          dropTimer: 0,
+          animTime: 0,
+          slamCooldown: 0,
+          slamAnim: 0,
+          diveSlam: false,
+          divePause: 0,
+          invuln: 2.0,
+          goldHammerTimer: keepGold,
+          hasShield: keepShield
+        };
+
+        // Créer les ennemis
+        enemies = [];
+        shockwaves = [];
+        items = [];
+        particles = [];
+        floats = [];
+        levelTime = 0;
+
+        const cfg = DIFF_CONFIG[difficulty];
+        const speedScale = cfg.enemySpeed * (1 + Math.min(loopNum * 0.16 + (lvlNum - 1) * 0.04, 0.8));
+        const spawns = raw.enemySpawns.slice();
+
+        // Ajouter des ennemis supplémentaires selon la difficulté & boucle
+        const extra = cfg.extraEnemies + Math.min(loopNum * 2, 4);
+        const extraTypes = ['slime', 'beetle', 'gargoyle', 'skull'];
+        for (let i = 0; i < extra; i++) {
+          const plat = platforms[1 + (i % Math.max(1, platforms.length - 1))];
+          const ex = plat.x + 30 + ((i * 73) % Math.max(40, plat.w - 60));
+          spawns.push({
+            x: ex,
+            y: plat.y - 36,
+            type: extraTypes[(lvlNum + i) % extraTypes.length]
+          });
+        }
+
+        for (let i = 0; i < spawns.length; i++) {
+          const sp = spawns[i];
+          const sx = mirror ? W - sp.x : sp.x;
+          enemies.push(createEnemy(sp.type, sx - 15, sp.y, speedScale, i % 2 === 0 ? 1 : -1));
+        }
+
+        addFloat(W / 2, 160, 'NIVEAU ' + lvlNum + ' — ' + currentTemplate.name, '#facc15', 1.7, 16);
+      }
+
+      function createEnemy(type, x, y, speedScale, dir) {
+        const base = {
+          type,
+          x,
+          y,
+          w: 30,
+          h: 28,
+          vx: 0,
+          vy: 0,
+          dir,
+          onGround: false,
+          state: 'normal', // 'normal' | 'stunned' | 'ball'
+          armor: type === 'beetle' ? 1 : 0,
+          stunTimer: 0,
+          enraged: 0,
+          anim: Math.random() * 10,
+          hopTimer: 0.4 + Math.random() * 1.1,
+          baseY: y,
+          ballBounces: 0,
+          ballTimer: 0,
+          strikeCount: 0,
+          speedScale
+        };
+        if (type === 'slime') {
+          base.w = 28;
+          base.h = 26;
+          base.vx = dir * 72 * speedScale;
+        } else if (type === 'beetle') {
+          base.w = 32;
+          base.h = 26;
+          base.vx = dir * 92 * speedScale;
+        } else if (type === 'gargoyle') {
+          base.w = 32;
+          base.h = 30;
+          base.vx = dir * 88 * speedScale;
+        } else if (type === 'skull') {
+          base.w = 26;
+          base.h = 28;
+          base.vx = dir * 105 * speedScale;
+        }
+        return base;
+      }
+
+      // ==================== EFFETS & SCORE ====================
+      function addScore(pts, x, y, label, color) {
+        const finalPts = Math.round(pts * DIFF_CONFIG[difficulty].scoreMult);
+        score += finalPts;
+        if (score > bestScore) {
+          bestScore = score;
+          localStorage.setItem(BEST_KEY, String(bestScore));
+        }
+        if (x !== undefined && y !== undefined) {
+          addFloat(x, y, label || ('+' + finalPts), color || '#facc15', 1.05, 13);
+        }
+        updateHud();
+      }
+
+      function addFloat(x, y, text, color, life, size) {
+        floats.push({
+          x,
+          y,
+          text,
+          color: color || '#facc15',
+          life: life || 1.0,
+          maxLife: life || 1.0,
+          size: size || 13
+        });
+      }
+
+      function spawnParticles(x, y, count, colors, speedMin, speedMax, sizeMin, sizeMax, gravity) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = speedMin + Math.random() * (speedMax - speedMin);
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 40,
+            size: sizeMin + Math.floor(Math.random() * (sizeMax - sizeMin + 1)),
+            color: colors[Math.floor(Math.random() * colors.length)],
+            life: 0.35 + Math.random() * 0.45,
+            maxLife: 0.8,
+            gravity: gravity !== undefined ? gravity : 480
+          });
+        }
+      }
+
+      function triggerShake(mag, time) {
+        if (mag >= shakeMag || shakeTime <= 0) {
+          shakeMag = mag;
+          shakeTime = time;
+        }
+      }
+
+      function spawnTreasure(x, y, tier) {
+        const types = tier >= 3
+          ? ['crown', 'ingot', 'ruby']
+          : tier === 2
+            ? ['ingot', 'ruby']
+            : ['ruby'];
+        const kind = types[Math.floor(Math.random() * types.length)];
+        items.push({
+          kind,
+          x: Math.max(WALL_W + 10, Math.min(W - WALL_W - 26, x)),
+          y: Math.max(40, y - 10),
+          w: 20,
+          h: 20,
+          vx: (Math.random() - 0.5) * 160,
+          vy: -190 - Math.random() * 110,
+          life: 11.0,
+          anim: Math.random() * 6
+        });
+      }
+
+      function spawnPowerup(x, y) {
+        const kind = Math.random() < 0.55 ? 'gold_hammer' : 'lava_shield';
+        items.push({
+          kind,
+          x: Math.max(WALL_W + 14, Math.min(W - WALL_W - 30, x)),
+          y: Math.max(50, y - 14),
+          w: 24,
+          h: 24,
+          vx: (Math.random() - 0.5) * 90,
+          vy: -220,
+          life: 12.0,
+          anim: 0
+        });
+      }
+
+      // ==================== ONDE DE CHOC SISMIQUE ====================
+      function triggerSeismicSlam(isDive) {
+        if (!player) return;
+        const p = player;
+        const plat = p.currentPlatform || platforms[0];
+        const isGold = p.goldHammerTimer > 0;
+
+        p.slamCooldown = isDive ? 0.28 : 0.26;
+        p.slamAnim = 0.24;
+
+        const originX = p.x + p.w / 2 + (isDive ? 0 : p.dir * 12);
+        const originY = plat ? plat.y : (p.y + p.h);
+
+        const maxDist = isGold ? W : (isDive ? 350 : 215);
+        const speed = isGold ? 620 : (isDive ? 540 : 450);
+        const height = isGold ? 46 : (isDive ? 42 : 30);
+        const power = (isDive || isGold) ? 2 : 1; // 2 brise l'armure instantanément
+
+        if (plat) plat.flash = 0.22;
+
+        // Onde gauche et droite
+        for (const dir of [-1, 1]) {
+          shockwaves.push({
+            x: originX,
+            y: originY,
+            dir,
+            speed,
+            traveled: 0,
+            maxDist,
+            height,
+            power,
+            isGold,
+            isDive,
+            platMinX: isGold ? WALL_W : (plat ? plat.x : 0),
+            platMaxX: isGold ? (W - WALL_W) : (plat ? plat.x + plat.w : W),
+            hitSet: new Set()
+          });
+        }
+
+        // Gerbe d'étincelles d'impact
+        spawnParticles(
+          originX,
+          originY - 4,
+          isDive ? 26 : 14,
+          isGold ? ['#fef08a', '#facc15', '#ffffff', '#f59e0b'] : ['#fde047', '#f97316', '#ef4444', '#ffffff'],
+          70,
+          isDive ? 310 : 210,
+          2,
+          5,
+          560
+        );
+        triggerShake(isDive ? 8 : 4, isDive ? 0.22 : 0.12);
+        if (isDive) {
+          flashAlpha = 0.22;
+          addFloat(originX, originY - 34, 'PLONGEON SISMIQUE !', '#fde047', 0.9, 12);
+        }
+      }
+
+      function hitEnemyWithWave(e, wave) {
+        if (e.state === 'ball') return;
+        if (e.state === 'stunned') {
+          // Si déjà sonné, le prolonge et le fait rebondir un peu
+          e.stunTimer = Math.max(e.stunTimer, DIFF_CONFIG[difficulty].stunTime * 0.85);
+          e.vy = -170;
+          return;
+        }
+        if (e.armor > 0 && wave.power < 2) {
+          e.armor -= 1;
+          e.vy = -170;
+          e.vx = wave.dir * 130;
+          spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 12, ['#cbd5e1', '#facc15', '#fb923c'], 60, 190, 2, 4);
+          addFloat(e.x + e.w / 2, e.y - 8, 'ARMURE FENDUE !', '#fb923c', 0.85, 11);
+          return;
+        }
+        // Retourner l'ennemi sur le dos !
+        e.armor = 0;
+        e.state = 'stunned';
+        e.stunTimer = DIFF_CONFIG[difficulty].stunTime;
+        e.vy = -270;
+        e.vx = wave.dir * 55;
+        spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 14, ['#fde047', '#f97316', '#ffffff'], 60, 200, 2, 4);
+        addScore(100, e.x + e.w / 2, e.y - 10, 'SONNÉ !', '#fde047');
+      }
+
+      function launchStunnedEnemy(e, kickDir) {
+        e.state = 'ball';
+        e.dir = kickDir;
+        e.vx = kickDir * 530;
+        e.vy = -90;
+        e.ballBounces = 0;
+        e.ballTimer = 4.6;
+        e.strikeCount = 1; // Cet ennemi compte comme le 1er du strike
+        triggerShake(5, 0.14);
+        spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 18, ['#fef08a', '#f97316', '#ef4444'], 90, 260, 2, 5);
+        addScore(400, e.x + e.w / 2, e.y - 14, 'STRIKE ! +400', '#fb923c');
+        comboDisplay = Math.max(comboDisplay, 1);
+        comboTimer = 3.2;
+      }
+
+      function resolveStrikeHit(ball, victim) {
+        ball.strikeCount += 1;
+        const c = ball.strikeCount;
+        comboDisplay = Math.max(comboDisplay, c);
+        comboTimer = 3.6;
+
+        let pts = 400;
+        let label = 'STRIKE x' + c + ' !';
+        let color = '#fb923c';
+        if (c === 2) {
+          pts = 1000;
+          label = 'DOUBLE STRIKE +1000';
+          color = '#facc15';
+        } else if (c === 3) {
+          pts = 2000;
+          label = 'TRIPLE STRIKE +2000';
+          color = '#fde047';
+        } else if (c >= 4) {
+          pts = 4000;
+          label = 'MEGA STRIKE ! +4000';
+          color = '#ff1b7c';
+          flashAlpha = 0.26;
+          // Pluie de trésors généreuse !
+          for (let i = 0; i < 4; i++) {
+            spawnTreasure(victim.x + (Math.random() - 0.5) * 60, victim.y - 10, 3);
+          }
+          spawnPowerup(victim.x, victim.y - 20);
+        }
+
+        addScore(pts, victim.x + victim.w / 2, victim.y - 12, label, color);
+        triggerShake(Math.min(11, 4 + c * 2), 0.18);
+        spawnParticles(
+          victim.x + victim.w / 2,
+          victim.y + victim.h / 2,
+          24,
+          ['#fef08a', '#f97316', '#ef4444', '#ff1b7c', '#ffffff'],
+          80,
+          290,
+          2,
+          5
+        );
+
+        // Butin du monstre KO
+        spawnTreasure(victim.x + victim.w / 2, victim.y, c >= 3 ? 3 : 2);
+        if (Math.random() < DIFF_CONFIG[difficulty].powerupChance * (c >= 2 ? 1.5 : 1)) {
+          spawnPowerup(victim.x + victim.w / 2, victim.y);
+        }
+      }
+
+      function hurtPlayer() {
+        if (!player || player.invuln > 0) return;
+
+        // Bouclier de Lave absorbe le coup !
+        if (player.hasShield) {
+          player.hasShield = false;
+          player.invuln = 1.6;
+          triggerShake(7, 0.22);
+          flashAlpha = 0.2;
+          addFloat(player.x + player.w / 2, player.y - 16, 'BOUCLIER BRISÉ !', '#38bdf8', 1.1, 13);
+          spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 26, ['#38bdf8', '#fde047', '#f97316'], 90, 260, 2, 5);
+          // Onde défensive qui sonne les ennemis proches
+          for (const e of enemies) {
+            if (e.state === 'normal') {
+              const dx = (e.x + e.w / 2) - (player.x + player.w / 2);
+              const dy = (e.y + e.h / 2) - (player.y + player.h / 2);
+              if (dx * dx + dy * dy < 150 * 150) {
+                e.state = 'stunned';
+                e.armor = 0;
+                e.stunTimer = DIFF_CONFIG[difficulty].stunTime;
+                e.vy = -250;
+                e.vx = dx >= 0 ? 110 : -110;
+              }
+            }
+          }
+          return;
+        }
+
+        lives -= 1;
+        comboDisplay = 1;
+        comboTimer = 0;
+        triggerShake(9, 0.3);
+        flashAlpha = 0.3;
+        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 24, ['#ef4444', '#facc15', '#ffffff'], 80, 240, 3, 5);
+        updateHud();
+
+        if (lives <= 0) {
+          state = 'gameover';
+          overlayTitle.textContent = 'FORGE ÉTEINTE';
+          overlaySub.textContent = 'Score final : ' + score + ' pts (Niveau ' + level + ' — Record : ' + bestScore + ' pts). Relance une partie pour pulvériser ton record !';
+          btnStart.textContent = 'REJOUER';
+          overlay.classList.remove('hidden');
+        } else {
+          player.x = currentTemplate.spawn.x - 14;
+          player.y = currentTemplate.spawn.y;
+          player.vx = 0;
+          player.vy = -120;
+          player.diveSlam = false;
+          player.invuln = 2.4;
+          addFloat(player.x + player.w / 2, player.y - 16, 'VIE -1', '#ff1b7c', 1.1, 14);
+        }
+      }
+
+      // ==================== PHYSIQUE & MISE À JOUR ====================
+      function isInWrapBand(y, h) {
+        if (!currentTemplate.wrap) return false;
+        const cy = y + h / 2;
+        for (const [y0, y1] of currentTemplate.wrapBands) {
+          if (cy >= y0 && cy <= y1) return true;
+        }
+        return false;
+      }
+
+      function update(dt) {
+        globalTime += dt;
+
+        // Braises d'arrière-plan toujours animées
+        for (const em of bgEmbers) {
+          em.y -= em.vy * dt;
+          em.x += (em.vx + Math.sin(globalTime * 2 + em.phase) * 12) * dt;
+          if (em.y < -10) {
+            em.y = H + 5;
+            em.x = Math.random() * W;
+          }
+        }
+
+        if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+        if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.4);
+
+        if (state === 'levelclear') {
+          levelClearTimer -= dt;
+          updateParticlesAndFloats(dt);
+          if (levelClearTimer <= 0) {
+            level += 1;
+            buildLevel(level);
+            state = 'playing';
+            updateHud();
+          }
+          return;
+        }
+
+        if (state !== 'playing') return;
+
+        levelTime += dt;
+        if (comboTimer > 0) {
+          comboTimer -= dt;
+          if (comboTimer <= 0) {
+            comboDisplay = 1;
+            updateHud();
+          }
+        }
+
+        for (const p of platforms) {
+          if (p.flash > 0) p.flash = Math.max(0, p.flash - dt);
+        }
+
+        updatePlayer(dt);
+        updateShockwaves(dt);
+        updateEnemies(dt);
+        updateItems(dt);
+        updateParticlesAndFloats(dt);
+
+        // Vérifier fin de niveau
+        if (enemies.length === 0) {
+          state = 'levelclear';
+          levelClearTimer = 1.9;
+          const speedBonus = Math.max(0, Math.round((35 - levelTime) * 40));
+          const clearBonus = 1000 * level + speedBonus;
+          addScore(clearBonus, W / 2, H / 2 - 20, 'NIVEAU TERMINÉ ! +' + Math.round(clearBonus * DIFF_CONFIG[difficulty].scoreMult), '#6ee71b');
+          spawnParticles(W / 2, H / 2, 40, ['#facc15', '#6ee71b', '#38bdf8', '#ff1b7c'], 90, 320, 3, 6);
+        }
+      }
+
+      function updatePlayer(dt) {
+        const p = player;
+        if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
+        if (p.slamCooldown > 0) p.slamCooldown = Math.max(0, p.slamCooldown - dt);
+        if (p.slamAnim > 0) p.slamAnim = Math.max(0, p.slamAnim - dt);
+        if (p.dropTimer > 0) p.dropTimer = Math.max(0, p.dropTimer - dt);
+        if (p.goldHammerTimer > 0) p.goldHammerTimer = Math.max(0, p.goldHammerTimer - dt);
+        if (jumpPressedBuffer > 0) jumpPressedBuffer = Math.max(0, jumpPressedBuffer - dt);
+        if (slamPressedBuffer > 0) slamPressedBuffer = Math.max(0, slamPressedBuffer - dt);
+
+        const moveLeft = keys.ArrowLeft || keys.KeyQ || keys.KeyA;
+        const moveRight = keys.ArrowRight || keys.KeyD;
+        const moveDown = keys.ArrowDown || keys.KeyS;
+
+        if (p.diveSlam) {
+          if (p.divePause > 0) {
+            p.divePause -= dt;
+            p.vx = 0;
+            p.vy = 0;
+          } else {
+            p.vx = 0;
+            p.vy = 860;
+            if (Math.random() < 0.85) {
+              particles.push({
+                x: p.x + p.w / 2 + (Math.random() - 0.5) * 14,
+                y: p.y + 6,
+                vx: (Math.random() - 0.5) * 40,
+                vy: -80 - Math.random() * 60,
+                size: 4,
+                color: Math.random() < 0.5 ? '#facc15' : '#f97316',
+                life: 0.22,
+                maxLife: 0.22,
+                gravity: 0
+              });
+            }
+          }
+        } else {
+          const speed = 265;
+          if (moveLeft && !moveRight) {
+            p.vx = -speed;
+            p.dir = -1;
+            p.animTime += dt * 11;
+          } else if (moveRight && !moveLeft) {
+            p.vx = speed;
+            p.dir = 1;
+            p.animTime += dt * 11;
+          } else {
+            p.vx *= Math.pow(0.0005, dt);
+            if (Math.abs(p.vx) < 8) p.vx = 0;
+          }
+
+          if (p.onGround) {
+            p.coyote = 0.095;
+            if (moveDown && p.currentPlatform && !p.currentPlatform.solid) {
+              p.dropTimer = 0.22;
+              p.onGround = false;
+              p.y += 4;
+              p.vy = 60;
+            }
+          } else {
+            p.coyote = Math.max(0, p.coyote - dt);
+          }
+
+          // Saut
+          if (jumpPressedBuffer > 0 && p.coyote > 0) {
+            p.vy = -535;
+            p.onGround = false;
+            p.coyote = 0;
+            jumpPressedBuffer = 0;
+            spawnParticles(p.x + p.w / 2, p.y + p.h, 6, ['#d97706', '#fde047'], 30, 90, 2, 3, 250);
+          }
+
+          // Frappe sismique ou Plongeon sismique
+          if (slamPressedBuffer > 0 && p.slamCooldown <= 0) {
+            slamPressedBuffer = 0;
+            if (p.onGround) {
+              triggerSeismicSlam(false);
+            } else {
+              p.diveSlam = true;
+              p.divePause = 0.07;
+              p.dropTimer = 0; // Atterrit sur la première plateforme en dessous !
+              p.vy = 0;
+            }
+          }
+
+          // Gravité
+          p.vy = Math.min(720, p.vy + 1280 * dt);
+        }
+
+        // Déplacement X + wrap / murs
+        p.x += p.vx * dt;
+        if (isInWrapBand(p.y, p.h)) {
+          if (p.x + p.w < 0) p.x = W - 2;
+          else if (p.x > W) p.x = -p.w + 2;
+        } else {
+          if (p.x < WALL_W) p.x = WALL_W;
+          if (p.x + p.w > W - WALL_W) p.x = W - WALL_W - p.w;
+        }
+
+        // Déplacement Y + collision plateformes (traversée par en dessous)
+        const prevBottom = p.y + p.h;
+        p.y += p.vy * dt;
+        p.onGround = false;
+        p.currentPlatform = null;
+
+        if (p.vy >= 0) {
+          for (const plat of platforms) {
+            if (!plat.solid && p.dropTimer > 0) continue;
+            const overlapX = p.x + p.w - 4 > plat.x && p.x + 4 < plat.x + plat.w;
+            if (overlapX && prevBottom <= plat.y + 8 && p.y + p.h >= plat.y) {
+              p.y = plat.y - p.h;
+              p.vy = 0;
+              p.onGround = true;
+              p.currentPlatform = plat;
+              if (p.diveSlam) {
+                p.diveSlam = false;
+                triggerSeismicSlam(true);
+              }
+              break;
+            }
+          }
+        }
+
+        // Sécurité plafond / sol
+        if (p.y < 24) {
+          p.y = 24;
+          if (p.vy < 0) p.vy = 0;
+        }
+        if (p.y + p.h > FLOOR_Y) {
+          p.y = FLOOR_Y - p.h;
+          p.vy = 0;
+          p.onGround = true;
+          p.currentPlatform = platforms[0];
+          if (p.diveSlam) {
+            p.diveSlam = false;
+            triggerSeismicSlam(true);
+          }
+        }
+      }
+
+      function updateShockwaves(dt) {
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const w = shockwaves[i];
+          const step = w.speed * dt;
+          w.x += w.dir * step;
+          w.traveled += step;
+
+          if (Math.random() < 0.7) {
+            particles.push({
+              x: w.x,
+              y: w.y - 4 - Math.random() * 12,
+              vx: -w.dir * (30 + Math.random() * 50),
+              vy: -50 - Math.random() * 80,
+              size: 3,
+              color: w.isGold ? '#fef08a' : (Math.random() < 0.5 ? '#facc15' : '#f97316'),
+              life: 0.2,
+              maxLife: 0.2,
+              gravity: 220
+            });
+          }
+
+          // Vérifier collision avec les ennemis
+          for (const e of enemies) {
+            if (w.hitSet.has(e)) continue;
+            const ex = e.x + e.w / 2;
+            const eBottom = e.y + e.h;
+            const hitX = Math.abs(ex - w.x) < 24;
+            const hitY = eBottom >= w.y - w.height - 16 && e.y <= w.y + 8;
+            if (hitX && hitY) {
+              w.hitSet.add(e);
+              hitEnemyWithWave(e, w);
+            }
+          }
+
+          if (w.traveled >= w.maxDist || w.x < w.platMinX || w.x > w.platMaxX) {
+            shockwaves.splice(i, 1);
+          }
+        }
+      }
+
+      function updateEnemies(dt) {
+        const toRemove = new Set();
+
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (toRemove.has(e)) continue;
+          e.anim += dt * 7;
+
+          if (e.state === 'ball') {
+            e.ballTimer -= dt;
+            e.vy = Math.min(720, e.vy + 1220 * dt);
+            e.x += e.vx * dt;
+
+            // Rebond sur les murs ou wrap
+            if (isInWrapBand(e.y, e.h)) {
+              if (e.x + e.w < 0) e.x = W - 2;
+              else if (e.x > W) e.x = -e.w + 2;
+            } else {
+              if (e.x < WALL_W) {
+                e.x = WALL_W;
+                e.vx = Math.abs(e.vx);
+                e.ballBounces += 1;
+                triggerShake(3, 0.08);
+                spawnParticles(e.x, e.y + e.h / 2, 8, ['#facc15', '#f97316'], 60, 180, 2, 4);
+              } else if (e.x + e.w > W - WALL_W) {
+                e.x = W - WALL_W - e.w;
+                e.vx = -Math.abs(e.vx);
+                e.ballBounces += 1;
+                triggerShake(3, 0.08);
+                spawnParticles(e.x + e.w, e.y + e.h / 2, 8, ['#facc15', '#f97316'], 60, 180, 2, 4);
+              }
+            }
+
+            // Sol / plateformes pour le boulet
+            const prevB = e.y + e.h;
+            e.y += e.vy * dt;
+            for (const plat of platforms) {
+              if (e.vy >= 0 && e.x + e.w - 4 > plat.x && e.x + 4 < plat.x + plat.w && prevB <= plat.y + 10 && e.y + e.h >= plat.y) {
+                e.y = plat.y - e.h;
+                e.vy = 0;
+                break;
+              }
+            }
+            if (e.y + e.h > FLOOR_Y) {
+              e.y = FLOOR_Y - e.h;
+              e.vy = 0;
+            }
+
+            // Traînée enflammée
+            if (Math.random() < 0.85) {
+              particles.push({
+                x: e.x + e.w / 2,
+                y: e.y + e.h / 2,
+                vx: -e.vx * 0.15 + (Math.random() - 0.5) * 40,
+                vy: -40 - Math.random() * 60,
+                size: 4,
+                color: Math.random() < 0.45 ? '#fef08a' : (Math.random() < 0.5 ? '#f97316' : '#ef4444'),
+                life: 0.25,
+                maxLife: 0.25,
+                gravity: 60
+              });
+            }
+
+            // Strikes en chaîne contre tous les autres ennemis !
+            for (let j = 0; j < enemies.length; j++) {
+              const other = enemies[j];
+              if (other === e || toRemove.has(other)) continue;
+              if (rectsOverlap(e, other)) {
+                toRemove.add(other);
+                resolveStrikeHit(e, other);
+              }
+            }
+
+            // Fin de course du boulet
+            if (e.ballTimer <= 0 || e.ballBounces >= 3) {
+              toRemove.add(e);
+              spawnParticles(e.x + e.w / 2, e.y + e.h / 2, 18, ['#fde047', '#f97316', '#ef4444'], 70, 220, 2, 5);
+              spawnTreasure(e.x + e.w / 2, e.y, e.strikeCount >= 3 ? 3 : 1);
+            }
+            continue;
+          }
+
+          if (e.state === 'stunned') {
+            e.stunTimer -= dt;
+            e.vx *= Math.pow(0.02, dt);
+            e.vy = Math.min(680, e.vy + 1180 * dt);
+            e.x += e.vx * dt;
+            if (e.x < WALL_W) { e.x = WALL_W; e.vx = Math.abs(e.vx); }
+            if (e.x + e.w > W - WALL_W) { e.x = W - WALL_W - e.w; e.vx = -Math.abs(e.vx); }
+
+            const prevB = e.y + e.h;
+            e.y += e.vy * dt;
+            for (const plat of platforms) {
+              if (e.vy >= 0 && e.x + e.w - 4 > plat.x && e.x + 4 < plat.x + plat.w && prevB <= plat.y + 10 && e.y + e.h >= plat.y) {
+                e.y = plat.y - e.h;
+                e.vy = 0;
+                break;
+              }
+            }
+            if (e.y + e.h > FLOOR_Y) { e.y = FLOOR_Y - e.h; e.vy = 0; }
+
+            // Contact avec Ignis -> PROJECTION EN BOULET ENFLAMMÉ !
+            if (player && rectsOverlap(player, e)) {
+              const kickDir = (player.x + player.w / 2) <= (e.x + e.w / 2) ? 1 : -1;
+              launchStunnedEnemy(e, kickDir);
+              continue;
+            }
+
+            // Se relève en colère si trop tard
+            if (e.stunTimer <= 0) {
+              e.state = 'normal';
+              e.enraged = 4.5;
+              e.vy = -190;
+              e.vx = (player && player.x > e.x ? 1 : -1) * 115 * e.speedScale;
+              if (e.type === 'beetle') e.armor = 1;
+            }
+            continue;
+          }
+
+          // Comportement normal par type d'ennemi
+          const rageMult = e.enraged > 0 ? 1.32 : 1.0;
+          if (e.enraged > 0) e.enraged = Math.max(0, e.enraged - dt);
+
+          if (e.type === 'gargoyle') {
+            // Vol sinusoïdal qui change parfois d'étage
+            e.x += e.vx * rageMult * dt;
+            if (e.x < WALL_W) { e.x = WALL_W; e.vx = Math.abs(e.vx); e.dir = 1; }
+            if (e.x + e.w > W - WALL_W) { e.x = W - WALL_W - e.w; e.vx = -Math.abs(e.vx); e.dir = -1; }
+            if (player) {
+              const targetY = Math.max(66, Math.min(FLOOR_Y - 52, player.y - 12));
+              e.baseY += Math.sign(targetY - e.baseY) * 32 * e.speedScale * dt;
+            }
+            e.y = e.baseY + Math.sin(e.anim * 0.75) * 26;
+          } else {
+            // Ennemis terrestres (slime, beetle, skull)
+            if (e.type === 'slime') {
+              e.hopTimer -= dt;
+              if (e.onGround && e.hopTimer <= 0) {
+                e.vy = -310;
+                e.onGround = false;
+                e.hopTimer = 0.75 + Math.random() * 0.85;
+              }
+            } else if (e.type === 'skull') {
+              e.hopTimer -= dt;
+              if (e.onGround && e.hopTimer <= 0) {
+                e.vy = -380;
+                e.onGround = false;
+                if (player) {
+                  e.dir = player.x > e.x ? 1 : -1;
+                  e.vx = e.dir * 112 * e.speedScale;
+                }
+                e.hopTimer = 1.1 + Math.random() * 1.1;
+              }
+            }
+
+            e.vy = Math.min(680, e.vy + 1150 * dt);
+            e.x += e.vx * rageMult * dt;
+
+            if (isInWrapBand(e.y, e.h)) {
+              if (e.x + e.w < 0) e.x = W - 2;
+              else if (e.x > W) e.x = -e.w + 2;
+            } else {
+              if (e.x < WALL_W) {
+                e.x = WALL_W;
+                e.vx = Math.abs(e.vx);
+                e.dir = 1;
+              } else if (e.x + e.w > W - WALL_W) {
+                e.x = W - WALL_W - e.w;
+                e.vx = -Math.abs(e.vx);
+                e.dir = -1;
+              }
+            }
+
+            const prevB = e.y + e.h;
+            e.y += e.vy * dt;
+            e.onGround = false;
+            let standPlat = null;
+            for (const plat of platforms) {
+              if (e.vy >= 0 && e.x + e.w - 4 > plat.x && e.x + 4 < plat.x + plat.w && prevB <= plat.y + 10 && e.y + e.h >= plat.y) {
+                e.y = plat.y - e.h;
+                e.vy = 0;
+                e.onGround = true;
+                standPlat = plat;
+                break;
+              }
+            }
+            if (e.y + e.h > FLOOR_Y) {
+              e.y = FLOOR_Y - e.h;
+              e.vy = 0;
+              e.onGround = true;
+              standPlat = platforms[0];
+            }
+
+            // Le Scarabée Blindé patrouille sur sa plateforme sans tomber bêtement
+            if (e.type === 'beetle' && standPlat && !standPlat.solid) {
+              if (e.x <= standPlat.x + 2) {
+                e.x = standPlat.x + 2;
+                e.vx = Math.abs(e.vx);
+                e.dir = 1;
+              } else if (e.x + e.w >= standPlat.x + standPlat.w - 2) {
+                e.x = standPlat.x + standPlat.w - e.w - 2;
+                e.vx = -Math.abs(e.vx);
+                e.dir = -1;
+              }
+            }
+          }
+
+          // Contact dangereux avec Ignis (sauf si Ignis est en Plongeon Sismique -> retourne direct !)
+          if (player && rectsOverlap(player, e)) {
+            if (player.diveSlam) {
+              e.armor = 0;
+              e.state = 'stunned';
+              e.stunTimer = DIFF_CONFIG[difficulty].stunTime;
+              e.vy = -260;
+              addScore(150, e.x + e.w / 2, e.y - 10, 'ÉCRASÉ !', '#fde047');
+            } else {
+              hurtPlayer();
+            }
+          }
+        }
+
+        if (toRemove.size > 0) {
+          enemies = enemies.filter((e) => !toRemove.has(e));
+        }
+      }
+
+      function updateItems(dt) {
+        for (let i = items.length - 1; i >= 0; i--) {
+          const it = items[i];
+          it.life -= dt;
+          it.anim += dt * 6;
+          it.vy = Math.min(540, it.vy + 980 * dt);
+          it.x += it.vx * dt;
+          it.vx *= Math.pow(0.12, dt);
+
+          if (it.x < WALL_W) { it.x = WALL_W; it.vx = Math.abs(it.vx) * 0.5; }
+          if (it.x + it.w > W - WALL_W) { it.x = W - WALL_W - it.w; it.vx = -Math.abs(it.vx) * 0.5; }
+
+          const prevB = it.y + it.h;
+          it.y += it.vy * dt;
+          for (const plat of platforms) {
+            if (it.vy >= 0 && it.x + it.w > plat.x && it.x < plat.x + plat.w && prevB <= plat.y + 8 && it.y + it.h >= plat.y) {
+              it.y = plat.y - it.h;
+              it.vy = 0;
+              break;
+            }
+          }
+          if (it.y + it.h > FLOOR_Y) {
+            it.y = FLOOR_Y - it.h;
+            it.vy = 0;
+          }
+
+          if (player && rectsOverlap(player, it)) {
+            if (it.kind === 'ruby') {
+              addScore(250, it.x + 10, it.y, 'RUBIS +250', '#ff1b7c');
+            } else if (it.kind === 'ingot') {
+              addScore(500, it.x + 10, it.y, 'LINGOT +500', '#facc15');
+            } else if (it.kind === 'crown') {
+              addScore(1000, it.x + 10, it.y, 'COURONNE +1000', '#fde047');
+            } else if (it.kind === 'gold_hammer') {
+              player.goldHammerTimer = 10.5;
+              addScore(300, it.x + 10, it.y - 6, 'MARTEAU DORÉ !', '#fef08a');
+            } else if (it.kind === 'lava_shield') {
+              player.hasShield = true;
+              addScore(300, it.x + 10, it.y - 6, 'BOUCLIER DE LAVE !', '#38bdf8');
+            }
+            spawnParticles(it.x + 10, it.y + 10, 12, ['#fde047', '#ffffff', '#fb923c'], 50, 160, 2, 4);
+            items.splice(i, 1);
+            continue;
+          }
+
+          if (it.life <= 0) {
+            items.splice(i, 1);
+          }
+        }
+      }
+
+      function updateParticlesAndFloats(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          pt.vy += pt.gravity * dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = floats.length - 1; i >= 0; i--) {
+          const fl = floats[i];
+          fl.life -= dt;
+          fl.y -= 34 * dt;
+          if (fl.life <= 0) floats.splice(i, 1);
+        }
+      }
+
+      function rectsOverlap(a, b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      }
+
+      // ==================== RENDU PIXEL ART ====================
+      function render() {
+        ctx.save();
+        if (shakeTime > 0) {
+          const sx = Math.round((Math.random() - 0.5) * 2 * shakeMag);
+          const sy = Math.round((Math.random() - 0.5) * 2 * shakeMag);
+          ctx.translate(sx, sy);
+        }
+
+        // 1. Fond statique pré-rendu (60 FPS)
+        ctx.drawImage(bgCanvas, 0, 0);
+
+        // 2. Engrenages lents animés en arrière-plan
+        for (const [gx, gy, gr] of currentTemplate.gears) {
+          drawGear(gx, gy, gr, globalTime * (gr > 50 ? 0.22 : -0.32));
+        }
+
+        // 3. Cascades de lave animées
+        for (const lx of currentTemplate.lavaCols) {
+          drawLavaWaterfall(lx);
+        }
+
+        // 4. Braises ambiantes
+        for (const em of bgEmbers) {
+          ctx.fillStyle = em.size === 3 ? '#facc15' : '#fb923c';
+          ctx.fillRect(Math.round(em.x), Math.round(em.y), em.size, em.size);
+        }
+
+        // 5. Braseros animés avec halos chauds
+        for (const [bx, by] of currentTemplate.braziers) {
+          drawBrazierFlame(bx, by - 18);
+        }
+
+        // 6. Flash des plateformes frappées
+        for (const p of platforms) {
+          if (p.flash > 0) {
+            ctx.fillStyle = 'rgba(253, 224, 71, ' + (p.flash * 2.2) + ')';
+            ctx.fillRect(p.x, p.y, p.w, p.h);
+          }
+        }
+
+        // 7. Ondes de choc sismiques
+        for (const w of shockwaves) {
+          drawShockwave(w);
+        }
+
+        // 8. Objets & Bonus
+        for (const it of items) {
+          drawItem(it);
+        }
+
+        // 9. Ennemis
+        for (const e of enemies) {
+          drawEnemy(e);
+        }
+
+        // 10. Ignis (le héros)
+        if (player) {
+          drawPlayer(player);
+        }
+
+        // 11. Particules
+        for (const pt of particles) {
+          ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // 12. Textes flottants (scores & strikes)
+        ctx.textAlign = 'center';
+        for (const fl of floats) {
+          const alpha = Math.min(1, (fl.life / fl.maxLife) * 1.4);
+          ctx.globalAlpha = alpha;
+          ctx.font = '700 ' + fl.size + 'px Silkscreen, monospace';
+          ctx.fillStyle = '#090b1c';
+          ctx.fillText(fl.text, Math.round(fl.x) + 2, Math.round(fl.y) + 2);
+          ctx.fillStyle = fl.color;
+          ctx.fillText(fl.text, Math.round(fl.x), Math.round(fl.y));
+        }
+        ctx.globalAlpha = 1;
+
+        // 13. Barre de statut des power-ups actifs en haut du canvas
+        drawActiveBuffsBar();
+
+        // 14. Flash d'impact
+        if (flashAlpha > 0) {
+          ctx.fillStyle = 'rgba(255, 240, 180, ' + flashAlpha + ')';
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        ctx.restore();
+      }
+
+      function drawGear(cx, cy, r, angle) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.fillStyle = 'rgba(54, 28, 34, 0.72)';
+        const teeth = 10;
+        for (let i = 0; i < teeth; i++) {
+          ctx.save();
+          ctx.rotate((i * Math.PI * 2) / teeth);
+          ctx.fillRect(-5, -r - 7, 10, 10);
+          ctx.restore();
+        }
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(18, 8, 16, 0.85)';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(120, 53, 15, 0.55)';
+        ctx.fillRect(-r * 0.8, -4, r * 1.6, 8);
+        ctx.fillRect(-4, -r * 0.8, 8, r * 1.6);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawLavaWaterfall(lx) {
+        const scroll = Math.floor(globalTime * 75) % 24;
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.34)';
+        ctx.fillRect(lx, 24, 24, FLOOR_Y - 24);
+
+        for (let y = 24 - scroll; y < FLOOR_Y; y += 24) {
+          const y0 = Math.max(24, y);
+          const h1 = Math.min(12, FLOOR_Y - y0);
+          if (h1 > 0) {
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.45)';
+            ctx.fillRect(lx + 4, y0, 16, h1);
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.42)';
+            ctx.fillRect(lx + 8, y0 + 2, 8, Math.max(0, h1 - 4));
+          }
+        }
+        // Vapeur chaude en bas de la cascade
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
+        ctx.fillRect(lx - 6, FLOOR_Y - 10, 36, 10);
+      }
+
+      function drawBrazierFlame(x, y) {
+        const flick = Math.sin(globalTime * 16 + x) * 2;
+        // Halo lumineux chaud
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.12)';
+        ctx.fillRect(x - 24, y - 28, 48, 36);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+        ctx.fillRect(x - 14, y - 20, 28, 24);
+        // Flamme pixelisée
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(x - 8, y - 10, 16, 10);
+        ctx.fillRect(x - 6, y - 16 - Math.round(flick), 12, 8);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x - 5, y - 9, 10, 8);
+        ctx.fillRect(x - 3, y - 14 + Math.round(flick * 0.5), 6, 6);
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(x - 2, y - 6, 4, 4);
+      }
+
+      function drawShockwave(w) {
+        const x = Math.round(w.x);
+        const y = Math.round(w.y);
+        const h = Math.round(w.height);
+        const tail = w.dir * -28;
+
+        // Halo au sol
+        ctx.fillStyle = w.isGold ? 'rgba(254, 240, 138, 0.35)' : 'rgba(249, 115, 22, 0.32)';
+        ctx.fillRect(Math.min(x, x + tail) - 6, y - h - 4, Math.abs(tail) + 18, h + 6);
+
+        // Crête sismique en escalier pixel art
+        ctx.fillStyle = w.isGold ? '#facc15' : '#ea580c';
+        ctx.fillRect(x - 8, y - h, 16, h);
+        ctx.fillRect(x + w.dir * -14 - 4, y - Math.round(h * 0.65), 14, Math.round(h * 0.65));
+        ctx.fillRect(x + w.dir * -24 - 2, y - Math.round(h * 0.35), 10, Math.round(h * 0.35));
+
+        ctx.fillStyle = w.isGold ? '#fef9c3' : '#fde047';
+        ctx.fillRect(x - 4, y - h + 4, 8, h - 4);
+        ctx.fillRect(x + w.dir * -12, y - Math.round(h * 0.45), 8, Math.round(h * 0.45));
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 2, y - h + 8, 4, Math.max(4, h - 14));
+      }
+
+      function drawPlayer(p) {
+        if (p.invuln > 0 && Math.floor(globalTime * 16) % 2 === 0) return;
+
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        const d = p.dir;
+        const runFrame = Math.floor(p.animTime) % 4;
+        const legOff = p.onGround && Math.abs(p.vx) > 20 ? (runFrame === 1 ? 2 : runFrame === 3 ? -2 : 0) : 0;
+
+        // Aura Bouclier de Lave
+        if (p.hasShield) {
+          ctx.strokeStyle = Math.floor(globalTime * 10) % 2 === 0 ? '#38bdf8' : '#7dd3fc';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - 4, y - 4, p.w + 8, p.h + 8);
+        }
+
+        // Cape cramoisie
+        ctx.fillStyle = '#dc2626';
+        const capeX = d === 1 ? x - 4 : x + p.w - 4;
+        ctx.fillRect(capeX, y + 12, 8, 14 + (p.onGround ? 0 : 3));
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(capeX + (d === 1 ? 0 : 4), y + 14, 4, 12);
+
+        // Bottes de bronze
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x + 5 + legOff, y + 27, 7, 7);
+        ctx.fillRect(x + 16 - legOff, y + 27, 7, 7);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(x + 6 + legOff, y + 27, 5, 3);
+        ctx.fillRect(x + 17 - legOff, y + 27, 5, 3);
+
+        // Cuirasse de bronze & ceinture dorée
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x + 4, y + 13, 20, 15);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(x + 6, y + 14, 16, 8);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x + 4, y + 23, 20, 3);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(x + 12, y + 23, 4, 3);
+
+        // Heaume de forgeron à cornes & visière ardente
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x + 5, y + 2, 18, 12);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(x + 7, y + 2, 14, 4);
+        // Cornes/crête
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(x + 3, y, 4, 5);
+        ctx.fillRect(x + 21, y, 4, 5);
+        // Visière sombre + yeux incandescents
+        ctx.fillStyle = '#140a0e';
+        ctx.fillRect(x + (d === 1 ? 10 : 6), y + 7, 12, 4);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(x + (d === 1 ? 12 : 8), y + 8, 3, 2);
+        ctx.fillRect(x + (d === 1 ? 17 : 13), y + 8, 3, 2);
+
+        // Marteau Sismique incandescent
+        const isGold = p.goldHammerTimer > 0;
+        const headMain = isGold ? '#facc15' : '#ea580c';
+        const headGlow = isGold ? '#ffffff' : '#fde047';
+        const handleCol = '#475569';
+
+        if (p.diveSlam) {
+          // Marteau pointé vers le bas en plein plongeon
+          ctx.fillStyle = handleCol;
+          ctx.fillRect(x + 12, y + 18, 4, 16);
+          ctx.fillStyle = headMain;
+          ctx.fillRect(x + 4, y + 30, 20, 11);
+          ctx.fillStyle = headGlow;
+          ctx.fillRect(x + 8, y + 32, 12, 5);
+        } else if (p.slamAnim > 0) {
+          // Frappe violente devant Ignis au sol
+          const hx = d === 1 ? x + 20 : x - 18;
+          ctx.fillStyle = handleCol;
+          ctx.fillRect(d === 1 ? x + 16 : x - 4, y + 20, 16, 4);
+          ctx.fillStyle = headMain;
+          ctx.fillRect(hx, y + 18, 20, 15);
+          ctx.fillStyle = headGlow;
+          ctx.fillRect(hx + 4, y + 21, 12, 8);
+        } else {
+          // Porté sur l'épaule prêt à frapper
+          const hx = d === 1 ? x - 6 : x + 18;
+          ctx.fillStyle = handleCol;
+          ctx.fillRect(d === 1 ? x + 2 : x + 22, y + 6, 4, 16);
+          ctx.fillStyle = headMain;
+          ctx.fillRect(hx, y - 2, 16, 11);
+          ctx.fillStyle = headGlow;
+          ctx.fillRect(hx + 3, y + 1, 10, 4);
+        }
+      }
+
+      function drawEnemy(e) {
+        const x = Math.round(e.x);
+        const y = Math.round(e.y);
+
+        // Mode boulet enflammé (Strike !)
+        if (e.state === 'ball') {
+          const rot = Math.floor(globalTime * 22) % 2;
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(x - 2, y - 2, e.w + 4, e.h + 4);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(x + 2, y + 2, e.w - 4, e.h - 4);
+          ctx.fillStyle = rot ? '#fef08a' : '#facc15';
+          ctx.fillRect(x + 6, y + 6, e.w - 12, e.h - 12);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 10, y + 10, e.w - 20, e.h - 20);
+          return;
+        }
+
+        // Secousse quand l'ennemi va bientôt se relever
+        const shakeX = (e.state === 'stunned' && e.stunTimer < 1.4)
+          ? (Math.floor(globalTime * 28) % 2 === 0 ? -2 : 2)
+          : 0;
+
+        ctx.save();
+        if (e.state === 'stunned') {
+          // Retourné sur le dos !
+          ctx.translate(x + e.w / 2 + shakeX, y + e.h / 2);
+          ctx.scale(1, -1);
+          ctx.translate(-(x + e.w / 2), -(y + e.h / 2));
+        }
+
+        if (e.type === 'slime') {
+          const squash = e.onGround ? Math.round(Math.sin(e.anim) * 2) : -2;
+          ctx.fillStyle = e.enraged > 0 ? '#dc2626' : '#ea580c';
+          ctx.fillRect(x + 2, y + 6 - squash, e.w - 4, e.h - 6 + squash);
+          ctx.fillRect(x + 6, y + 2 - squash, e.w - 12, 6);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(x + 5, y + 8 - squash, e.w - 10, e.h - 12 + squash);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(x + 8, y + 6 - squash, 5, 4);
+          // Yeux
+          ctx.fillStyle = '#140a0e';
+          ctx.fillRect(x + 7, y + 12, 4, 5);
+          ctx.fillRect(x + 17, y + 12, 4, 5);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(x + 8, y + 13, 2, 2);
+          ctx.fillRect(x + 18, y + 13, 2, 2);
+        } else if (e.type === 'beetle') {
+          // Carapace blindée obsidienne & bronze
+          ctx.fillStyle = e.armor > 0 ? '#334155' : '#7c2d12';
+          ctx.fillRect(x + 2, y + 4, e.w - 4, 16);
+          ctx.fillStyle = e.armor > 0 ? '#64748b' : '#c2410c';
+          ctx.fillRect(x + 6, y + 2, e.w - 12, 8);
+          // Reflet doré ou fissure si armure brisée
+          ctx.fillStyle = e.armor > 0 ? '#f59e0b' : '#fde047';
+          ctx.fillRect(x + 14, y + 4, 4, 14);
+          // Corne avant
+          const hornX = e.dir === 1 ? x + e.w - 4 : x - 2;
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(hornX, y + 8, 6, 4);
+          // Pattes animées
+          const leg = Math.floor(e.anim * 1.5) % 2;
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(x + 5 + leg * 2, y + 20, 5, 6);
+          ctx.fillRect(x + 14 - leg * 2, y + 20, 5, 6);
+          ctx.fillRect(x + 22 + leg * 2, y + 20, 5, 6);
+          // Oeil rouge
+          ctx.fillStyle = '#ff1b7c';
+          ctx.fillRect(e.dir === 1 ? x + 22 : x + 6, y + 12, 4, 3);
+        } else if (e.type === 'gargoyle') {
+          const wingUp = Math.sin(e.anim * 1.6) > 0;
+          // Ailes de basalte
+          ctx.fillStyle = '#475569';
+          if (wingUp) {
+            ctx.fillRect(x - 6, y - 4, 10, 14);
+            ctx.fillRect(x + e.w - 4, y - 4, 10, 14);
+          } else {
+            ctx.fillRect(x - 6, y + 10, 10, 14);
+            ctx.fillRect(x + e.w - 4, y + 10, 10, 14);
+          }
+          // Corps de pierre
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x + 5, y + 4, e.w - 10, e.h - 6);
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(x + 8, y + 6, e.w - 16, 10);
+          // Cornes + yeux rubis
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x + 6, y, 4, 5);
+          ctx.fillRect(x + e.w - 10, y, 4, 5);
+          ctx.fillStyle = '#ff1b7c';
+          ctx.fillRect(x + 10, y + 11, 4, 3);
+          ctx.fillRect(x + e.w - 14, y + 11, 4, 3);
+        } else if (e.type === 'skull') {
+          // Flamme au-dessus du crâne
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(x + 4, y - 4, e.w - 8, 8);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 8, y - 6, e.w - 16, 6);
+          // Crâne aztèque
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(x + 3, y + 4, e.w - 6, 16);
+          ctx.fillRect(x + 7, y + 20, e.w - 14, 7);
+          // Orbites ardentes
+          ctx.fillStyle = '#140a0e';
+          ctx.fillRect(x + 6, y + 9, 5, 5);
+          ctx.fillRect(x + e.w - 11, y + 9, 5, 5);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(x + 8, y + 11, 2, 2);
+          ctx.fillRect(x + e.w - 9, y + 11, 2, 2);
+          // Dents
+          ctx.fillStyle = '#140a0e';
+          ctx.fillRect(x + 10, y + 22, 2, 4);
+          ctx.fillRect(x + 14, y + 22, 2, 4);
+        }
+
+        ctx.restore();
+
+        // Petites étoiles tournoyantes au-dessus d'un ennemi sonné
+        if (e.state === 'stunned') {
+          for (let s = 0; s < 3; s++) {
+            const ang = globalTime * 6 + (s * Math.PI * 2) / 3;
+            const sx = Math.round(x + e.w / 2 + Math.cos(ang) * 14);
+            const sy = Math.round(y - 7 + Math.sin(ang) * 4);
+            ctx.fillStyle = s === 0 ? '#ffffff' : '#fde047';
+            ctx.fillRect(sx - 2, sy - 2, 4, 4);
+          }
+        }
+      }
+
+      function drawItem(it) {
+        if (it.life < 2.2 && Math.floor(globalTime * 14) % 2 === 0) return;
+        const x = Math.round(it.x);
+        const y = Math.round(it.y + Math.sin(it.anim) * 2);
+
+        if (it.kind === 'ruby') {
+          ctx.fillStyle = '#be123c';
+          ctx.fillRect(x + 4, y + 2, 12, 16);
+          ctx.fillRect(x + 2, y + 6, 16, 8);
+          ctx.fillStyle = '#ff1b7c';
+          ctx.fillRect(x + 6, y + 4, 8, 12);
+          ctx.fillStyle = '#fbcfe8';
+          ctx.fillRect(x + 6, y + 5, 3, 4);
+        } else if (it.kind === 'ingot') {
+          ctx.fillStyle = '#b45309';
+          ctx.fillRect(x + 1, y + 7, 18, 11);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 3, y + 5, 14, 9);
+          ctx.fillStyle = '#fef9c3';
+          ctx.fillRect(x + 5, y + 6, 8, 3);
+        } else if (it.kind === 'crown') {
+          ctx.fillStyle = '#d97706';
+          ctx.fillRect(x + 2, y + 10, 16, 8);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 2, y + 4, 4, 10);
+          ctx.fillRect(x + 8, y + 2, 4, 12);
+          ctx.fillRect(x + 14, y + 4, 4, 10);
+          ctx.fillStyle = '#ff1b7c';
+          ctx.fillRect(x + 9, y + 12, 2, 3);
+        } else if (it.kind === 'gold_hammer') {
+          // Halo bonus
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+          ctx.fillRect(x - 3, y - 3, 30, 30);
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(x + 10, y + 11, 4, 12);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 3, y + 2, 18, 10);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 6, y + 4, 12, 4);
+        } else if (it.kind === 'lava_shield') {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+          ctx.fillRect(x - 3, y - 3, 30, 30);
+          ctx.fillStyle = '#0284c7';
+          ctx.fillRect(x + 3, y + 2, 18, 16);
+          ctx.fillRect(x + 6, y + 18, 12, 4);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x + 6, y + 5, 12, 11);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(x + 9, y + 7, 6, 4);
+        }
+      }
+
+      function drawActiveBuffsBar() {
+        if (!player) return;
+        let bx = 40;
+        if (player.goldHammerTimer > 0) {
+          ctx.fillStyle = 'rgba(9, 11, 28, 0.8)';
+          ctx.fillRect(bx, 30, 178, 22);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, 30, 178, 22);
+          ctx.fillStyle = '#facc15';
+          ctx.font = '700 10px Silkscreen, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('MARTEAU DORÉ ' + player.goldHammerTimer.toFixed(1) + 's', bx + 8, 45);
+          bx += 190;
+        }
+        if (player.hasShield) {
+          ctx.fillStyle = 'rgba(9, 11, 28, 0.8)';
+          ctx.fillRect(bx, 30, 152, 22);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, 30, 152, 22);
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 10px Silkscreen, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('BOUCLIER ACTIF', bx + 10, 45);
+        }
+      }
+
+      // ==================== HUD & CONTRÔLES ====================
+      function updateHud() {
+        scoreEl.textContent = String(score);
+        bestEl.textContent = String(bestScore);
+        levelEl.textContent = String(level);
+        livesEl.textContent = lives > 0 ? '♥'.repeat(lives) : '0';
+        comboEl.textContent = 'x' + comboDisplay;
+      }
+
+      function resetGame(autoStart) {
+        const cfg = DIFF_CONFIG[difficulty];
+        score = 0;
+        level = 1;
+        lives = cfg.lives;
+        comboDisplay = 1;
+        comboTimer = 0;
+        player = null;
+        buildLevel(1);
+        updateHud();
+
+        if (autoStart) {
+          state = 'playing';
+          overlay.classList.add('hidden');
+          btnPause.textContent = 'PAUSE';
+        } else {
+          state = 'title';
+          overlayTitle.textContent = 'MAGMA SLAM';
+          overlaySub.textContent = 'Frappe le sol avec le Marteau Sismique pour retourner les monstres, puis percute-les pour déclencher des STRIKES enflammés ! En l\'air, frappe pour un Plongeon Sismique dévastateur.';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          overlay.classList.remove('hidden');
+        }
+      }
+
+      function togglePause() {
+        if (state === 'playing') {
+          state = 'paused';
+          btnPause.textContent = 'REPRENDRE';
+          overlayTitle.textContent = 'PAUSE';
+          overlaySub.textContent = 'Appuie sur P ou clique sur REPRENDRE pour retourner dans la forge.';
+          btnStart.textContent = 'REPRENDRE';
+          overlay.classList.remove('hidden');
+        } else if (state === 'paused') {
+          state = 'playing';
+          btnPause.textContent = 'PAUSE';
+          overlay.classList.add('hidden');
+        }
+      }
+
+      // Difficulté
+      diffBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          difficulty = btn.dataset.diff;
+          diffBtns.forEach((b) => b.classList.toggle('diff-active', b === btn));
+          resetGame(state === 'playing' || state === 'paused');
+        });
+      });
+
+      btnStart.addEventListener('click', () => {
+        if (state === 'paused') {
+          togglePause();
+        } else {
+          resetGame(true);
+        }
+      });
+
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      // Clavier (Flèches + ZQSD/WASD + Espace + P + touches Duo P2)
+      const JUMP_CODES = new Set(['ArrowUp', 'KeyZ', 'KeyW']);
+      const SLAM_CODES = new Set(['Space', 'ShiftRight', 'Numpad0', 'KeyE', 'KeyM', 'ControlRight']);
+      const GAME_CODES = new Set([
+        'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+        'KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD',
+        'Space', 'ShiftRight', 'Numpad0', 'KeyE', 'KeyM', 'ControlRight'
+      ]);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyP') {
+          e.preventDefault();
+          togglePause();
+          return;
+        }
+        if (GAME_CODES.has(e.code)) {
+          e.preventDefault();
+          if (!keys[e.code]) {
+            if (JUMP_CODES.has(e.code)) jumpPressedBuffer = 0.12;
+            if (SLAM_CODES.has(e.code)) slamPressedBuffer = 0.14;
+          }
+          keys[e.code] = true;
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (GAME_CODES.has(e.code)) {
+          keys[e.code] = false;
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && state === 'playing') {
+          slamPressedBuffer = 0.14;
+        }
+      });
+
+      // ==================== BOUCLE PRINCIPALE 60 FPS ====================
+      initBgEmbers();
+      resetGame(false);
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

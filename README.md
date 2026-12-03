@@ -9,6 +9,6 @@
 - **Action** : Space Invaders, Poulet Road, Asteroids, Piano Tiles, Jetpack Joyride, Joust, Missile Command, Tempest, Tapper, Pang
 - **Aventure** : Dig Dug, VOID.EXE (mode horreur mystérieux à codes secrets), Pac-Man (niveaux infinis), Snake (5 fruits + skins)
 - **Puzzle** : Q*bert, RoBoulon (niveaux infinis & hangar), Tetris Neon (HOLD), Sudoku (Facile / Medium / Hard / Impossible), Pendu (FR / EN aléatoire), Échecs (IA & animations fluides), Dames (IA & animations fluides), 2048 (glissements fluides)
-- **Plateforme** : BurgerTime, Bubble Bobble, Flappy Bird, Pixel Jump (niveaux infinis), Dino Runner (mode nuit 666→1000 + météorites)
+- **Plateforme** : BurgerTime, Bubble Bobble, Snow Bros, Magma Slam, Astro Vac, Flappy Bird, Pixel Jump (niveaux infinis), Dino Runner (mode nuit 666→1000 + météorites)
 - **RPG** : Dungeon Quest (étages infinis + Boss tous les 5 niveaux)
 - **Sport** : Pong, Casse-Briques (niveaux infinis + ×2/×3 balles + briques 2/3/5 PV)
