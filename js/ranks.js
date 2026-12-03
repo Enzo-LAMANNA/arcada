@@ -16,14 +16,14 @@
   const GLOBAL_THRESHOLDS = [1, 200, 350, 500, 650, 800, 920];
 
   const GAME_THRESHOLDS = {
-    // Chronos RC Racing en centièmes (plus petit = meilleur !) — paliers propres à chaque course (6 circuits)
-    'rc-racing':          { asc: true,  t: [13000, 10500,  8600,  7100,  5800,  4800,  3900] },
-    'rc-racing-stade8':   { asc: true,  t: [12000,  9600,  7800,  6400,  5200,  4300,  3500] },
-    'rc-racing-desert':   { asc: true,  t: [15000, 12200, 10000,  8200,  6900,  5800,  4900] },
-    'rc-racing-neoncity': { asc: true,  t: [20000, 16800, 14000, 11800, 10000,  8600,  7400] },
-    'rc-racing-forest':   { asc: true,  t: [21500, 18200, 15400, 13000, 11000,  9500,  8200] },
-    'rc-racing-clover':   { asc: true,  t: [23000, 19500, 16500, 14000, 11800, 10200,  8800] },
-    'rc-racing-rainbow':  { asc: true,  t: [26500, 22500, 19200, 16400, 14000, 12000, 10400] },
+    // Chronos RC Racing en centièmes (plus petit = meilleur !) — paliers adaptés aux 6 circuits
+    'rc-racing':          { asc: true,  t: [12500, 10000,  8200,  6800,  5600,  4600,  3700] },
+    'rc-racing-stade8':   { asc: true,  t: [11500,  9200,  7500,  6100,  5000,  4100,  3400] },
+    'rc-racing-desert':   { asc: true,  t: [13000, 10600,  8800,  7200,  6000,  5000,  4200] },
+    'rc-racing-neoncity': { asc: true,  t: [14500, 12000, 10000,  8400,  7000,  5900,  5000] },
+    'rc-racing-forest':   { asc: true,  t: [15200, 12600, 10500,  8800,  7400,  6200,  5300] },
+    'rc-racing-clover':   { asc: true,  t: [15500, 12900, 10800,  9000,  7600,  6400,  5500] },
+    'rc-racing-rainbow':  { asc: true,  t: [18000, 15000, 12500, 10500,  8800,  7400,  6300] },
     'flappy-bird':     { asc: false, t: [1, 5, 12, 22, 35, 55, 80] },
     'snake':           { asc: false, t: [5, 15, 30, 50, 80, 120, 180] },
     'crossy-chicken':  { asc: false, t: [10, 25, 45, 75, 110, 160, 230] },
