@@ -263,13 +263,16 @@
     if (cleanPass.length < 8) throw new Error('Le nouveau mot de passe doit faire au moins 8 caractères.');
 
     const cfg = window.ARCADA_SUPABASE_CONFIG;
+    const reqHeaders = {
+      'Content-Type': 'application/json',
+      'apikey': cfg.anonKey
+    };
+    if (!cfg.anonKey.startsWith('sb_publishable_')) {
+      reqHeaders['Authorization'] = `Bearer ${cfg.anonKey}`;
+    }
     const res = await fetch(`${cfg.url.replace(/\/$/, '')}/functions/v1/reset-password`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': cfg.anonKey,
-        'Authorization': `Bearer ${cfg.anonKey}`
-      },
+      headers: reqHeaders,
       body: JSON.stringify({
         username: cleanUser,
         recoveryCode: cleanCode,
