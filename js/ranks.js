@@ -16,8 +16,13 @@
   const GLOBAL_THRESHOLDS = [1, 200, 350, 500, 650, 800, 920];
 
   const GAME_THRESHOLDS = {
-    // Chrono en centièmes (plus petit = meilleur !) : 2m00, 1m35, 1m15, 1m00, 48s, 38s, 30s
-    'rc-racing':       { asc: true,  t: [12000, 9500, 7500, 6000, 4800, 3800, 3000] },
+    // Chronos RC Racing en centièmes (plus petit = meilleur !) — paliers propres à chaque course
+    'rc-racing':          { asc: true,  t: [12500, 10000, 8200, 6800, 5600, 4600, 3800] },
+    'rc-racing-stade8':   { asc: true,  t: [11500,  9200, 7400, 6000, 4900, 4000, 3300] },
+    'rc-racing-desert':   { asc: true,  t: [13500, 11000, 9000, 7400, 6200, 5200, 4400] },
+    'rc-racing-neoncity': { asc: true,  t: [16500, 13800, 11500, 9600, 8100, 6900, 5900] },
+    'rc-racing-forest':   { asc: true,  t: [17500, 14800, 12400, 10400, 8800, 7500, 6400] },
+    'rc-racing-clover':   { asc: true,  t: [18500, 15600, 13200, 11000, 9400, 8000, 6900] },
     'flappy-bird':     { asc: false, t: [1, 5, 12, 22, 35, 55, 80] },
     'snake':           { asc: false, t: [5, 15, 30, 50, 80, 120, 180] },
     'crossy-chicken':  { asc: false, t: [10, 25, 45, 75, 110, 160, 230] },

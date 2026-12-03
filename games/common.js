@@ -47,6 +47,7 @@
   let isLoggedInSync = hasActiveSupabaseSessionSync();
   let lastSubmittedScore = null;
   let liveBestDisplayScore = 0;
+  let activeRankGameId = gameSlug;
   let scoreSubmitTimer = null;
   let rankPanelUpdater = null;
   const UNRANKED_GAMES = new Set(['horror-terminal']);
@@ -70,14 +71,29 @@
     let numeric = Number(rawVal);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
 
-    // RC Racing stocke un chrono en secondes décimales -> converti en centièmes (plus petit = meilleur)
+    // RC Racing : stocke le chrono du circuit courant + soumet au circuit spécifique (et fallback rc-racing)
     if (gameSlug === 'rc-racing') {
       if (keyHint && !String(keyHint).includes('arcada_rc_best_')) return;
       numeric = Math.round(numeric * 100);
       if (numeric < 500) return;
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
-      if (lastSubmittedScore !== null && numeric >= lastSubmittedScore) return;
+      const trackMatch = String(keyHint || '').match(/^arcada_rc_best_([a-z0-9]+)_/i);
+      const trackGameId = trackMatch ? `rc-racing-${trackMatch[1]}` : 'rc-racing';
+      clearTimeout(scoreSubmitTimer);
+      scoreSubmitTimer = setTimeout(() => {
+        if (isTwoPlayerActive()) return;
+        if (window.ArcadaAuth && !window.ArcadaAuth.getState().isGuest) {
+          window.ArcadaAuth.submitScore(trackGameId, numeric).catch(() => {});
+          window.ArcadaAuth.submitScore('rc-racing', numeric).then((res) => {
+            if (res && res.is_new_best) {
+              const b = document.getElementById('arcCloudBestText');
+              if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
+            }
+          }).catch(() => {});
+        }
+      }, 650);
+      return;
     } else {
       numeric = Math.round(numeric);
       updateLiveRankScore(numeric);
@@ -415,12 +431,15 @@
     controlsBar.insertAdjacentElement('afterend', duoNote);
   }
 
-  function buildGameRanksPanel() {
+  function buildGameRanksPanel(targetGameId) {
+    const rankId = targetGameId || activeRankGameId || gameSlug;
     if (UNRANKED_GAMES.has(gameSlug) || !window.ArcadaRanks || !stage) return;
-    if (document.getElementById('arcGameRanksPanel')) return;
+    const oldPanel = document.getElementById('arcGameRanksPanel');
+    if (oldPanel) oldPanel.remove();
 
-    const cfg = window.ArcadaRanks.GAME_THRESHOLDS[gameSlug];
+    const cfg = window.ArcadaRanks.GAME_THRESHOLDS[rankId] || window.ArcadaRanks.GAME_THRESHOLDS[gameSlug];
     if (!cfg) return;
+    activeRankGameId = rankId;
 
     const panel = document.createElement('section');
     panel.id = 'arcGameRanksPanel';
@@ -477,7 +496,7 @@
     stage.insertAdjacentElement('afterend', panel);
 
     rankPanelUpdater = function (scoreVal) {
-      const tier = window.ArcadaRanks.getGameTier(gameSlug, scoreVal);
+      const tier = window.ArcadaRanks.getGameTier(activeRankGameId, scoreVal);
       currentBadgeSlot.innerHTML = '';
       currentBadgeSlot.appendChild(window.ArcadaRanks.createBadgeEl(tier));
 
@@ -605,9 +624,18 @@
 
     window.ArcadaAuth.onChange(updateBanner);
     window.ArcadaAuth.ready().then((snap) => {
-      buildGameRanksPanel();
+      buildGameRanksPanel(gameSlug === 'rc-racing' ? 'rc-racing-stade8' : gameSlug);
       updateBanner(snap);
     });
+
+    if (gameSlug === 'rc-racing') {
+      window.addEventListener('arcada-rc-track-change', (ev) => {
+        const d = ev.detail || {};
+        if (!d.trackId) return;
+        liveBestDisplayScore = Number(d.bestCs || 0);
+        buildGameRanksPanel(`rc-racing-${d.trackId}`);
+      });
+    }
 
     // Surveiller le basculement vers le mode 2J natif (#btnMode2P)
     const btn2p = document.getElementById('btnMode2P');

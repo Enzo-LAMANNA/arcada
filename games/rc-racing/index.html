@@ -94,8 +94,12 @@
         <span class="hud-value" style="color: var(--green); font-size: 1rem;" id="hudTime">00:00.00</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">RECORD CIRCUIT</span>
+        <span class="hud-label">RECORD COURSE</span>
         <span class="hud-value" style="color: var(--yellow); font-size: 0.96rem;" id="hudBest">--:--.--</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SCORE COURSE</span>
+        <span class="hud-value" style="color: var(--pink); font-size: 0.96rem;" id="hudTrackScore">0 PTS</span>
       </div>
     </div>
 
@@ -120,7 +124,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=5"></script>
+  <script src="../common.js?v=6"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -131,6 +135,7 @@
     const hudP2Box = document.getElementById('hudP2Box');
     const hudTime = document.getElementById('hudTime');
     const hudBest = document.getElementById('hudBest');
+    const hudTrackScore = document.getElementById('hudTrackScore');
     const overlay = document.getElementById('overlay');
     const overlayTitle = document.getElementById('overlayTitle');
     const overlaySub = document.getElementById('overlaySub');
@@ -142,84 +147,97 @@
 
     const W = canvas.width;
     const H = canvas.height;
-    const WORLD_W = 2800;
-    const WORLD_H = 1900;
-    const ROAD_HALF = 86;
-    const NUM_CHECKPOINTS = 5;
+    const WORLD_W = 3500;
+    const WORLD_H = 2350;
+    const ROAD_HALF = 98;
+    const NUM_CHECKPOINTS = 6;
 
-    // 5 circuits bien dessinés (polygones propres lissés par Chaikin : courbes douces GARANTIES sans aucun bug ni pincement !)
+    // 5 circuits fluides (Chaikin 4 passes) : courses 3, 4 et 5 nettement rallongées + barème score/chrono par course
     const TRACKS = [
       {
         id: 'stade8',
         name: 'GRAND STADE (EN 8)',
         theme: 'stadium',
+        parSec: 50,
+        scoreMult: 1.0,
         bg1: '#144026', bg2: '#184c2d',
         roadCol: '#1f2540', borderCol: '#e2e8f0',
-        // Vrai 8 propre et symétrique : grande ligne droite en haut-gauche -> descend au centre -> boucle droite -> remonte au centre -> boucle gauche
+        // Grand 8 symétrique fluide avec belle ligne droite de départ
         raw: [
-          [420, 280], [760, 280], [1100, 280],
-          [1400, 620], [1760, 1280], [2220, 1520], [2500, 1180], [2480, 620],
-          [2140, 320], [1740, 560], [1400, 1180], [1040, 1560], [540, 1560],
-          [280, 1180], [280, 560]
+          [520, 360], [920, 360], [1320, 360],
+          [1680, 740], [2080, 1520], [2640, 1860], [3060, 1460], [3040, 760],
+          [2620, 380], [2100, 680], [1680, 1420], [1220, 1900], [640, 1900],
+          [340, 1440], [340, 720]
         ]
       },
       {
         id: 'desert',
         name: 'DÉSERT CANYON',
         theme: 'desert',
+        parSec: 62,
+        scoreMult: 1.15,
         bg1: '#a16207', bg2: '#b45309',
         roadCol: '#292524', borderCol: '#fde68a',
-        // Plein de virages fluides dans le désert
+        // Virages fluides et ouverts dans le désert
         raw: [
-          [420, 280], [920, 280], [1420, 280], [2020, 280],
-          [2460, 420], [2460, 760], [1940, 760], [1820, 1080],
-          [2440, 1160], [2460, 1560], [1980, 1660], [1560, 1480],
-          [1420, 1120], [1040, 1120], [960, 1580], [500, 1620],
-          [280, 1260], [380, 920], [820, 880], [820, 620],
-          [300, 620], [280, 380]
+          [500, 340], [1040, 340], [1620, 340], [2340, 340],
+          [2940, 480], [3080, 920], [2520, 1020], [2280, 1340],
+          [2980, 1460], [3080, 1940], [2480, 2060], [1920, 1840],
+          [1740, 1380], [1260, 1380], [1160, 1940], [600, 2000],
+          [320, 1560], [440, 1140], [980, 1080], [980, 740],
+          [380, 740], [340, 460]
         ]
       },
       {
         id: 'neoncity',
         name: 'NÉON CITY',
         theme: 'city',
+        parSec: 78,
+        scoreMult: 1.30,
         bg1: '#0a0d22', bg2: '#101533',
         roadCol: '#171b33', borderCol: '#38bdf8',
-        // Grandes lignes droites rapides au milieu des immeubles néon
+        // Course 3 rallongée : grands boulevards rapides, double chicane souple et grande boucle urbaine
         raw: [
-          [460, 280], [1080, 280], [1700, 280], [2340, 280],
-          [2520, 540], [2500, 880], [2180, 1020], [2480, 1260],
-          [2460, 1600], [1920, 1640], [1300, 1640], [680, 1640],
-          [320, 1560], [280, 1200], [560, 960], [280, 700], [280, 420]
+          [480, 320], [1120, 320], [1760, 320], [2440, 320], [3040, 360],
+          [3180, 720], [3120, 1120], [2620, 1180], [2220, 860], [1760, 900],
+          [1760, 1280], [2360, 1380], [3120, 1540], [3160, 1980],
+          [2640, 2060], [1960, 2060], [1300, 2040], [660, 2040],
+          [340, 1860], [320, 1460], [880, 1380], [920, 1020],
+          [340, 960], [320, 560]
         ]
       },
       {
         id: 'forest',
         name: 'FORÊT RALLYE',
         theme: 'forest',
+        parSec: 84,
+        scoreMult: 1.42,
         bg1: '#0f2f1e', bg2: '#133a25',
         roadCol: '#24293d', borderCol: '#e2e8f0',
-        // Circuit long forestier équilibré avec public au bord
+        // Course 4 rallongée : grand rallye forestier fluide avec grandes courbes rapides et S amples
         raw: [
-          [460, 280], [1040, 280], [1620, 280], [2260, 280],
-          [2520, 540], [2320, 860], [1840, 780], [1640, 1060],
-          [2140, 1240], [2440, 1540], [2020, 1660], [1480, 1580],
-          [1240, 1260], [900, 1580], [420, 1580], [260, 1220],
-          [480, 900], [280, 560]
+          [480, 320], [1080, 320], [1680, 320], [2340, 320], [2960, 380],
+          [3180, 740], [2860, 1080], [2300, 920], [1860, 1140], [2380, 1380],
+          [3100, 1480], [3160, 1940], [2620, 2080], [2020, 1960], [1720, 1620],
+          [1340, 1620], [1200, 2040], [640, 2060], [320, 1740], [420, 1360],
+          [980, 1240], [1260, 920], [740, 820], [340, 940], [320, 560]
         ]
       },
       {
         id: 'clover',
         name: 'ARÈNE TRÈFLE',
         theme: 'arena',
+        parSec: 90,
+        scoreMult: 1.55,
         bg1: '#191433', bg2: '#201942',
         roadCol: '#1b2038', borderCol: '#c4b5fd',
-        // Circuit en trèfle avec grandes courbes douces
+        // Course 5 rallongée : grand circuit endurance en trèfle à 4 boucles larges très fluides
         raw: [
-          [560, 280], [1160, 280], [1760, 280], [2360, 340],
-          [2520, 700], [2040, 900], [2500, 1200], [2360, 1600],
-          [1780, 1640], [1480, 1280], [1220, 1640], [640, 1620],
-          [280, 1340], [440, 960], [280, 620]
+          [560, 320], [1160, 320], [1760, 320], [2420, 320], [3020, 420],
+          [3180, 860], [2620, 1040], [2200, 780], [1980, 1120], [2540, 1340],
+          [3160, 1480], [3080, 1960], [2540, 2080], [2020, 1860], [1760, 1480],
+          [1480, 1980], [1020, 2080], [480, 1960], [320, 1540], [820, 1360],
+          [1240, 1140], [860, 920], [340, 1040], [320, 580]
         ]
       }
     ];
@@ -236,20 +254,20 @@
     ];
 
     const DIFFS = {
-      easy:   { aiSpd: 300, aiTurn: 3.4 },
-      medium: { aiSpd: 360, aiTurn: 4.4 },
-      hard:   { aiSpd: 414, aiTurn: 5.5 }
+      easy:   { aiSpd: 380, aiTurn: 5.2 },
+      medium: { aiSpd: 424, aiTurn: 6.0 },
+      hard:   { aiSpd: 462, aiTurn: 7.2 }
     };
 
     const keys = {};
     let mode = '1P';
-    let diff = 'medium';
+    let diff = 'hard';
     let totalLaps = 3;
     let trackIdx = 0;
 
     let trackPoints = [];
     let checkpoints = [];
-    let startLineIdx = 14;
+    let startLineIdx = 20;
     let decorItems = [];
     let spectators = [];
     let grandstands = [];
@@ -272,20 +290,51 @@
       return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
     }
 
-    function bestKey() {
-      return `arcada_rc_best_${TRACKS[trackIdx].id}_${totalLaps}L`;
+    function bestKey(idx = trackIdx) {
+      return `arcada_rc_best_${TRACKS[idx].id}_${totalLaps}L`;
+    }
+
+    function scoreKey(idx = trackIdx) {
+      return `arcada_rc_score_${TRACKS[idx].id}_${totalLaps}L`;
+    }
+
+    function computeRacePoints(pos, timeSec, tr) {
+      const lapScale = totalLaps === 5 ? 1.55 : 1.0;
+      const posPts = [2600, 1900, 1450, 1100, 850, 650, 480, 320][Math.max(0, Math.min(7, pos - 1))];
+      const par = tr.parSec * (totalLaps === 5 ? 5 / 3 : 1);
+      const timeBonus = Math.max(0, Math.round((par * 1.45 - timeSec) * 48));
+      return Math.round((posPts + timeBonus) * tr.scoreMult * lapScale);
+    }
+
+    function refreshTrackButtonsLabels() {
+      document.querySelectorAll('.track-btn').forEach((btn) => {
+        const idx = Number(btn.dataset.track);
+        const tr = TRACKS[idx];
+        const bTime = Number(localStorage.getItem(bestKey(idx)) || 0);
+        const bPts = Number(localStorage.getItem(scoreKey(idx)) || 0);
+        const suffix = bTime > 0
+          ? ` • ${formatChrono(bTime)}${bPts > 0 ? ' (' + bPts.toLocaleString('fr-FR') + ' pts)' : ''}`
+          : '';
+        btn.textContent = `${idx + 1}. ${tr.name}${suffix}`;
+      });
     }
 
     function loadBestTime() {
       const val = Number(localStorage.getItem(bestKey()) || 0);
+      const pts = Number(localStorage.getItem(scoreKey()) || 0);
       hudBest.textContent = val > 0 ? formatChrono(val) : '--:--.--';
+      hudTrackScore.textContent = pts > 0 ? `${pts.toLocaleString('fr-FR')} PTS` : '0 PTS';
+      refreshTrackButtonsLabels();
+      window.dispatchEvent(new CustomEvent('arcada-rc-track-change', {
+        detail: { trackId: TRACKS[trackIdx].id, bestCs: val > 0 ? Math.round(val * 100) : 0 }
+      }));
       return val;
     }
 
-    // Lissage de Chaikin (3 passes) : courbes parfaitement rondes et douces, ZÉRO boucle parasite ni pincement !
+    // Lissage de Chaikin (4 passes) + rééchantillonnage fin 20px : courbes ultra-fluides et douces !
     function buildSmoothChaikinTrack(rawPts) {
       let pts = rawPts.map(([x, y]) => ({ x, y }));
-      for (let pass = 0; pass < 3; pass++) {
+      for (let pass = 0; pass < 4; pass++) {
         const next = [];
         const n = pts.length;
         for (let i = 0; i < n; i++) {
@@ -297,14 +346,13 @@
         pts = next;
       }
 
-      // Rééchantillonnage à pas constant de 26px
+      // Rééchantillonnage fin à pas constant de 20px pour des virages soyeux
       const uniform = [pts[0]];
-      let acc = 0;
-      const stepDist = 26;
+      const stepDist = 20;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
         const seg = Math.hypot(b.x - a.x, b.y - a.y);
-        const steps = Math.max(1, Math.ceil(seg / 6));
+        const steps = Math.max(1, Math.ceil(seg / 5));
         for (let s = 1; s <= steps; s++) {
           const px = a.x + (b.x - a.x) * (s / steps);
           const py = a.y + (b.y - a.y) * (s / steps);
@@ -396,7 +444,7 @@
       }
 
       // Décors spécifiques au thème de la map !
-      for (let i = 0; i < 190; i++) {
+      for (let i = 0; i < 270; i++) {
         const x = 60 + Math.random() * (WORLD_W - 120);
         const y = 60 + Math.random() * (WORLD_H - 120);
         if (nearestTrackPoint(x, y).dist < ROAD_HALF + 56) continue;
@@ -429,7 +477,7 @@
       const m = trackPoints.length;
 
       // Trouver la meilleure position sur la ligne droite initiale (curv très faible)
-      startLineIdx = 14;
+      startLineIdx = 22;
       checkpoints = [];
       for (let k = 1; k <= NUM_CHECKPOINTS; k++) {
         checkpoints.push((startLineIdx + Math.floor((m * k) / (NUM_CHECKPOINTS + 1))) % m);
@@ -445,12 +493,14 @@
       cars = [];
       for (let i = 0; i < 8; i++) {
         const row = Math.floor(i / 2);
-        const side = (i % 2 === 0 ? -1 : 1) * 28;
-        const idx = (startLineIdx - 2 - row * 2 + m) % m;
+        const side = (i % 2 === 0 ? -1 : 1) * 32;
+        const idx = (startLineIdx - 3 - row * 3 + m) % m;
         const p = trackPoints[idx];
         const ang = Math.atan2(p.ty, p.tx);
         const isHuman = i === 0 || (mode === '2P' && i === 1);
-        const baseLane = ((i % 4) - 1.5) * 26;
+        const baseLane = ((i % 4) - 1.5) * 28;
+        // IA très compétitives (les leaders poussent à 97-102 % de la vitesse max !)
+        const tierBoost = i <= 3 ? 0.985 : (i <= 5 ? 0.96 : 0.935);
 
         cars.push({
           id: i,
@@ -460,6 +510,7 @@
           y: p.y + p.ny * side,
           angle: ang,
           speed: 0,
+          steerSmooth: 0,
           trackIdx: idx,
           nextCp: 0,
           lap: 1,
@@ -468,9 +519,9 @@
           finishTime: 0,
           aiLane: baseLane,
           aiTargetLane: baseLane,
-          aiLaneTimer: 1 + Math.random() * 2.5,
-          aiSpdMult: 0.90 + Math.random() * 0.19,
-          aiBrakeStyle: 0.56 + Math.random() * 0.32
+          aiLaneTimer: 0.9 + Math.random() * 1.9,
+          aiSpdMult: tierBoost + Math.random() * 0.035,
+          aiBrakeStyle: 0.80 + Math.random() * 0.14
         });
       }
 
@@ -554,31 +605,39 @@
         }
         car.aiLane += (car.aiTargetLane - car.aiLane) * Math.min(1, 2.5 * dt);
 
-        const targetPt = trackPoints[(car.trackIdx + 6) % m];
-        const farPt = trackPoints[(car.trackIdx + 12) % m];
-        const tx = targetPt.x + targetPt.nx * car.aiLane;
-        const ty = targetPt.y + targetPt.ny * car.aiLane;
+        // Trajectoire de course optimale : les IA coupent la corde intérieure dans les virages !
+        const targetPt = trackPoints[(car.trackIdx + 9) % m];
+        const farPt = trackPoints[(car.trackIdx + 17) % m];
+        const curveSign = (targetPt.tx * farPt.ty - targetPt.ty * farPt.tx);
+        const apexOffset = Math.abs(curveSign) > 0.08 ? Math.sign(curveSign) * (ROAD_HALF * 0.42) : car.aiLane;
+        const desiredLane = car.aiLane * 0.35 + apexOffset * 0.65;
+
+        const tx = targetPt.x + targetPt.nx * desiredLane;
+        const ty = targetPt.y + targetPt.ny * desiredLane;
         const desired = Math.atan2(ty - car.y, tx - car.x);
         let diffA = desired - car.angle;
         while (diffA > Math.PI) diffA -= Math.PI * 2;
         while (diffA < -Math.PI) diffA += Math.PI * 2;
 
-        steer = Math.max(-1, Math.min(1, diffA * 2.6));
+        steer = Math.max(-1, Math.min(1, diffA * 3.1));
         const upcomingCurv = Math.max(targetPt.curv, farPt.curv);
-        accel = (Math.abs(diffA) > 0.8 || upcomingCurv > 0.3) ? car.aiBrakeStyle : 1.0;
+        accel = (Math.abs(diffA) > 0.85 || upcomingCurv > 0.38) ? car.aiBrakeStyle : 1.0;
       }
 
       const offTrack = near.dist > ROAD_HALF + 8;
-      const baseMax = car.human ? 415 : (DIFFS[diff].aiSpd * car.aiSpdMult);
-      const maxSpd = offTrack ? baseMax * 0.54 : baseMax;
+      const baseMax = car.human ? 444 : (DIFFS[diff].aiSpd * car.aiSpdMult);
+      const maxSpd = offTrack ? baseMax * 0.58 : baseMax;
 
-      if (accel > 0) car.speed += 435 * accel * dt;
-      else if (accel < 0) car.speed += 390 * accel * dt;
-      else car.speed *= Math.pow(0.16, dt);
+      const accelPower = car.human ? 495 : 535;
+      if (accel > 0) car.speed += accelPower * accel * dt;
+      else if (accel < 0) car.speed += 420 * accel * dt;
+      else car.speed *= Math.pow(0.18, dt);
 
-      car.speed = Math.max(-140, Math.min(maxSpd, car.speed));
-      const turnRate = (car.human ? 3.45 : DIFFS[diff].aiTurn * 0.85) * (Math.abs(car.speed) > 18 ? 1 : 0.25);
-      car.angle += steer * turnRate * (car.speed >= 0 ? 1 : -1) * dt;
+      car.speed = Math.max(-145, Math.min(maxSpd, car.speed));
+      // Direction lissée pour des virages beaucoup plus fluides
+      car.steerSmooth += (steer - car.steerSmooth) * Math.min(1, (car.human ? 12 : 16) * dt);
+      const turnRate = (car.human ? 3.72 : DIFFS[diff].aiTurn * 0.88) * (Math.abs(car.speed) > 18 ? 1 : 0.28);
+      car.angle += car.steerSmooth * turnRate * (car.speed >= 0 ? 1 : -1) * dt;
 
       car.x = Math.max(40, Math.min(WORLD_W - 40, car.x + Math.cos(car.angle) * car.speed * dt));
       car.y = Math.max(40, Math.min(WORLD_H - 40, car.y + Math.sin(car.angle) * car.speed * dt));
@@ -645,22 +704,33 @@
         if (humansDone) {
           raceOver = true;
           running = false;
-          const bestHumanTime = mode === '2P' ? Math.min(cars[0].finishTime, cars[1].finishTime) : cars[0].finishTime;
-          const prevBest = loadBestTime();
-          if (prevBest === 0 || bestHumanTime < prevBest) {
-            localStorage.setItem(bestKey(), String(bestHumanTime));
-            hudBest.textContent = formatChrono(bestHumanTime);
-          }
-
           const ranked = [...cars].sort((a, b) => getProgress(b) - getProgress(a));
           const p1Pos = ranked.findIndex(c => c.id === 0) + 1;
           const p2Pos = ranked.findIndex(c => c.id === 1) + 1;
+          const tr = TRACKS[trackIdx];
+          const bestHumanTime = mode === '2P' ? Math.min(cars[0].finishTime, cars[1].finishTime) : cars[0].finishTime;
+          const racePts = computeRacePoints(p1Pos, cars[0].finishTime, tr);
+
+          if (mode === '1P') {
+            const prevBest = loadBestTime();
+            if (prevBest === 0 || bestHumanTime < prevBest) {
+              localStorage.setItem(bestKey(), String(bestHumanTime));
+              hudBest.textContent = formatChrono(bestHumanTime);
+            }
+            const prevPts = Number(localStorage.getItem(scoreKey()) || 0);
+            if (racePts > prevPts) {
+              localStorage.setItem(scoreKey(), String(racePts));
+              hudTrackScore.textContent = `${racePts.toLocaleString('fr-FR')} PTS`;
+            }
+            refreshTrackButtonsLabels();
+          }
+
           overlayTitle.textContent = mode === '2P'
             ? (p1Pos < p2Pos ? 'J1 BLEU GAGNE !' : 'J2 ROUGE GAGNE !')
             : (p1Pos === 1 ? 'VICTOIRE — 1ER / 8 !' : `ARRIVÉE : ${p1Pos}E / 8`);
           overlaySub.textContent = mode === '2P'
-            ? `J1 Bleu : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • J2 Rouge : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • ENTRÉE pour rejouer`
-            : `${TRACKS[trackIdx].name} — Temps : ${formatChrono(cars[0].finishTime)} • ENTRÉE pour rejouer`;
+            ? `J1 Bleu : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • J2 Rouge : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • Non classé en 2J • ENTRÉE pour rejouer`
+            : `${tr.name} — Chrono : ${formatChrono(cars[0].finishTime)} • Score course : ${racePts.toLocaleString('fr-FR')} pts • ENTRÉE pour rejouer`;
           btnStart.textContent = 'REJOUER';
           overlay.classList.remove('hidden');
         }

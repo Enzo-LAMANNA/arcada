@@ -109,7 +109,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=5`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=6`); } catch (_) {}
       }
 
       if (!isConfigured()) {
