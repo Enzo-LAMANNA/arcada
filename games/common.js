@@ -212,7 +212,7 @@
     document.head.appendChild(accCss);
 
     const authScript = document.createElement('script');
-    authScript.src = '../../js/arcada-auth.js';
+    authScript.src = '../../js/arcada-auth.js?v=2';
     authScript.onload = () => {
       if (!window.ArcadaAuth) return;
 

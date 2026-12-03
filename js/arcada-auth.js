@@ -102,7 +102,7 @@
     initPromise = (async () => {
       const root = getRootPrefix();
       if (!window.ARCADA_SUPABASE_CONFIG) {
-        try { await loadScriptOnce(`${root}config/supabase-config.js`); } catch (_) {}
+        try { await loadScriptOnce(`${root}config/supabase-config.js?v=2`); } catch (_) {}
       }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js`); } catch (_) {}
