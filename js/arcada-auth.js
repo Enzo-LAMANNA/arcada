@@ -103,13 +103,13 @@
     initPromise = (async () => {
       const root = getRootPrefix();
       if (!window.ARCADA_SUPABASE_CONFIG) {
-        try { await loadScriptOnce(`${root}config/supabase-config.js?v=3`); } catch (_) {}
+        try { await loadScriptOnce(`${root}config/supabase-config.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaCountries) {
-        try { await loadScriptOnce(`${root}js/countries.js?v=3`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=3`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=5`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -511,24 +511,138 @@
     return data || [];
   }
 
+  // Classement général hybride amélioré :
+  // - 60 % performance réelle du score (selon les paliers du jeu) + 40 % classement face aux autres joueurs
+  // - Si 1 seul joueur sur un jeu : 100 % performance réelle (évite 1000 gratuit sur un petit score)
+  // - Bonus progressif de polyvalence (jusqu'à 5 jeux, puis +5 pts par jeu supplémentaire, max 1000)
+  // - Place mondiale séquentielle exacte (1, 2, 3...)
   async function getGlobalLeaderboard(limit = 100) {
     await init();
     if (!state.configured || !client) return [];
-    const { data, error } = await client.rpc('get_global_leaderboard', {
-      p_limit: limit
+
+    const [profRes, scoreRes, metaRes] = await Promise.all([
+      client.from('profiles').select('id, username, avatar_url, country_code, bio, created_at'),
+      client.from('scores').select('user_id, game_id, best_score, updated_at'),
+      client.from('games_meta').select('game_id, is_ranked, sort_order, score_unit')
+    ]);
+
+    if (profRes.error || scoreRes.error) return [];
+    const profiles = profRes.data || [];
+    const scores = scoreRes.data || [];
+    const metaMap = new Map((metaRes.data || []).map((m) => [m.game_id, m]));
+    const profMap = new Map(profiles.map((p) => [p.id, p]));
+
+    // Regrouper les scores par jeu classé
+    const byGame = new Map();
+    for (const s of scores) {
+      const m = metaMap.get(s.game_id);
+      if (m && !m.is_ranked) continue;
+      if (s.game_id === 'horror-terminal') continue;
+      if (!profMap.has(s.user_id)) continue;
+      if (!byGame.has(s.game_id)) byGame.set(s.game_id, []);
+      byGame.get(s.game_id).push(s);
+    }
+
+    const userAgg = new Map();
+
+    for (const [gameId, list] of byGame.entries()) {
+      const m = metaMap.get(gameId) || { sort_order: 'desc' };
+      const isAsc = m.sort_order === 'asc';
+      list.sort((a, b) => {
+        const diff = isAsc ? (Number(a.best_score) - Number(b.best_score)) : (Number(b.best_score) - Number(a.best_score));
+        if (diff !== 0) return diff;
+        return new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime();
+      });
+
+      const n = list.length;
+      const topScore = Number(list[0].best_score);
+
+      list.forEach((s, idx) => {
+        const bestVal = Number(s.best_score);
+        const perfScore = window.ArcadaRanks
+          ? window.ArcadaRanks.computeGamePerfScore(gameId, bestVal)
+          : 500;
+
+        let combined = perfScore;
+        if (n >= 2) {
+          const rankPct = 1000 * ((n - idx) / n);
+          const ratioToTop = isAsc
+            ? 1000 * Math.min(1, topScore / Math.max(1, bestVal))
+            : 1000 * Math.min(1, bestVal / Math.max(1, topScore));
+          const compScore = 0.5 * rankPct + 0.5 * ratioToTop;
+          combined = Math.round(0.60 * perfScore + 0.40 * compScore);
+        }
+
+        if (!userAgg.has(s.user_id)) {
+          userAgg.set(s.user_id, {
+            sumPoints: 0,
+            gamesPlayed: 0,
+            latestDate: s.updated_at
+          });
+        }
+        const entry = userAgg.get(s.user_id);
+        entry.sumPoints += combined;
+        entry.gamesPlayed += 1;
+        if (!entry.latestDate || new Date(s.updated_at) > new Date(entry.latestDate)) {
+          entry.latestDate = s.updated_at;
+        }
+      });
+    }
+
+    const ranked = [];
+    for (const [uid, agg] of userAgg.entries()) {
+      const p = profMap.get(uid);
+      if (!p) continue;
+      const rawAvg = Math.round(agg.sumPoints / Math.max(1, agg.gamesPlayed));
+      const varietyFactor = 0.80 + 0.20 * (Math.min(agg.gamesPlayed, 5) / 5);
+      const extraBonus = Math.max(0, agg.gamesPlayed - 5) * 5;
+      const globalScore = Math.min(1000, Math.round(rawAvg * varietyFactor + extraBonus));
+
+      ranked.push({
+        user_id: p.id,
+        username: p.username,
+        avatar_url: p.avatar_url,
+        country_code: p.country_code,
+        bio: p.bio,
+        created_at: p.created_at,
+        games_played: agg.gamesPlayed,
+        raw_avg: rawAvg,
+        global_score: globalScore,
+        last_record_date: agg.latestDate
+      });
+    }
+
+    ranked.sort((a, b) => {
+      if (b.global_score !== a.global_score) return b.global_score - a.global_score;
+      if (b.games_played !== a.games_played) return b.games_played - a.games_played;
+      if (b.raw_avg !== a.raw_avg) return b.raw_avg - a.raw_avg;
+      return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
-    if (error) return [];
-    return data || [];
+
+    const totalRanked = ranked.length;
+    return ranked.slice(0, limit).map((row, idx) => ({
+      ...row,
+      rank: idx + 1,
+      total_ranked: totalRanked
+    }));
   }
 
   async function getPlayerPublicCard(userId) {
     await init();
     if (!state.configured || !client) return null;
-    const { data, error } = await client.rpc('get_player_public_card', {
-      p_user_id: userId
-    });
-    if (error) return null;
-    return data;
+    const [cardRes, globalRows] = await Promise.all([
+      client.rpc('get_player_public_card', { p_user_id: userId }),
+      getGlobalLeaderboard(500)
+    ]);
+    if (cardRes.error || !cardRes.data) return null;
+    const data = cardRes.data;
+    const match = globalRows.find((r) => r.user_id === userId) || null;
+    return {
+      profile: data.profile,
+      global: match,
+      total_ranked: globalRows.length,
+      scores: data.scores || []
+    };
   }
 
   async function getLatestRecordDatesMap() {

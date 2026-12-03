@@ -93,12 +93,50 @@
     return el;
   }
 
+  // Note de performance réelle d'un score sur un jeu (0..1000) selon les 7 paliers du jeu
+  function computeGamePerfScore(gameId, score) {
+    const sc = Number(score);
+    if (!Number.isFinite(sc) || sc <= 0) return 0;
+    const cfg = GAME_THRESHOLDS[gameId] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
+    const vals = [180, 320, 480, 640, 780, 900, 1000];
+    const t = cfg.t;
+
+    if (cfg.asc) {
+      // Chrono décroissant (ex: RC Racing) : plus petit = meilleur
+      if (sc <= t[6]) return 1000;
+      if (sc >= t[0]) {
+        const ratio = Math.max(0.15, Math.min(1, t[0] / sc));
+        return Math.round(vals[0] * ratio);
+      }
+      for (let i = 0; i < 6; i++) {
+        if (sc <= t[i] && sc >= t[i + 1]) {
+          const frac = (t[i] - sc) / Math.max(1, t[i] - t[i + 1]);
+          return Math.round(vals[i] + frac * (vals[i + 1] - vals[i]));
+        }
+      }
+      return vals[0];
+    }
+
+    if (sc >= t[6]) return 1000;
+    if (sc < t[0]) {
+      return Math.max(20, Math.round((sc / Math.max(1, t[0])) * vals[0]));
+    }
+    for (let i = 0; i < 6; i++) {
+      if (sc >= t[i] && sc < t[i + 1]) {
+        const frac = (sc - t[i]) / Math.max(1, t[i + 1] - t[i]);
+        return Math.round(vals[i] + frac * (vals[i + 1] - vals[i]));
+      }
+    }
+    return vals[0];
+  }
+
   window.ArcadaRanks = {
     TIERS,
     GAME_THRESHOLDS,
     GLOBAL_THRESHOLDS,
     getGlobalTier,
     getGameTier,
+    computeGamePerfScore,
     createBadgeEl
   };
 })();

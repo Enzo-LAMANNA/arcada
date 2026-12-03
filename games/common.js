@@ -132,6 +132,43 @@
     return rawSetItem.call(this, key, value);
   };
 
+  // ==================== VERROUILLAGE DIFFICULTÉ MAX (ÉQUITÉ CLASSEMENT) ====================
+  // Sur tous les jeux (Solo & Duo), l'IA / difficulté est verrouillée au niveau MAX
+  // pour que tous les joueurs aient exactement la même dureté.
+  function lockMaxDifficulty() {
+    const diffBtns = Array.from(document.querySelectorAll('[data-diff]'));
+    if (!diffBtns.length) return;
+
+    const maxBtn =
+      diffBtns.find((b) => b.dataset.diff === 'impossible') ||
+      diffBtns.find((b) => b.dataset.diff === 'hard') ||
+      diffBtns[diffBtns.length - 1];
+
+    if (maxBtn) {
+      try { maxBtn.click(); } catch (_) {}
+    }
+
+    diffBtns.forEach((b) => {
+      b.disabled = true;
+      const grp = b.closest('.ctrl-group');
+      if (grp) grp.classList.add('arc-diff-hidden');
+      else b.style.display = 'none';
+    });
+
+    const bar = document.querySelector('.controls-bar');
+    if (bar && !isDuoChild && !bar.querySelector('.btn-max-diff-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'ctrl-btn btn-max-diff-badge';
+      badge.textContent = '★ IA MAX';
+      badge.title = 'Difficulté verrouillée au maximum pour un classement mondial équitable';
+      bar.prepend(badge);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    setTimeout(lockMaxDifficulty, 0);
+  });
+
   // Injecter le logo Borne d'Arcade + rendre "ARCADA" cliquable vers le Tableau de jeu en haut de chaque jeu
   const brandMini = document.querySelector('.brand-mini');
   if (brandMini && !isDuoChild) {
@@ -367,8 +404,16 @@
   // ---- CHARGEMENT COMPTE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=4';
+  accCss.href = '../../css/account.css?v=5';
   document.head.appendChild(accCss);
+
+  // Rappel clair : en Mode Duo, les scores ne sont pas comptabilisés
+  if (controlsBar && !UNRANKED_GAMES.has(gameSlug)) {
+    const duoNote = document.createElement('p');
+    duoNote.className = 'duo-note-strip';
+    duoNote.textContent = 'ℹ Les scores sont comptabilisés uniquement en Mode Solo (en Mode Duo / 2 joueurs, les scores ne sont pas enregistrés).';
+    controlsBar.insertAdjacentElement('afterend', duoNote);
+  }
 
   function buildGameRanksPanel() {
     if (UNRANKED_GAMES.has(gameSlug) || !window.ArcadaRanks || !stage) return;
@@ -484,7 +529,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=4';
+  authScript.src = '../../js/arcada-auth.js?v=5';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
