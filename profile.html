@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="css/account.css">
+  <link rel="stylesheet" href="css/account.css?v=3">
 </head>
 <body>
   <header class="navbar">
@@ -42,7 +42,7 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
-          <a href="index.html" class="nav-link">DASHBOARD</a>
+          <a href="index.html" class="nav-link">TABLEAU DE JEU</a>
           <a href="leaderboard.html" class="nav-link">CLASSEMENT</a>
           <a href="profile.html" class="nav-link active">PROFIL</a>
         </nav>
@@ -55,11 +55,11 @@
     <section class="page-hero">
       <div>
         <h1>ESPACE PROFIL</h1>
-        <p>Personnalise ton avatar (.png / .jpeg), ta biographie, ton drapeau et consulte tes records mondiaux.</p>
+        <p>Personnalise ton avatar (.png / .jpeg), ta biographie, ton drapeau et suis tes rangs sur chaque mini-jeu.</p>
       </div>
       <div class="arc-row-actions">
         <a href="leaderboard.html" class="arc-btn arc-btn-cyan">VOIR LE CLASSEMENT</a>
-        <a href="index.html" class="arc-btn">RETOUR AUX JEUX</a>
+        <a href="index.html" class="arc-btn">TABLEAU DE JEU</a>
       </div>
     </section>
 
@@ -71,9 +71,10 @@
   </main>
 
   <script src="data/games.js"></script>
-  <script src="config/supabase-config.js?v=2"></script>
-  <script src="js/countries.js"></script>
-  <script src="js/arcada-auth.js?v=2"></script>
+  <script src="config/supabase-config.js?v=3"></script>
+  <script src="js/countries.js?v=3"></script>
+  <script src="js/ranks.js?v=3"></script>
+  <script src="js/arcada-auth.js?v=3"></script>
   <script>
     const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
     const profileRoot = document.getElementById('profileRoot');
@@ -87,7 +88,7 @@
         card.className = 'panel-card';
         const warn = document.createElement('div');
         warn.className = 'arc-alert arc-alert-warn';
-        warn.textContent = 'Backend Supabase non encore activé : suis le guide SUPABASE_SETUP.md (5 min, 100 % gratuit) puis renseigne config/supabase-config.js.';
+        warn.textContent = 'Backend Supabase non encore activé : renseigne config/supabase-config.js (voir SUPABASE_SETUP.md).';
         card.appendChild(warn);
         profileRoot.appendChild(card);
         return;
@@ -102,7 +103,7 @@
         p.style.fontSize = '0.72rem';
         p.style.color = '#94a3c4';
         p.style.lineHeight = '1.6';
-        p.textContent = 'Connecte-toi ou crée un compte (sans e-mail !) pour personnaliser ton profil, sauvegarder tes meilleurs scores et apparaître dans le classement mondial.';
+        p.textContent = 'Connecte-toi ou crée un compte (sans e-mail !) pour personnaliser ton profil, afficher ton drapeau, sauvegarder tes meilleurs scores et gagner des rangs jusqu\'à Arcadien.';
 
         const actions = document.createElement('div');
         actions.className = 'arc-row-actions';
@@ -120,12 +121,10 @@
       }
 
       const prof = snap.profile;
-      const country = window.ArcadaCountries.get(prof.country_code);
-
       const grid = document.createElement('div');
       grid.className = 'profile-grid';
 
-      // ==================== COLONNE GAUCHE : AVATAR, BIO, DRAPEAU, SÉCURITÉ ====================
+      // ==================== COLONNE GAUCHE : AVATAR, DRAPEAU, BIO, SÉCURITÉ ====================
       const leftCol = document.createElement('div');
       leftCol.style.display = 'flex';
       leftCol.style.flexDirection = 'column';
@@ -145,13 +144,25 @@
       const meta = document.createElement('div');
       const uTitle = document.createElement('h2');
       uTitle.style.color = '#facc15';
-      uTitle.style.fontSize = '1.1rem';
-      uTitle.textContent = `${country.flag} ${prof.username}`;
+      uTitle.style.fontSize = '1.05rem';
+      uTitle.style.display = 'flex';
+      uTitle.style.alignItems = 'center';
+      uTitle.style.gap = '8px';
+      uTitle.style.flexWrap = 'wrap';
+
+      const headerFlagSlot = document.createElement('span');
+      headerFlagSlot.appendChild(window.ArcadaAuth.createFlagEl(prof.country_code, 'lg'));
+      const uNameText = document.createElement('span');
+      uNameText.textContent = prof.username;
+      uTitle.append(headerFlagSlot, uNameText);
+      const adm = window.ArcadaAuth.createAdminBadge(prof.username);
+      if (adm) uTitle.appendChild(adm);
+
       const joined = document.createElement('p');
       joined.style.fontSize = '0.62rem';
       joined.style.color = '#94a3c4';
       joined.style.marginTop = '6px';
-      joined.textContent = `Membre depuis le ${new Date(prof.created_at).toLocaleDateString('fr-FR')}`;
+      joined.textContent = `Membre depuis le ${window.ArcadaAuth.formatDateOnly(prof.created_at)}`;
       meta.append(uTitle, joined);
       headRow.append(avatarWrap, meta);
 
@@ -216,7 +227,7 @@
 
       avBtns.append(upBtn, rmBtn);
 
-      // Formulaire Bio + Drapeau
+      // Formulaire Drapeau (avec aperçu drapeau instantané) + Biographie (avec note vie privée)
       const form = document.createElement('form');
       form.className = 'arc-form';
 
@@ -224,31 +235,48 @@
       cField.className = 'arc-field';
       const cLabel = document.createElement('label');
       cLabel.textContent = 'DRAPEAU / PAYS';
+      const cRow = document.createElement('div');
+      cRow.className = 'country-select-row';
+      const previewFlagSlot = document.createElement('span');
+      previewFlagSlot.appendChild(window.ArcadaAuth.createFlagEl(prof.country_code, 'lg'));
+
       const cSel = document.createElement('select');
       cSel.className = 'arc-select';
       window.ArcadaCountries.list.forEach((c) => {
         const opt = document.createElement('option');
         opt.value = c.code;
-        opt.textContent = `${c.flag} ${c.name}`;
+        opt.textContent = `${c.name} (${c.code})`;
         if (c.code === prof.country_code) opt.selected = true;
         cSel.appendChild(opt);
       });
-      cField.append(cLabel, cSel);
+      cSel.addEventListener('change', () => {
+        previewFlagSlot.innerHTML = '';
+        previewFlagSlot.appendChild(window.ArcadaAuth.createFlagEl(cSel.value, 'lg'));
+        headerFlagSlot.innerHTML = '';
+        headerFlagSlot.appendChild(window.ArcadaAuth.createFlagEl(cSel.value, 'lg'));
+      });
+      cRow.append(previewFlagSlot, cSel);
+      cField.append(cLabel, cRow);
 
       const bField = document.createElement('div');
       bField.className = 'arc-field';
       const bLabel = document.createElement('label');
       const bioVal = prof.bio || '';
       bLabel.textContent = `COURTE BIOGRAPHIE (${bioVal.length}/160)`;
+
+      const bioWarn = document.createElement('div');
+      bioWarn.className = 'bio-privacy-note';
+      bioWarn.textContent = '⚠️ Ne mets pas de données personnelles (nom réel, adresse, téléphone, e-mail) : ta biographie est publique et visible dans les classements.';
+
       const bArea = document.createElement('textarea');
       bArea.className = 'arc-textarea';
       bArea.maxLength = 160;
-      bArea.placeholder = 'Présente-toi en quelques mots...';
+      bArea.placeholder = 'Ex : Fan de RC Racing et Snow Bros !';
       bArea.value = bioVal;
       bArea.addEventListener('input', () => {
         bLabel.textContent = `COURTE BIOGRAPHIE (${bArea.value.length}/160)`;
       });
-      bField.append(bLabel, bArea);
+      bField.append(bLabel, bioWarn, bArea);
 
       const formMsg = document.createElement('div');
       const saveBtn = document.createElement('button');
@@ -327,7 +355,7 @@
 
       leftCol.append(idCard, secCard);
 
-      // ==================== COLONNE DROITE : STATS & MES SCORES ====================
+      // ==================== COLONNE DROITE : RANG GLOBAL, STATS & MES SCORES ====================
       const rightCol = document.createElement('div');
       rightCol.style.display = 'flex';
       rightCol.style.flexDirection = 'column';
@@ -335,15 +363,16 @@
 
       const statsRow = document.createElement('div');
       statsRow.className = 'stat-cards';
-      const cardRank = makeStatCard('RANG MONDIAL', '...');
+      const cardRank = makeStatCard('PLACE MONDIALE', '...');
+      const cardTier = makeStatCard('MON RANG GLOBAL', '...');
       const cardAvg = makeStatCard('SCORE GÉNÉRAL', '...');
       const cardCount = makeStatCard('JEUX CLASSÉS', '...');
-      statsRow.append(cardRank.el, cardAvg.el, cardCount.el);
+      statsRow.append(cardRank.el, cardTier.el, cardAvg.el, cardCount.el);
 
       const scoresPanel = document.createElement('section');
       scoresPanel.className = 'panel-card';
       const scTitle = document.createElement('h2');
-      scTitle.textContent = 'MES MEILLEURS SCORES';
+      scTitle.textContent = 'MES MEILLEURS SCORES & RANGS';
       const scBody = document.createElement('div');
       scBody.textContent = 'Chargement...';
       scBody.style.fontSize = '0.68rem';
@@ -354,14 +383,21 @@
       grid.append(leftCol, rightCol);
       profileRoot.appendChild(grid);
 
-      // Charger les stats globales + scores personnels
       const cardData = await window.ArcadaAuth.getPlayerPublicCard(prof.id);
       if (cardData && cardData.global) {
         cardRank.val.textContent = `#${cardData.global.rank}`;
+        cardTier.val.innerHTML = '';
+        cardTier.val.appendChild(
+          window.ArcadaRanks.createBadgeEl(
+            window.ArcadaRanks.getGlobalTier(cardData.global.global_score, cardData.global.games_played)
+          )
+        );
         cardAvg.val.textContent = `${cardData.global.global_score} / 1000`;
         cardCount.val.textContent = `${cardData.global.games_played} / 35`;
       } else {
-        cardRank.val.textContent = 'NON CLASSÉ';
+        cardRank.val.textContent = '—';
+        cardTier.val.innerHTML = '';
+        cardTier.val.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.TIERS[0]));
         cardAvg.val.textContent = '0 / 1000';
         cardCount.val.textContent = '0 / 35';
       }
@@ -370,27 +406,29 @@
       scBody.innerHTML = '';
       if (!scores.length) {
         const empty = document.createElement('p');
-        empty.textContent = 'Aucun score enregistré pour le moment. Lance un mini-jeu en Solo pour apparaître au classement !';
+        empty.textContent = 'Aucun score enregistré pour le moment. Lance un mini-jeu en Solo pour débloquer tes premiers rangs !';
         scBody.appendChild(empty);
       } else {
         const wrap = document.createElement('div');
         wrap.className = 'lb-table-wrap';
         const tbl = document.createElement('table');
         tbl.className = 'lb-table';
-        tbl.innerHTML = '<thead><tr><th>JEU</th><th>MEILLEUR SCORE</th><th>DATE</th><th>ACTION</th></tr></thead>';
+        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>RECORD</th><th>DATE</th><th>ACTION</th></tr></thead>';
         const tbody = document.createElement('tbody');
         scores.forEach((s) => {
           const g = gamesById.get(s.game_id);
           const tr = document.createElement('tr');
           const tdName = document.createElement('td');
           tdName.textContent = g ? g.name : s.game_id;
+          const tdTier = document.createElement('td');
+          tdTier.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(s.game_id, s.best_score)));
           const tdScore = document.createElement('td');
           tdScore.style.color = '#facc15';
           tdScore.style.fontWeight = '700';
           tdScore.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
           const tdDate = document.createElement('td');
           tdDate.style.color = '#94a3c4';
-          tdDate.textContent = new Date(s.updated_at).toLocaleDateString('fr-FR');
+          tdDate.textContent = window.ArcadaAuth.formatDateOnly(s.updated_at);
           const tdAct = document.createElement('td');
           if (g) {
             const a = document.createElement('a');
@@ -399,7 +437,7 @@
             a.textContent = 'JOUER';
             tdAct.appendChild(a);
           }
-          tr.append(tdName, tdScore, tdDate, tdAct);
+          tr.append(tdName, tdTier, tdScore, tdDate, tdAct);
           tbody.appendChild(tr);
         });
         tbl.appendChild(tbody);

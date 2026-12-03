@@ -25,8 +25,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="css/account.css">
+  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="css/account.css?v=3">
 </head>
 <body>
   <!-- Barre de navigation supérieure -->
@@ -61,7 +61,7 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
-          <a href="index.html" class="nav-link active">DASHBOARD</a>
+          <a href="index.html" class="nav-link active">TABLEAU DE JEU</a>
           <a href="leaderboard.html" class="nav-link">CLASSEMENT</a>
           <a href="profile.html" class="nav-link">PROFIL</a>
         </nav>
@@ -365,33 +365,32 @@
       return str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     }
 
-    function renderGamesList() {
-      const query = normalizeText(searchInput.value.trim());
+    const cardsById = new Map();
+    const emptyStateEl = document.createElement('p');
+    emptyStateEl.className = 'empty-state hidden';
 
-      const filtered = games.filter((game) => {
-        const matchesGenre = activeGenre === 'all' || game.genre === activeGenre;
-        const matchesQuery = !query || normalizeText(game.name).startsWith(query);
-        return matchesGenre && matchesQuery;
-      });
+    const thumbObserver = ('IntersectionObserver' in window)
+      ? new IntersectionObserver((entries, obs) => {
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const canvas = entry.target;
+            if (canvas.dataset.rendered !== '1' && window.renderGameThumbnail) {
+              window.renderGameThumbnail(canvas, canvas.dataset.thumb);
+              canvas.dataset.rendered = '1';
+            }
+            obs.unobserve(canvas);
+          });
+        }, { rootMargin: '220px 0px' })
+      : null;
 
-      if (query) {
-        catalogHeading.textContent = `RÉSULTATS POUR « ${searchInput.value.trim()} » (${filtered.length})`;
-      } else if (activeGenre === 'all') {
-        catalogHeading.textContent = `TOUS LES JEUX DISPONIBLES (${filtered.length})`;
-      } else {
-        const label = filtered[0] ? filtered[0].genreLabel : activeGenre.toUpperCase();
-        catalogHeading.textContent = `CATÉGORIE : ${label} (${filtered.length})`;
-      }
-
-      resetFilterBtn.classList.toggle('hidden', activeGenre === 'all' && !query);
-
-      if (filtered.length === 0) {
-        gamesGrid.innerHTML = `<p class="empty-state">Aucun jeu ne commence par « ${searchInput.value.trim()} ».</p>`;
-        return;
-      }
-
-      gamesGrid.innerHTML = filtered.map((game) => `
-        <article class="catalog-card accent-${game.accent} ${game.topRated ? 'card-top-rated' : ''}">
+    function buildCatalogOnce() {
+      const frag = document.createDocumentFragment();
+      games.forEach((game) => {
+        const card = document.createElement('article');
+        card.className = `catalog-card accent-${game.accent} ${game.topRated ? 'card-top-rated' : ''}`;
+        card.dataset.genre = game.genre;
+        card.dataset.normName = normalizeText(game.name);
+        card.innerHTML = `
           <a href="${game.url}" class="catalog-thumb" aria-label="Jouer à ${game.name}">
             ${game.topRated ? '<span class="top-rated-badge">★ MIEUX NOTÉ</span>' : ''}
             <canvas class="thumb-canvas" data-thumb="${game.id}"></canvas>
@@ -404,15 +403,64 @@
             <p class="catalog-desc">${game.description}</p>
             <a href="${game.url}" class="btn-play-game btn-${game.accent}">JOUER &rsaquo;</a>
           </div>
-        </article>
-      `).join('');
+        `;
+        const canvas = card.querySelector('.thumb-canvas');
+        if (thumbObserver) {
+          thumbObserver.observe(canvas);
+        } else if (window.renderGameThumbnail) {
+          window.renderGameThumbnail(canvas, game.id);
+          canvas.dataset.rendered = '1';
+        }
+        cardsById.set(game.id, card);
+        frag.appendChild(card);
+      });
+      frag.appendChild(emptyStateEl);
+      gamesGrid.innerHTML = '';
+      gamesGrid.appendChild(frag);
+    }
 
-      gamesGrid.querySelectorAll('.thumb-canvas').forEach((canvas) => {
-        if (window.renderGameThumbnail) {
-          window.renderGameThumbnail(canvas, canvas.dataset.thumb);
+    function renderGamesList() {
+      const raw = searchInput.value.trim();
+      const query = normalizeText(raw);
+      let visibleCount = 0;
+      let firstVisibleGame = null;
+
+      games.forEach((game) => {
+        const card = cardsById.get(game.id);
+        if (!card) return;
+        const matches = (activeGenre === 'all' || game.genre === activeGenre) &&
+                        (!query || card.dataset.normName.startsWith(query));
+        card.style.display = matches ? '' : 'none';
+        if (matches) {
+          visibleCount++;
+          if (!firstVisibleGame) firstVisibleGame = game;
+          const canvas = card.querySelector('.thumb-canvas');
+          if (canvas && canvas.dataset.rendered !== '1' && !thumbObserver && window.renderGameThumbnail) {
+            window.renderGameThumbnail(canvas, game.id);
+            canvas.dataset.rendered = '1';
+          }
         }
       });
+
+      if (query) {
+        catalogHeading.textContent = `RÉSULTATS POUR « ${raw} » (${visibleCount})`;
+      } else if (activeGenre === 'all') {
+        catalogHeading.textContent = `TOUS LES JEUX DISPONIBLES (${visibleCount})`;
+      } else {
+        const label = firstVisibleGame ? firstVisibleGame.genreLabel : activeGenre.toUpperCase();
+        catalogHeading.textContent = `CATÉGORIE : ${label} (${visibleCount})`;
+      }
+
+      resetFilterBtn.classList.toggle('hidden', activeGenre === 'all' && !query);
+      if (visibleCount === 0) {
+        emptyStateEl.textContent = `Aucun jeu ne commence par « ${raw} ».`;
+        emptyStateEl.classList.remove('hidden');
+      } else {
+        emptyStateEl.classList.add('hidden');
+      }
     }
+
+    buildCatalogOnce();
 
     function renderSearchDropdown() {
       const raw = searchInput.value.trim();
@@ -474,9 +522,10 @@
 
     renderGamesList();
   </script>
-  <script src="config/supabase-config.js?v=2"></script>
-  <script src="js/countries.js"></script>
-  <script src="js/arcada-auth.js?v=2"></script>
+  <script src="config/supabase-config.js?v=3"></script>
+  <script src="js/countries.js?v=3"></script>
+  <script src="js/ranks.js?v=3"></script>
+  <script src="js/arcada-auth.js?v=3"></script>
   <script>
     if (window.ArcadaAuth) {
       window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));

@@ -1,74 +1,102 @@
-// Liste des pays et drapeaux pour les profils & classements Arcada
+// Liste des pays et vrais drapeaux visuels (images nettes compatibles Windows / Mac / Mobile)
 (function () {
   const LIST = [
-    { code: 'FR', name: 'France', flag: '🇫🇷' },
-    { code: 'BE', name: 'Belgique', flag: '🇧🇪' },
-    { code: 'CH', name: 'Suisse', flag: '🇨🇭' },
-    { code: 'CA', name: 'Canada', flag: '🇨🇦' },
-    { code: 'LU', name: 'Luxembourg', flag: '🇱🇺' },
-    { code: 'MC', name: 'Monaco', flag: '🇲🇨' },
-    { code: 'MA', name: 'Maroc', flag: '🇲🇦' },
-    { code: 'DZ', name: 'Algérie', flag: '🇩🇿' },
-    { code: 'TN', name: 'Tunisie', flag: '🇹🇳' },
-    { code: 'SN', name: 'Sénégal', flag: '🇸🇳' },
-    { code: 'CI', name: 'Côte d\'Ivoire', flag: '🇨🇮' },
-    { code: 'CM', name: 'Cameroun', flag: '🇨🇲' },
-    { code: 'MG', name: 'Madagascar', flag: '🇲🇬' },
-    { code: 'HT', name: 'Haïti', flag: '🇭🇹' },
-    { code: 'US', name: 'États-Unis', flag: '🇺🇸' },
-    { code: 'GB', name: 'Royaume-Uni', flag: '🇬🇧' },
-    { code: 'IE', name: 'Irlande', flag: '🇮🇪' },
-    { code: 'DE', name: 'Allemagne', flag: '🇩🇪' },
-    { code: 'ES', name: 'Espagne', flag: '🇪🇸' },
-    { code: 'IT', name: 'Italie', flag: '🇮🇹' },
-    { code: 'PT', name: 'Portugal', flag: '🇵🇹' },
-    { code: 'NL', name: 'Pays-Bas', flag: '🇳🇱' },
-    { code: 'AT', name: 'Autriche', flag: '🇦🇹' },
-    { code: 'PL', name: 'Pologne', flag: '🇵🇱' },
-    { code: 'SE', name: 'Suède', flag: '🇸🇪' },
-    { code: 'NO', name: 'Norvège', flag: '🇳🇴' },
-    { code: 'DK', name: 'Danemark', flag: '🇩🇰' },
-    { code: 'FI', name: 'Finlande', flag: '🇫🇮' },
-    { code: 'GR', name: 'Grèce', flag: '🇬🇷' },
-    { code: 'CZ', name: 'Tchéquie', flag: '🇨🇿' },
-    { code: 'RO', name: 'Roumanie', flag: '🇷🇴' },
-    { code: 'HU', name: 'Hongrie', flag: '🇭🇺' },
-    { code: 'UA', name: 'Ukraine', flag: '🇺🇦' },
-    { code: 'TR', name: 'Turquie', flag: '🇹🇷' },
-    { code: 'JP', name: 'Japon', flag: '🇯🇵' },
-    { code: 'KR', name: 'Corée du Sud', flag: '🇰🇷' },
-    { code: 'CN', name: 'Chine', flag: '🇨🇳' },
-    { code: 'TW', name: 'Taïwan', flag: '🇹🇼' },
-    { code: 'IN', name: 'Inde', flag: '🇮🇳' },
-    { code: 'VN', name: 'Viêt Nam', flag: '🇻🇳' },
-    { code: 'TH', name: 'Thaïlande', flag: '🇹🇭' },
-    { code: 'ID', name: 'Indonésie', flag: '🇮🇩' },
-    { code: 'PH', name: 'Philippines', flag: '🇵🇭' },
-    { code: 'AU', name: 'Australie', flag: '🇦🇺' },
-    { code: 'NZ', name: 'Nouvelle-Zélande', flag: '🇳🇿' },
-    { code: 'BR', name: 'Brésil', flag: '🇧🇷' },
-    { code: 'AR', name: 'Argentine', flag: '🇦🇷' },
-    { code: 'MX', name: 'Mexique', flag: '🇲🇽' },
-    { code: 'CO', name: 'Colombie', flag: '🇨🇴' },
-    { code: 'CL', name: 'Chili', flag: '🇨🇱' },
-    { code: 'PE', name: 'Pérou', flag: '🇵🇪' },
-    { code: 'ZA', name: 'Afrique du Sud', flag: '🇿🇦' },
-    { code: 'EG', name: 'Égypte', flag: '🇪🇬' },
-    { code: 'NG', name: 'Nigeria', flag: '🇳🇬' },
-    { code: 'AE', name: 'Émirats arabes unis', flag: '🇦🇪' },
-    { code: 'SA', name: 'Arabie saoudite', flag: '🇸🇦' },
-    { code: 'IL', name: 'Israël', flag: '🇮🇱' },
-    { code: 'LB', name: 'Liban', flag: '🇱🇧' },
-    { code: 'RU', name: 'Russie', flag: '🇷🇺' }
+    { code: 'FR', name: 'France' },
+    { code: 'BE', name: 'Belgique' },
+    { code: 'CH', name: 'Suisse' },
+    { code: 'CA', name: 'Canada' },
+    { code: 'LU', name: 'Luxembourg' },
+    { code: 'MC', name: 'Monaco' },
+    { code: 'MA', name: 'Maroc' },
+    { code: 'DZ', name: 'Algérie' },
+    { code: 'TN', name: 'Tunisie' },
+    { code: 'SN', name: 'Sénégal' },
+    { code: 'CI', name: 'Côte d\'Ivoire' },
+    { code: 'CM', name: 'Cameroun' },
+    { code: 'MG', name: 'Madagascar' },
+    { code: 'HT', name: 'Haïti' },
+    { code: 'US', name: 'États-Unis' },
+    { code: 'GB', name: 'Royaume-Uni' },
+    { code: 'IE', name: 'Irlande' },
+    { code: 'DE', name: 'Allemagne' },
+    { code: 'ES', name: 'Espagne' },
+    { code: 'IT', name: 'Italie' },
+    { code: 'PT', name: 'Portugal' },
+    { code: 'NL', name: 'Pays-Bas' },
+    { code: 'AT', name: 'Autriche' },
+    { code: 'PL', name: 'Pologne' },
+    { code: 'SE', name: 'Suède' },
+    { code: 'NO', name: 'Norvège' },
+    { code: 'DK', name: 'Danemark' },
+    { code: 'FI', name: 'Finlande' },
+    { code: 'GR', name: 'Grèce' },
+    { code: 'CZ', name: 'Tchéquie' },
+    { code: 'RO', name: 'Roumanie' },
+    { code: 'HU', name: 'Hongrie' },
+    { code: 'UA', name: 'Ukraine' },
+    { code: 'TR', name: 'Turquie' },
+    { code: 'JP', name: 'Japon' },
+    { code: 'KR', name: 'Corée du Sud' },
+    { code: 'CN', name: 'Chine' },
+    { code: 'TW', name: 'Taïwan' },
+    { code: 'IN', name: 'Inde' },
+    { code: 'VN', name: 'Viêt Nam' },
+    { code: 'TH', name: 'Thaïlande' },
+    { code: 'ID', name: 'Indonésie' },
+    { code: 'PH', name: 'Philippines' },
+    { code: 'AU', name: 'Australie' },
+    { code: 'NZ', name: 'Nouvelle-Zélande' },
+    { code: 'BR', name: 'Brésil' },
+    { code: 'AR', name: 'Argentine' },
+    { code: 'MX', name: 'Mexique' },
+    { code: 'CO', name: 'Colombie' },
+    { code: 'CL', name: 'Chili' },
+    { code: 'PE', name: 'Pérou' },
+    { code: 'ZA', name: 'Afrique du Sud' },
+    { code: 'EG', name: 'Égypte' },
+    { code: 'NG', name: 'Nigeria' },
+    { code: 'AE', name: 'Émirats arabes unis' },
+    { code: 'SA', name: 'Arabie saoudite' },
+    { code: 'IL', name: 'Israël' },
+    { code: 'LB', name: 'Liban' },
+    { code: 'RU', name: 'Russie' }
   ];
 
   const MAP = new Map(LIST.map((c) => [c.code, c]));
 
+  function get(code) {
+    const k = String(code || 'FR').toUpperCase();
+    const entry = MAP.get(k) || { code: k, name: k };
+    return {
+      code: entry.code,
+      name: entry.name,
+      flagUrl: `https://flagcdn.com/24x18/${entry.code.toLowerCase()}.png`,
+      flagUrl2x: `https://flagcdn.com/48x36/${entry.code.toLowerCase()}.png`
+    };
+  }
+
+  function createFlagEl(code, size = 'sm') {
+    const c = get(code);
+    const img = document.createElement('img');
+    img.src = size === 'lg' ? c.flagUrl2x : c.flagUrl;
+    img.srcset = `${c.flagUrl} 1x, ${c.flagUrl2x} 2x`;
+    img.alt = c.name;
+    img.title = c.name;
+    img.className = size === 'lg' ? 'arc-flag arc-flag-lg' : 'arc-flag';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.onerror = () => {
+      const fb = document.createElement('span');
+      fb.className = 'arc-flag-fallback';
+      fb.textContent = c.code;
+      img.replaceWith(fb);
+    };
+    return img;
+  }
+
   window.ArcadaCountries = {
     list: LIST,
-    get(code) {
-      const k = String(code || 'FR').toUpperCase();
-      return MAP.get(k) || { code: k, name: k, flag: '🏳️' };
-    }
+    get,
+    createFlagEl
   };
 })();

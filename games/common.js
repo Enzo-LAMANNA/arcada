@@ -125,7 +125,7 @@
     const link = document.createElement('a');
     link.href = homeUrl;
     link.className = 'brand-mini';
-    link.title = 'Retour au Dashboard Arcada';
+    link.title = 'Retour au Tableau de jeu Arcada';
     link.innerHTML = arcadeLogoSvg + '<div>' + brandMini.innerHTML + '</div>';
     brandMini.replaceWith(link);
   }
@@ -208,11 +208,11 @@
     // Charger la couche Compte & Classement sur les pages de jeu Solo
     const accCss = document.createElement('link');
     accCss.rel = 'stylesheet';
-    accCss.href = '../../css/account.css';
+    accCss.href = '../../css/account.css?v=3';
     document.head.appendChild(accCss);
 
     const authScript = document.createElement('script');
-    authScript.src = '../../js/arcada-auth.js?v=2';
+    authScript.src = '../../js/arcada-auth.js?v=3';
     authScript.onload = () => {
       if (!window.ArcadaAuth) return;
 

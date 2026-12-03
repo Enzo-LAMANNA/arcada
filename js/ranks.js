@@ -1,0 +1,104 @@
+// Système des 8 rangs Arcada (Classement Général + paliers adaptés à chaque mini-jeu)
+(function () {
+  const TIERS = [
+    { id: 'unranked', name: 'Non classé', icon: '—',  color: '#94a3c4', bg: 'rgba(148,163,196,0.14)', border: '#475569' },
+    { id: 'bronze',   name: 'Bronze',     icon: '🥉', color: '#e59866', bg: 'rgba(205,127,50,0.20)',  border: '#cd7f32' },
+    { id: 'argent',   name: 'Argent',     icon: '🥈', color: '#e2e8f0', bg: 'rgba(203,213,225,0.20)', border: '#cbd5e1' },
+    { id: 'or',       name: 'Or',         icon: '🥇', color: '#facc15', bg: 'rgba(250,204,21,0.22)',  border: '#facc15' },
+    { id: 'diamant',  name: 'Diamant',    icon: '💎', color: '#38bdf8', bg: 'rgba(56,189,248,0.22)',  border: '#38bdf8' },
+    { id: 'emeraude', name: 'Émeraude',   icon: '❇️', color: '#34d399', bg: 'rgba(16,185,129,0.24)',  border: '#10b981' },
+    { id: 'champion', name: 'Champion',   icon: '🏆', color: '#f472b6', bg: 'rgba(217,70,239,0.24)',  border: '#d946ef' },
+    { id: 'arcadien', name: 'Arcadien',   icon: '👑', color: '#fef08a', bg: 'linear-gradient(90deg, rgba(255,27,124,0.35), rgba(250,204,21,0.35), rgba(6,182,212,0.35))', border: '#facc15' }
+  ];
+
+  // Seuils [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien]
+  // Par défaut (tri DESC) : score >= seuil. Pour rc-racing (tri ASC en centièmes) : temps <= seuil.
+  const GLOBAL_THRESHOLDS = [1, 200, 350, 500, 650, 800, 920];
+
+  const GAME_THRESHOLDS = {
+    // Chrono en centièmes (plus petit = meilleur !) : 2m00, 1m35, 1m15, 1m00, 48s, 38s, 30s
+    'rc-racing':       { asc: true,  t: [12000, 9500, 7500, 6000, 4800, 3800, 3000] },
+    'flappy-bird':     { asc: false, t: [1, 5, 12, 22, 35, 55, 80] },
+    'snake':           { asc: false, t: [5, 15, 30, 50, 80, 120, 180] },
+    'crossy-chicken':  { asc: false, t: [10, 25, 45, 75, 110, 160, 230] },
+    'roboulon':        { asc: false, t: [1, 3, 6, 10, 15, 22, 30] },
+    'platformer':      { asc: false, t: [1, 3, 5, 8, 12, 18, 25] },
+    'hangman':         { asc: false, t: [1, 3, 6, 10, 15, 25, 40] },
+    'pong':            { asc: false, t: [1, 3, 5, 7, 10, 15, 21] },
+    'chess':           { asc: false, t: [1, 2, 4, 7, 12, 20, 35] },
+    'checkers':        { asc: false, t: [1, 2, 4, 7, 12, 20, 35] },
+    'sudoku':          { asc: false, t: [100, 300, 600, 1000, 1600, 2500, 4000] },
+    '2048':            { asc: false, t: [500, 1500, 3500, 7000, 12000, 20000, 35000] },
+    'dino-runner':     { asc: false, t: [150, 400, 750, 1200, 2000, 3200, 5000] },
+    'jetpack-joyride': { asc: false, t: [250, 600, 1200, 2200, 3500, 5500, 8000] },
+    'turbo-dash':      { asc: false, t: [300, 800, 1600, 3000, 5000, 8000, 12000] },
+    'piano-tiles':     { asc: false, t: [100, 350, 800, 1500, 2600, 4200, 6500] },
+    'dungeon-rpg':     { asc: false, t: [100, 300, 700, 1400, 2500, 4500, 8000] },
+    'space-invaders':  { asc: false, t: [300, 1000, 2500, 5000, 9000, 15000, 25000] },
+    'asteroids':       { asc: false, t: [500, 1500, 3500, 7000, 12000, 22000, 40000] },
+    'pacman':          { asc: false, t: [500, 1800, 4000, 8000, 14000, 24000, 40000] },
+    'tetris':          { asc: false, t: [400, 1500, 3500, 7500, 14000, 25000, 45000] },
+    'breakout':        { asc: false, t: [300, 1000, 2500, 5500, 10000, 18000, 30000] },
+    'dig-dug':         { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 60000] },
+    'qbert':           { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
+    'burgertime':      { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
+    'joust':           { asc: false, t: [1000, 3000, 7500, 15000, 28000, 48000, 80000] },
+    'missile-command': { asc: false, t: [1000, 3000, 7500, 15000, 28000, 50000, 85000] },
+    'tempest':         { asc: false, t: [1500, 4500, 10000, 20000, 38000, 65000, 110000] },
+    'paperboy':        { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
+    'tapper':          { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
+    'bubble-bobble':   { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
+    'pang':            { asc: false, t: [1000, 3500, 8000, 16000, 30000, 52000, 90000] },
+    'snow-bros':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
+    'magma-slam':      { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
+    'astro-vac':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] }
+  };
+
+  function getGlobalTier(globalScore, gamesPlayed) {
+    const sc = Number(globalScore || 0);
+    const gp = Number(gamesPlayed || 0);
+    if (gp <= 0 || sc <= 0) return TIERS[0];
+    let idx = 1;
+    for (let i = 0; i < GLOBAL_THRESHOLDS.length; i++) {
+      if (sc >= GLOBAL_THRESHOLDS[i]) idx = i + 1;
+    }
+    return TIERS[Math.min(idx, TIERS.length - 1)];
+  }
+
+  function getGameTier(gameId, score) {
+    const sc = Number(score);
+    if (!Number.isFinite(sc) || sc <= 0) return TIERS[0];
+    const cfg = GAME_THRESHOLDS[gameId] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
+    let idx = 0;
+    if (cfg.asc) {
+      // Plus le chrono est petit, plus le rang est élevé (tout chrono fini donne au moins Bronze)
+      idx = 1;
+      for (let i = 0; i < cfg.t.length; i++) {
+        if (sc <= cfg.t[i]) idx = i + 1;
+      }
+    } else {
+      for (let i = 0; i < cfg.t.length; i++) {
+        if (sc >= cfg.t[i]) idx = i + 1;
+      }
+    }
+    return TIERS[Math.min(idx, TIERS.length - 1)];
+  }
+
+  function createBadgeEl(tier) {
+    const t = tier || TIERS[0];
+    const el = document.createElement('span');
+    el.className = `tier-badge tier-${t.id}`;
+    el.title = `Rang ${t.name}`;
+    el.textContent = t.id === 'unranked' ? t.name : `${t.icon} ${t.name}`;
+    return el;
+  }
+
+  window.ArcadaRanks = {
+    TIERS,
+    GAME_THRESHOLDS,
+    GLOBAL_THRESHOLDS,
+    getGlobalTier,
+    getGameTier,
+    createBadgeEl
+  };
+})();

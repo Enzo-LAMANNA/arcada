@@ -4,6 +4,7 @@
 
   const EMAIL_DOMAIN = 'users.arcada.local';
   const USERNAME_RE = /^[a-zA-Z0-9_-]{3,20}$/;
+  const ADMIN_USERNAMES = new Set(['intakk_ii']);
   const MAX_AVATAR_BYTES = 524288; // 512 Ko (également imposé côté serveur Supabase Storage)
   const MAX_RAW_UPLOAD_BYTES = 6 * 1024 * 1024; // 6 Mo brut avant redimensionnement canvas
   const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
@@ -102,10 +103,13 @@
     initPromise = (async () => {
       const root = getRootPrefix();
       if (!window.ARCADA_SUPABASE_CONFIG) {
-        try { await loadScriptOnce(`${root}config/supabase-config.js?v=2`); } catch (_) {}
+        try { await loadScriptOnce(`${root}config/supabase-config.js?v=3`); } catch (_) {}
       }
       if (!window.ArcadaCountries) {
-        try { await loadScriptOnce(`${root}js/countries.js`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/countries.js?v=3`); } catch (_) {}
+      }
+      if (!window.ArcadaRanks) {
+        try { await loadScriptOnce(`${root}js/ranks.js?v=3`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -527,6 +531,55 @@
     return data;
   }
 
+  async function getLatestRecordDatesMap() {
+    await init();
+    if (!state.configured || !client) return new Map();
+    const { data, error } = await client
+      .from('scores')
+      .select('user_id, updated_at')
+      .order('updated_at', { ascending: false })
+      .limit(2000);
+    const map = new Map();
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        if (!map.has(row.user_id)) {
+          map.set(row.user_id, row.updated_at);
+        }
+      }
+    }
+    return map;
+  }
+
+  function formatDateOnly(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  function isAdmin(username) {
+    return ADMIN_USERNAMES.has(String(username || '').trim().toLowerCase());
+  }
+
+  function createAdminBadge(username) {
+    if (!isAdmin(username)) return null;
+    const badge = document.createElement('span');
+    badge.className = 'admin-badge';
+    badge.title = 'Administrateur Arcada';
+    badge.textContent = '★ ADMIN';
+    return badge;
+  }
+
+  function createFlagEl(countryCode, size = 'sm') {
+    if (window.ArcadaCountries && typeof window.ArcadaCountries.createFlagEl === 'function') {
+      return window.ArcadaCountries.createFlagEl(countryCode, size);
+    }
+    const span = document.createElement('span');
+    span.className = 'arc-flag-fallback';
+    span.textContent = String(countryCode || 'FR').toUpperCase();
+    return span;
+  }
+
   function formatScore(score, unit, sortOrder) {
     const n = Number(score || 0);
     if (unit === 'cs' || sortOrder === 'asc') {
@@ -743,11 +796,11 @@
 
         const cSel = document.createElement('select');
         cSel.className = 'arc-select';
-        const countries = (window.ArcadaCountries && window.ArcadaCountries.list) || [{ code: 'FR', name: 'France', flag: '🇫🇷' }];
+        const countries = (window.ArcadaCountries && window.ArcadaCountries.list) || [{ code: 'FR', name: 'France' }];
         countries.forEach((c) => {
           const opt = document.createElement('option');
           opt.value = c.code;
-          opt.textContent = `${c.flag} ${c.name}`;
+          opt.textContent = `${c.name} (${c.code})`;
           cSel.appendChild(opt);
         });
 
@@ -860,15 +913,17 @@
     function draw(snap) {
       container.innerHTML = '';
       if (snap.user && snap.profile) {
-        const country = window.ArcadaCountries ? window.ArcadaCountries.get(snap.profile.country_code) : { flag: '' };
         const pill = document.createElement('a');
         pill.href = `${root}profile.html`;
         pill.className = 'nav-user-pill';
         pill.title = 'Ouvrir mon profil Arcada';
         pill.appendChild(createAvatarEl(snap.profile));
+        pill.appendChild(createFlagEl(snap.profile.country_code, 'sm'));
         const nameSpan = document.createElement('span');
-        nameSpan.textContent = `${country.flag} ${snap.profile.username}`;
+        nameSpan.textContent = snap.profile.username;
         pill.appendChild(nameSpan);
+        const adm = createAdminBadge(snap.profile.username);
+        if (adm) pill.appendChild(adm);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
@@ -921,7 +976,12 @@
     getGameLeaderboard,
     getGlobalLeaderboard,
     getPlayerPublicCard,
+    getLatestRecordDatesMap,
     formatScore,
+    formatDateOnly,
+    isAdmin,
+    createAdminBadge,
+    createFlagEl,
     createAvatarEl,
     openAuthModal,
     closeAuthModal,
