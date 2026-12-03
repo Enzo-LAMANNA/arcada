@@ -1419,7 +1419,153 @@
       overlay.classList.remove('hidden');
     }
 
-    // ==================== RENDU PIXEL-ART ====================
+    // ==================== RENDU PIXEL-ART 16-BIT ====================
+    const P = 2; // Taille d'un pixel 16-bit (2x2 px réels, grille 14x14 = 28x28 px)
+
+    function px(ox, oy, x, y, w, h, col) {
+      ctx.fillStyle = col;
+      ctx.fillRect(
+        Math.round(ox + x * P),
+        Math.round(oy + y * P),
+        Math.round(w * P),
+        Math.round(h * P)
+      );
+    }
+
+    // Palette 16-bit SNES Pac-Man (contour ambre + 3 nuances d'or + reflet blanc)
+    const PAC_PALETTE = {
+      O: '#b45309',
+      D: '#d97706',
+      Y: '#facc15',
+      L: '#fef08a',
+      W: '#ffffff'
+    };
+
+    // 3 frames 14x14 de bouche (fermée, mi-ouverte, grande ouverte) orientées à droite
+    const PAC_FRAMES = [
+      // Frame 0 : bouche fermée
+      [
+        '.....OOOO.....',
+        '...OOLLLLOO...',
+        '..OLWLLYYYYO..',
+        '.OLWLYYYYYYYO.',
+        '.OLLYYYYYYYYO.',
+        'OLLYYYYYYYYYYO',
+        'OLYYYYYYYYYOOO',
+        'OLYYYYYYYYYOOO',
+        'OYYYYYYYYYYDDO',
+        '.OYYYYYYYYDDO.',
+        '.ODYYYYYYDDDO.',
+        '..ODDDDDDDDO..',
+        '...OODDDDOO...',
+        '.....OOOO.....'
+      ],
+      // Frame 1 : bouche mi-ouverte
+      [
+        '.....OOOO.....',
+        '...OOLLLLOO...',
+        '..OLWLLYYYYO..',
+        '.OLWLYYYYYYYO.',
+        '.OLLYYYYYYO...',
+        'OLLYYYYYO.....',
+        'OLYYYYO.......',
+        'OLYYYYO.......',
+        'OYYYYYYYO.....',
+        '.OYYYYYYDDO...',
+        '.ODYYYYYYDDDO.',
+        '..ODDDDDDDDO..',
+        '...OODDDDOO...',
+        '.....OOOO.....'
+      ],
+      // Frame 2 : bouche grande ouverte
+      [
+        '.....OOOO.....',
+        '...OOLLLLOO...',
+        '..OLWLLYYYO...',
+        '.OLWLYYYYO....',
+        '.OLLYYYYO.....',
+        'OLLYYYYO......',
+        'OLYYYYO.......',
+        'OLYYYYO.......',
+        'OYYYYYYO......',
+        '.OYYYYYDO.....',
+        '.ODYYYYDDO....',
+        '..ODDDDDDDO...',
+        '...OODDDDOO...',
+        '.....OOOO.....'
+      ]
+    ];
+
+    // Nœud rose vif 16-bit 9x7 pour Ms. Pac-Man (orienté au pixel près sans rotation floue)
+    const MS_BOW_PALETTE = {
+      B: '#831843',
+      C: '#be185d',
+      M: '#ff1b7c',
+      K: '#ff66c4',
+      H: '#fda4af',
+      W: '#fff1f2'
+    };
+
+    const MS_BOW_SPRITE = [
+      '.....BBB.',
+      '....BWHMB',
+      '.BB.BMMMB',
+      'BWHBKMHB.',
+      'BMMMKBBB.',
+      '.BMMB....',
+      '..BB.....'
+    ];
+
+    // Sprites 14x14 16-bit pour les fantômes (dôme 4 nuances + 2 frames de jupe ondulante)
+    const GHOST_BODY_TOP = [
+      '....KKKKKK....',
+      '..KKLLBBBBKK..',
+      '.KLWLLBBBBBKK.',
+      '.KLLBBBBBBBSSK',
+      'KLLBBBBBBBBSSK',
+      'KLBBBBBBBBBSSK',
+      'KBBBBBBBBBBSSK',
+      'KBBBBBBBBBBSSK',
+      'KBBBBBBBBBBSSK',
+      'KBBBBBBBBBBSSK',
+      'KBBBBBBBBBBSSK',
+      'KBBBBBBBBBBSSK'
+    ];
+
+    const GHOST_SKIRTS = [
+      [
+        'KBBK.KBBK.KSSK',
+        '.KK...KK...KK.'
+      ],
+      [
+        '.KBBBK..KBSSK.',
+        '..KKK....KKK..'
+      ]
+    ];
+
+    const GHOST_PALETTES = {
+      blinky: { K: '#7f1d1d', S: '#dc2626', B: '#ff2a4b', L: '#fda4af', W: '#ffffff' },
+      pinky:  { K: '#831843', S: '#db2777', B: '#ff66c4', L: '#fbcfe8', W: '#ffffff' },
+      inky:   { K: '#164e63', S: '#0284c7', B: '#06b6d4', L: '#a5f3fc', W: '#ffffff' },
+      clyde:  { K: '#78350f', S: '#d97706', B: '#f59e0b', L: '#fde68a', W: '#ffffff' },
+      scared: { K: '#1e1b4b', S: '#1d4ed8', B: '#2563eb', L: '#60a5fa', W: '#dbeafe' },
+      flash:  { K: '#991b1b', S: '#cbd5e1', B: '#f8fafc', L: '#ffffff', W: '#ffffff' },
+      regen:  { K: '#334155', S: '#cbd5e1', B: '#ffffff', L: '#ffffff', W: '#ffffff' }
+    };
+
+    function mapPacCoord(sx, sy, dir) {
+      if (dir === 'left') return [13 - sx, sy];
+      if (dir === 'up') return [sy, 13 - sx];
+      if (dir === 'down') return [sy, sx];
+      return [sx, sy];
+    }
+
+    function drawPacPixel(ox, oy, sx, sy, dir, col) {
+      const [tx, ty] = mapPacCoord(sx, sy, dir);
+      ctx.fillStyle = col;
+      ctx.fillRect(ox + tx * P, oy + ty * P, P, P);
+    }
+
     function isWallLike(c, r) {
       if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return false;
       return map[r][c] === '#';
@@ -1429,12 +1575,22 @@
       ctx.fillStyle = currentTheme.bg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Sol subtil de la cage centrale
+      // Sol tramé subtil de la cage centrale (dithering 16-bit)
       ctx.fillStyle = 'rgba(255, 27, 124, 0.08)';
       ctx.fillRect(8 * TILE, 8 * TILE, 5 * TILE, TILE);
-      ctx.fillStyle = 'rgba(255, 93, 177, 0.06)';
+      ctx.fillStyle = 'rgba(255, 93, 177, 0.09)';
       for (let i = 0; i < 5; i++) {
-        ctx.fillRect((8 + i) * TILE + 6, 8 * TILE + 6, TILE - 12, TILE - 12);
+        const bx = (8 + i) * TILE + 6;
+        const by = 8 * TILE + 6;
+        ctx.fillRect(bx, by, TILE - 12, TILE - 12);
+        // Dithering damier discret dans la cage
+        ctx.fillStyle = 'rgba(255, 180, 220, 0.08)';
+        for (let dy = 0; dy < TILE - 12; dy += 4) {
+          for (let dx = (dy % 8 === 0 ? 0 : 2); dx < TILE - 12; dx += 4) {
+            ctx.fillRect(bx + dx, by + dy, 2, 2);
+          }
+        }
+        ctx.fillStyle = 'rgba(255, 93, 177, 0.09)';
       }
 
       const bannerFlash = levelBannerTimer > 1.5 && Math.floor(animTime * 14) % 2 === 0;
@@ -1445,12 +1601,12 @@
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           const ch = map[r][c];
-          const px = c * TILE;
-          const py = r * TILE;
+          const tx = c * TILE;
+          const ty = r * TILE;
 
           if (ch === '#') {
             ctx.fillStyle = wFill;
-            ctx.fillRect(px, py, TILE, TILE);
+            ctx.fillRect(tx, ty, TILE, TILE);
 
             const up = isWallLike(c, r - 1);
             const down = isWallLike(c, r + 1);
@@ -1458,49 +1614,86 @@
             const right = isWallLike(c + 1, r);
 
             ctx.fillStyle = wBorder;
-            if (!up) ctx.fillRect(px, py, TILE, 4);
-            if (!down) ctx.fillRect(px, py + TILE - 4, TILE, 4);
-            if (!left) ctx.fillRect(px, py, 4, TILE);
-            if (!right) ctx.fillRect(px + TILE - 4, py, 4, TILE);
+            if (!up) ctx.fillRect(tx, ty, TILE, 4);
+            if (!down) ctx.fillRect(tx, ty + TILE - 4, TILE, 4);
+            if (!left) ctx.fillRect(tx, ty, 4, TILE);
+            if (!right) ctx.fillRect(tx + TILE - 4, ty, 4, TILE);
 
             // Liseré néon lumineux sur les bords exposés
             ctx.fillStyle = wHi;
-            if (!up) ctx.fillRect(px + (left ? 0 : 2), py + 1, TILE - (left ? 0 : 2) - (right ? 0 : 2), 2);
-            if (!left) ctx.fillRect(px + 1, py + (up ? 0 : 2), 2, TILE - (up ? 0 : 2) - (down ? 0 : 2));
-            if (!down) ctx.fillRect(px + (left ? 0 : 2), py + TILE - 3, TILE - (left ? 0 : 2) - (right ? 0 : 2), 1);
-            if (!right) ctx.fillRect(px + TILE - 3, py + (up ? 0 : 2), 1, TILE - (up ? 0 : 2) - (down ? 0 : 2));
+            if (!up) ctx.fillRect(tx + (left ? 0 : 2), ty + 1, TILE - (left ? 0 : 2) - (right ? 0 : 2), 2);
+            if (!left) ctx.fillRect(tx + 1, ty + (up ? 0 : 2), 2, TILE - (up ? 0 : 2) - (down ? 0 : 2));
+            if (!down) ctx.fillRect(tx + (left ? 0 : 2), ty + TILE - 3, TILE - (left ? 0 : 2) - (right ? 0 : 2), 1);
+            if (!right) ctx.fillRect(tx + TILE - 3, ty + (up ? 0 : 2), 1, TILE - (up ? 0 : 2) - (down ? 0 : 2));
 
             // Coins internes propres
             ctx.fillStyle = wBorder;
-            if (up && left && !isWallLike(c - 1, r - 1)) ctx.fillRect(px, py, 4, 4);
-            if (up && right && !isWallLike(c + 1, r - 1)) ctx.fillRect(px + TILE - 4, py, 4, 4);
-            if (down && left && !isWallLike(c - 1, r + 1)) ctx.fillRect(px, py + TILE - 4, 4, 4);
-            if (down && right && !isWallLike(c + 1, r + 1)) ctx.fillRect(px + TILE - 4, py + TILE - 4, 4, 4);
+            if (up && left && !isWallLike(c - 1, r - 1)) ctx.fillRect(tx, ty, 4, 4);
+            if (up && right && !isWallLike(c + 1, r - 1)) ctx.fillRect(tx + TILE - 4, ty, 4, 4);
+            if (down && left && !isWallLike(c - 1, r + 1)) ctx.fillRect(tx, ty + TILE - 4, 4, 4);
+            if (down && right && !isWallLike(c + 1, r + 1)) ctx.fillRect(tx + TILE - 4, ty + TILE - 4, 4, 4);
           } else if (ch === '=') {
-            // Porte horizontale lumineuse de la cage des fantômes (rose / blanche)
-            const glow = 0.65 + 0.35 * Math.sin(animTime * 7);
-            ctx.fillStyle = `rgba(255, 27, 124, ${0.22 * glow})`;
-            ctx.fillRect(px - 2, py + 8, TILE + 4, 20);
+            // Porte horizontale lumineuse de la cage des fantômes (tramage néon 16-bit)
+            const glowPhase = Math.floor(animTime * 8) % 2;
+            ctx.fillStyle = 'rgba(255, 27, 124, 0.28)';
+            for (let gx = -2; gx < TILE + 2; gx += 4) {
+              ctx.fillRect(tx + gx + (glowPhase ? 2 : 0), ty + 9, 2, 2);
+              ctx.fillRect(tx + gx + (glowPhase ? 0 : 2), ty + 25, 2, 2);
+            }
+            ctx.fillStyle = '#9d174d';
+            ctx.fillRect(tx - 2, ty + 12, TILE + 4, 12);
             ctx.fillStyle = '#ff1b7c';
-            ctx.fillRect(px - 2, py + 13, TILE + 4, 10);
+            ctx.fillRect(tx - 2, ty + 14, TILE + 4, 8);
             ctx.fillStyle = '#fbcfe8';
-            ctx.fillRect(px, py + 15, TILE, 6);
+            ctx.fillRect(tx, ty + 16, TILE, 4);
             ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px + 2, py + 17, TILE - 4, 2);
+            ctx.fillRect(tx + 2, ty + 17, TILE - 4, 2);
           } else if (ch === '.') {
+            // Pastille pixel-art 16-bit (3 nuances + reflet 1px)
+            ctx.fillStyle = '#b45309';
+            ctx.fillRect(tx + 14, ty + 15, 8, 6);
+            ctx.fillRect(tx + 15, ty + 14, 6, 8);
             ctx.fillStyle = '#fde68a';
-            ctx.fillRect(px + 15, py + 15, 6, 6);
+            ctx.fillRect(tx + 15, ty + 15, 6, 6);
             ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px + 16, py + 16, 2, 2);
+            ctx.fillRect(tx + 16, ty + 16, 2, 2);
           } else if (ch === 'o') {
-            const pulse = Math.floor(animTime * 7) % 2 === 0 ? 16 : 12;
-            const pad = Math.round((TILE - pulse) / 2);
-            ctx.fillStyle = 'rgba(110, 231, 27, 0.25)';
-            ctx.fillRect(px + pad - 3, py + pad - 3, pulse + 6, pulse + 6);
-            ctx.fillStyle = '#6ee71b';
-            ctx.fillRect(px + pad, py + pad, pulse, pulse);
-            ctx.fillStyle = '#ecfccb';
-            ctx.fillRect(px + pad + 3, py + pad + 3, 4, 4);
+            // Super-gomme pixel-art ronde biseautée + halo tramé en damier
+            const big = Math.floor(animTime * 7) % 2 === 0;
+            const cx = tx + 18;
+            const cy = ty + 18;
+            // Halo en damier (dithering 16-bit)
+            ctx.fillStyle = 'rgba(110, 231, 27, 0.32)';
+            const hr = big ? 11 : 9;
+            for (let dy = -hr; dy <= hr; dy += 2) {
+              for (let dx = -hr; dx <= hr; dx += 2) {
+                const d2 = dx * dx + dy * dy;
+                if (d2 <= hr * hr && d2 >= (hr - 4) * (hr - 4) && ((dx + dy) & 2) === 0) {
+                  ctx.fillRect(cx + dx - 1, cy + dy - 1, 2, 2);
+                }
+              }
+            }
+            if (big) {
+              // Orbe 8x8 pixels d'art (16x16 px réels) biseauté
+              const ox = cx - 8;
+              const oy = cy - 8;
+              px(ox, oy, 2, 0, 4, 8, '#15803d');
+              px(ox, oy, 1, 1, 6, 6, '#15803d');
+              px(ox, oy, 0, 2, 8, 4, '#15803d');
+              px(ox, oy, 2, 1, 4, 6, '#6ee71b');
+              px(ox, oy, 1, 2, 6, 4, '#6ee71b');
+              px(ox, oy, 2, 2, 3, 3, '#bef264');
+              px(ox, oy, 2, 2, 1, 1, '#ffffff');
+            } else {
+              // Orbe 6x6 pixels d'art (12x12 px réels) biseauté
+              const ox = cx - 6;
+              const oy = cy - 6;
+              px(ox, oy, 1, 0, 4, 6, '#15803d');
+              px(ox, oy, 0, 1, 6, 4, '#15803d');
+              px(ox, oy, 1, 1, 4, 4, '#6ee71b');
+              px(ox, oy, 1, 1, 2, 2, '#bef264');
+              px(ox, oy, 1, 1, 1, 1, '#ffffff');
+            }
           }
         }
       }
@@ -1515,9 +1708,16 @@
       const bob = Math.round(Math.sin(animTime * 6) * 2);
       const cy = Math.round(activeFruit.r * TILE + TILE / 2) + bob;
 
-      // Halo pulsant discret
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.fillRect(cx - 12, cy - 12, 24, 24);
+      // Halo tramé discret en damier 16-bit
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      const spPhase = Math.floor(animTime * 8) % 2;
+      for (let dy = -12; dy <= 10; dy += 4) {
+        for (let dx = -12; dx <= 10; dx += 4) {
+          if (dx * dx + dy * dy <= 150 && (((dx + dy) >> 2) + spPhase) % 2 === 0) {
+            ctx.fillRect(cx + dx, cy + dy, 2, 2);
+          }
+        }
+      }
 
       const id = activeFruit.id;
       if (id === 'cherry') {
@@ -1622,156 +1822,204 @@
       const pp = getPos(pac);
       const cx = Math.round(pp.x + TILE / 2);
       const cy = Math.round(pp.y + TILE / 2);
+      const ox = cx - 7 * P; // 14x14 sprite centré (28x28 px)
+      const oy = cy - 7 * P;
       const isMs = selectedChar === 'mspacman';
 
-      // Animation perte de vie
+      // Animation perte de vie 100 % pixel-art (pixels qui s'ouvrent puis s'écartent en étoile)
       if (deathTimer > 0) {
-        const prog = 1 - deathTimer / 0.85;
-        const openAngle = 0.25 + prog * (Math.PI - 0.25);
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, 14, -Math.PI / 2 + openAngle, -Math.PI / 2 + Math.PI * 2 - openAngle);
-        ctx.closePath();
-        ctx.fill();
+        const prog = Math.max(0, Math.min(1, 1 - deathTimer / 0.85));
+        if (prog < 0.65) {
+          const p = prog / 0.65;
+          const openAngle = 0.25 + p * (Math.PI - 0.15);
+          const closed = PAC_FRAMES[0];
+          for (let sy = 0; sy < 14; sy++) {
+            const row = closed[sy];
+            for (let sx = 0; sx < 14; sx++) {
+              const ch = row[sx];
+              if (ch === '.') continue;
+              const col = PAC_PALETTE[ch];
+              let a = Math.atan2(sy - 6.5, sx - 6.5) + Math.PI / 2;
+              while (a > Math.PI) a -= Math.PI * 2;
+              while (a < -Math.PI) a += Math.PI * 2;
+              const absA = Math.abs(a);
+              if (absA < openAngle - 0.26) continue;
+              if (absA < openAngle) {
+                // Pixels du bord qui se détachent et s'écartent vers l'extérieur
+                const drift = Math.round((openAngle - absA) * 14);
+                const dx = Math.round(Math.cos(a - Math.PI / 2) * drift);
+                const dy = Math.round(Math.sin(a - Math.PI / 2) * drift);
+                ctx.fillStyle = (sx + sy) % 2 === 0 ? '#fef08a' : col;
+                ctx.fillRect(ox + sx * P + dx, oy + sy * P + dy, P, P);
+              } else {
+                ctx.fillStyle = col;
+                ctx.fillRect(ox + sx * P, oy + sy * P, P, P);
+              }
+            }
+          }
+          // Nœud rose de Ms. Pac-Man qui se soulève en pixels avant de disparaître
+          if (isMs && p < 0.45) {
+            const lift = Math.round(p * 12);
+            for (let by = 0; by < MS_BOW_SPRITE.length; by++) {
+              const brow = MS_BOW_SPRITE[by];
+              for (let bx = 0; bx < brow.length; bx++) {
+                const bch = brow[bx];
+                if (bch === '.') continue;
+                ctx.fillStyle = MS_BOW_PALETTE[bch];
+                ctx.fillRect(ox + (bx - 2) * P, oy + (by - 2) * P - lift, P, P);
+              }
+            }
+          }
+        } else {
+          // Éclatement final en pixels qui s'écartent sur 8 directions cardinales & diagonales
+          const burst = (prog - 0.65) / 0.35;
+          const dist1 = Math.round(3 + burst * 15);
+          const dist2 = Math.round(1 + burst * 9);
+          const sz = burst < 0.55 ? 4 : 2;
+          const dirs = [
+            [1, 0], [-1, 0], [0, 1], [0, -1],
+            [0.71, 0.71], [-0.71, 0.71], [0.71, -0.71], [-0.71, -0.71]
+          ];
+          for (let i = 0; i < dirs.length; i++) {
+            const [dx, dy] = dirs[i];
+            const x1 = cx + Math.round(dx * dist1) - Math.floor(sz / 2);
+            const y1 = cy + Math.round(dy * dist1) - Math.floor(sz / 2);
+            const x2 = cx + Math.round(dx * dist2) - 1;
+            const y2 = cy + Math.round(dy * dist2) - 1;
+            ctx.fillStyle = (i % 2 === 0) ? '#fef08a' : (isMs ? '#ff1b7c' : '#facc15');
+            ctx.fillRect(x1, y1, sz, sz);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x2, y2, 2, 2);
+          }
+        }
         return;
       }
 
+      // Direction discrète 4 axes
+      let dir = 'right';
+      if (pac.facingDx < 0) dir = 'left';
+      else if (pac.facingDy < 0) dir = 'up';
+      else if (pac.facingDy > 0) dir = 'down';
+
+      // Cycle d'animation 3 frames : fermée (0) -> mi-ouverte (1) -> grande ouverte (2) -> mi-ouverte (1)
       const moving = pac.dx !== 0 || pac.dy !== 0;
-      const mouth = moving ? (0.08 + Math.abs(Math.sin(animTime * 16)) * 0.62) : 0.24;
-      let baseAngle = 0;
-      if (pac.facingDx < 0) baseAngle = Math.PI;
-      else if (pac.facingDy < 0) baseAngle = -Math.PI / 2;
-      else if (pac.facingDy > 0) baseAngle = Math.PI / 2;
+      const cycle = [0, 1, 2, 1];
+      const frameIdx = moving ? cycle[Math.floor(animTime * 15) % 4] : 1;
+      const frame = PAC_FRAMES[frameIdx];
 
-      // Corps jaune
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, 14, baseAngle + mouth, baseAngle + Math.PI * 2 - mouth);
-      ctx.closePath();
-      ctx.fill();
+      // Corps 16-bit 14x14 (ombrage jaune doré + reflet pixel blanc)
+      for (let sy = 0; sy < 14; sy++) {
+        const row = frame[sy];
+        for (let sx = 0; sx < 14; sx++) {
+          const ch = row[sx];
+          if (ch === '.') continue;
+          const col = PAC_PALETTE[ch];
+          if (col) drawPacPixel(ox, oy, sx, sy, dir, col);
+        }
+      }
 
-      // Reflet subtil arcade
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(cx - 5, cy - 9, 4, 2);
-
-      // Œil
-      const ex = pac.facingDy !== 0 ? cx + 5 : cx + pac.facingDx * 3;
-      const ey = pac.facingDy !== 0 ? cy + pac.facingDy * 2 : cy - 6;
-      ctx.fillStyle = '#070917';
-      ctx.fillRect(ex - 2, ey - 2, 4, 4);
+      // Œil pixel-art net (2x2 pixels d'art)
+      drawPacPixel(ox, oy, 7, 2, dir, '#070917');
+      drawPacPixel(ox, oy, 8, 2, dir, '#070917');
+      drawPacPixel(ox, oy, 7, 3, dir, '#070917');
+      drawPacPixel(ox, oy, 8, 3, dir, '#070917');
 
       if (isMs) {
-        // Cils féminins près de l'œil
-        ctx.fillStyle = '#070917';
-        if (pac.facingDx >= 0 && pac.facingDy === 0) {
-          ctx.fillRect(ex - 4, ey - 4, 3, 2);
-          ctx.fillRect(ex - 5, ey - 1, 2, 2);
-        } else if (pac.facingDx < 0) {
-          ctx.fillRect(ex + 2, ey - 4, 3, 2);
-          ctx.fillRect(ex + 3, ey - 1, 2, 2);
-        } else {
-          ctx.fillRect(ex + 2, ey - 3, 2, 2);
-          ctx.fillRect(ex + 2, ey + 1, 2, 2);
-        }
+        // Cils féminins pixel-art orientés derrière l'œil
+        drawPacPixel(ox, oy, 6, 1, dir, '#070917');
+        drawPacPixel(ox, oy, 5, 2, dir, '#070917');
 
         // Grain de beauté sur la joue
-        const mx = pac.facingDy !== 0 ? cx - 6 : cx - pac.facingDx * 5;
-        const my = pac.facingDy !== 0 ? cy - pac.facingDy * 2 : cy + 5;
-        ctx.fillStyle = '#070917';
-        ctx.fillRect(mx - 1, my - 1, 2, 2);
+        drawPacPixel(ox, oy, 4, 9, dir, '#070917');
 
-        // Lèvres rouges discrètes près de la bouche
-        ctx.fillStyle = '#ef4444';
-        const lipX = cx + Math.round(Math.cos(baseAngle + mouth) * 12);
-        const lipY = cy + Math.round(Math.sin(baseAngle + mouth) * 12);
-        ctx.fillRect(lipX - 1, lipY - 1, 3, 3);
-
-        // Nœud rose vif orienté dynamiquement selon la direction du mouvement !
-        ctx.save();
-        let bowX = cx - 6;
-        let bowY = cy - 12;
-        let bowRot = -0.35;
-        if (pac.facingDx < 0) {
-          bowX = cx + 6;
-          bowY = cy - 12;
-          bowRot = 0.35;
-        } else if (pac.facingDy < 0) {
-          bowX = cx - 9;
-          bowY = cy + 6;
-          bowRot = -1.2;
-        } else if (pac.facingDy > 0) {
-          bowX = cx - 9;
-          bowY = cy - 6;
-          bowRot = 1.2;
+        // Lèvres rouge vif pixel-art sur la bouche selon la frame d'animation
+        if (frameIdx === 0) {
+          drawPacPixel(ox, oy, 12, 6, dir, '#ef4444');
+          drawPacPixel(ox, oy, 12, 7, dir, '#ef4444');
+          drawPacPixel(ox, oy, 11, 6, dir, '#fb7185');
+        } else if (frameIdx === 1) {
+          drawPacPixel(ox, oy, 10, 4, dir, '#ef4444');
+          drawPacPixel(ox, oy, 11, 3, dir, '#fb7185');
+          drawPacPixel(ox, oy, 10, 9, dir, '#ef4444');
+          drawPacPixel(ox, oy, 11, 10, dir, '#fb7185');
+        } else {
+          drawPacPixel(ox, oy, 10, 2, dir, '#fb7185');
+          drawPacPixel(ox, oy, 9, 3, dir, '#ef4444');
+          drawPacPixel(ox, oy, 10, 11, dir, '#fb7185');
+          drawPacPixel(ox, oy, 9, 10, dir, '#ef4444');
         }
-        ctx.translate(bowX, bowY);
-        ctx.rotate(bowRot);
 
-        // Contour sombre du nœud
-        ctx.fillStyle = '#9d174d';
-        ctx.fillRect(-8, -5, 6, 10);
-        ctx.fillRect(2, -5, 6, 10);
-        ctx.fillRect(-3, -3, 6, 6);
-
-        // Ailes rose vif du nœud
-        ctx.fillStyle = '#ff1b7c';
-        ctx.fillRect(-7, -4, 5, 8);
-        ctx.fillRect(2, -4, 5, 8);
-
-        // Reflets rose clair + nœud central
-        ctx.fillStyle = '#fda4af';
-        ctx.fillRect(-6, -3, 2, 3);
-        ctx.fillRect(4, -3, 2, 3);
-        ctx.fillStyle = '#ff66c4';
-        ctx.fillRect(-2, -2, 4, 4);
-        ctx.restore();
+        // Nœud rose vif pixel-art 9x7 orienté dynamiquement au pixel près !
+        for (let by = 0; by < MS_BOW_SPRITE.length; by++) {
+          const brow = MS_BOW_SPRITE[by];
+          for (let bx = 0; bx < brow.length; bx++) {
+            const bch = brow[bx];
+            if (bch === '.') continue;
+            drawPacPixel(ox, oy, bx - 2, by - 2, dir, MS_BOW_PALETTE[bch]);
+          }
+        }
       }
     }
 
     function drawGhost(g) {
       const gp = getPos(g);
       const bob = g.state === 'in_house' ? Math.round(Math.sin(animTime * 7 + g.bobPhase) * 2) : 0;
-      const x = Math.round(gp.x) + 4;
-      const y = Math.round(gp.y) + 4 + bob;
+      const ox = Math.round(gp.x) + 4;
+      const oy = Math.round(gp.y) + 4 + bob;
       const eyesOnly = g.state === 'eaten' || g.state === 'entering';
       const scared = g.frightened && powerTimer > 0 && !eyesOnly && g.state !== 'regenerating';
       const flash = scared && powerTimer < 2.0 && Math.floor(animTime * 10) % 2 === 0;
       const regenBlink = g.state === 'regenerating' && Math.floor(animTime * 16) % 2 === 0;
 
       if (!eyesOnly) {
-        const bodyColor = scared ? (flash ? '#f8fafc' : '#2563eb') : (regenBlink ? '#ffffff' : g.color);
+        const pal = scared
+          ? (flash ? GHOST_PALETTES.flash : GHOST_PALETTES.scared)
+          : (regenBlink ? GHOST_PALETTES.regen : (GHOST_PALETTES[g.name] || GHOST_PALETTES.blinky));
         const wave = Math.floor(animTime * 8) % 2;
+        const rows = GHOST_BODY_TOP.concat(GHOST_SKIRTS[wave]);
 
-        ctx.fillStyle = bodyColor;
-        ctx.fillRect(x + 6, y, 16, 4);
-        ctx.fillRect(x + 3, y + 4, 22, 4);
-        ctx.fillRect(x, y + 8, 28, 15);
-        for (let i = 0; i < 5; i++) {
-          const h = ((i + wave) % 2 === 0) ? 5 : 2;
-          ctx.fillRect(x + i * 6, y + 23, 4, h);
+        for (let sy = 0; sy < rows.length; sy++) {
+          const row = rows[sy];
+          for (let sx = 0; sx < row.length; sx++) {
+            const ch = row[sx];
+            if (ch === '.') continue;
+            const col = pal[ch];
+            if (col) {
+              ctx.fillStyle = col;
+              ctx.fillRect(ox + sx * P, oy + sy * P, P, P);
+            }
+          }
         }
       }
 
       if (scared) {
-        ctx.fillStyle = flash ? '#ef4444' : '#fde047';
-        ctx.fillRect(x + 6, y + 10, 4, 4);
-        ctx.fillRect(x + 18, y + 10, 4, 4);
+        const faceCol = flash ? '#ef4444' : '#fde047';
+        // Yeux effrayés 16-bit
+        px(ox, oy, 3, 5, 2, 2, faceCol);
+        px(ox, oy, 9, 5, 2, 2, faceCol);
         // Bouche en zigzag effrayée
-        ctx.fillRect(x + 4, y + 18, 4, 2);
-        ctx.fillRect(x + 8, y + 16, 4, 2);
-        ctx.fillRect(x + 12, y + 18, 4, 2);
-        ctx.fillRect(x + 16, y + 16, 4, 2);
-        ctx.fillRect(x + 20, y + 18, 4, 2);
+        px(ox, oy, 2, 9, 2, 1, faceCol);
+        px(ox, oy, 4, 8, 2, 1, faceCol);
+        px(ox, oy, 6, 9, 2, 1, faceCol);
+        px(ox, oy, 8, 8, 2, 1, faceCol);
+        px(ox, oy, 10, 9, 2, 1, faceCol);
       } else {
-        // Yeux blancs + pupilles qui regardent la direction
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x + 4, y + 8, 8, 9);
-        ctx.fillRect(x + 16, y + 8, 8, 9);
-        ctx.fillStyle = eyesOnly ? '#0284c7' : '#090b1c';
-        ctx.fillRect(x + 6 + g.dx * 2, y + 11 + g.dy * 2, 4, 4);
-        ctx.fillRect(x + 18 + g.dx * 2, y + 11 + g.dy * 2, 4, 4);
+        // Yeux pixel-art biseautés blancs + ombre pâle + pupilles directionnelles
+        px(ox, oy, 3, 3, 2, 5, '#ffffff');
+        px(ox, oy, 2, 4, 4, 3, '#ffffff');
+        px(ox, oy, 3, 7, 2, 1, '#cbd5e1');
+
+        px(ox, oy, 9, 3, 2, 5, '#ffffff');
+        px(ox, oy, 8, 4, 4, 3, '#ffffff');
+        px(ox, oy, 9, 7, 2, 1, '#cbd5e1');
+
+        const pupilCol = eyesOnly ? '#0284c7' : '#090b1c';
+        px(ox, oy, 3 + g.dx, 4 + g.dy, 2, 2, pupilCol);
+        px(ox, oy, 9 + g.dx, 4 + g.dy, 2, 2, pupilCol);
+        if (eyesOnly) {
+          px(ox, oy, 3 + g.dx, 4 + g.dy, 1, 1, '#38bdf8');
+          px(ox, oy, 9 + g.dx, 4 + g.dy, 1, 1, '#38bdf8');
+        }
       }
     }
 
@@ -1791,28 +2039,31 @@
 
       // Bannière transition de niveau
       if (levelBannerTimer > 0) {
+        const by = Math.round(canvas.height / 2 - 58);
         ctx.fillStyle = 'rgba(5, 8, 22, 0.84)';
-        ctx.fillRect(48, canvas.height / 2 - 58, canvas.width - 96, 116);
+        ctx.fillRect(48, by, canvas.width - 96, 116);
         ctx.strokeStyle = currentTheme.wallHi;
         ctx.lineWidth = 3;
-        ctx.strokeRect(48, canvas.height / 2 - 58, canvas.width - 96, 116);
+        ctx.strokeRect(48, by, canvas.width - 96, 116);
 
         ctx.fillStyle = '#facc15';
         ctx.font = '700 22px Silkscreen, monospace';
-        ctx.fillText(levelBannerTitle, canvas.width / 2, canvas.height / 2 - 16);
+        ctx.fillText(levelBannerTitle, Math.round(canvas.width / 2), Math.round(canvas.height / 2 - 16));
 
         ctx.fillStyle = currentTheme.wallHi;
         ctx.font = '400 12px Silkscreen, monospace';
-        ctx.fillText(levelBannerSub, canvas.width / 2, canvas.height / 2 + 22);
+        ctx.fillText(levelBannerSub, Math.round(canvas.width / 2), Math.round(canvas.height / 2 + 22));
       } else if (readyTimer > 0 && running && !paused && !gameOver) {
+        const rx = Math.round(canvas.width / 2 - 108);
+        const ry = FRUIT_TILE.r * TILE - 2;
         ctx.fillStyle = 'rgba(5, 8, 22, 0.78)';
-        ctx.fillRect(canvas.width / 2 - 108, FRUIT_TILE.r * TILE - 2, 216, 40);
+        ctx.fillRect(rx, ry, 216, 40);
         ctx.strokeStyle = '#facc15';
         ctx.lineWidth = 2;
-        ctx.strokeRect(canvas.width / 2 - 108, FRUIT_TILE.r * TILE - 2, 216, 40);
+        ctx.strokeRect(rx, ry, 216, 40);
         ctx.fillStyle = '#facc15';
         ctx.font = '700 18px Silkscreen, monospace';
-        ctx.fillText('PRÊT !', canvas.width / 2, FRUIT_TILE.r * TILE + 18);
+        ctx.fillText('PRÊT !', Math.round(canvas.width / 2), FRUIT_TILE.r * TILE + 18);
       }
     }
 

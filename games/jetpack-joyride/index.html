@@ -10,7 +10,8 @@
   <link rel="stylesheet" href="../common.css?v=8">
   <style>
     #gameCanvas {
-      image-rendering: auto;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
   </style>
 </head>
@@ -82,7 +83,7 @@
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = false;
 
     const scoreEl = document.getElementById('scoreEl');
     const powerEl = document.getElementById('powerEl');
@@ -195,17 +196,6 @@
 
     function isHolding() {
       return heldKeys.size > 0 || mouseHold;
-    }
-
-    function roundRectPath(x, y, w, h, r) {
-      const rr = Math.min(r, w / 2, h / 2);
-      ctx.beginPath();
-      ctx.moveTo(x + rr, y);
-      ctx.arcTo(x + w, y, x + w, y + h, rr);
-      ctx.arcTo(x + w, y + h, x, y + h, rr);
-      ctx.arcTo(x, y + h, x, y, rr);
-      ctx.arcTo(x, y, x + w, y, rr);
-      ctx.closePath();
     }
 
     function spawnParticles(x, y, color, count = 14, spd = 190, grav = 220, kind = 'spark') {
@@ -1035,412 +1025,1458 @@
       }
     }
 
-    // ==================== RENDU VILLE PARALLAXE DERRIÈRE LES BAIES VITRÉES ====================
+    // ==================== MOTEUR PIXEL ART 16-BIT SNES (P = 2, 100 % fillRect) ====================
+    const P = 2;
+    const ditherCache = new Map();
+
+    function snap(v, step = P) {
+      return Math.floor(v / step) * step;
+    }
+
+    function px(x, y, w, h, col) {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+    }
+
+    function getDither(col, level) {
+      const key = col + '|' + level;
+      let pat = ditherCache.get(key);
+      if (pat) return pat;
+      const oc = document.createElement('canvas');
+      oc.width = 4;
+      oc.height = 4;
+      const octx = oc.getContext('2d');
+      octx.imageSmoothingEnabled = false;
+      octx.fillStyle = col;
+      if (level === 1) {
+        // 25% Bayer 2x2 (1 pixel de 2x2 sur 4)
+        octx.fillRect(0, 0, 2, 2);
+      } else if (level === 2) {
+        // 50% damier classique
+        octx.fillRect(0, 0, 2, 2);
+        octx.fillRect(2, 2, 2, 2);
+      } else {
+        // 75% Bayer dense
+        octx.fillRect(0, 0, 2, 2);
+        octx.fillRect(2, 0, 2, 2);
+        octx.fillRect(0, 2, 2, 2);
+      }
+      pat = ctx.createPattern(oc, 'repeat');
+      ditherCache.set(key, pat);
+      return pat;
+    }
+
+    function fillDitherRect(x, y, w, h, col, level) {
+      const ix = snap(x);
+      const iy = snap(y);
+      const iw = Math.max(0, snap(x + w) - ix);
+      const ih = Math.max(0, snap(y + h) - iy);
+      if (iw <= 0 || ih <= 0) return;
+      ctx.fillStyle = getDither(col, level);
+      ctx.fillRect(ix, iy, iw, ih);
+    }
+
+    function fillPixCircle(cx, cy, r, p, fillStyle) {
+      const scx = snap(cx, p);
+      const scy = snap(cy, p);
+      const ri = Math.floor(r / p) * p;
+      const rSq = r * r;
+      ctx.fillStyle = fillStyle;
+      for (let dy = -ri; dy <= ri; dy += p) {
+        const rem = rSq - dy * dy;
+        if (rem < 0) continue;
+        const dx = Math.floor(Math.sqrt(rem) / p) * p;
+        ctx.fillRect(scx - dx, scy + dy, dx * 2 + p, p);
+      }
+    }
+
+    function drawPixHalo(cx, cy, r, col) {
+      if (r < 6) return;
+      fillPixCircle(cx, cy, r, 4, getDither(col, 1));
+      fillPixCircle(cx, cy, r * 0.62, 2, getDither(col, 2));
+    }
+
+    function drawPixRing(cx, cy, r, p, col) {
+      const steps = Math.max(16, Math.round((r * 2 * Math.PI) / p));
+      ctx.fillStyle = col;
+      let prevX = null;
+      let prevY = null;
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const rx = snap(cx + Math.cos(a) * r, p);
+        const ry = snap(cy + Math.sin(a) * r, p);
+        if (rx !== prevX || ry !== prevY) {
+          ctx.fillRect(rx, ry, p, p);
+          prevX = rx;
+          prevY = ry;
+        }
+      }
+    }
+
+    function drawPixEllipseRing(cx, cy, rx, ry, rot, p, col, a0 = 0, a1 = Math.PI * 2) {
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+      const span = Math.abs(a1 - a0);
+      const steps = Math.max(14, Math.round((Math.max(rx, ry) * span * 1.45) / p));
+      ctx.fillStyle = col;
+      let prevX = null;
+      let prevY = null;
+      for (let i = 0; i <= steps; i++) {
+        const a = a0 + (i / steps) * (a1 - a0);
+        const lx = Math.cos(a) * rx;
+        const ly = Math.sin(a) * ry;
+        const gx = snap(cx + lx * cosR - ly * sinR, p);
+        const gy = snap(cy + lx * sinR + ly * cosR, p);
+        if (gx !== prevX || gy !== prevY) {
+          ctx.fillRect(gx, gy, p, p);
+          prevX = gx;
+          prevY = gy;
+        }
+      }
+    }
+
+    function drawPixLine(x1, y1, x2, y2, p, col, thick = 1) {
+      let gx0 = Math.round(x1 / p);
+      let gy0 = Math.round(y1 / p);
+      const gx1 = Math.round(x2 / p);
+      const gy1 = Math.round(y2 / p);
+      const dx = Math.abs(gx1 - gx0);
+      const dy = Math.abs(gy1 - gy0);
+      const sx = gx0 < gx1 ? 1 : -1;
+      const sy = gy0 < gy1 ? 1 : -1;
+      let err = dx - dy;
+      const sz = p * thick;
+      const off = Math.floor((thick - 1) * 0.5) * p;
+      ctx.fillStyle = col;
+      let guard = 0;
+      while (guard++ < 1200) {
+        ctx.fillRect(gx0 * p - off, gy0 * p - off, sz, sz);
+        if (gx0 === gx1 && gy0 === gy1) break;
+        const e2 = err * 2;
+        if (e2 > -dy) { err -= dy; gx0 += sx; }
+        if (e2 < dx) { err += dx; gy0 += sy; }
+      }
+    }
+
+    function drawPixBevelBox(x, y, w, h, p, fillCol, borderCol, hiCol, shCol, notch = 1) {
+      const ix = snap(x, p);
+      const iy = snap(y, p);
+      const iw = Math.max(p * 4, snap(w, p));
+      const ih = Math.max(p * 4, snap(h, p));
+      const n = notch * p;
+
+      // Corps principal avec coins biseautés en escalier
+      if (fillCol) {
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(ix + n, iy, iw - n * 2, ih);
+        ctx.fillRect(ix, iy + n, iw, ih - n * 2);
+      }
+      // Reflet haut-gauche
+      if (hiCol) {
+        ctx.fillStyle = hiCol;
+        ctx.fillRect(ix + n, iy + p, iw - n * 2, p);
+        ctx.fillRect(ix + p, iy + n, p, ih - n * 2);
+      }
+      // Ombre bas-droite
+      if (shCol) {
+        ctx.fillStyle = shCol;
+        ctx.fillRect(ix + n, iy + ih - p * 2, iw - n * 2, p);
+        ctx.fillRect(ix + iw - p * 2, iy + n, p, ih - n * 2);
+      }
+      // Contour pixelisé net
+      if (borderCol) {
+        ctx.fillStyle = borderCol;
+        ctx.fillRect(ix + n, iy, iw - n * 2, p);
+        ctx.fillRect(ix + n, iy + ih - p, iw - n * 2, p);
+        ctx.fillRect(ix, iy + n, p, ih - n * 2);
+        ctx.fillRect(ix + iw - p, iy + n, p, ih - n * 2);
+        if (notch >= 1) {
+          ctx.fillRect(ix + p, iy + p, p, p);
+          ctx.fillRect(ix + iw - p * 2, iy + p, p, p);
+          ctx.fillRect(ix + p, iy + ih - p * 2, p, p);
+          ctx.fillRect(ix + iw - p * 2, iy + ih - p * 2, p, p);
+        }
+        if (notch >= 2) {
+          ctx.fillRect(ix + p * 2, iy + p, p, p);
+          ctx.fillRect(ix + p, iy + p * 2, p, p);
+          ctx.fillRect(ix + iw - p * 3, iy + p, p, p);
+          ctx.fillRect(ix + iw - p * 2, iy + p * 2, p, p);
+          ctx.fillRect(ix + p * 2, iy + ih - p * 2, p, p);
+          ctx.fillRect(ix + p, iy + ih - p * 3, p, p);
+          ctx.fillRect(ix + iw - p * 3, iy + ih - p * 2, p, p);
+          ctx.fillRect(ix + iw - p * 2, iy + ih - p * 3, p, p);
+        }
+      }
+    }
+
+    function compileSprite(rows) {
+      const h = rows.length;
+      const w = rows[0].length;
+      const spans = [];
+      for (let y = 0; y < h; y++) {
+        const row = rows[y];
+        let x = 0;
+        while (x < w) {
+          const ch = row[x];
+          if (ch === '.' || ch === ' ') { x++; continue; }
+          let len = 1;
+          while (x + len < w && row[x + len] === ch) len++;
+          spans.push({ x, y, len, ch });
+          x += len;
+        }
+      }
+      return { w, h, spans };
+    }
+
+    function drawSprite(ox, oy, sp, pal, p = P, flipX = false, flipY = false) {
+      const ix = snap(ox, p);
+      const iy = snap(oy, p);
+      const spans = sp.spans;
+      for (let i = 0; i < spans.length; i++) {
+        const s = spans[i];
+        const col = pal[s.ch];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        const sx = flipX ? (sp.w - s.x - s.len) : s.x;
+        const sy = flipY ? (sp.h - 1 - s.y) : s.y;
+        ctx.fillRect(ix + sx * p, iy + sy * p, s.len * p, p);
+      }
+    }
+
+    // ==================== BANQUE DE SPRITES 16-BIT PIXEL ART ====================
+
+    // 1. Pièces d'or octogonales à 4 frames de rotation (10x10)
+    const PAL_COIN = {
+      O: '#451a03',
+      W: '#ffffff',
+      H: '#fef08a',
+      Y: '#facc15',
+      G: '#ca8a04',
+      D: '#b45309'
+    };
+    const SP_COINS = [
+      compileSprite([
+        '...OOOO...',
+        '..OHYYYO..',
+        '.OHYWWYYO.',
+        '.OYWDDYYO.',
+        '.OYWDYYYO.',
+        '.OYWDYYYO.',
+        '.OYWDDYYO.',
+        '.OYYGGYYO.',
+        '..OGGGGO..',
+        '...OOOO...'
+      ]),
+      compileSprite([
+        '...OOOO...',
+        '..OHYYDO..',
+        '.OHYWYYDO.',
+        '.OYWDYYDO.',
+        '.OYWDYYDO.',
+        '.OYWDYYDO.',
+        '.OYWDYYDO.',
+        '.OYYGYYDO.',
+        '..OGGGDO..',
+        '...OOOO...'
+      ]),
+      compileSprite([
+        '....OO....',
+        '...OHDO...',
+        '...OWDO...',
+        '...OYDO...',
+        '...OYDO...',
+        '...OYDO...',
+        '...OYDO...',
+        '...OGDO...',
+        '...OGDO...',
+        '....OO....'
+      ]),
+      compileSprite([
+        '...OOOO...',
+        '..ODYYHO..',
+        '.ODYYWYHO.',
+        '.ODYYDWYO.',
+        '.ODYYDWYO.',
+        '.ODYYDWYO.',
+        '.ODYYDWYO.',
+        '.ODYYGYYO.',
+        '..ODGGGO..',
+        '...OOOO...'
+      ])
+    ];
+
+    // 2. Personnage Fugitif (Barry / Évadé) — 20x24 pixels, 4 frames course + 2 frames vol
+    const PAL_FUG_JETPACK = {
+      O: '#090d1f', // contour sombre
+      W: '#ffffff', // reflet 1px blanc pur
+      H: '#e2e8f0', // casque clair
+      S: '#94a3b8', // casque argent / métal
+      D: '#475569', // casque ombre / acier sombre
+      R: '#ef4444', // bande racing casque
+      V: '#67e8f9', // visière reflet cyan clair
+      C: '#06b6d4', // visière cyan vif
+      E: '#083344', // visière ombre profonde
+      '1': '#fed7aa', // combinaison highlight
+      '2': '#fb923c', // combinaison clair
+      '3': '#ea580c', // combinaison base
+      '4': '#9a3412', // combinaison ombre
+      K: '#1e293b', // harnais / gants / bottes
+      M: '#cbd5e1', // boucle thoracique / tuyère métal
+      G: '#38bdf8', // jauge énergie jetpack
+      B: '#0f172a', // botte sombre
+      A: '#64748b'  // semelle / rivet acier
+    };
+    const PAL_FUG_GRAV = {
+      ...PAL_FUG_JETPACK,
+      R: '#d946ef',
+      V: '#f5d0fe',
+      C: '#a855f7',
+      E: '#3b0764',
+      '1': '#f3e8ff',
+      '2': '#c084fc',
+      '3': '#7e22ce',
+      '4': '#4c1d95',
+      G: '#e9d5ff'
+    };
+
+    const SP_FUG_RUN = [
+      // Frame 0 : grande foulée jambe avant droite / arrière gauche
+      compileSprite([
+        '.......OOOOOO.......',
+        '.....OOWWHHHHOO.....',
+        '....OWWHRRHHHHOO....',
+        '....OHHRROOOCCVO....',
+        '....OHHSOECWWCVO....',
+        '....OSSOEECCCVVO....',
+        '....ODDSOEECCCVO....',
+        '.....ODDSOOOOOO.....',
+        '.OOOO..OOKKKO.......',
+        'OAMMO.OO1222OO......',
+        'OMWMO.O12K2223O.....',
+        'OAGGO.O22KM2333O....',
+        'OMWMO.O233KK322KO...',
+        'OMSMO.O3333K33KKO...',
+        'OADDO.O4333344OO....',
+        'OADDO..O44444O......',
+        '.OADO..OO4O33O......',
+        'OAAAO.O44O.O33O.....',
+        '.OOO.O44O...O33O....',
+        '.....O4O.....O33O...',
+        '....OKBO......OKBO..',
+        '...OKBBO......OBBKO.',
+        '...OAAAO......OAAAO.',
+        '....OOO........OOO..'
+      ]),
+      // Frame 1 : passage vertical (rebond +1px haut)
+      compileSprite([
+        '.......OOOOOO.......',
+        '.....OOWWHHHHOO.....',
+        '....OWWHRRHHHHOO....',
+        '....OHHRROOOCCVO....',
+        '....OHHSOECWWCVO....',
+        '....OSSOEECCCVVO....',
+        '....ODDSOEECCCVO....',
+        '.....ODDSOOOOOO.....',
+        '.OOOO..OOKKKO.......',
+        'OAMMO.OO1222OO......',
+        'OMWMO.O12K2223O.....',
+        'OAGGO.O22KM223O.....',
+        'OMWMO.O233KK33O.....',
+        'OMSMO.O3333K32KO....',
+        'OADDO.O433334KKO....',
+        'OADDO..O44444O......',
+        '.OADO...O4433O......',
+        'OAAAO...O4333O......',
+        '.OOO....O4O33O......',
+        '........O4O33O......',
+        '.......OKBO33O......',
+        '.......OAAOKBO......',
+        '........OOOBBKO.....',
+        '..........OAAAO.....'
+      ]),
+      // Frame 2 : grande foulée opposée (bras avant reculé)
+      compileSprite([
+        '.......OOOOOO.......',
+        '.....OOWWHHHHOO.....',
+        '....OWWHRRHHHHOO....',
+        '....OHHRROOOCCVO....',
+        '....OHHSOECWWCVO....',
+        '....OSSOEECCCVVO....',
+        '....ODDSOEECCCVO....',
+        '.....ODDSOOOOOO.....',
+        '.OOOO..OOKKKO.......',
+        'OAMMO.OO1222OO......',
+        'OMWMO.O12K2223O.....',
+        'OAGGO.O22KM233O.....',
+        'OMWMO.O233KK33O.....',
+        'OMSMO.O3322K34O.....',
+        'OADDO.O4KK3344O.....',
+        'OADDO..OKK444O......',
+        '.OADO..OO3O44O......',
+        'OAAAO.O33O.O44O.....',
+        '.OOO.O33O...O44O....',
+        '.....O3O.....O44O...',
+        '....OKBO......OKBO..',
+        '...OKBBO......OBBKO.',
+        '...OAAAO......OAAAO.',
+        '....OOO........OOO..'
+      ]),
+      // Frame 3 : impulsion mi-air (+1px)
+      compileSprite([
+        '.......OOOOOO.......',
+        '.....OOWWHHHHOO.....',
+        '....OWWHRRHHHHOO....',
+        '....OHHRROOOCCVO....',
+        '....OHHSOECWWCVO....',
+        '....OSSOEECCCVVO....',
+        '....ODDSOEECCCVO....',
+        '.....ODDSOOOOOO.....',
+        '.OOOO..OOKKKO.......',
+        'OAMMO.OO1222OO......',
+        'OMWMO.O12K2223O.....',
+        'OAGGO.O22KM2333O....',
+        'OMWMO.O233KK32KO....',
+        'OMSMO.O3333K3KKO....',
+        'OADDO.O4333344O.....',
+        'OADDO..O44444O......',
+        '.OADO..O44O33O......',
+        'OAAAO..O4O.O33O.....',
+        '.OOO...O4O..O33O....',
+        '......OKBO..OKBO....',
+        '......OAAO..OBBKO...',
+        '.......OO...OAAAO...',
+        '.............OOO....',
+        '....................'
+      ])
+    ];
+
+    const SP_FUG_FLY_UP = compileSprite([
+      '........OOOOOO......',
+      '......OOWWHHHHOO....',
+      '.....OWWHRRHHHHOO...',
+      '.....OHHRROOOCCVO...',
+      '.....OHHSOECWWCVO...',
+      '.....OSSOEECCCVVO...',
+      '.....ODDSOEECCCVO...',
+      '......ODDSOOOOOO....',
+      '.OOOO...OOKKKO......',
+      'OAMMO..OO1222OO.....',
+      'OMWMO..O12K2223O....',
+      'OAGGO..O22KM2233O...',
+      'OMWMO..O233KK322KO..',
+      'OMSMO..O3333K33KKO..',
+      'OADDO..O4333344OO...',
+      'OADDO...O44444O.....',
+      '.OADO..OO44333O.....',
+      'OAAAO.O444O333O.....',
+      '.OOO..O44O.O33O.....',
+      '.....OKBBO.O33O.....',
+      '.....OAAAOOKBBO.....',
+      '......OOO.OAAAO.....',
+      '...........OOO......',
+      '....................'
+    ]);
+
+    const SP_FUG_FLY_FALL = compileSprite([
+      '.......OOOOOO.......',
+      '.....OOWWHHHHOO.....',
+      '....OWWHRRHHHHOO....',
+      '....OHHRROOOCCVO....',
+      '....OHHSOECWWCVO....',
+      '....OSSOEECCCVVO....',
+      '....ODDSOEECCCVO....',
+      '.....ODDSOOOOOO.....',
+      '.OOOO..OOKKKO.......',
+      'OAMMO.OO1222OO......',
+      'OMWMO.O12K2223O.....',
+      'OAGGO.O22KM2333O....',
+      'OMWMO.O233KK332KO...',
+      'OMSMO.O3333K33KKO...',
+      'OADDO.O4333344OO....',
+      'OADDO..O44444O......',
+      '.OADO..O44333O......',
+      'OAAAO..O44O33O......',
+      '.OOO...O44O33O......',
+      '......O44O.O33O.....',
+      '......OKBO.OKBO.....',
+      '.....OKBBO.OBBKO....',
+      '.....OAAAO.OAAAO....',
+      '......OOO...OOO.....'
+    ]);
+
+    // 3. Robot Méca 16-bit (30x35 pixels à P=2 -> 60x70 px)
+    const PAL_MECH = {
+      O: '#090d1f',
+      W: '#ffffff',
+      Y: '#facc15', // gyrophare / rayure danger
+      y: '#ca8a04',
+      '1': '#fed7aa', // blindage highlight
+      '2': '#fb923c', // blindage clair
+      '3': '#ea580c', // blindage base
+      '4': '#9a3412', // blindage ombre
+      '5': '#431407', // blindage très sombre
+      C: '#0284c7', // verre cockpit base
+      V: '#7dd3fc', // verre cockpit clair
+      E: '#0c4a6e', // verre cockpit ombre
+      H: '#f8fafc', // casque pilote
+      P: '#06b6d4', // visière pilote / plasma canon
+      S: '#cbd5e1', // acier clair
+      M: '#64748b', // acier moyen
+      D: '#334155', // acier sombre
+      K: '#1e293b'  // métal noir / pistons
+    };
+
+    const MECH_TOP = [
+      '........OOOO..................',
+      '.......OYYWYO.................',
+      '.......OYYYYO.................',
+      '......OODDDDOO................',
+      '.....OO1111222OOO.............',
+      '....O112222222233OO...........',
+      '...O122222222OOVVVOO..........',
+      '..O122S22222OVWVVCCVO.........',
+      '.OO22222222OVVHHHOCCVO........',
+      'OSSOO22222OVCHHHHPVCCVO.......',
+      'OSWMO22233OVCHHHHPVCCCO.......',
+      'OSPMO22333OECCHHHCCCECO.......',
+      'OSPMO22333OEECCCCCCEEEO.......',
+      'OSMMO23333OEEEECCCEEEO........',
+      'ODDKO233Y33OOEEEEEEOO.........',
+      'ODDKO33Y3Y333OOOOOO...........',
+      'ODDKO333Y3333OOOOOOO..........',
+      'ODDKO3333333OSSMMSSSOOOO......',
+      'OMMMO3334433OSWWWWSSMMMPPO....',
+      '.OOKO3444444OMMMMMDDDDMPWPO...',
+      'OOKKO3444444ODDDDDKKKKMPWPO...',
+      '.OOO.O4444444ODDDDDDDOMPPO....',
+      '......O4455444OOOOOOOOOOO.....',
+      '.......OO5555555555OO.........',
+      '........OODDDDDDDDOO..........'
+    ];
+
+    const SP_MECH_WALK = [
+      compileSprite([
+        ...MECH_TOP,
+        '........ODDO....OSSO..........',
+        '.......ODMMO....OSMO..........',
+        '......ODMMO......OSMO.........',
+        '......ODKO.......OSMO.........',
+        '.....ODKKO........OSKO........',
+        '....OOKKKOO......OOKKKOO......',
+        '...ODDDDDDDO....OMMMMMMMO.....',
+        '...OYYYYYYYO....OYYYYYYYO.....',
+        '...OKKKKKKKO....OKKKKKKKO.....',
+        '....OOOOOOO......OOOOOOO......'
+      ]),
+      compileSprite([
+        ...MECH_TOP,
+        '.........ODDO..OSSO...........',
+        '.........ODMO..OSMO...........',
+        '.........ODMO..OSMO...........',
+        '.........ODKO..OSMO...........',
+        '........OOKKO..OSKO...........',
+        '.......ODDDDO.OOKKKOO.........',
+        '.......OYYYYOOMMMMMMMO........',
+        '.......OKKKKOOYYYYYYYO........',
+        '........OOOO.OKKKKKKKO........',
+        '..............OOOOOOO.........'
+      ]),
+      compileSprite([
+        ...MECH_TOP,
+        '........OSSO....ODDO..........',
+        '.......OSMMO....ODMO..........',
+        '......OSMMO......ODMO.........',
+        '......OSKO.......ODMO.........',
+        '.....OSKKO........ODKO........',
+        '....OOKKKOO......OOKKKOO......',
+        '...OMMMMMMMO....ODDDDDDDO.....',
+        '...OYYYYYYYO....OYYYYYYYO.....',
+        '...OKKKKKKKO....OKKKKKKKO.....',
+        '....OOOOOOO......OOOOOOO......'
+      ]),
+      compileSprite([
+        ...MECH_TOP,
+        '.........OSSO..ODDO...........',
+        '.........OSMO..ODMO...........',
+        '.........OSMO..ODMO...........',
+        '.........OSKO..ODMO...........',
+        '........OOKKO..ODKO...........',
+        '.......OMMMMO.OOKKKOO.........',
+        '.......OYYYYOODDDDDDDO........',
+        '.......OKKKKOOYYYYYYYO........',
+        '........OOOO.OKKKKKKKO........',
+        '..............OOOOOOO.........'
+      ])
+    ];
+
+    const SP_MECH_FLY = compileSprite([
+      ...MECH_TOP,
+      '.......ODDO.....OSSO..........',
+      '......ODMMO....OSMMO..........',
+      '.....ODKKO....OSKKO...........',
+      '.....OOKKOO...OOKKOO..........',
+      '....ODDDDDDO.OMMMMMMO.........',
+      '....OYYYYYYO.OYYYYYYO.........',
+      '....OKKKKKKO.OKKKKKKO.........',
+      '.....OOOOOO...OOOOOO..........',
+      '..............................',
+      '..............................'
+    ]);
+
+    // 4. Oiseau-Drone 16-bit (26x18 pixels à P=2 -> 52x36 px, 3 frames ailes)
+    const PAL_FLAPPY = {
+      O: '#090d1f',
+      W: '#ffffff',
+      '1': '#fef9c3',
+      '2': '#facc15',
+      '3': '#eab308',
+      '4': '#a16207',
+      U: '#f8fafc', // ventre blanc
+      u: '#cbd5e1',
+      B: '#fb923c', // bec clair
+      b: '#ea580c', // bec ombre
+      C: '#38bdf8', // oeil optique cyan
+      S: '#e2e8f0', // aile acier clair
+      M: '#94a3b8', // aile acier moyen
+      D: '#475569'  // tuyère / ombre aile
+    };
+    const SP_FLAPPY_UP = compileSprite([
+      '......OOO.................',
+      '.....OSSSO................',
+      '....OSWWSSO...............',
+      '....OSSMSSO..OOOOOO.......',
+      '.....OSSMOO.O111122OO.....',
+      '......OODDOO11222OO22O....',
+      '..OOO..OOD112222OWCO22O...',
+      '.ODDOOO112222222OCCO22OO..',
+      'ODSMMO22222222222OO22BBBO.',
+      'ODDDMO22222222222222BBBBBO',
+      '.ODDOO3333UUUUUU3332bbbbO.',
+      '..OOO.O33UUUUUUUu33OOOOO..',
+      '.......O44uuuuuu44O.......',
+      '........OO444444OO........',
+      '..........OOOOOO..........',
+      '..........................',
+      '..........................',
+      '..........................'
+    ]);
+    const SP_FLAPPY_MID = compileSprite([
+      '..........................',
+      '..........................',
+      '............OOOOOO........',
+      '..........OO111122OO......',
+      '........OO112222OO22O.....',
+      '..OOO..O1122222OWCO22O....',
+      '.ODDOOO1222OOOOOCCO22OO...',
+      'ODSMMO222OSWWWSSOOO2BBBO..',
+      'ODDDMO22OSWSSSSMMO22BBBBBO',
+      '.ODDOO33OSSMMMMDDO32bbbbO.',
+      '..OOO.O33OODDDDOUu3OOOOO..',
+      '.......O44uuuuuu44O.......',
+      '........OO444444OO........',
+      '..........OOOOOO..........',
+      '..........................',
+      '..........................',
+      '..........................',
+      '..........................'
+    ]);
+    const SP_FLAPPY_DOWN = compileSprite([
+      '..........................',
+      '............OOOOOO........',
+      '..........OO111122OO......',
+      '........OO112222OO22O.....',
+      '..OOO..O1122222OWCO22O....',
+      '.ODDOOO12222222OCCO22OO...',
+      'ODSMMO2222222222OO22BBBO..',
+      'ODDDMO2222OOOOO22222BBBBBO',
+      '.ODDOO333OSWWSSO3332bbbbO.',
+      '..OOO.O3OSSMMSSOUu3OOOOO..',
+      '......OOSSMMMDDO44O.......',
+      '.....OSSMMMDDOO4OO........',
+      '.....OODDDDOO.OOO.........',
+      '......OOOOO...............',
+      '..........................',
+      '..........................',
+      '..........................',
+      '..........................'
+    ]);
+
+    // 5. Scientifiques & Techniciens 16-bit (14x22 pixels à P=2 -> 28x44 px)
+    const SP_SCI_WALK = [
+      compileSprite([
+        '....OOOOO.....',
+        '...OHHHHHO....',
+        '..OHHHSSSHO...',
+        '..OHOSSOGGO...',
+        '..OOSSSOOEO...',
+        '...OSSSSSO....',
+        '....OOOOO.....',
+        '...OOWTWOO....',
+        '..OWWWtWWWO...',
+        '..OWWWTWWWO...',
+        '..OWWWtWWWO...',
+        '..OwWWWWWwO...',
+        '..OwWWSWWwO...',
+        '..OggWWWggO...',
+        '...OggWggO....',
+        '...OOPOPOO....',
+        '...OPO.OPO....',
+        '..OPO...OPO...',
+        '..OPO...OPO...',
+        '.OOBO...OBOO..',
+        '.OOOO...OOOO..',
+        '..............'
+      ]),
+      compileSprite([
+        '....OOOOO.....',
+        '...OHHHHHO....',
+        '..OHHHSSSHO...',
+        '..OHOSSOGGO...',
+        '..OOSSSOOEO...',
+        '...OSSSSSO....',
+        '....OOOOO.....',
+        '...OOWTWOO....',
+        '..OWWWtWWWO...',
+        '..OWWWTWWWO...',
+        '..OWWWtWWWO...',
+        '..OwWWWWwOO...',
+        '..OwWWWWWSO...',
+        '..OggWWWggO...',
+        '...OggWggO....',
+        '....OPOPO.....',
+        '....OPOPO.....',
+        '....OPOPO.....',
+        '....OPOPO.....',
+        '...OOBOBOO....',
+        '...OOOOOOO....',
+        '..............'
+      ])
+    ];
+
+    const SP_SCI_PANIC = [
+      compileSprite([
+        '.OSOO....OOSO.',
+        '.OWWO....OWWO.',
+        '..OWOOOOOOWO..',
+        '..OOHHHHHOO...',
+        '..OHHHSSSHO...',
+        '..OHOSSOGGO...',
+        '..OOSSSOOEO...',
+        '...OSSSSSO....',
+        '..OOWWTWWOO...',
+        '.OWWWWTWWWO...',
+        '.OwWWWtWWWO...',
+        'OwWWWWWWWwO...',
+        'OggWWWWWggO...',
+        '.OOggWggOO....',
+        '...OOPOPOO....',
+        '..OPO...OPO...',
+        '.OPO.....OPO..',
+        '.OBO.....OBO..',
+        'OOOBO...OBOOO.',
+        '.OOO.....OOO..',
+        '..............',
+        '..............'
+      ]),
+      compileSprite([
+        'OOOSO....OSOOO',
+        'OWWO......OWWO',
+        '.OWOOOOOOOWO..',
+        '..OOHHHHHOO...',
+        '..OHHHSSSHO...',
+        '..OHOSSOGGO...',
+        '..OOSSSOOEO...',
+        '...OSSSSSO....',
+        '..OOWWTWWOO...',
+        '.OWWWWTWWWO...',
+        '.OwWWWtWWWO...',
+        'OwWWWWWWWwO...',
+        'OggWWWWWggO...',
+        '.OOggWggOO....',
+        '....OPOPO.....',
+        '...OPO.OPO....',
+        '...OPO.OPO....',
+        '..OBO...OBO...',
+        '..OBOO.OOBO...',
+        '...OO...OO....',
+        '..............',
+        '..............'
+      ])
+    ];
+
+    const SP_TECH_WALK = [
+      compileSprite([
+        '....OOOOO.....',
+        '...OHHHHHO....',
+        '..OHHHSSSHO...',
+        '..OHOSSSOEO...',
+        '..OOSSSSSSO...',
+        '...OSSSSSO....',
+        '....OOOOO.....',
+        '...OOUUUOO....',
+        '..OUUUUUUUO...',
+        '..OUUUUUUUO.OO',
+        '..OuUUUUuSOOCO',
+        '..OuUUUUuOOCCO',
+        '...OOOOOO.OCCO',
+        '...OOPPPOO.OO.',
+        '...OPO.OPO....',
+        '..OPO...OPO...',
+        '..OPO...OPO...',
+        '..OPO...OPO...',
+        '.OOBO...OBOO..',
+        '.OOOO...OOOO..',
+        '..............',
+        '..............'
+      ]),
+      compileSprite([
+        '....OOOOO.....',
+        '...OHHHHHO....',
+        '..OHHHSSSHO...',
+        '..OHOSSSOEO...',
+        '..OOSSSSSSO...',
+        '...OSSSSSO....',
+        '....OOOOO.....',
+        '...OOUUUOO....',
+        '..OUUUUUUUO...',
+        '..OUUUUUUUO.OO',
+        '..OuUUUUuSOOCO',
+        '..OuUUUUuOOCCO',
+        '...OOOOOO.OCCO',
+        '....OPPPO..OO.',
+        '....OPOPO.....',
+        '....OPOPO.....',
+        '....OPOPO.....',
+        '....OPOPO.....',
+        '...OOBOBOO....',
+        '...OOOOOOO....',
+        '..............',
+        '..............'
+      ])
+    ];
+
+    const SP_TECH_PANIC = [
+      compileSprite([
+        '.OSOO....OOSO.',
+        '.OUUO....OUUO.',
+        '..OUOOOOOOUO..',
+        '..OOHHHHHOO...',
+        '..OHHHSSSHO...',
+        '..OHOSSSOEO...',
+        '..OOSSSSSSO...',
+        '...OSSSSSO....',
+        '..OOUUUUUOO...',
+        '..OUUUUUUUO...',
+        '..OuUUUUUuO...',
+        '...OuuuuuO....',
+        '...OOPPPOO....',
+        '..OPO...OPO...',
+        '.OPO.....OPO..',
+        '.OBO.....OBO..',
+        'OOOBO...OBOOO.',
+        '.OOO.....OOO..',
+        '..............',
+        '..............',
+        '..............',
+        '..............'
+      ]),
+      compileSprite([
+        'OOOSO....OSOOO',
+        'OUUO......OUUO',
+        '.OUOOOOOOOUO..',
+        '..OOHHHHHOO...',
+        '..OHHHSSSHO...',
+        '..OHOSSSOEO...',
+        '..OOSSSSSSO...',
+        '...OSSSSSO....',
+        '..OOUUUUUOO...',
+        '..OUUUUUUUO...',
+        '..OuUUUUUuO...',
+        '...OuuuuuO....',
+        '....OPOPO.....',
+        '...OPO.OPO....',
+        '...OPO.OPO....',
+        '..OBO...OBO...',
+        '..OBOO.OOBO...',
+        '...OO...OO....',
+        '..............',
+        '..............',
+        '..............',
+        '..............'
+      ])
+    ];
+
+    // 6. Missile Profilé 16-bit (30x16 pixels à P=2 -> 60x32 px)
+    const PAL_MISSILE = {
+      O: '#090d1f',
+      W: '#ffffff',
+      L: '#f87171', // ogive highlight
+      R: '#ef4444', // ogive rouge
+      r: '#991b1b', // ogive ombre / ailerons
+      H: '#f8fafc', // fuselage highlight
+      S: '#cbd5e1', // fuselage argent
+      M: '#64748b', // fuselage métal
+      D: '#334155', // fuselage ombre
+      K: '#1e293b', // buse noire
+      Y: '#facc15', // bande danger jaune
+      y: '#ca8a04'
+    };
+    const SP_MISSILE = compileSprite([
+      '.......................OOOO...',
+      '......................OrrRO...',
+      '.....................OrrRRO...',
+      '....................OrrRRRO...',
+      '........OOOOOOOOOOOOOOOOOrrO..',
+      '.....OOOLLRRRRROHHHHHHYHHSOO..',
+      '...OOLLWLLRRRROSSSSSSSSYSSKKO.',
+      '.OOLLLRRRRRRRROSMMMMMMMYMMKKO.',
+      'OLLRRRRRRRRRRROSMMMMMMMYMMKKO.',
+      '.OORRRRRRrrrrOODDDDDDDDyDDKKO.',
+      '...OOrrrrrrrOODDDDDDDDDyDDKKO.',
+      '.....OOOrrrrOOODDDDDDDyDDDOO..',
+      '........OOOOOOOOOOOOOOOOOrrO..',
+      '....................OrrRRRO...',
+      '.....................OrrRRO...',
+      '......................OOOO....'
+    ]);
+
+    // 7. Badge alerte missile (17x16 pixels à P=2 -> 34x32 px)
+    const SP_ALERT_TRI = compileSprite([
+      '........O........',
+      '.......OYO.......',
+      '......OYRYO......',
+      '......OYRYO......',
+      '.....OYRRRYO.....',
+      '.....OYRWRYO.....',
+      '....OYRRWRRYO....',
+      '....OYRRWRRYO....',
+      '...OYRRRWRRRYO...',
+      '...OYRRRWRRRYO...',
+      '..OYRRRRRRRRRYO..',
+      '..OYRRRRWRRRRYO..',
+      '.OYRRRRRWRRRRRYO.',
+      '.OYRRRRRRRRRRRYO.',
+      'OYYYYYYYYYYYYYYYO',
+      '.OOOOOOOOOOOOOOO.'
+    ]);
+    const PAL_ALERT_TRACK = { O: '#090d1f', Y: '#fef08a', R: '#dc2626', W: '#ffffff' };
+    const PAL_ALERT_LOCK  = { O: '#090d1f', Y: '#ffffff', R: '#ef4444', W: '#fef08a' };
+
+    // 8. Orbe conductrice Zapper Tesla (12x12 pixels à P=2 -> 24x24 px)
+    const PAL_ZAP_ORB = {
+      O: '#090d1f',
+      S: '#94a3b8',
+      W: '#ffffff',
+      L: '#fda4af',
+      M: '#ff1b7c',
+      D: '#881337'
+    };
+    const SP_ZAP_ORB = compileSprite([
+      '....OOOO....',
+      '..OOSSSSOO..',
+      '.OSLLLMMLSO.',
+      '.OSLWLLMMDO.',
+      'OSLLMMMMMMDO',
+      'OSLMMMMMMMDO',
+      'OSMMMMMMMMDO',
+      'OSMMMMMMMDDO',
+      '.OSMMMMDDDO.',
+      '.OSDDDDDDSO.',
+      '..OOSSSSOO..',
+      '....OOOO....'
+    ]);
+
+    // 9. Émetteur laser mur-à-mur (16x20 pixels à P=2 -> 32x40 px)
+    const PAL_CANNON = {
+      O: '#090d1f',
+      H: '#94a3b8',
+      S: '#64748b',
+      M: '#334155',
+      D: '#1e293b',
+      Y: '#facc15',
+      W: '#ffffff',
+      L: '#fca5a5',
+      R: '#ef4444',
+      r: '#7f1d1d'
+    };
+    const SP_CANNON = compileSprite([
+      'OOOOOOOOOOO.....',
+      'OHHHHHHHHHSO....',
+      'OSSSSSSSSSSMO...',
+      'OMMMYOMMMMMMOO..',
+      'OMMYOMMMMMMMROO.',
+      'OMYOMMMMMMMRRLO.',
+      'OMMMMMMMMMRRWLO.',
+      'OMMMMMMMMMRWWRO.',
+      'OMMMMMMMMMRWWRO.',
+      'ODDDDDDDDDRWWRO.',
+      'ODDDDDDDDDRWWRO.',
+      'ODDDDDDDDDRRWRO.',
+      'ODDDDDDDDDDRRRO.',
+      'ODDYODDDDDDRrRO.',
+      'ODDDYODDDDDDrOO.',
+      'ODDDDYODDDDDOO..',
+      'ODDDDDDDDDDDMO..',
+      'ODDDDDDDDDDDO...',
+      'OOOOOOOOOOO.....',
+      '................'
+    ]);
+
+    // 10. Poisson-Drone AquaLab (16x8 pixels à P=2 -> 32x16 px, 2 frames nage)
+    const PAL_FISH = { O: '#062036', B: '#0c4a6e', S: '#082f49', C: '#38bdf8', W: '#e0f2fe' };
+    const SP_FISH = [
+      compileSprite([
+        'O.....OOOOOO....',
+        'OO..OOBBBBBBOO..',
+        '.OOOBBBBBBBCWBO.',
+        '..OOBBBBBBBCCBO.',
+        '..OOBBBBBBBBBO..',
+        '.OOOSBBBBBBSSO..',
+        'OO..OOSSSSOO....',
+        'O...............'
+      ]),
+      compileSprite([
+        '......OOOOOO....',
+        '.O..OOBBBBBBOO..',
+        '.OOOBBBBBBBCWBO.',
+        '.OOOBBBBBBBCCBO.',
+        '.OOOBBBBBBBBBO..',
+        '.OOOSBBBBBBSSO..',
+        '..O.OOSSSSOO....',
+        '................'
+      ])
+    ];
+
+    // 11. Spécimen mutant en cuve (16x22 pixels à P=2 -> 32x44 px, 2 frames)
+    const PAL_SPECIMEN = { D: '#061a29', B: '#0c2d42', Y: '#fef08a', W: '#ffffff' };
+    const SP_SPECIMEN = [
+      compileSprite([
+        '.....DDDDDD.....',
+        '...DDBBBBBBDD...',
+        '..DBBBBBBBBBBD..',
+        '.DBBBBBBBBBBBBD.',
+        '.DBBYYBBBBYYBBD.',
+        '.DBBYWBBBBYWBBD.',
+        '.DBBBBBBBBBBBBD.',
+        '..DBBBBBBBBBBD..',
+        '...DDBBBBBBDD...',
+        '....DBBBBBBD....',
+        '...DB.DBBD.BD...',
+        '..DB..DBBD..BD..',
+        '..DB...DB...BD..',
+        '...DB..DB..BD...',
+        '...DB..BD..BD...',
+        '..DB...BD...BD..',
+        '..DB...DB...BD..',
+        '...D...DB...D...',
+        '.......D........',
+        '................',
+        '................',
+        '................'
+      ]),
+      compileSprite([
+        '.....DDDDDD.....',
+        '...DDBBBBBBDD...',
+        '..DBBBBBBBBBBD..',
+        '.DBBBBBBBBBBBBD.',
+        '.DBBYYBBBBYYBBD.',
+        '.DBBYWBBBBYWBBD.',
+        '.DBBBBBBBBBBBBD.',
+        '..DBBBBBBBBBBD..',
+        '...DDBBBBBBDD...',
+        '....DBBBBBBD....',
+        '....DB.DB.BD....',
+        '...DB..DB..BD...',
+        '...DB..BD..BD...',
+        '..DB...BD...BD..',
+        '..DB...DB...BD..',
+        '...DB..DB..BD...',
+        '...DB..BD..BD...',
+        '....D..BD..D....',
+        '........D.......',
+        '................',
+        '................',
+        '................'
+      ])
+    ];
+
+    // ==================== RENDU VILLE PARALLAXE PIXEL ART DERRIÈRE LES BAIES VITRÉES ====================
     function drawNightCityInRect(rx, ry, rw, rh) {
+      const ix = snap(rx);
+      const iy = snap(ry);
+      const iw = snap(rw);
+      const ih = snap(rh);
+
       ctx.save();
-      roundRectPath(rx, ry, rw, rh, 24);
+      ctx.beginPath();
+      ctx.rect(ix + 4, iy + 4, iw - 8, ih - 8);
       ctx.clip();
 
-      // Ciel nocturne dégradé
-      const sky = ctx.createLinearGradient(0, ry, 0, ry + rh);
-      sky.addColorStop(0, '#070b24');
-      sky.addColorStop(0.55, '#131b47');
-      sky.addColorStop(1, '#261e59');
-      ctx.fillStyle = sky;
-      ctx.fillRect(rx, ry, rw, rh);
+      // Ciel nocturne en bandes 16-bit avec transitions en tramage damier
+      const h1 = snap(ih * 0.38);
+      const h2 = snap(ih * 0.72);
+      px(ix, iy, iw, h1, '#070b24');
+      px(ix, iy + h1, iw, h2 - h1, '#131b47');
+      px(ix, iy + h2, iw, ih - h2, '#261e59');
+      fillDitherRect(ix, iy + h1 - 6, iw, 12, '#131b47', 2);
+      fillDitherRect(ix, iy + h2 - 6, iw, 12, '#261e59', 2);
 
-      // Lune avec halo doux
-      const moonX = rx + rw * 0.78;
-      const moonY = ry + rh * 0.24;
-      const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, 54);
-      moonGlow.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
-      moonGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = moonGlow;
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, 54, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, 15, 0, Math.PI * 2);
-      ctx.fill();
+      // Lune pixel art à cratères + halo en tramage
+      const moonX = snap(ix + iw * 0.78);
+      const moonY = snap(iy + ih * 0.24);
+      drawPixHalo(moonX, moonY, 44, '#38bdf8');
+      fillPixCircle(moonX, moonY, 14, P, '#bae6fd');
+      fillPixCircle(moonX - 2, moonY - 2, 11, P, '#e0f2fe');
+      px(moonX - 6, moonY - 6, 4, 4, '#ffffff');
+      px(moonX + 2, moonY - 4, 4, 4, '#93c5fd');
+      px(moonX - 4, moonY + 4, 4, 2, '#93c5fd');
+      px(moonX + 4, moonY + 4, 2, 4, '#93c5fd');
 
-      // Étoiles scintillantes
+      // Étoiles pixel art scintillantes (+ et 2x2)
       for (const s of STARS) {
-        const sx = ((s.x - cityScroll * 0.04) % W + W) % W;
-        if (sx < rx - 4 || sx > rx + rw + 4 || s.y < ry || s.y > ry + rh * 0.65) continue;
-        ctx.fillStyle = `rgba(226, 232, 240, ${0.35 + 0.55 * Math.sin(animTime * 2.5 + s.phase)})`;
-        ctx.beginPath();
-        ctx.arc(sx, s.y, s.r, 0, Math.PI * 2);
-        ctx.fill();
+        const sx = snap(((s.x - cityScroll * 0.04) % W + W) % W);
+        const sy = snap(s.y);
+        if (sx < ix - 4 || sx > ix + iw + 4 || sy < iy + 4 || sy > iy + ih * 0.65) continue;
+        const tw = Math.sin(animTime * 3.0 + s.phase);
+        if (tw > 0.55) {
+          px(sx, sy, 2, 2, '#ffffff');
+          px(sx - 2, sy, 2, 2, '#93c5fd');
+          px(sx + 2, sy, 2, 2, '#93c5fd');
+          px(sx, sy - 2, 2, 2, '#93c5fd');
+          px(sx, sy + 2, 2, 2, '#93c5fd');
+        } else if (tw > -0.2) {
+          px(sx, sy, 2, 2, '#e2e8f0');
+        } else {
+          px(sx, sy, 2, 2, '#64748b');
+        }
       }
 
-      // Couche skyline lointaine (parallaxe lente)
+      // Couche skyline lointaine (parallaxe lente, pixels nets)
       const farOff = (cityScroll * 0.14) % SKYLINE_FAR_W;
-      ctx.fillStyle = '#141c45';
       for (let repeat = -1; repeat <= 1; repeat++) {
         for (const b of SKYLINE_FAR) {
-          const bx = b.x - farOff + repeat * SKYLINE_FAR_W;
-          if (bx + b.w < rx || bx > rx + rw) continue;
-          const by = ry + rh - b.h;
-          roundRectPath(bx, by, b.w, b.h + 10, 6);
-          ctx.fill();
+          const bx = snap(b.x - farOff + repeat * SKYLINE_FAR_W);
+          const bw = snap(b.w);
+          const bh = snap(b.h);
+          if (bx + bw < ix || bx > ix + iw) continue;
+          const by = iy + ih - bh;
+          px(bx + 2, by, bw - 4, 2, '#1e2a5e');
+          px(bx, by + 2, bw, bh + 8, '#141c45');
+          px(bx, by + 2, 2, bh + 8, '#1d2759');
           if (b.spire) {
-            ctx.beginPath();
-            ctx.moveTo(bx + b.w * 0.5 - 3, by);
-            ctx.lineTo(bx + b.w * 0.5, by - 22);
-            ctx.lineTo(bx + b.w * 0.5 + 3, by);
-            ctx.fill();
-            ctx.fillStyle = '#ff1b7c';
-            ctx.beginPath();
-            ctx.arc(bx + b.w * 0.5, by - 22, 2.2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#141c45';
+            const mx = snap(bx + bw * 0.5);
+            px(mx - 4, by - 4, 8, 4, '#141c45');
+            px(mx - 2, by - 12, 4, 8, '#141c45');
+            px(mx, by - 22, 2, 10, '#1e2a5e');
+            const blink = Math.floor(animTime * 2.5 + b.x) % 2 === 0;
+            px(mx - 2, by - 24, 4, 4, blink ? '#ff1b7c' : '#881337');
           } else if (b.dome) {
-            ctx.beginPath();
-            ctx.arc(bx + b.w * 0.5, by + 2, b.w * 0.34, Math.PI, 0);
-            ctx.fill();
+            const mx = snap(bx + bw * 0.5);
+            px(mx - 12, by - 4, 24, 4, '#141c45');
+            px(mx - 8, by - 8, 16, 4, '#141c45');
+            px(mx - 4, by - 10, 8, 2, '#1e2a5e');
           }
         }
       }
 
-      // Couche skyline proche avec fenêtres lumineuses
+      // Couche skyline proche avec fenêtres pixel art lumineuses
       const nearOff = (cityScroll * 0.28) % SKYLINE_NEAR_W;
       for (let repeat = -1; repeat <= 1; repeat++) {
         for (const b of SKYLINE_NEAR) {
-          const bx = b.x - nearOff + repeat * SKYLINE_NEAR_W;
-          if (bx + b.w < rx || bx > rx + rw) continue;
-          const by = ry + rh - b.h;
-          ctx.fillStyle = '#0d1330';
-          roundRectPath(bx, by, b.w, b.h + 10, 5);
-          ctx.fill();
+          const bx = snap(b.x - nearOff + repeat * SKYLINE_NEAR_W);
+          const bw = snap(b.w);
+          const bh = snap(b.h);
+          if (bx + bw < ix || bx > ix + iw) continue;
+          const by = iy + ih - bh;
+          px(bx + 2, by, bw - 4, 2, '#1e294a');
+          px(bx, by + 2, bw, bh + 8, '#0d1330');
+          px(bx + 2, by + 2, 2, bh + 8, '#172047');
 
-          ctx.fillStyle = b.litColor;
-          ctx.globalAlpha = 0.42;
-          for (let wy = by + 12; wy < ry + rh - 12; wy += 16) {
-            for (let wx = bx + 9; wx < bx + b.w - 11; wx += 14) {
-              if (((wx + wy) % 3) !== 0) {
-                roundRectPath(wx, wy, 7, 5, 1.5);
-                ctx.fill();
+          for (let wy = by + 10; wy < iy + ih - 12; wy += 14) {
+            for (let wx = bx + 8; wx < bx + bw - 10; wx += 12) {
+              const hash = Math.abs(Math.floor(b.x + wx * 3 + wy * 7)) % 5;
+              if (hash !== 0 && hash !== 3) {
+                px(wx, wy, 6, 4, b.litColor);
+                if (hash === 1) px(wx, wy, 2, 2, '#ffffff');
+              } else {
+                px(wx, wy, 6, 4, '#161f42');
               }
             }
           }
-          ctx.globalAlpha = 1;
         }
       }
 
-      // Brume urbaine bleutée en bas de la baie
-      const mist = ctx.createLinearGradient(0, ry + rh - 65, 0, ry + rh);
-      mist.addColorStop(0, 'rgba(56, 189, 248, 0)');
-      mist.addColorStop(1, 'rgba(56, 189, 248, 0.22)');
-      ctx.fillStyle = mist;
-      ctx.fillRect(rx, ry + rh - 65, rw, 65);
+      // Brume urbaine bleutée en tramage pixel art en bas de la baie
+      fillDitherRect(ix, iy + ih - 52, iw, 26, '#38bdf8', 1);
+      fillDitherRect(ix, iy + ih - 26, iw, 26, '#38bdf8', 2);
 
-      // Reflets diagonaux doux sur la vitre
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.08)';
-      ctx.beginPath();
-      ctx.moveTo(rx + 28, ry);
-      ctx.lineTo(rx + 74, ry);
-      ctx.lineTo(rx + 18, ry + rh);
-      ctx.lineTo(rx - 28, ry + rh);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(rx + 92, ry);
-      ctx.lineTo(rx + 108, ry);
-      ctx.lineTo(rx + 52, ry + rh);
-      ctx.lineTo(rx + 36, ry + rh);
-      ctx.closePath();
-      ctx.fill();
+      // Reflets diagonaux pixelisés sur la vitre (escalier de fillRect)
+      for (let sy = 0; sy < ih; sy += 6) {
+        const shift = snap(sy * 0.3);
+        px(ix + 34 - shift, iy + sy, 28, 6, 'rgba(224, 242, 254, 0.10)');
+        px(ix + 78 - shift, iy + sy, 10, 6, 'rgba(224, 242, 254, 0.08)');
+      }
 
       ctx.restore();
 
-      // Cadre métallique arrondi et biseauté autour de la baie vitrée
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 7;
-      roundRectPath(rx, ry, rw, rh, 24);
-      ctx.stroke();
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 2;
-      roundRectPath(rx + 2, ry + 2, rw - 4, rh - 4, 22);
-      ctx.stroke();
+      // Cadre métallique pixelisé à biseaux et rivets
+      drawPixBevelBox(ix, iy, iw, ih, P, null, '#0f172a', '#64748b', '#1e293b', 2);
+      drawPixBevelBox(ix + 2, iy + 2, iw - 4, ih - 4, P, null, '#334155', '#94a3b8', '#0f172a', 2);
+      // Rivets d'angle
+      px(ix + 8, iy + 8, 4, 4, '#94a3b8');
+      px(ix + iw - 12, iy + 8, 4, 4, '#94a3b8');
+      px(ix + 8, iy + ih - 12, 4, 4, '#94a3b8');
+      px(ix + iw - 12, iy + ih - 12, 4, 4, '#94a3b8');
     }
 
-    // ==================== RENDU DES SALLES DU LABORATOIRE ====================
-    function drawPipe3D(x1, y1, x2, y2, radius) {
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = radius * 2 + 4;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = radius * 2;
-      ctx.stroke();
-
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = radius * 0.65;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1 - radius * 0.35);
-      ctx.lineTo(x2, y2 - radius * 0.35);
-      ctx.stroke();
-      ctx.restore();
+    // ==================== TUYAUX PIXEL ART À COUDES EN ESCALIER ====================
+    function drawPixPipeH(x1, x2, cy, r) {
+      const lx = snap(Math.min(x1, x2));
+      const rx = snap(Math.max(x1, x2));
+      const w = rx - lx;
+      if (w <= 0) return;
+      const y = snap(cy - r);
+      const h = snap(r * 2);
+      px(lx, y - 2, w, h + 4, '#0f172a');
+      px(lx, y, w, h, '#334155');
+      px(lx, y + 2, w, Math.max(4, snap(h * 0.45)), '#475569');
+      px(lx, y + 2, w, Math.max(2, snap(h * 0.22)), '#94a3b8');
+      px(lx, y + 4, w, 2, '#cbd5e1');
+      px(lx, y + h - 4, w, 4, '#1e293b');
+      // Colliers à rivets réguliers
+      for (let fx = lx + 48; fx < rx - 24; fx += 72) {
+        px(fx - 2, y - 4, 8, h + 8, '#0f172a');
+        px(fx, y - 2, 4, h + 4, '#64748b');
+        px(fx, y, 2, h, '#cbd5e1');
+      }
     }
 
+    function drawPixPipeV(cx, y1, y2, r) {
+      const ty = snap(Math.min(y1, y2));
+      const by = snap(Math.max(y1, y2));
+      const h = by - ty;
+      if (h <= 0) return;
+      const x = snap(cx - r);
+      const w = snap(r * 2);
+      px(x - 2, ty, w + 4, h, '#0f172a');
+      px(x, ty, w, h, '#334155');
+      px(x + 2, ty, Math.max(4, snap(w * 0.45)), h, '#475569');
+      px(x + 2, ty, Math.max(2, snap(w * 0.22)), h, '#94a3b8');
+      px(x + 4, ty, 2, h, '#cbd5e1');
+      px(x + w - 4, ty, 4, h, '#1e293b');
+    }
+
+    function drawPixPipeElbow(cx, cy, r) {
+      const ix = snap(cx);
+      const iy = snap(cy);
+      const s = snap(r + 2);
+      drawPixBevelBox(ix - s, iy - s, s * 2, s * 2, P, '#475569', '#0f172a', '#cbd5e1', '#1e293b', 2);
+      px(ix - s + 6, iy - s + 6, 4, 4, '#94a3b8');
+      px(ix + s - 10, iy + s - 10, 4, 4, '#1e293b');
+    }
+
+    // ==================== CUVES DE SPÉCIMENS PIXEL ART 16-BIT ====================
     function drawSpecimenTank(cx, topY, tankW, tankH, colorA, colorB, seed) {
-      const x = cx - tankW / 2;
-      const capH = 18;
-      const glassY = topY + capH;
-      const glassH = tankH - capH * 2;
+      const ix = snap(cx - tankW * 0.5);
+      const iy = snap(topY);
+      const tw = snap(tankW);
+      const th = snap(tankH);
+      const capH = 20;
+      const glassY = iy + capH;
+      const glassH = th - capH * 2;
+      const centerX = snap(cx);
 
-      // Halo rétro-éclairé derrière la cuve
-      const backGlow = ctx.createRadialGradient(cx, glassY + glassH * 0.5, 10, cx, glassY + glassH * 0.5, tankW * 1.15);
-      backGlow.addColorStop(0, colorA + '44');
-      backGlow.addColorStop(1, colorA + '00');
-      ctx.fillStyle = backGlow;
-      ctx.beginPath();
-      ctx.arc(cx, glassY + glassH * 0.5, tankW * 1.15, 0, Math.PI * 2);
-      ctx.fill();
+      // Halo rétro-éclairé en tramage pixel art derrière la cuve
+      drawPixHalo(centerX, glassY + glassH * 0.5, tw * 0.85, colorA);
 
-      // Liquide cylindrique avec dégradé horizontal 3D
-      const liq = ctx.createLinearGradient(x, 0, x + tankW, 0);
-      liq.addColorStop(0, colorB);
-      liq.addColorStop(0.35, colorA);
-      liq.addColorStop(0.75, colorA);
-      liq.addColorStop(1, colorB);
-      ctx.fillStyle = liq;
-      roundRectPath(x + 4, glassY, tankW - 8, glassH, 12);
-      ctx.fill();
+      // Liquide en bandes cylindriques pixelisées + tramage
+      const gx = ix + 6;
+      const gw = tw - 12;
+      px(gx - 2, glassY, gw + 4, glassH, '#090d1f');
+      px(gx, glassY, gw, glassH, colorB);
+      px(gx + 10, glassY, gw - 20, glassH, colorA);
+      fillDitherRect(gx + 6, glassY, 8, glassH, colorA, 2);
+      fillDitherRect(gx + gw - 14, glassY, 8, glassH, colorA, 2);
+      // Bandes lumineuses intérieures
+      fillDitherRect(gx + 18, glassY + 4, gw - 36, glassH - 8, '#ffffff', 1);
 
-      // Spécimen organique flottant en silhouette
-      const bob = Math.sin(animTime * 2.4 + seed) * 7;
-      const sy = glassY + glassH * 0.48 + bob;
-      ctx.save();
-      ctx.fillStyle = 'rgba(7, 24, 38, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(cx, sy, tankW * 0.22, tankW * 0.28, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Tentacules / filaments doux
-      ctx.strokeStyle = 'rgba(7, 24, 38, 0.48)';
-      ctx.lineWidth = 3;
-      for (let t = -1; t <= 1; t++) {
-        ctx.beginPath();
-        ctx.moveTo(cx + t * 8, sy + 14);
-        ctx.quadraticCurveTo(
-          cx + t * 14 + Math.sin(animTime * 4 + t + seed) * 6,
-          sy + 32,
-          cx + t * 9,
-          sy + 48
-        );
-        ctx.stroke();
-      }
-      // Yeux lumineux du spécimen
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(cx - 5, sy - 4, 2.2, 0, Math.PI * 2);
-      ctx.arc(cx + 5, sy - 4, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      // Spécimen organique flottant en sprite pixel art 16-bit
+      const bob = snap(Math.sin(animTime * 2.4 + seed) * 7);
+      const sy = snap(glassY + glassH * 0.35) + bob;
+      const spFrame = Math.floor(animTime * 3.5 + seed) % 2;
+      drawSprite(centerX - 16, sy, SP_SPECIMEN[spFrame], PAL_SPECIMEN, P);
 
-      // Bulles sphériques qui montent
-      for (let b = 0; b < 6; b++) {
-        const progress = ((animTime * 0.28 + b * 0.17 + seed * 0.11) % 1);
-        const by = glassY + glassH - 12 - progress * (glassH - 22);
-        const bx = cx + Math.sin(progress * 8 + b + seed) * (tankW * 0.26);
-        const br = 2.5 + (b % 3) * 1.4;
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(bx, by, br, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-        ctx.beginPath();
-        ctx.arc(bx - br * 0.35, by - br * 0.35, br * 0.32, 0, Math.PI * 2);
-        ctx.fill();
+      // Bulles carrées / octogonales pixelisées qui montent
+      for (let b = 0; b < 7; b++) {
+        const progress = ((animTime * 0.28 + b * 0.15 + seed * 0.11) % 1);
+        const by = snap(glassY + glassH - 12 - progress * (glassH - 22));
+        const bx = snap(centerX + Math.sin(progress * 8 + b + seed) * (gw * 0.34));
+        const big = (b % 3 === 0);
+        if (big) {
+          px(bx - 2, by - 4, 4, 2, '#e0f2fe');
+          px(bx - 2, by + 2, 4, 2, '#bae6fd');
+          px(bx - 4, by - 2, 2, 4, '#e0f2fe');
+          px(bx + 2, by - 2, 2, 4, '#bae6fd');
+          px(bx - 2, by - 2, 2, 2, '#ffffff');
+        } else {
+          px(bx - 2, by - 2, 4, 4, '#bae6fd');
+          px(bx - 2, by - 2, 2, 2, '#ffffff');
+        }
       }
 
-      // Reflet spéculaire vertical sur le verre bombé
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-      roundRectPath(x + 11, glassY + 8, 8, glassH - 16, 4);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-      roundRectPath(x + tankW - 15, glassY + 12, 4, glassH - 24, 2);
-      ctx.fill();
+      // Reflets verticaux & obliques en pixels sur le verre
+      px(gx + 6, glassY + 6, 4, glassH - 12, 'rgba(255, 255, 255, 0.32)');
+      px(gx + 12, glassY + 12, 2, glassH - 24, 'rgba(255, 255, 255, 0.18)');
+      px(gx + gw - 10, glassY + 10, 2, glassH - 20, 'rgba(255, 255, 255, 0.16)');
+      for (let k = 0; k < 5; k++) {
+        px(gx + 16 + k * 8, glassY + 18 + k * 14, 10, 4, 'rgba(255, 255, 255, 0.20)');
+      }
 
-      // Chapiteau & socle métalliques arrondis
-      const capGrad = ctx.createLinearGradient(x, 0, x + tankW, 0);
-      capGrad.addColorStop(0, '#1e293b');
-      capGrad.addColorStop(0.35, '#64748b');
-      capGrad.addColorStop(0.7, '#334155');
-      capGrad.addColorStop(1, '#0f172a');
-      ctx.fillStyle = capGrad;
-      roundRectPath(x - 4, topY, tankW + 8, capH + 4, 8);
-      ctx.fill();
-      roundRectPath(x - 4, topY + tankH - capH - 4, tankW + 8, capH + 4, 8);
-      ctx.fill();
+      // Chapiteau & socle métalliques pixel art à rivets et LEDs
+      drawPixBevelBox(ix - 2, iy, tw + 4, capH + 2, P, '#334155', '#090d1f', '#94a3b8', '#1e293b', 1);
+      px(ix + 10, iy + 6, tw - 20, 4, '#64748b');
+      px(ix + 14, iy + 6, 12, 4, '#cbd5e1');
 
-      // Petites diodes de statut sur le socle
-      ctx.fillStyle = colorA;
-      ctx.beginPath();
-      ctx.arc(cx - 10, topY + tankH - capH * 0.5, 2.5, 0, Math.PI * 2);
-      ctx.arc(cx + 10, topY + tankH - capH * 0.5, 2.5, 0, Math.PI * 2);
-      ctx.fill();
+      const baseY = iy + th - capH - 2;
+      drawPixBevelBox(ix - 2, baseY, tw + 4, capH + 2, P, '#334155', '#090d1f', '#94a3b8', '#1e293b', 1);
+      px(ix + 8, baseY + 6, tw - 16, 8, '#1e293b');
+      // Diodes de statut clignotantes
+      const ledOn = Math.floor(animTime * 3 + seed) % 2 === 0;
+      px(centerX - 16, baseY + 8, 4, 4, colorA);
+      px(centerX - 16, baseY + 8, 2, 2, '#ffffff');
+      px(centerX - 2, baseY + 8, 4, 4, ledOn ? '#fef08a' : '#475569');
+      px(centerX + 12, baseY + 8, 4, 4, colorA);
     }
 
+    // ==================== GYROPHARES D'ALARME À CÔNES EN DITHERING PIXEL ART ====================
     function drawAlarmBeacon(bx, color, phase) {
+      const ix = snap(bx);
       const angle = animTime * 3.2 + phase;
       const sweep = Math.sin(angle);
-      const intensity = 0.45 + 0.55 * Math.abs(Math.cos(angle));
+      const active = Math.abs(Math.cos(angle)) > 0.2;
 
-      // Cône lumineux rotatif balayant le laboratoire
-      ctx.save();
-      ctx.translate(bx, CEIL_Y + 8);
-      ctx.rotate(sweep * 0.72);
-      const cone = ctx.createLinearGradient(0, 0, 0, ROOM_H * 0.85);
-      cone.addColorStop(0, color === '#ef4444'
-        ? `rgba(239, 68, 68, ${0.26 * intensity})`
-        : `rgba(249, 115, 22, ${0.26 * intensity})`);
-      cone.addColorStop(1, 'rgba(239, 68, 68, 0)');
-      ctx.fillStyle = cone;
-      ctx.beginPath();
-      ctx.moveTo(-6, 0);
-      ctx.lineTo(6, 0);
-      ctx.lineTo(95, ROOM_H * 0.85);
-      ctx.lineTo(-95, ROOM_H * 0.85);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      // Cône lumineux balayant en bandes pixelisées tramées (Bayer dithering)
+      if (active) {
+        const coneH = snap(ROOM_H * 0.72, 4);
+        const shiftMax = sweep * 145;
+        const patOuter = getDither(color, 1);
+        const patInner = getDither(color, 2);
+        for (let dy = 0; dy < coneH; dy += 4) {
+          const t = dy / coneH;
+          const cx = snap(ix + shiftMax * t, 2);
+          const hw = snap(6 + t * 76, 2);
+          ctx.fillStyle = t < 0.42 ? patInner : patOuter;
+          ctx.fillRect(cx - hw, CEIL_Y + 8 + dy, hw * 2, 4);
+        }
+      }
 
-      // Base métallique + dôme verre rouge brillant
-      ctx.fillStyle = '#334155';
-      roundRectPath(bx - 13, CEIL_Y - 2, 26, 7, 3);
-      ctx.fill();
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(bx, CEIL_Y + 5, 9, 0, Math.PI);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-      ctx.beginPath();
-      ctx.arc(bx - 3, CEIL_Y + 8, 2.6, 0, Math.PI * 2);
-      ctx.fill();
+      // Support métallique plafonnier + dôme verre pixel art
+      drawPixBevelBox(ix - 14, CEIL_Y - 2, 28, 8, P, '#475569', '#090d1f', '#94a3b8', '#1e293b', 1);
+      px(ix - 10, CEIL_Y + 6, 20, 6, '#090d1f');
+      px(ix - 8, CEIL_Y + 6, 16, 4, color);
+      px(ix - 6, CEIL_Y + 10, 12, 4, color);
+      px(ix - 4, CEIL_Y + 14, 8, 2, '#090d1f');
+      // Reflet blanc 1px sur le dôme
+      px(ix - 4, CEIL_Y + 8, 4, 2, '#ffffff');
     }
 
+    // ==================== RENDU DES SALLES DU LABORATOIRE 16-BIT ====================
     function drawRoom(rm) {
-      const x = rm.x;
-      const w = rm.w;
+      const x = snap(rm.x);
+      const w = snap(rm.w);
       const z = rm.zone.id;
 
-      // Fond mural acier brossé profond
-      const wall = ctx.createLinearGradient(0, CEIL_Y, 0, FLOOR_Y);
-      wall.addColorStop(0, '#10162f');
-      wall.addColorStop(0.5, '#172042');
-      wall.addColorStop(1, '#0d1229');
-      ctx.fillStyle = wall;
-      ctx.fillRect(x, CEIL_Y, w + 1, ROOM_H);
+      // Fond mural acier 16-bit en bandes avec tramage damier aux transitions
+      const band1 = snap(ROOM_H * 0.25);
+      const band2 = snap(ROOM_H * 0.72);
+      px(x, CEIL_Y, w + 2, band1, '#0f162e');
+      px(x, CEIL_Y + band1, w + 2, band2 - band1, '#172042');
+      px(x, CEIL_Y + band2, w + 2, ROOM_H - band2, '#101733');
+      fillDitherRect(x, CEIL_Y + band1 - 4, w + 2, 8, '#172042', 2);
+      fillDitherRect(x, CEIL_Y + band2 - 4, w + 2, 8, '#101733', 2);
 
-      // Panneaux muraux horizontaux subtils
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x, CEIL_Y + ROOM_H * 0.35);
-      ctx.lineTo(x + w, CEIL_Y + ROOM_H * 0.35);
-      ctx.moveTo(x, CEIL_Y + ROOM_H * 0.75);
-      ctx.lineTo(x + w, CEIL_Y + ROOM_H * 0.75);
-      ctx.stroke();
+      // Panneaux muraux biseautés et rivets pixel art
+      const panelY1 = CEIL_Y + snap(ROOM_H * 0.34);
+      const panelY2 = CEIL_Y + snap(ROOM_H * 0.72);
+      px(x, panelY1, w + 2, 2, '#0b1024');
+      px(x, panelY1 + 2, w + 2, 2, '#24315e');
+      px(x, panelY2, w + 2, 2, '#0b1024');
+      px(x, panelY2 + 2, w + 2, 2, '#24315e');
+      for (let pxR = x + 64; pxR < x + w - 20; pxR += 120) {
+        px(pxR, CEIL_Y + 4, 2, ROOM_H - 28, '#0b1024');
+        px(pxR + 2, CEIL_Y + 4, 2, ROOM_H - 28, '#1f2b54');
+        // Rivets aux jonctions
+        px(pxR - 4, panelY1 - 6, 2, 2, '#475569');
+        px(pxR + 6, panelY1 - 6, 2, 2, '#475569');
+        px(pxR - 4, panelY1 + 6, 2, 2, '#475569');
+        px(pxR + 6, panelY1 + 6, 2, 2, '#475569');
+      }
 
-      // Plinthe murale profilée
-      const plinthe = ctx.createLinearGradient(0, FLOOR_Y - 24, 0, FLOOR_Y);
-      plinthe.addColorStop(0, '#1e2948');
-      plinthe.addColorStop(1, '#0f162e');
-      ctx.fillStyle = plinthe;
-      ctx.fillRect(x, FLOOR_Y - 24, w + 1, 24);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
-      ctx.fillRect(x, FLOOR_Y - 24, w + 1, 2);
+      // Plinthe murale blindée avec bande LED cyan
+      px(x, FLOOR_Y - 24, w + 2, 2, '#090d1f');
+      px(x, FLOOR_Y - 22, w + 2, 2, '#38bdf8');
+      px(x, FLOOR_Y - 20, w + 2, 10, '#1e2948');
+      px(x, FLOOR_Y - 10, w + 2, 10, '#0f162e');
 
       // Contenu spécifique du secteur
       if (z === 'cellule') {
-        // Chambre de confinement arrondie
-        ctx.fillStyle = '#141a33';
-        roundRectPath(x + 22, CEIL_Y + 18, 152, ROOM_H - 42, 16);
-        ctx.fill();
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        // Barreaux cylindriques métalliques
+        // Chambre de confinement blindée pixel art
+        drawPixBevelBox(x + 22, CEIL_Y + 18, 152, ROOM_H - 42, P, '#121830', '#090d1f', '#334155', '#0b1024', 2);
+        // Barreaux métalliques pixelisés 3 tons
         for (let bx = x + 38; bx < x + 162; bx += 22) {
-          const barGrad = ctx.createLinearGradient(bx, 0, bx + 7, 0);
-          barGrad.addColorStop(0, '#1e293b');
-          barGrad.addColorStop(0.4, '#94a3b8');
-          barGrad.addColorStop(1, '#334155');
-          ctx.fillStyle = barGrad;
-          roundRectPath(bx, CEIL_Y + 26, 7, ROOM_H - 58, 3);
-          ctx.fill();
+          px(bx - 2, CEIL_Y + 24, 10, ROOM_H - 54, '#090d1f');
+          px(bx, CEIL_Y + 26, 6, ROOM_H - 58, '#475569');
+          px(bx, CEIL_Y + 26, 2, ROOM_H - 58, '#cbd5e1');
+          px(bx + 4, CEIL_Y + 26, 2, ROOM_H - 58, '#1e293b');
         }
 
-        // Mur blindé (entier puis explosé en ouverture irrégulière)
-        const wallGrad = ctx.createLinearGradient(x + 174, 0, x + 202, 0);
-        wallGrad.addColorStop(0, '#334155');
-        wallGrad.addColorStop(0.4, '#64748b');
-        wallGrad.addColorStop(1, '#1e293b');
-        ctx.fillStyle = wallGrad;
+        // Mur blindé (entier puis brèche crénelée en pixels après défonçage)
+        const wx = x + 174;
         if (!wallBroken) {
-          roundRectPath(x + 174, CEIL_Y, 26, ROOM_H, 4);
-          ctx.fill();
-          // Rayure d'avertissement sur la porte
-          ctx.fillStyle = '#facc15';
-          ctx.fillRect(x + 180, CEIL_Y + ROOM_H * 0.45, 14, 24);
+          px(wx - 2, CEIL_Y, 30, ROOM_H, '#090d1f');
+          px(wx, CEIL_Y, 26, ROOM_H, '#334155');
+          px(wx + 2, CEIL_Y, 6, ROOM_H, '#64748b');
+          px(wx + 4, CEIL_Y, 2, ROOM_H, '#94a3b8');
+          px(wx + 20, CEIL_Y, 6, ROOM_H, '#1e293b');
+          // Plaque danger jaune/noir
+          px(wx + 6, CEIL_Y + snap(ROOM_H * 0.44), 14, 28, '#090d1f');
+          px(wx + 8, CEIL_Y + snap(ROOM_H * 0.44) + 2, 10, 24, '#facc15');
+          px(wx + 8, CEIL_Y + snap(ROOM_H * 0.44) + 8, 10, 4, '#090d1f');
+          px(wx + 8, CEIL_Y + snap(ROOM_H * 0.44) + 16, 10, 4, '#090d1f');
         } else {
-          // Partie haute déchirée
-          ctx.beginPath();
-          ctx.moveTo(x + 174, CEIL_Y);
-          ctx.lineTo(x + 200, CEIL_Y);
-          ctx.lineTo(x + 200, CEIL_Y + 95);
-          ctx.lineTo(x + 188, CEIL_Y + 114);
-          ctx.lineTo(x + 174, CEIL_Y + 88);
-          ctx.closePath();
-          ctx.fill();
-          // Partie basse déchirée
-          ctx.beginPath();
-          ctx.moveTo(x + 174, FLOOR_Y - 38);
-          ctx.lineTo(x + 190, FLOOR_Y - 52);
-          ctx.lineTo(x + 200, FLOOR_Y - 32);
-          ctx.lineTo(x + 200, FLOOR_Y);
-          ctx.lineTo(x + 174, FLOOR_Y);
-          ctx.closePath();
-          ctx.fill();
+          // Partie haute déchirée en escalier pixel art
+          const topSteps = [94, 100, 110, 96, 86];
+          for (let i = 0; i < topSteps.length; i++) {
+            const sx = wx + i * 6;
+            const sh = topSteps[i];
+            px(sx - 2, CEIL_Y, 8, sh + 2, '#090d1f');
+            px(sx, CEIL_Y, 6, sh, i === 1 ? '#64748b' : (i === 4 ? '#1e293b' : '#334155'));
+            px(sx, CEIL_Y + sh - 4, 6, 4, '#94a3b8');
+          }
+          // Partie basse déchirée en escalier pixel art
+          const botSteps = [40, 52, 46, 36, 32];
+          for (let i = 0; i < botSteps.length; i++) {
+            const sx = wx + i * 6;
+            const sh = botSteps[i];
+            px(sx - 2, FLOOR_Y - sh - 2, 8, sh + 2, '#090d1f');
+            px(sx, FLOOR_Y - sh, 6, sh, i === 1 ? '#64748b' : (i === 4 ? '#1e293b' : '#334155'));
+            px(sx, FLOOR_Y - sh, 6, 4, '#94a3b8');
+          }
         }
 
-        // Socle high-tech vide du jetpack volé + panneau holo
-        const pedX = x + 275;
-        const pedGrad = ctx.createLinearGradient(pedX, 0, pedX + 74, 0);
-        pedGrad.addColorStop(0, '#1e293b');
-        pedGrad.addColorStop(0.5, '#475569');
-        pedGrad.addColorStop(1, '#1e293b');
-        ctx.fillStyle = pedGrad;
-        roundRectPath(pedX, FLOOR_Y - 56, 74, 56, 10);
-        ctx.fill();
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        roundRectPath(pedX + 6, FLOOR_Y - 46, 62, 26, 6);
-        ctx.stroke();
-
-        // Faisceau holo au-dessus du socle vide
-        const holo = ctx.createLinearGradient(0, FLOOR_Y - 120, 0, FLOOR_Y - 56);
-        holo.addColorStop(0, 'rgba(239, 68, 68, 0)');
-        holo.addColorStop(1, 'rgba(239, 68, 68, 0.22)');
-        ctx.fillStyle = holo;
-        ctx.beginPath();
-        ctx.moveTo(pedX + 8, FLOOR_Y - 56);
-        ctx.lineTo(pedX + 66, FLOOR_Y - 56);
-        ctx.lineTo(pedX + 82, FLOOR_Y - 122);
-        ctx.lineTo(pedX - 8, FLOOR_Y - 122);
-        ctx.closePath();
-        ctx.fill();
+        // Socle high-tech vide du jetpack volé + faisceau holo tramé
+        const pedX = x + 274;
+        // Faisceau holo rouge en tramage pixel art
+        const patHolo1 = getDither('#ef4444', 1);
+        const patHolo2 = getDither('#ef4444', 2);
+        for (let hy = 0; hy < 66; hy += 4) {
+          const t = hy / 66;
+          const expand = snap(t * 16, 2);
+          ctx.fillStyle = t < 0.45 ? patHolo2 : patHolo1;
+          ctx.fillRect(pedX + 8 - expand, FLOOR_Y - 58 - hy, 58 + expand * 2, 4);
+        }
+        drawPixBevelBox(pedX, FLOOR_Y - 56, 74, 56, P, '#334155', '#090d1f', '#64748b', '#1e293b', 2);
+        drawPixBevelBox(pedX + 6, FLOOR_Y - 46, 62, 26, P, '#0f172a', '#38bdf8', null, null, 1);
 
         ctx.fillStyle = '#f87171';
         ctx.font = '700 10px Silkscreen, monospace';
@@ -1448,1366 +2484,710 @@
         ctx.fillText('VOLÉ !', pedX + 37, FLOOR_Y - 29);
         ctx.textAlign = 'left';
 
-        // Petite fenêtre sur la ville à droite de la cellule
+        // Petite fenêtre nocturne à droite de la cellule
         drawNightCityInRect(x + 372, CEIL_Y + 46, 114, 180);
       } else if (z === 'observatoire') {
-        // Grande baie vitrée panoramique donnant sur la ville nocturne
+        // Grande baie vitrée panoramique
         drawNightCityInRect(x + 36, CEIL_Y + 34, w - 72, ROOM_H - 94);
 
-        // Montant central courbe de la baie
-        const mullion = ctx.createLinearGradient(x + w * 0.5 - 6, 0, x + w * 0.5 + 6, 0);
-        mullion.addColorStop(0, '#1e293b');
-        mullion.addColorStop(0.5, '#64748b');
-        mullion.addColorStop(1, '#1e293b');
-        ctx.fillStyle = mullion;
-        ctx.fillRect(x + w * 0.5 - 5, CEIL_Y + 34, 10, ROOM_H - 94);
+        // Montant central blindé pixel art
+        const mx = x + snap(w * 0.5) - 6;
+        px(mx - 2, CEIL_Y + 34, 16, ROOM_H - 94, '#090d1f');
+        px(mx, CEIL_Y + 34, 12, ROOM_H - 94, '#334155');
+        px(mx + 2, CEIL_Y + 34, 4, ROOM_H - 94, '#64748b');
+        px(mx + 4, CEIL_Y + 34, 2, ROOM_H - 94, '#94a3b8');
 
-        // Consoles de contrôle profilées sous la baie
+        // Consoles de contrôle 16-bit sous la baie
         for (let i = 0; i < 2; i++) {
           const cx = x + 78 + i * 224;
-          ctx.fillStyle = '#1e293b';
-          roundRectPath(cx, FLOOR_Y - 46, 118, 46, 10);
-          ctx.fill();
-          ctx.fillStyle = '#0ea5e9';
-          roundRectPath(cx + 12, FLOOR_Y - 38, 48, 12, 4);
-          ctx.fill();
-          ctx.fillStyle = '#22c55e';
-          ctx.beginPath();
-          ctx.arc(cx + 76, FLOOR_Y - 32, 4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#facc15';
-          ctx.beginPath();
-          ctx.arc(cx + 92, FLOOR_Y - 32, 4, 0, Math.PI * 2);
-          ctx.fill();
+          drawPixBevelBox(cx, FLOOR_Y - 46, 118, 46, P, '#1e293b', '#090d1f', '#475569', '#0f172a', 2);
+          // Écran radar cyan avec onde pixelisée
+          drawPixBevelBox(cx + 10, FLOOR_Y - 38, 52, 16, P, '#082f49', '#0ea5e9', null, null, 1);
+          for (let wx = 0; wx < 42; wx += 4) {
+            const wy = snap(Math.sin(animTime * 6 + wx * 0.3 + i) * 3);
+            px(cx + 14 + wx, FLOOR_Y - 31 + wy, 4, 2, '#38bdf8');
+          }
+          // Boutons LED
+          const blink = Math.floor(animTime * 4 + i) % 2 === 0;
+          px(cx + 72, FLOOR_Y - 34, 6, 6, blink ? '#22c55e' : '#15803d');
+          px(cx + 72, FLOOR_Y - 34, 2, 2, '#bbf7d0');
+          px(cx + 84, FLOOR_Y - 34, 6, 6, blink ? '#ca8a04' : '#facc15');
+          px(cx + 96, FLOOR_Y - 34, 6, 6, '#ef4444');
+          // Clavier
+          px(cx + 14, FLOOR_Y - 16, 90, 6, '#0f172a');
+          for (let kx = 0; kx < 84; kx += 8) {
+            px(cx + 16 + kx, FLOOR_Y - 14, 4, 2, '#64748b');
+          }
         }
       } else if (z === 'biocuves') {
-        // Tuyau collecteur supérieur courbe
-        drawPipe3D(x + 26, CEIL_Y + 26, x + w - 26, CEIL_Y + 26, 8);
-        // 3 cuves cylindriques rétro-éclairées
+        // Tuyau collecteur supérieur pixel art
+        drawPixPipeH(x + 20, x + w - 20, CEIL_Y + 24, 8);
+        // 3 cuves de spécimens pixel art rétro-éclairées
         drawSpecimenTank(x + 102, CEIL_Y + 36, 94, ROOM_H - 68, '#10b981', '#064e3b', 1.1);
         drawSpecimenTank(x + 250, CEIL_Y + 36, 94, ROOM_H - 68, '#06b6d4', '#164e63', 2.6);
         drawSpecimenTank(x + 398, CEIL_Y + 36, 94, ROOM_H - 68, '#a855f7', '#3b0764', 4.2);
       } else if (z === 'conduits') {
-        // Tuyauteries métalliques à coudes lisses
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        const drawCurvedPipe = (pathFn, r) => {
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = r * 2 + 5;
-          ctx.beginPath(); pathFn(); ctx.stroke();
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = r * 2;
-          ctx.beginPath(); pathFn(); ctx.stroke();
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = r * 0.55;
-          ctx.beginPath(); pathFn(); ctx.stroke();
-        };
+        // Réseau de tuyaux métalliques à coudes en escalier pixelisé
+        drawPixPipeH(x + 14, x + 188, CEIL_Y + 48, 12);
+        drawPixPipeV(x + 188, CEIL_Y + 48, CEIL_Y + 166, 12);
+        drawPixPipeH(x + 188, x + w - 14, CEIL_Y + 166, 12);
+        drawPixPipeElbow(x + 188, CEIL_Y + 48, 12);
+        drawPixPipeElbow(x + 188, CEIL_Y + 166, 12);
 
-        drawCurvedPipe(() => {
-          ctx.moveTo(x + 16, CEIL_Y + 48);
-          ctx.lineTo(x + 150, CEIL_Y + 48);
-          ctx.arcTo(x + 188, CEIL_Y + 48, x + 188, CEIL_Y + 120, 32);
-          ctx.lineTo(x + 188, CEIL_Y + 130);
-          ctx.arcTo(x + 188, CEIL_Y + 166, x + 260, CEIL_Y + 166, 32);
-          ctx.lineTo(x + w - 16, CEIL_Y + 166);
-        }, 14);
+        drawPixPipeH(x + 14, x + 344, CEIL_Y + 230, 10);
+        drawPixPipeV(x + 344, CEIL_Y + 62, CEIL_Y + 230, 10);
+        drawPixPipeH(x + 344, x + w - 14, CEIL_Y + 62, 10);
+        drawPixPipeElbow(x + 344, CEIL_Y + 230, 10);
+        drawPixPipeElbow(x + 344, CEIL_Y + 62, 10);
 
-        drawCurvedPipe(() => {
-          ctx.moveTo(x + 16, CEIL_Y + 230);
-          ctx.lineTo(x + 310, CEIL_Y + 230);
-          ctx.arcTo(x + 344, CEIL_Y + 230, x + 344, CEIL_Y + 115, 28);
-          ctx.lineTo(x + 344, CEIL_Y + 95);
-          ctx.arcTo(x + 344, CEIL_Y + 62, x + w, CEIL_Y + 62, 28);
-          ctx.lineTo(x + w - 16, CEIL_Y + 62);
-        }, 10);
-        ctx.restore();
-
-        // Vannes rondes rouges & manomètres circulaires
+        // Vannes circulaires rouges en pixel art
         const valves = [[x + 102, CEIL_Y + 48], [x + 268, CEIL_Y + 166], [x + 422, CEIL_Y + 62]];
         for (const [vx, vy] of valves) {
-          ctx.strokeStyle = '#ef4444';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.arc(vx, vy, 13, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(vx - 11, vy); ctx.lineTo(vx + 11, vy);
-          ctx.moveTo(vx, vy - 11); ctx.lineTo(vx, vy + 11);
-          ctx.stroke();
-          ctx.fillStyle = '#fca5a5';
-          ctx.beginPath();
-          ctx.arc(vx, vy, 4, 0, Math.PI * 2);
-          ctx.fill();
+          drawPixRing(vx, vy, 14, P, '#090d1f');
+          drawPixRing(vx, vy, 12, P, '#ef4444');
+          drawPixRing(vx, vy, 10, P, '#991b1b');
+          px(vx - 12, vy - 2, 24, 4, '#ef4444');
+          px(vx - 2, vy - 12, 4, 24, '#ef4444');
+          px(vx - 4, vy - 4, 8, 8, '#090d1f');
+          px(vx - 2, vy - 2, 4, 4, '#fca5a5');
         }
 
-        // Hublots ronds de ventilation / turbines
+        // Hublots circulaires de ventilation / turbines pixel art rotatives
         for (let i = 0; i < 2; i++) {
-          const gx = x + 100 + i * 280;
-          const gy = CEIL_Y + 146 + (i === 1 ? 82 : 0);
-          ctx.fillStyle = '#090e20';
-          ctx.beginPath();
-          ctx.arc(gx, gy, 34, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = 5;
-          ctx.stroke();
-
-          // Pales de turbine rotatives
-          ctx.save();
-          ctx.translate(gx, gy);
-          ctx.rotate(animTime * (i === 0 ? 2.6 : -3.1));
-          ctx.fillStyle = '#334155';
+          const gx = snap(x + 100 + i * 280);
+          const gy = snap(CEIL_Y + 146 + (i === 1 ? 82 : 0));
+          fillPixCircle(gx, gy, 38, P, '#090d1f');
+          fillPixCircle(gx, gy, 34, P, '#475569');
+          fillPixCircle(gx, gy, 30, P, '#0a1024');
+          // Pales de turbine en lignes pixelisées rotatives
+          const baseA = animTime * (i === 0 ? 2.6 : -3.1);
           for (let k = 0; k < 5; k++) {
-            ctx.rotate((Math.PI * 2) / 5);
-            ctx.beginPath();
-            ctx.ellipse(14, 0, 14, 5, 0.25, 0, Math.PI * 2);
-            ctx.fill();
+            const a = baseA + (k * Math.PI * 2) / 5;
+            const ex = gx + Math.cos(a) * 26;
+            const ey = gy + Math.sin(a) * 26;
+            drawPixLine(gx, gy, ex, ey, P, '#334155', 3);
+            drawPixLine(gx, gy, gx + Math.cos(a) * 22, gy + Math.sin(a) * 22, P, '#64748b', 1);
           }
-          ctx.fillStyle = '#64748b';
-          ctx.beginPath();
-          ctx.arc(0, 0, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          fillPixCircle(gx, gy, 8, P, '#090d1f');
+          fillPixCircle(gx, gy, 6, P, '#64748b');
+          px(gx - 2, gy - 2, 2, 2, '#e2e8f0');
         }
       } else if (z === 'aqualab') {
-        // Grand tunnel aquatique panoramique arrondi
         const ax = x + 30;
         const ay = CEIL_Y + 30;
         const aw = w - 60;
         const ah = ROOM_H - 68;
+
         ctx.save();
-        roundRectPath(ax, ay, aw, ah, 28);
+        ctx.beginPath();
+        ctx.rect(ax + 4, ay + 4, aw - 8, ah - 8);
         ctx.clip();
 
-        const aq = ctx.createLinearGradient(0, ay, 0, ay + ah);
-        aq.addColorStop(0, '#0ea5e9');
-        aq.addColorStop(0.45, '#0369a1');
-        aq.addColorStop(1, '#082f49');
-        ctx.fillStyle = aq;
-        ctx.fillRect(ax, ay, aw, ah);
+        // Eau profonde en bandes 16-bit + transitions tramées
+        const aq1 = snap(ah * 0.35);
+        const aq2 = snap(ah * 0.72);
+        px(ax, ay, aw, aq1, '#0ea5e9');
+        px(ax, ay + aq1, aw, aq2 - aq1, '#0369a1');
+        px(ax, ay + aq2, aw, ah - aq2, '#082f49');
+        fillDitherRect(ax, ay + aq1 - 6, aw, 12, '#0369a1', 2);
+        fillDitherRect(ax, ay + aq2 - 6, aw, 12, '#082f49', 2);
 
-        // Rayons lumineux caustiques doux
-        ctx.fillStyle = 'rgba(186, 230, 253, 0.14)';
+        // Rayons lumineux caustiques en escalier pixel art tramé
+        const patRay = getDither('#bae6fd', 1);
+        ctx.fillStyle = patRay;
         for (let r = 0; r < 3; r++) {
-          const rx = ax + 65 + r * 145 + Math.sin(animTime * 1.2 + r) * 14;
-          ctx.beginPath();
-          ctx.moveTo(rx, ay);
-          ctx.lineTo(rx + 44, ay);
-          ctx.lineTo(rx - 18, ay + ah);
-          ctx.lineTo(rx - 66, ay + ah);
-          ctx.closePath();
-          ctx.fill();
+          const baseRx = snap(ax + 70 + r * 145 + Math.sin(animTime * 1.2 + r) * 14);
+          for (let ry = 0; ry < ah; ry += 6) {
+            const shift = snap(ry * 0.25);
+            ctx.fillRect(baseRx - shift, ay + ry, 36, 6);
+          }
         }
 
-        // Poissons-drones profilés qui nagent
+        // Poissons-drones 16-bit qui nagent
         for (let f = 0; f < 3; f++) {
-          const fx = ax + ((animTime * (44 + f * 18) + f * 170) % (aw + 80)) - 40;
-          const fy = ay + 65 + f * 78 + Math.sin(animTime * 3 + f * 2) * 12;
-          ctx.fillStyle = 'rgba(7, 36, 59, 0.55)';
-          ctx.beginPath();
-          ctx.ellipse(fx, fy, 20, 8, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(fx - 18, fy);
-          ctx.lineTo(fx - 30, fy - 8);
-          ctx.lineTo(fx - 30, fy + 8);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#38bdf8';
-          ctx.beginPath();
-          ctx.arc(fx + 11, fy - 1, 2.2, 0, Math.PI * 2);
-          ctx.fill();
+          const fx = snap(ax + ((animTime * (44 + f * 18) + f * 170) % (aw + 80)) - 40);
+          const fy = snap(ay + 58 + f * 78 + Math.sin(animTime * 3 + f * 2) * 12);
+          const frame = Math.floor(animTime * 7 + f) % 2;
+          drawSprite(fx, fy, SP_FISH[frame], PAL_FISH, P);
         }
 
-        // Bulles brillantes
+        // Bulles pixelisées brillantes
         for (let b = 0; b < 14; b++) {
-          const bx = ax + 24 + b * 31 + Math.sin(animTime * 2 + b) * 6;
-          const by = ay + ah - ((animTime * 52 + b * 44) % ah);
-          const br = 3 + (b % 3) * 1.6;
-          ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(bx, by, br, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(bx - br * 0.35, by - br * 0.35, br * 0.3, 0, Math.PI * 2);
-          ctx.fill();
+          const bx = snap(ax + 24 + b * 31 + Math.sin(animTime * 2 + b) * 6);
+          const by = snap(ay + ah - ((animTime * 52 + b * 44) % ah));
+          if (b % 3 === 0) {
+            px(bx - 2, by - 4, 4, 2, '#e0f2fe');
+            px(bx - 2, by + 2, 4, 2, '#bae6fd');
+            px(bx - 4, by - 2, 2, 4, '#e0f2fe');
+            px(bx + 2, by - 2, 2, 4, '#bae6fd');
+            px(bx - 2, by - 2, 2, 2, '#ffffff');
+          } else {
+            px(bx - 2, by - 2, 4, 4, '#e0f2fe');
+            px(bx - 2, by - 2, 2, 2, '#ffffff');
+          }
         }
         ctx.restore();
 
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 4;
-        roundRectPath(ax, ay, aw, ah, 28);
-        ctx.stroke();
+        drawPixBevelBox(ax, ay, aw, ah, P, null, '#090d1f', '#7dd3fc', '#0369a1', 2);
+        drawPixBevelBox(ax + 2, ay + 2, aw - 4, ah - 4, P, null, '#38bdf8', null, null, 2);
       } else if (z === 'reacteur') {
-        // Chambre de réacteur plasma / fusion circulaire
-        const cx = x + w * 0.5;
-        const cy = CEIL_Y + ROOM_H * 0.48;
+        const cx = snap(x + w * 0.5);
+        const cy = snap(CEIL_Y + ROOM_H * 0.48);
 
-        // Enceinte arrondie sombre
-        ctx.fillStyle = '#1b0a14';
-        roundRectPath(x + 32, CEIL_Y + 30, w - 64, ROOM_H - 64, 26);
-        ctx.fill();
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 3;
-        ctx.stroke();
+        // Enceinte blindée sombre pixel art
+        drawPixBevelBox(x + 32, CEIL_Y + 30, w - 64, ROOM_H - 64, P, '#1b0a14', '#f97316', '#fdba74', '#7c2d12', 2);
+        drawPixBevelBox(x + 30, CEIL_Y + 28, w - 60, ROOM_H - 60, P, null, '#090d1f', null, null, 2);
 
-        // Halo central plasma
+        // Halo central plasma en couches tramées
         const pulse = 1 + Math.sin(animTime * 6) * 0.08;
-        const coreGlow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 118 * pulse);
-        coreGlow.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-        coreGlow.addColorStop(0.35, 'rgba(249, 115, 22, 0.45)');
-        coreGlow.addColorStop(0.75, 'rgba(239, 68, 68, 0.14)');
-        coreGlow.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = coreGlow;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 118 * pulse, 0, Math.PI * 2);
-        ctx.fill();
+        fillPixCircle(cx, cy, 110 * pulse, 4, getDither('#ef4444', 1));
+        fillPixCircle(cx, cy, 78 * pulse, 4, getDither('#f97316', 2));
+        fillPixCircle(cx, cy, 50 * pulse, 2, getDither('#fde047', 2));
 
-        // Anneaux de confinement rotatifs
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 82, 32, animTime * 0.9, 0, Math.PI * 2);
-        ctx.stroke();
+        // Conduits latéraux pixel art
+        drawPixPipeH(x + 36, cx - 76, cy, 8);
+        drawPixPipeH(cx + 76, x + w - 36, cy, 8);
 
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 74, 28, -animTime * 1.15, 0, Math.PI * 2);
-        ctx.stroke();
+        // Anneaux de confinement rotatifs en pixels nets
+        drawPixEllipseRing(cx, cy, 82, 32, animTime * 0.9, P, '#fb923c');
+        drawPixEllipseRing(cx, cy, 74, 28, -animTime * 1.15, P, '#fde047');
 
-        // Cœur sphérique incandescent
-        const orb = ctx.createRadialGradient(-8, -8, 4, 0, 0, 32);
-        orb.addColorStop(0, '#ffffff');
-        orb.addColorStop(0.45, '#fde047');
-        orb.addColorStop(1, '#ea580c');
-        ctx.fillStyle = orb;
-        ctx.beginPath();
-        ctx.arc(0, 0, 30 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Conduits latéraux lumineux
-        drawPipe3D(x + 36, cy, cx - 88, cy, 9);
-        drawPipe3D(cx + 88, cy, x + w - 36, cy, 9);
+        // Cœur incandescent pixelisé en 4 couches
+        fillPixCircle(cx, cy, 30 * pulse, P, '#ea580c');
+        fillPixCircle(cx, cy, 24 * pulse, P, '#f97316');
+        fillPixCircle(cx - 2, cy - 2, 18 * pulse, P, '#fde047');
+        fillPixCircle(cx - 4, cy - 4, 10 * pulse, P, '#ffffff');
       }
 
-      // Pilier architectural métallique profilé entre les salles
-      const pilGrad = ctx.createLinearGradient(x - 10, 0, x + 12, 0);
-      pilGrad.addColorStop(0, '#0f172a');
-      pilGrad.addColorStop(0.35, '#475569');
-      pilGrad.addColorStop(0.65, '#334155');
-      pilGrad.addColorStop(1, '#090d1f');
-      ctx.fillStyle = pilGrad;
-      roundRectPath(x - 10, CEIL_Y, 22, ROOM_H, 4);
-      ctx.fill();
-
-      // Rivets arrondis sur le pilier
-      ctx.fillStyle = '#94a3b8';
-      for (let ry = CEIL_Y + 24; ry < FLOOR_Y - 24; ry += 56) {
-        ctx.beginPath();
-        ctx.arc(x + 1, ry, 2.3, 0, Math.PI * 2);
-        ctx.fill();
+      // Pilier architectural métallique pixelisé entre les salles
+      px(x - 12, CEIL_Y, 26, ROOM_H, '#090d1f');
+      px(x - 10, CEIL_Y, 22, ROOM_H, '#334155');
+      px(x - 8, CEIL_Y, 6, ROOM_H, '#475569');
+      px(x - 6, CEIL_Y, 2, ROOM_H, '#94a3b8');
+      px(x + 6, CEIL_Y, 6, ROOM_H, '#1e293b');
+      // Rivets carrés 16-bit sur le pilier
+      for (let ry = CEIL_Y + 20; ry < FLOOR_Y - 20; ry += 52) {
+        px(x - 4, ry, 4, 4, '#0f172a');
+        px(x - 4, ry, 2, 2, '#cbd5e1');
+        px(x + 2, ry, 4, 4, '#0f172a');
+        px(x + 2, ry, 2, 2, '#94a3b8');
       }
 
-      // Gyrophare d'alarme rotatif au plafond
+      // Gyrophare d'alarme au plafond
       if (rm.hasBeacon) {
         drawAlarmBeacon(x + rm.beaconOffset, rm.beaconColor, rm.beaconPhase);
       }
     }
 
-    // ==================== PLAFOND HIGH-TECH & SOL MÉTALLIQUE RÉFLÉCHISSANT ====================
+    // ==================== PLAFOND HIGH-TECH & SOL MÉTAL À CHEVRONS 16-BIT ====================
     function drawCeilingAndFloor() {
-      // Plafond métallique avec dégradé
-      const ceilGrad = ctx.createLinearGradient(0, 0, 0, CEIL_Y);
-      ceilGrad.addColorStop(0, '#080c1e');
-      ceilGrad.addColorStop(0.75, '#192246');
-      ceilGrad.addColorStop(1, '#33416e');
-      ctx.fillStyle = ceilGrad;
-      ctx.fillRect(0, 0, W, CEIL_Y);
+      // Plafond métallique en bandes pixel art
+      px(0, 0, W, 18, '#080c1e');
+      px(0, 18, W, 20, '#141c3b');
+      px(0, 38, W, 12, '#24315e');
+      fillDitherRect(0, 16, W, 6, '#141c3b', 2);
+      fillDitherRect(0, 36, W, 6, '#24315e', 2);
+      px(0, CEIL_Y - 4, W, 2, '#64748b');
+      px(0, CEIL_Y - 2, W, 2, '#090d1f');
 
-      // Ligne spéculaire au bord du plafond
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(0, CEIL_Y - 3, W, 3);
-
-      // Câbles en chaînette courbés au plafond
-      ctx.strokeStyle = '#0b1024';
-      ctx.lineWidth = 3;
-      for (let cx = -floorScroll * 3; cx < W + 190; cx += 192) {
-        ctx.beginPath();
-        ctx.moveTo(cx, CEIL_Y - 12);
-        ctx.quadraticCurveTo(cx + 96, CEIL_Y + 8, cx + 192, CEIL_Y - 12);
-        ctx.stroke();
+      // Panneaux de plafond boulonnés
+      const ceilOff = snap((cityScroll * 0.5) % 120);
+      for (let cx = -ceilOff; cx < W + 120; cx += 120) {
+        px(cx, 0, 2, CEIL_Y - 4, '#090d1f');
+        px(cx + 2, 0, 2, CEIL_Y - 4, '#334155');
+        px(cx + 8, 24, 4, 4, '#475569');
+        px(cx + 8, 24, 2, 2, '#94a3b8');
       }
 
-      // Luminaires néon encastrés + cônes doux
-      for (let nx = -((cityScroll * 0.5) % 180); nx < W + 180; nx += 180) {
-        const cone = ctx.createLinearGradient(0, CEIL_Y, 0, CEIL_Y + 135);
-        cone.addColorStop(0, 'rgba(56, 189, 248, 0.11)');
-        cone.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = cone;
-        ctx.beginPath();
-        ctx.moveTo(nx + 10, CEIL_Y);
-        ctx.lineTo(nx + 72, CEIL_Y);
-        ctx.lineTo(nx + 116, CEIL_Y + 135);
-        ctx.lineTo(nx - 34, CEIL_Y + 135);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#7dd3fc';
-        roundRectPath(nx + 12, CEIL_Y - 6, 58, 6, 3);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        roundRectPath(nx + 20, CEIL_Y - 5, 42, 2.5, 1.5);
-        ctx.fill();
+      // Câbles en chaînette pixelisés au plafond (parabole en pixels nets)
+      const cabOff = snap((floorScroll * 3) % 192);
+      ctx.fillStyle = '#090d1f';
+      for (let cx = -cabOff - 192; cx < W + 192; cx += 192) {
+        for (let dx = 0; dx < 192; dx += 4) {
+          const u = (dx - 96) / 96;
+          const cy = snap(CEIL_Y + 6 - u * u * 18);
+          ctx.fillRect(cx + dx, cy, 4, 4);
+        }
       }
 
-      // Sol métallique réfléchissant
-      const floorGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, H);
-      floorGrad.addColorStop(0, '#2a365e');
-      floorGrad.addColorStop(0.22, '#171f3b');
-      floorGrad.addColorStop(1, '#090d1f');
-      ctx.fillStyle = floorGrad;
-      ctx.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
-
-      // Bande de sécurité jaune / noir à chevrons inclinés
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, FLOOR_Y, W, 11);
-      ctx.clip();
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, FLOOR_Y, W, 11);
-      ctx.fillStyle = '#facc15';
-      for (let fx = -floorScroll - 48; fx < W + 48; fx += 32) {
-        ctx.beginPath();
-        ctx.moveTo(fx, FLOOR_Y);
-        ctx.lineTo(fx + 16, FLOOR_Y);
-        ctx.lineTo(fx + 8, FLOOR_Y + 11);
-        ctx.lineTo(fx - 8, FLOOR_Y + 11);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // Lignes de perspective métalliques sur le sol
-      ctx.strokeStyle = 'rgba(148, 163, 196, 0.16)';
-      ctx.lineWidth = 2;
-      for (let fx = -floorScroll; fx < W + 64; fx += 48) {
-        ctx.beginPath();
-        ctx.moveTo(fx, FLOOR_Y + 11);
-        ctx.lineTo(fx - 26, H);
-        ctx.stroke();
+      // Luminaires néon encastrés + cônes lumineux tramés
+      const neonOff = snap((cityScroll * 0.5) % 180);
+      const patNeon = getDither('#38bdf8', 1);
+      for (let nx = -neonOff; nx < W + 180; nx += 180) {
+        // Cône tramé en escalier
+        ctx.fillStyle = patNeon;
+        for (let dy = 0; dy < 104; dy += 4) {
+          const exp = snap(dy * 0.34, 2);
+          ctx.fillRect(nx + 12 - exp, CEIL_Y + dy, 58 + exp * 2, 4);
+        }
+        px(nx + 10, CEIL_Y - 8, 62, 8, '#090d1f');
+        px(nx + 12, CEIL_Y - 6, 58, 6, '#38bdf8');
+        px(nx + 18, CEIL_Y - 4, 46, 2, '#ffffff');
       }
 
-      // Reflet lumineux doux des zappers et du personnage sur le sol brossé
+      // Sol métallique 16-bit en bandes
+      px(0, FLOOR_Y + 12, W, 14, '#243056');
+      px(0, FLOOR_Y + 26, W, 18, '#171f3b');
+      px(0, FLOOR_Y + 44, W, H - (FLOOR_Y + 44), '#090d1f');
+      fillDitherRect(0, FLOOR_Y + 24, W, 6, '#171f3b', 2);
+      fillDitherRect(0, FLOOR_Y + 42, W, 6, '#090d1f', 2);
+
+      // Bande de sécurité à chevrons jaune/noir nets pixelisés
+      px(0, FLOOR_Y, W, 2, '#090d1f');
+      px(0, FLOOR_Y + 2, W, 10, '#0f172a');
+      const chevOff = snap(floorScroll % 32);
+      for (let fx = -chevOff - 32; fx < W + 32; fx += 32) {
+        // Chevron incliné en escalier de 5 rangées de 2px
+        for (let row = 0; row < 5; row++) {
+          px(fx - row * 2, FLOOR_Y + 2 + row * 2, 16, 2, row === 0 ? '#fef08a' : '#facc15');
+        }
+      }
+      px(0, FLOOR_Y + 12, W, 2, '#090d1f');
+
+      // Lignes de perspective métalliques en escalier pixel art sur le sol
+      const tileOff = snap(floorScroll % 48);
+      for (let fx = -tileOff; fx < W + 64; fx += 48) {
+        drawPixLine(fx, FLOOR_Y + 14, fx - 26, H, P, '#33416e', 1);
+        drawPixLine(fx + 2, FLOOR_Y + 14, fx - 24, H, P, '#0d1329', 1);
+      }
+
+      // Reflets lumineux en tramage pixel art des zappers et du personnage sur le sol
       for (const z of zappers) {
-        const refl = ctx.createRadialGradient(z.cx, FLOOR_Y + 26, 4, z.cx, FLOOR_Y + 26, 65);
-        refl.addColorStop(0, 'rgba(250, 204, 21, 0.22)');
-        refl.addColorStop(1, 'rgba(250, 204, 21, 0)');
-        ctx.fillStyle = refl;
-        ctx.fillRect(z.cx - 65, FLOOR_Y + 11, 130, H - FLOOR_Y);
+        const zcx = snap(z.cx);
+        fillDitherRect(zcx - 42, FLOOR_Y + 16, 84, 14, '#facc15', 1);
+        fillDitherRect(zcx - 22, FLOOR_Y + 18, 44, 8, '#fef08a', 2);
       }
 
       if (player) {
-        const pCx = player.x + player.w * 0.5;
+        const pCx = snap(player.x + player.w * 0.5);
         const glowCol = player.power === 'gravity'
-          ? 'rgba(192, 132, 252, 0.25)'
-          : (player.power === 'mech' ? 'rgba(56, 189, 248, 0.26)' : 'rgba(251, 146, 60, 0.25)');
-        const pRefl = ctx.createRadialGradient(pCx, FLOOR_Y + 24, 4, pCx, FLOOR_Y + 24, 56);
-        pRefl.addColorStop(0, glowCol);
-        pRefl.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = pRefl;
-        ctx.fillRect(pCx - 56, FLOOR_Y + 11, 112, H - FLOOR_Y);
+          ? '#c084fc'
+          : (player.power === 'mech' ? '#38bdf8' : '#fb923c');
+        fillDitherRect(pCx - 36, FLOOR_Y + 16, 72, 14, glowCol, 1);
+        fillDitherRect(pCx - 18, FLOOR_Y + 18, 36, 8, glowCol, 2);
       }
     }
 
-    // ==================== SCIENTIFIQUES AFFOLÉS DÉTAILLÉS ====================
+    // ==================== SCIENTIFIQUES & TECHNICIENS PIXEL ART 16-BIT ====================
     function drawNpc(n) {
-      const x = n.x;
-      const stride = Math.sin(n.stridePhase);
-      const hop = n.panic ? Math.abs(Math.sin(n.stridePhase)) * 5 : 0;
-      const baseY = n.y - hop;
-      const facing = n.dir >= 0 ? 1 : -1;
+      const x = snap(n.x);
+      const hop = n.panic ? snap(Math.abs(Math.sin(n.stridePhase)) * 5) : 0;
+      const baseY = snap(n.y) - hop;
+      const flipX = n.dir < 0;
+      const frame = Math.floor(Math.abs(n.stridePhase * 0.8)) % 2;
 
-      ctx.save();
-      ctx.translate(x, baseY);
+      // Ombre pixelisée au sol
+      px(x - 10, FLOOR_Y + 2, 20, 4, 'rgba(0, 0, 0, 0.45)');
+      px(x - 6, FLOOR_Y + 6, 12, 2, 'rgba(0, 0, 0, 0.30)');
 
-      // Ombre elliptique au sol
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(0, hop + 2, 11, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const pal = {
+        O: '#090d1f',
+        H: n.hair,
+        S: '#fed7aa',
+        s: '#fdba74',
+        G: '#7dd3fc',
+        E: '#0f172a',
+        W: '#ffffff',
+        w: '#e2e8f0',
+        g: '#94a3b8',
+        T: n.tie,
+        t: '#991b1b',
+        U: n.shirt,
+        u: '#334155',
+        C: '#38bdf8',
+        P: '#1e293b',
+        B: '#0f172a'
+      };
 
-      ctx.scale(facing, 1);
+      const sp = n.kind === 'scientist'
+        ? (n.panic ? SP_SCI_PANIC[frame] : SP_SCI_WALK[frame])
+        : (n.panic ? SP_TECH_PANIC[frame] : SP_TECH_WALK[frame]);
 
-      // Jambes articulées en course
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-2, -12);
-      ctx.lineTo(-2 - stride * 7, -1);
-      ctx.moveTo(2, -12);
-      ctx.lineTo(2 + stride * 7, -1);
-      ctx.stroke();
+      drawSprite(x - 14, baseY - 42, sp, pal, P, flipX, false);
 
-      if (n.kind === 'scientist') {
-        // Blouse blanche flottante courbée vers l'arrière
-        const coatFlow = n.panic ? -7 - Math.abs(stride) * 4 : -2;
-        ctx.fillStyle = '#e2e8f0';
-        ctx.beginPath();
-        ctx.moveTo(-6, -28);
-        ctx.lineTo(6, -28);
-        ctx.quadraticCurveTo(9, -18, 7, -9);
-        ctx.lineTo(-7 + coatFlow, -8);
-        ctx.quadraticCurveTo(-9 + coatFlow * 0.5, -18, -6, -28);
-        ctx.closePath();
-        ctx.fill();
-
-        // Reflet blanc pur devant de la blouse + cravate
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.moveTo(-3, -28);
-        ctx.lineTo(6, -28);
-        ctx.lineTo(6, -10);
-        ctx.lineTo(-2, -10);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = n.tie;
-        ctx.beginPath();
-        ctx.moveTo(1, -27);
-        ctx.lineTo(3.5, -27);
-        ctx.lineTo(2.6, -17);
-        ctx.lineTo(1.5, -17);
-        ctx.closePath();
-        ctx.fill();
-
-        // Bras levés agités si en panique
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 3.6;
-        if (n.panic) {
-          const wave = Math.sin(animTime * 22 + n.x) * 5;
-          ctx.beginPath();
-          ctx.moveTo(-5, -25);
-          ctx.quadraticCurveTo(-12, -33, -9 + wave * 0.4, -40);
-          ctx.moveTo(5, -25);
-          ctx.quadraticCurveTo(12, -33, 10 - wave * 0.4, -40);
-          ctx.stroke();
-          // Mains
-          ctx.fillStyle = '#fed7aa';
-          ctx.beginPath();
-          ctx.arc(-9 + wave * 0.4, -40, 2.3, 0, Math.PI * 2);
-          ctx.arc(10 - wave * 0.4, -40, 2.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(4, -24);
-          ctx.lineTo(9, -18);
-          ctx.stroke();
-        }
-      } else {
-        // Technicien en chemise
-        ctx.fillStyle = n.shirt;
-        roundRectPath(-6, -28, 12, 18, 5);
-        ctx.fill();
-        // Tablette lumineuse si calme
-        if (!n.panic) {
-          ctx.fillStyle = '#38bdf8';
-          roundRectPath(7, -23, 5, 7, 1.5);
-          ctx.fill();
-        }
-      }
-
-      // Tête arrondie + cheveux + lunettes
-      ctx.fillStyle = '#fed7aa';
-      ctx.beginPath();
-      ctx.arc(0, -34, 7.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Cheveux courbés
-      ctx.fillStyle = n.hair;
-      ctx.beginPath();
-      ctx.arc(-0.5, -36, 7.2, Math.PI * 0.95, Math.PI * 2.08);
-      ctx.fill();
-
-      // Lunettes rondes de scientifique
-      if (n.kind === 'scientist') {
-        ctx.fillStyle = '#bae6fd';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(3.5, -34, 2.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(3.5, -34, 1.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Petit marqueur de panique arrondi au-dessus de la tête
+      // Marqueur de panique "!" en pixel art au-dessus de la tête
       if (n.panic) {
-        ctx.scale(facing, 1); // garde le texte droit
-        ctx.fillStyle = '#ef4444';
-        roundRectPath(-2, -55, 4, 8, 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(0, -44.5, 2, 0, Math.PI * 2);
-        ctx.fill();
+        const bounce = Math.floor(animTime * 12 + n.x) % 2 === 0 ? -2 : 0;
+        px(x - 4, baseY - 58 + bounce, 8, 12, '#090d1f');
+        px(x - 2, baseY - 56 + bounce, 4, 8, '#ef4444');
+        px(x - 4, baseY - 46 + bounce, 8, 6, '#090d1f');
+        px(x - 2, baseY - 44 + bounce, 4, 2, '#fef08a');
       }
-
-      ctx.restore();
     }
 
-    // ==================== PIÈCES D'OR BRILLANTES TOURNOYANTES ====================
+    // ==================== PIÈCES D'OR OCTOGONALES PIXEL ART À 4 FRAMES ====================
     function drawCoin(c) {
-      const spin = Math.cos(animTime * 5.6 + c.phase);
-      const rx = Math.max(2.2, Math.abs(spin) * 10);
-      const ry = 10.5;
+      const cx = snap(c.x);
+      const cy = snap(c.y);
+      const frame = Math.floor(animTime * 8 + c.phase * 2) & 3;
 
-      // Halo doré discret
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, 14, 0, Math.PI * 2);
-      ctx.fill();
+      // Discret halo dither doré
+      if ((frame & 1) === 0) {
+        px(cx - 12, cy - 2, 2, 2, '#fef08a');
+        px(cx + 10, cy + 2, 2, 2, '#facc15');
+      }
 
-      // Tranche 3D
-      ctx.fillStyle = '#b45309';
-      ctx.beginPath();
-      ctx.ellipse(c.x + (spin >= 0 ? 1.8 : -1.8), c.y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      drawSprite(cx - 10, cy - 10, SP_COINS[frame], PAL_COIN, P);
 
-      // Face dorée dégradée
-      const grad = ctx.createLinearGradient(c.x - rx, c.y - ry, c.x + rx, c.y + ry);
-      grad.addColorStop(0, '#fef08a');
-      grad.addColorStop(0.45, '#facc15');
-      grad.addColorStop(1, '#ca8a04');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (rx > 4.5) {
-        // Anneau gravé intérieur + reflet spéculaire
-        ctx.strokeStyle = 'rgba(180, 83, 9, 0.55)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.ellipse(c.x, c.y, rx * 0.64, ry * 0.64, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-        ctx.beginPath();
-        ctx.ellipse(c.x - rx * 0.25, c.y - 3.5, rx * 0.24, 3.2, -0.35, 0, Math.PI * 2);
-        ctx.fill();
+      // Scintillement 1px croix blanche périodique
+      if (Math.sin(animTime * 7 + c.phase * 3) > 0.78) {
+        px(cx - 8, cy - 10, 2, 6, '#ffffff');
+        px(cx - 10, cy - 8, 6, 2, '#ffffff');
       }
     }
 
-    // ==================== ZAPPERS TESLA & ARCS ÉLECTRIQUES DYNAMIQUES ====================
+    // ==================== ZAPPERS TESLA & ÉCLAIRS PIXEL ART EN ESCALIER ====================
     function drawZapper(z) {
-      const x1 = z.cx - z.halfDx;
-      const y1 = z.cy - z.halfDy;
-      const x2 = z.cx + z.halfDx;
-      const y2 = z.cy + z.halfDy;
+      const x1 = snap(z.cx - z.halfDx);
+      const y1 = snap(z.cy - z.halfDy);
+      const x2 = snap(z.cx + z.halfDx);
+      const y2 = snap(z.cy + z.halfDy);
       const nx = -Math.sin(z.angle);
       const ny = Math.cos(z.angle);
 
-      // Halo électrique global autour du faisceau
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
-      ctx.lineWidth = 24;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
+      // Halo tramé pixelisé autour du faisceau
+      const auraSteps = Math.max(4, Math.floor(z.len / 20));
+      for (let i = 0; i <= auraSteps; i++) {
+        const t = i / auraSteps;
+        const ax = x1 + (x2 - x1) * t;
+        const ay = y1 + (y2 - y1) * t;
+        fillPixCircle(ax, ay, 14, 4, getDither('#facc15', 1));
+      }
 
-      // Arc électrique principal + filament secondaire
+      // Éclairs brisés en segments de pixels nets (fillRect en escalier)
       const steps = Math.max(5, Math.floor(z.len / 18));
-      const drawArc = (amp, color, width) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
+      const drawBolt = (amp, col, thick, seedShift) => {
+        let px0 = x1;
+        let py0 = y1;
         for (let s = 1; s < steps; s++) {
           const t = s / steps;
-          const jitter = (Math.random() - 0.5) * amp;
-          ctx.lineTo(x1 + (x2 - x1) * t + nx * jitter, y1 + (y2 - y1) * t + ny * jitter);
+          const jitter = Math.sin(animTime * 42 + s * 3.7 + z.pulsePhase + seedShift) * amp * 0.55
+            + (Math.random() - 0.5) * amp * 0.6;
+          const px1 = snap(x1 + (x2 - x1) * t + nx * jitter);
+          const py1 = snap(y1 + (y2 - y1) * t + ny * jitter);
+          drawPixLine(px0, py0, px1, py1, P, col, thick);
+          px0 = px1;
+          py0 = py1;
         }
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
+        drawPixLine(px0, py0, x2, y2, P, col, thick);
       };
 
-      drawArc(18, '#f59e0b', 6.5);
-      drawArc(14, '#fef08a', 3.5);
-      drawArc(8, '#ffffff', 1.8);
-      ctx.restore();
+      drawBolt(16, '#f59e0b', 3, 0);
+      drawBolt(12, '#fef08a', 2, 1.7);
+      drawBolt(6, '#ffffff', 1, 3.1);
 
-      // Émetteurs métalliques arrondis + bobines Tesla aux deux extrémités
+      // Bobines métalliques pixelisées + sphères conductrices aux 2 extrémités
       const drawEmitter = (ex, ey, dir) => {
-        ctx.save();
-        ctx.translate(ex, ey);
-        ctx.rotate(z.angle + (dir < 0 ? 0 : Math.PI));
-
-        // Anneaux de bobine Tesla
-        ctx.fillStyle = '#334155';
-        roundRectPath(-14, -10, 14, 20, 5);
-        ctx.fill();
-        ctx.fillStyle = '#facc15';
-        roundRectPath(-10, -11, 3, 22, 1.5);
-        ctx.fill();
-        roundRectPath(-4, -10, 3, 20, 1.5);
-        ctx.fill();
-
-        // Sphère conductrice ombrée + reflet spéculaire
-        const orb = ctx.createRadialGradient(-3, -4, 2, 0, 0, 13);
-        orb.addColorStop(0, '#fda4af');
-        orb.addColorStop(0.45, '#ff1b7c');
-        orb.addColorStop(1, '#881337');
-        ctx.fillStyle = orb;
-        ctx.beginPath();
-        ctx.arc(0, 0, 12, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-        ctx.beginPath();
-        ctx.arc(-4, -4, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const ux = Math.cos(z.angle) * dir;
+        const uy = Math.sin(z.angle) * dir;
+        // Bobine cuivre/acier entre le faisceau et la sphère
+        for (let k = 1; k <= 3; k++) {
+          const bx = snap(ex + ux * (k * 4));
+          const by = snap(ey + uy * (k * 4));
+          const col = k === 2 ? '#facc15' : '#475569';
+          px(bx - 6, by - 6, 12, 12, '#090d1f');
+          px(bx - 4, by - 4, 8, 8, col);
+        }
+        // Sphère conductrice pixel art 16-bit
+        drawSprite(ex - 12, ey - 12, SP_ZAP_ORB, PAL_ZAP_ORB, P);
       };
 
-      drawEmitter(x1, y1, -1);
-      drawEmitter(x2, y2, 1);
+      drawEmitter(x1, y1, 1);
+      drawEmitter(x2, y2, -1);
     }
 
-    // ==================== MISSILES PROFILÉS & VISÉE LASER ====================
+    // ==================== MISSILES PROFILÉS & VISÉE PIXEL ART ====================
     function drawMissile(m) {
       if (m.state === 'track' || m.state === 'lock') {
         const blinkFreq = m.state === 'lock' ? 28 : 12;
         const visible = Math.sin(animTime * blinkFreq) > -0.25;
+        const my = snap(m.y);
 
-        // Ligne de visée laser rouge clignotante
+        // Ligne de visée laser pointillée en pixels nets
         if (visible) {
-          ctx.save();
-          ctx.setLineDash(m.state === 'lock' ? [14, 6] : [8, 10]);
-          ctx.strokeStyle = m.state === 'lock' ? 'rgba(239, 68, 68, 0.85)' : 'rgba(239, 68, 68, 0.42)';
-          ctx.lineWidth = m.state === 'lock' ? 2.5 : 1.6;
-          ctx.beginPath();
-          ctx.moveTo(0, m.y);
-          ctx.lineTo(W - 44, m.y);
-          ctx.stroke();
-          ctx.restore();
+          const dashW = m.state === 'lock' ? 14 : 8;
+          const gapW = m.state === 'lock' ? 6 : 10;
+          const lh = m.state === 'lock' ? 4 : 2;
+          const col = m.state === 'lock' ? '#ef4444' : '#f87171';
+          for (let lx = 0; lx < W - 46; lx += dashW + gapW) {
+            px(lx, my - (lh >> 1), dashW, lh, col);
+            if (m.state === 'lock') px(lx + 2, my - 1, dashW - 4, 2, '#fef08a');
+          }
         }
 
-        // Badge d'alerte triangulaire arrondi sur le bord droit
-        const bx = W - 34;
-        const by = m.y;
-        const scale = m.state === 'lock' ? (1.06 + Math.sin(animTime * 28) * 0.1) : 1;
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.scale(scale, scale);
-
-        const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
-        glow.addColorStop(0, 'rgba(239, 68, 68, 0.45)');
-        glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, 26, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = m.state === 'lock' ? '#ef4444' : '#dc2626';
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 2.5;
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(0, -16);
-        ctx.lineTo(16, 13);
-        ctx.lineTo(-16, 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        roundRectPath(-2, -7, 4, 10, 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(0, 7.5, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        // Badge d'alerte triangulaire pixel art sur le bord droit
+        const bx = W - 36;
+        const pulse = m.state === 'lock' && Math.floor(animTime * 20) % 2 === 0;
+        drawPixHalo(bx, my, pulse ? 28 : 22, '#ef4444');
+        drawSprite(bx - 17, my - 16, SP_ALERT_TRI, pulse ? PAL_ALERT_LOCK : PAL_ALERT_TRACK, P);
         return;
       }
 
-      // Missile profilé en vol (se déplace vers la gauche)
-      ctx.save();
-      ctx.translate(m.x, m.y);
+      // Missile en vol (sprite pixel art 16-bit + flamme pixelisée)
+      const mx = snap(m.x);
+      const my = snap(m.y);
 
-      // Flamme de propulsion en goutte d'eau multi-couches
-      const flicker = 0.85 + Math.random() * 0.35;
-      const flameLen = 28 * flicker;
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(28, 0, flameLen * 0.8, 12, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Flamme de propulsion pixel art horizontale multi-couches
+      const fPhase = Math.floor(animTime * 30 + m.x) % 3;
+      const fLen = 18 + fPhase * 6;
+      fillDitherRect(mx + 22, my - 10, fLen + 10, 20, '#f97316', 1);
+      // Couche externe orange crénelée
+      px(mx + 22, my - 6, Math.floor(fLen * 0.55), 12, '#f97316');
+      px(mx + 22 + Math.floor(fLen * 0.55), my - 4, Math.floor(fLen * 0.3), 8, '#f97316');
+      px(mx + 22 + Math.floor(fLen * 0.85), my - 2, Math.floor(fLen * 0.25), 4, '#ea580c');
+      // Couche jaune
+      px(mx + 22, my - 4, Math.floor(fLen * 0.45), 8, '#fef08a');
+      px(mx + 22 + Math.floor(fLen * 0.45), my - 2, Math.floor(fLen * 0.25), 4, '#facc15');
+      // Cœur blanc
+      px(mx + 22, my - 2, Math.floor(fLen * 0.3), 4, '#ffffff');
 
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(20, -6);
-      ctx.quadraticCurveTo(30 + flameLen, 0, 20, 6);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.moveTo(20, -3.5);
-      ctx.quadraticCurveTo(24 + flameLen * 0.65, 0, 20, 3.5);
-      ctx.closePath();
-      ctx.fill();
-
-      // Ailerons profilés rouges à l'arrière
-      ctx.fillStyle = '#b91c1c';
-      ctx.beginPath();
-      ctx.moveTo(8, -7);
-      ctx.lineTo(22, -16);
-      ctx.lineTo(24, -6);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(8, 7);
-      ctx.lineTo(22, 16);
-      ctx.lineTo(24, 6);
-      ctx.closePath();
-      ctx.fill();
-
-      // Fuselage cylindrique métallique dégradé 3D
-      const bodyGrad = ctx.createLinearGradient(0, -10, 0, 10);
-      bodyGrad.addColorStop(0, '#f8fafc');
-      bodyGrad.addColorStop(0.35, '#94a3b8');
-      bodyGrad.addColorStop(0.8, '#334155');
-      bodyGrad.addColorStop(1, '#1e293b');
-      ctx.fillStyle = bodyGrad;
-      roundRectPath(-14, -9, 36, 18, 6);
-      ctx.fill();
-
-      // Bande jaune de danger sur le fuselage
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(2, -9, 6, 18);
-
-      // Ogive rouge profilée avec reflet spéculaire
-      const noseGrad = ctx.createLinearGradient(0, -9, 0, 9);
-      noseGrad.addColorStop(0, '#f87171');
-      noseGrad.addColorStop(0.45, '#ef4444');
-      noseGrad.addColorStop(1, '#991b1b');
-      ctx.fillStyle = noseGrad;
-      ctx.beginPath();
-      ctx.moveTo(-12, -9);
-      ctx.quadraticCurveTo(-30, -5, -34, 0);
-      ctx.quadraticCurveTo(-30, 5, -12, 9);
-      ctx.closePath();
-      ctx.fill();
-
-      // Reflet brillant sur l'ogive et le corps
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(-18, -3.5, 7, 2, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      drawSprite(mx - 34, my - 16, SP_MISSILE, PAL_MISSILE, P);
     }
 
-    // ==================== LASERS MUR-À-MUR ====================
+    // ==================== LASERS PLASMA MUR-À-MUR 16-BIT ====================
     function drawBeam(b) {
       const ext = b.extend;
-      const drawCannon = (side) => {
-        ctx.save();
-        ctx.translate(side < 0 ? (ext * 26 - 26) : (W - ext * 26 + 26), b.y);
-        if (side > 0) ctx.scale(-1, 1);
+      const by = snap(b.y);
+      const leftX = snap(ext * 30 - 30);
+      const rightX = snap(W - ext * 30);
 
-        const cGrad = ctx.createLinearGradient(0, -18, 0, 18);
-        cGrad.addColorStop(0, '#64748b');
-        cGrad.addColorStop(0.5, '#334155');
-        cGrad.addColorStop(1, '#0f172a');
-        ctx.fillStyle = cGrad;
-        roundRectPath(0, -18, 28, 36, 8);
-        ctx.fill();
-
-        // Lentille optique rouge lumineuse
-        const lens = ctx.createRadialGradient(26, 0, 2, 26, 0, 11);
-        lens.addColorStop(0, '#ffffff');
-        lens.addColorStop(0.45, '#ef4444');
-        lens.addColorStop(1, '#7f1d1d');
-        ctx.fillStyle = lens;
-        ctx.beginPath();
-        ctx.arc(26, 0, 9, -Math.PI / 2, Math.PI / 2);
-        ctx.fill();
-        ctx.restore();
-      };
-
-      drawCannon(-1);
-      drawCannon(1);
+      // Émetteurs muraux pixel art gauche & droite
+      drawSprite(leftX, by - 20, SP_CANNON, PAL_CANNON, P, false, false);
+      drawSprite(rightX, by - 20, SP_CANNON, PAL_CANNON, P, true, false);
 
       if (b.state === 'warn') {
-        const pulse = 0.35 + 0.65 * Math.abs(Math.sin(animTime * 14));
-        ctx.strokeStyle = `rgba(239, 68, 68, ${pulse * 0.75})`;
-        ctx.lineWidth = 3;
-        ctx.setLineDash([12, 8]);
-        ctx.beginPath();
-        ctx.moveTo(30, b.y);
-        ctx.lineTo(W - 30, b.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const blink = Math.floor(animTime * 16) % 2 === 0;
+        const col = blink ? '#ef4444' : '#991b1b';
+        for (let lx = 32; lx < W - 32; lx += 20) {
+          px(lx, by - 2, 12, 4, col);
+          if (blink) px(lx + 2, by, 8, 2, '#fca5a5');
+        }
       } else {
-        // Faisceau plasma multicouche
-        const beamGlow = ctx.createLinearGradient(0, b.y - 26, 0, b.y + 26);
-        beamGlow.addColorStop(0, 'rgba(239, 68, 68, 0)');
-        beamGlow.addColorStop(0.3, 'rgba(239, 68, 68, 0.45)');
-        beamGlow.addColorStop(0.5, 'rgba(254, 240, 138, 0.95)');
-        beamGlow.addColorStop(0.7, 'rgba(239, 68, 68, 0.45)');
-        beamGlow.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = beamGlow;
-        ctx.fillRect(26, b.y - 26, W - 52, 52);
+        // Faisceau plasma crénelé vibrant 16-bit
+        fillDitherRect(28, by - 24, W - 56, 48, '#ef4444', 1);
+        fillDitherRect(28, by - 16, W - 56, 32, '#ef4444', 2);
+        px(28, by - 10, W - 56, 20, '#ef4444');
 
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(26, b.y - 9, W - 52, 18);
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(26, b.y - 4.5, W - 52, 9);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(26, b.y - 2, W - 52, 4);
+        // Crénelage dynamique sur les bords du faisceau
+        const phase = Math.floor(animTime * 45);
+        for (let lx = 30; lx < W - 34; lx += 12) {
+          const jitter = ((lx + phase * 7) % 3) * 2;
+          px(lx, by - 10 - jitter, 8, 2, '#f97316');
+          px(lx, by + 8 + jitter, 8, 2, '#f97316');
+          if (((lx + phase * 11) % 5) === 0) {
+            px(lx + 2, by - 6, 4, 12, '#ffffff');
+          }
+        }
+        px(28, by - 6, W - 56, 12, '#fef08a');
+        px(28, by - 2, W - 56, 4, '#ffffff');
       }
     }
 
-    // ==================== CAPSULES BONUS HIGH-TECH ====================
+    // ==================== CAPSULES BONUS HIGH-TECH PIXEL ART ====================
     function drawBonus(bn) {
-      const bx = bn.x;
-      const by = bn.y + Math.sin(animTime * 5 + bn.x * 0.02) * 7;
+      const bx = snap(bn.x);
+      const by = snap(bn.y + Math.sin(animTime * 5 + bn.x * 0.02) * 7);
 
-      ctx.save();
-      ctx.translate(bx, by);
+      // Halo pulsant en tramage pixel art
+      drawPixHalo(bx, by, 32, bn.color);
 
-      // Halo pulsant
-      const halo = ctx.createRadialGradient(0, 0, 6, 0, 0, 34);
-      halo.addColorStop(0, bn.color + '55');
-      halo.addColorStop(1, bn.color + '00');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, 34, 0, Math.PI * 2);
-      ctx.fill();
+      // Anneau orbital tournant en pixels nets
+      drawPixEllipseRing(bx, by, 26, 10, animTime * 2.4, P, bn.color);
 
-      // Anneau orbital tournant
-      ctx.strokeStyle = bn.color;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 26, 11, animTime * 2.4, 0, Math.PI * 2);
-      ctx.stroke();
+      // Capsule octogonale blindée 16-bit
+      drawPixBevelBox(bx - 18, by - 18, 36, 36, P, '#090d1f', bn.color, '#334155', '#0f172a', 2);
+      drawPixBevelBox(bx - 20, by - 20, 40, 40, P, null, '#090d1f', null, null, 2);
 
-      // Sphère capsule vitrée
-      const orb = ctx.createRadialGradient(-6, -6, 3, 0, 0, 20);
-      orb.addColorStop(0, '#1e293b');
-      orb.addColorStop(0.75, '#090d1f');
-      orb.addColorStop(1, bn.color);
-      ctx.fillStyle = orb;
-      ctx.beginPath();
-      ctx.arc(0, 0, 19, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = bn.color;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      // Reflet verre supérieur
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(-6, -8, 6, 3, -0.5, 0, Math.PI * 2);
-      ctx.fill();
+      // Reflets verre pixel art
+      px(bx - 12, by - 12, 8, 2, '#ffffff');
+      px(bx - 12, by - 10, 2, 4, '#e2e8f0');
 
       // Label net
       ctx.fillStyle = bn.color;
       ctx.font = '700 8.5px Silkscreen, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(bn.label, 0, 3.5);
-      ctx.restore();
+      ctx.fillText(bn.label, bx, by + 4);
+      ctx.textAlign = 'left';
     }
 
-    // ==================== FLAMME EN GOUTTE D'EAU MULTI-COUCHES ====================
-    function drawTeardropFlame(x, y, len, width, outerCol, midCol) {
-      if (len < 3) return;
-      ctx.save();
-      ctx.translate(x, y);
+    // ==================== FLAMMES PIXEL ART MULTI-COUCHES ANIMÉES ====================
+    function drawPixFlameDown(x, y, len, halfW, outerCol, midCol) {
+      if (len < 4) return;
+      const ix = snap(x);
+      const iy = snap(y);
+      const ilen = snap(len);
+      const hw = Math.max(4, snap(halfW));
+      const flicker = Math.floor(animTime * 38 + x) % 3;
 
-      // Halo autour de la flamme
-      const glow = ctx.createRadialGradient(0, len * 0.4, 2, 0, len * 0.4, len * 0.95);
-      glow.addColorStop(0, outerCol + '66');
-      glow.addColorStop(1, outerCol + '00');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, len * 0.4, len * 0.95, 0, Math.PI * 2);
-      ctx.fill();
+      // Halo tramé autour de la flamme
+      fillDitherRect(ix - hw - 4, iy, (hw + 4) * 2, ilen + 4, outerCol, 1);
 
-      // Couche externe (orange / cyan)
-      ctx.fillStyle = outerCol;
-      ctx.beginPath();
-      ctx.moveTo(-width, 0);
-      ctx.quadraticCurveTo(-width * 0.7, len * 0.7, 0, len);
-      ctx.quadraticCurveTo(width * 0.7, len * 0.7, width, 0);
-      ctx.closePath();
-      ctx.fill();
+      // Flamme crénelée en étages de pixels (blanc -> jaune -> orange/cyan)
+      const h1 = snap(ilen * 0.38);
+      const h2 = snap(ilen * 0.72);
+
+      // Couche externe (orange ou cyan)
+      px(ix - hw, iy, hw * 2, h2, outerCol);
+      px(ix - hw + 2, iy + h2, Math.max(4, (hw - 2) * 2), ilen - h2, outerCol);
+      px(ix - 2, iy + ilen, 4, 4 + flicker * 2, outerCol);
+      // Crénelages latéraux
+      if (flicker === 0) px(ix - hw - 2, iy + 4, 2, 6, outerCol);
+      if (flicker === 1) px(ix + hw, iy + 6, 2, 6, outerCol);
 
       // Couche intermédiaire (jaune)
-      ctx.fillStyle = midCol;
-      ctx.beginPath();
-      ctx.moveTo(-width * 0.65, 0);
-      ctx.quadraticCurveTo(-width * 0.4, len * 0.55, 0, len * 0.74);
-      ctx.quadraticCurveTo(width * 0.4, len * 0.55, width * 0.65, 0);
-      ctx.closePath();
-      ctx.fill();
+      const mw = Math.max(2, hw - 2);
+      px(ix - mw, iy, mw * 2, h2 - 2, midCol);
+      px(ix - 2, iy + h2 - 2, 4, 4, midCol);
 
       // Cœur blanc pur
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(-width * 0.34, 0);
-      ctx.quadraticCurveTo(-width * 0.2, len * 0.3, 0, len * 0.44);
-      ctx.quadraticCurveTo(width * 0.2, len * 0.3, width * 0.34, 0);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.restore();
+      const cw = Math.max(2, hw - 4);
+      px(ix - cw, iy, cw * 2, h1, '#ffffff');
     }
 
-    // ==================== PERSONNAGE FUGITIF & VÉHICULES BONUS ====================
-    function drawFugitiveCharacter(isGrav) {
+    function drawPixFlameLeft(x, y, len, halfH, outerCol, midCol) {
+      if (len < 4) return;
+      const ix = snap(x);
+      const iy = snap(y);
+      const ilen = snap(len);
+      const hh = Math.max(2, snap(halfH));
+      const flicker = Math.floor(animTime * 36) % 2;
+
+      px(ix - ilen, iy - hh, ilen, hh * 2, outerCol);
+      px(ix - ilen - 4 - flicker * 2, iy - 2, 4 + flicker * 2, 4, outerCol);
+      px(ix - snap(ilen * 0.7), iy - Math.max(2, hh - 2), snap(ilen * 0.7), Math.max(4, (hh - 2) * 2), midCol);
+      px(ix - snap(ilen * 0.4), iy - 2, snap(ilen * 0.4), 4, '#ffffff');
+    }
+
+    // ==================== PERSONNAGE FUGITIF & VÉHICULES BONUS 16-BIT ====================
+    function drawFugitiveCharacter(cx, cy, isGrav, flipY) {
       const grounded = player.grounded;
-      const run = player.runCycle;
       const thrusting = isHolding() && running && !paused && !gameOver && introTimer <= 0;
+      const pal = isGrav ? PAL_FUG_GRAV : PAL_FUG_JETPACK;
 
-      // Double réacteur jetpack fuselé dans le dos
-      const drawNozzle = (nx, ny) => {
-        const jGrad = ctx.createLinearGradient(nx - 6, 0, nx + 6, 0);
-        jGrad.addColorStop(0, '#334155');
-        jGrad.addColorStop(0.4, isGrav ? '#c084fc' : '#cbd5e1');
-        jGrad.addColorStop(1, '#1e293b');
-        ctx.fillStyle = jGrad;
-        roundRectPath(nx - 6, ny - 13, 12, 24, 6);
-        ctx.fill();
-
-        // Bande lumineuse sur le réacteur
-        ctx.fillStyle = isGrav ? '#e9d5ff' : '#38bdf8';
-        roundRectPath(nx - 4, ny - 6, 8, 5, 2);
-        ctx.fill();
-
-        // Tuyère évasée
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath();
-        ctx.moveTo(nx - 5, ny + 9);
-        ctx.lineTo(nx + 5, ny + 9);
-        ctx.lineTo(nx + 7, ny + 15);
-        ctx.lineTo(nx - 7, ny + 15);
-        ctx.closePath();
-        ctx.fill();
-
-        // Flamme en goutte d'eau multi-couches
-        if (!isGrav && (thrusting || thrustHeat > 0.08)) {
-          const fLen = (18 + Math.random() * 14) * Math.max(0.4, thrustHeat);
-          drawTeardropFlame(nx, ny + 14, fLen, 6.2, turboTimer > 0 ? '#06b6d4' : '#f97316', '#fef08a');
-        }
-      };
-
-      drawNozzle(-14, 1);
-      drawNozzle(-9, 3);
-
-      // Jambes articulées (courent au sol, se replient aérodynamiquement en vol !)
-      const drawLeg = (hipX, hipY, phase, back) => {
-        let thighA, shinA;
-        if (grounded) {
-          const s = Math.sin(run + phase);
-          const c = Math.cos(run + phase);
-          thighA = s * 0.72;
-          shinA = Math.max(0, -c) * 0.85 + 0.12;
-        } else {
-          // Jambes repliées en vol
-          thighA = back ? 0.42 : -0.18;
-          shinA = back ? 0.78 : 0.62;
-        }
-        const kneeX = hipX + Math.sin(thighA) * 9.5;
-        const kneeY = hipY + Math.cos(thighA) * 9.5;
-        const footX = kneeX + Math.sin(thighA - shinA) * 9.5;
-        const footY = kneeY + Math.cos(thighA - shinA) * 9.5;
-
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = back ? (isGrav ? '#581c87' : '#9a3412') : (isGrav ? '#7e22ce' : '#ea580c');
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(hipX, hipY);
-        ctx.lineTo(kneeX, kneeY);
-        ctx.lineTo(footX, footY);
-        ctx.stroke();
-
-        // Botte profilée
-        ctx.fillStyle = back ? '#0f172a' : '#1e293b';
-        ctx.beginPath();
-        ctx.ellipse(footX + 2.5, footY + 1, 5.5, 3.2, 0.1, 0, Math.PI * 2);
-        ctx.fill();
-      };
-
-      drawLeg(-2, 8, Math.PI, true);
-
-      // Torse combinaison profilée avec dégradé et harnais
-      const suitGrad = ctx.createLinearGradient(-10, -10, 12, 12);
-      if (isGrav) {
-        suitGrad.addColorStop(0, '#c084fc');
-        suitGrad.addColorStop(0.55, '#7e22ce');
-        suitGrad.addColorStop(1, '#3b0764');
+      let sp;
+      if (grounded) {
+        const frame = Math.floor(Math.abs(player.runCycle * 1.4)) & 3;
+        sp = SP_FUG_RUN[frame];
+      } else if (thrusting || player.vy < -40) {
+        sp = SP_FUG_FLY_UP;
       } else {
-        suitGrad.addColorStop(0, '#fb923c');
-        suitGrad.addColorStop(0.55, '#ea580c');
-        suitGrad.addColorStop(1, '#9a3412');
+        sp = SP_FUG_FLY_FALL;
       }
-      ctx.fillStyle = suitGrad;
-      roundRectPath(-9, -9, 20, 20, 8);
-      ctx.fill();
 
-      // Harnais métallique diagonal + plaque thoracique
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-7, -7);
-      ctx.lineTo(8, 8);
-      ctx.stroke();
-      ctx.fillStyle = '#e2e8f0';
-      roundRectPath(-1, -4, 8, 6, 2.5);
-      ctx.fill();
+      const ox = snap(cx - 20);
+      const oy = snap(cy - 24);
 
-      drawLeg(3, 8, 0, false);
+      // Flammes pixel art sous les deux tuyères du jetpack
+      if (!isGrav && (thrusting || thrustHeat > 0.08)) {
+        const fLen = (18 + Math.random() * 14) * Math.max(0.4, thrustHeat);
+        const outerCol = turboTimer > 0 ? '#06b6d4' : '#f97316';
+        drawPixFlameDown(ox + 6, oy + 38, fLen, 6, outerCol, '#fef08a');
+        drawPixFlameDown(ox + 12, oy + 38, fLen * 0.85, 4, outerCol, '#fef08a');
+      }
 
-      // Bras avant dynamique
-      const armA = grounded ? Math.sin(run + Math.PI) * 0.55 : -0.42;
-      const elbowX = 3 + Math.sin(armA) * 7.5;
-      const elbowY = -3 + Math.cos(armA) * 7.5;
-      const handX = elbowX + Math.sin(armA + 0.55) * 7;
-      const handY = elbowY + Math.cos(armA + 0.55) * 7;
-      ctx.strokeStyle = isGrav ? '#a855f7' : '#fb923c';
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(2, -4);
-      ctx.lineTo(elbowX, elbowY);
-      ctx.lineTo(handX, handY);
-      ctx.stroke();
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.arc(handX, handY, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Casque profilé aérodynamique à visière réfléchissante
-      const helmGrad = ctx.createRadialGradient(-2, -20, 2, 1, -16, 13);
-      helmGrad.addColorStop(0, '#ffffff');
-      helmGrad.addColorStop(0.6, '#cbd5e1');
-      helmGrad.addColorStop(1, '#475569');
-      ctx.fillStyle = helmGrad;
-      ctx.beginPath();
-      ctx.ellipse(1, -16.5, 11.5, 10.5, -0.08, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Bande colorée sur le casque
-      ctx.strokeStyle = isGrav ? '#a855f7' : '#ef4444';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(0, -16.5, 9.5, Math.PI * 1.15, Math.PI * 1.72);
-      ctx.stroke();
-
-      // Visière réfléchissante courbée
-      const visorGrad = ctx.createLinearGradient(2, -22, 12, -11);
-      visorGrad.addColorStop(0, isGrav ? '#e9d5ff' : '#bae6fd');
-      visorGrad.addColorStop(0.45, isGrav ? '#a855f7' : '#06b6d4');
-      visorGrad.addColorStop(1, '#083344');
-      ctx.fillStyle = visorGrad;
-      ctx.beginPath();
-      ctx.moveTo(2, -22);
-      ctx.quadraticCurveTo(14.5, -20, 12.5, -12.5);
-      ctx.quadraticCurveTo(5, -11, 2, -15);
-      ctx.closePath();
-      ctx.fill();
-
-      // Reflet spéculaire blanc courbe sur la visière
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(4.5, -19.5);
-      ctx.quadraticCurveTo(9.5, -18.5, 10.5, -15.5);
-      ctx.stroke();
+      drawSprite(ox, oy, sp, pal, P, false, flipY);
     }
 
     function drawPlayer() {
       if (player.invuln > 0 && Math.floor(player.invuln * 15) % 2 === 0) return;
 
-      const cx = player.x + player.w * 0.5;
-      const cy = player.y + player.h * 0.5;
+      const cx = snap(player.x + player.w * 0.5);
+      const cy = snap(player.y + player.h * 0.5);
 
-      // Ombre elliptique douce au sol proportionnelle à l'altitude
+      // Ombre pixelisée au sol proportionnelle à l'altitude
       const distFloor = Math.max(0, FLOOR_Y - (player.y + player.h));
-      const shadowScale = Math.max(0.25, 1 - distFloor / 360);
-      ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * shadowScale})`;
-      ctx.beginPath();
-      ctx.ellipse(cx, FLOOR_Y + 4, (player.w * 0.52) * shadowScale, 5.5 * shadowScale, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const shadowScale = Math.max(0.28, 1 - distFloor / 360);
+      const sw = snap(player.w * shadowScale);
+      px(cx - snap(sw * 0.5), FLOOR_Y + 2, sw, 4, 'rgba(0, 0, 0, 0.46)');
+      px(cx - snap(sw * 0.35), FLOOR_Y + 6, snap(sw * 0.7), 2, 'rgba(0, 0, 0, 0.30)');
 
-      // Aura Hyper Turbo profilée
+      // Aura Hyper Turbo en tramage pixel art
       if (turboTimer > 0) {
-        ctx.save();
-        const tGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(player.w, player.h) * 0.95);
-        tGrad.addColorStop(0, 'rgba(34, 211, 238, 0.35)');
-        tGrad.addColorStop(0.65, 'rgba(6, 182, 212, 0.16)');
-        tGrad.addColorStop(1, 'rgba(6, 182, 212, 0)');
-        ctx.fillStyle = tGrad;
-        ctx.beginPath();
-        ctx.ellipse(cx + 4, cy, player.w * 0.95, player.h * 0.75, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        drawPixHalo(cx + 4, cy, Math.max(player.w, player.h) * 0.82, '#22d3ee');
       }
-
-      ctx.save();
-      ctx.translate(cx, cy);
 
       if (player.power === 'mech') {
-        ctx.rotate(player.tilt * 0.65);
-        const grounded = player.grounded;
-        const step = Math.sin(player.runCycle * 0.85);
+        const ox = snap(cx - 30);
+        const oy = snap(cy - 35);
         const thrusting = isHolding() && running && !paused && !gameOver;
 
-        // Propulseur dorsal plasma cyan
-        ctx.fillStyle = '#334155';
-        roundRectPath(-33, -10, 14, 28, 6);
-        ctx.fill();
+        // Flamme plasma cyan du propulseur dorsal du Méca
         if (thrusting || thrustHeat > 0.1) {
-          drawTeardropFlame(-26, 18, (22 + Math.random() * 14) * Math.max(0.45, thrustHeat), 8, '#0284c7', '#7dd3fc');
+          const fLen = (20 + Math.random() * 14) * Math.max(0.45, thrustHeat);
+          drawPixFlameDown(ox + 6, oy + 44, fLen, 8, '#0284c7', '#7dd3fc');
         }
 
-        // Jambes mécaniques articulées à pistons
-        const drawMechLeg = (lx, phase, back) => {
-          const swing = grounded ? Math.sin(player.runCycle * 0.85 + phase) * 9 : (back ? 5 : -4);
-          const lift = grounded ? Math.max(0, -Math.cos(player.runCycle * 0.85 + phase)) * 6 : 6;
-          ctx.strokeStyle = back ? '#1e293b' : '#475569';
-          ctx.lineWidth = 9;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(lx, 12);
-          ctx.lineTo(lx + swing * 0.5, 22 - lift * 0.4);
-          ctx.lineTo(lx + swing, 31 - lift);
-          ctx.stroke();
+        // Clignotement du gyrophare d'épaule du Méca
+        const beaconBright = Math.floor(animTime * 10) % 2 === 0;
+        const mechPal = beaconBright ? PAL_MECH : { ...PAL_MECH, Y: '#ea580c', W: '#fde047' };
 
-          ctx.fillStyle = back ? '#0f172a' : '#334155';
-          roundRectPath(lx + swing - 7, 27 - lift, 18, 8, 4);
-          ctx.fill();
-        };
-        drawMechLeg(-10, Math.PI, true);
-
-        // Châssis blindé arrondi et biseauté
-        const chassis = ctx.createLinearGradient(-24, -28, 24, 24);
-        chassis.addColorStop(0, '#fb923c');
-        chassis.addColorStop(0.5, '#ea580c');
-        chassis.addColorStop(1, '#7c2d12');
-        ctx.fillStyle = chassis;
-        roundRectPath(-24, -26, 48, 46, 16);
-        ctx.fill();
-        ctx.strokeStyle = '#fed7aa';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Verrière en dôme de verre + fugitif visible à l'intérieur
-        const dome = ctx.createRadialGradient(8, -14, 2, 10, -10, 17);
-        dome.addColorStop(0, '#e0f2fe');
-        dome.addColorStop(0.45, '#0284c7');
-        dome.addColorStop(1, '#0c4a6e');
-        ctx.fillStyle = dome;
-        ctx.beginPath();
-        ctx.arc(8, -9, 15, -Math.PI * 0.85, Math.PI * 0.45);
-        ctx.closePath();
-        ctx.fill();
-
-        // Petite tête casquée du pilote dans le cockpit
-        ctx.fillStyle = '#f8fafc';
-        ctx.beginPath();
-        ctx.arc(7, -10, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#06b6d4';
-        roundRectPath(8, -12, 6, 3.5, 1.5);
-        ctx.fill();
-
-        // Reflet vitre cockpit
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(8, -9, 12, -Math.PI * 0.72, -Math.PI * 0.25);
-        ctx.stroke();
-
-        drawMechLeg(8, 0, false);
-
-        // Bras canon profilé
-        const canonGrad = ctx.createLinearGradient(0, 0, 0, 14);
-        canonGrad.addColorStop(0, '#94a3b8');
-        canonGrad.addColorStop(1, '#1e293b');
-        ctx.fillStyle = canonGrad;
-        roundRectPath(8, 1, 27, 11, 5);
-        ctx.fill();
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(34, 6.5, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Gyrophare jaune sur l'épaule
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.arc(-10, -27, 5, Math.PI, 0);
-        ctx.fill();
+        const sp = player.grounded
+          ? SP_MECH_WALK[Math.floor(Math.abs(player.runCycle * 1.1)) & 3]
+          : SP_MECH_FLY;
+        drawSprite(ox, oy, sp, mechPal, P);
       } else if (player.power === 'flappy') {
-        // Oiseau-Drone aérodynamique profilé
-        const pitch = Math.max(-0.42, Math.min(0.48, player.vy / 650));
-        ctx.rotate(pitch);
+        const ox = snap(cx - 26);
+        const oy = snap(cy - 18);
 
-        // Flamme caudale douce orientée vers l'arrière
-        ctx.save();
-        ctx.translate(-20, 2);
-        ctx.rotate(Math.PI / 2);
-        drawTeardropFlame(0, 0, 14 + player.wingFlap * 15, 4.5, '#06b6d4', '#fef08a');
-        ctx.restore();
+        // Flamme caudale horizontale en pixel art
+        drawPixFlameLeft(ox + 4, oy + 18, 14 + player.wingFlap * 14, 4, '#06b6d4', '#fef08a');
 
-        // Fuselage profilé en goutte d'eau doré/blanc
-        const bodyGrad = ctx.createLinearGradient(0, -16, 0, 16);
-        bodyGrad.addColorStop(0, '#fef9c3');
-        bodyGrad.addColorStop(0.5, '#facc15');
-        bodyGrad.addColorStop(1, '#ca8a04');
-        ctx.fillStyle = bodyGrad;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 21, 14.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Ventre blanc profilé
-        ctx.fillStyle = '#f8fafc';
-        ctx.beginPath();
-        ctx.ellipse(2, 6, 14, 7, 0, 0, Math.PI);
-        ctx.fill();
-
-        // Bec métallique profilé orange
-        ctx.fillStyle = '#f97316';
-        ctx.beginPath();
-        ctx.moveTo(18, -4);
-        ctx.quadraticCurveTo(30, -1, 29, 2);
-        ctx.quadraticCurveTo(25, 6, 17, 5);
-        ctx.closePath();
-        ctx.fill();
-
-        // Œil optique cyber bleu brillant
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(10, -4, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(11, -4, 3.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(12, -5.5, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Aile mécanique courbée battante (Bézier)
-        const wingY = -2 + (player.wingFlap > 0.15 ? 10 : Math.sin(animTime * 14) * 4);
-        const wingGrad = ctx.createLinearGradient(-12, -8, 4, wingY + 8);
-        wingGrad.addColorStop(0, '#ffffff');
-        wingGrad.addColorStop(1, '#94a3b8');
-        ctx.fillStyle = wingGrad;
-        ctx.beginPath();
-        ctx.moveTo(4, -2);
-        ctx.quadraticCurveTo(-8, wingY - 12, -18, wingY);
-        ctx.quadraticCurveTo(-8, wingY + 9, 6, 4);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+        let sp;
+        if (player.wingFlap > 0.25) sp = SP_FLAPPY_DOWN;
+        else if (Math.sin(animTime * 14) > 0.2) sp = SP_FLAPPY_UP;
+        else sp = SP_FLAPPY_MID;
+        drawSprite(ox, oy, sp, PAL_FLAPPY, P);
       } else {
         const isGrav = player.power === 'gravity';
-        ctx.scale(1, player.flipVisual);
-        ctx.rotate(player.tilt * player.gravDir);
+        const flipY = isGrav && player.flipVisual < 0;
 
-        // Anneau d'énergie arrière (Combinaison Anti-Gravité)
+        // Anneau d'énergie arrière (Combinaison Anti-Gravité en pixels nets)
         if (isGrav) {
-          ctx.save();
-          ctx.strokeStyle = 'rgba(192, 132, 252, 0.7)';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 26, 9, animTime * 3.5, Math.PI, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+          drawPixEllipseRing(cx, cy, 26, 9, animTime * 3.5, P, '#a855f7', Math.PI, Math.PI * 2);
         }
 
-        drawFugitiveCharacter(isGrav);
+        drawFugitiveCharacter(cx, cy, isGrav, flipY);
 
-        // Anneaux d'énergie avant (Combinaison Anti-Gravité)
+        // Anneaux d'énergie avant (Combinaison Anti-Gravité en pixels nets)
         if (isGrav) {
-          ctx.save();
-          ctx.strokeStyle = '#e9d5ff';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 26, 9, animTime * 3.5, 0, Math.PI);
-          ctx.stroke();
-
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 22, 8, -animTime * 2.8, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+          drawPixEllipseRing(cx, cy, 26, 9, animTime * 3.5, P, '#e9d5ff', 0, Math.PI);
+          drawPixEllipseRing(cx, cy, 22, 8, -animTime * 2.8, P, '#38bdf8', 0, Math.PI * 2);
         }
       }
-
-      ctx.restore();
     }
 
-    // ==================== RENDU PRINCIPAL ====================
+    // ==================== RENDU PRINCIPAL 100 % PIXEL ART ====================
     function draw() {
       ctx.save();
+      ctx.imageSmoothingEnabled = false;
       if (shake > 0) {
         const mag = Math.min(10, shake * 26);
-        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        ctx.translate(snap((Math.random() - 0.5) * mag), snap((Math.random() - 0.5) * mag));
       }
 
-      ctx.fillStyle = '#070917';
-      ctx.fillRect(0, 0, W, H);
+      px(0, 0, W, H, '#070917');
 
       // Salles en parallaxe
       for (const rm of rooms) drawRoom(rm);
 
-      // Poussières et étincelles d'ambiance
+      // Poussières et étincelles d'ambiance en pixels nets
       for (const m of ambientMotes) {
-        ctx.fillStyle = m.col;
         ctx.globalAlpha = m.alpha;
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-        ctx.fill();
+        const sz = m.r > 2 ? 4 : 2;
+        px(snap(m.x), snap(m.y), sz, sz, m.col);
       }
       ctx.globalAlpha = 1;
 
-      // Plafond & sol réfléchissant
+      // Plafond & sol métal à chevrons
       drawCeilingAndFloor();
 
-      // Scientifiques & techniciens
+      // Scientifiques & techniciens pixel art
       for (const n of npcs) drawNpc(n);
 
-      // Pièces d'or
+      // Pièces d'or octogonales 4 frames
       for (const c of coins) drawCoin(c);
 
-      // Zappers électriques
+      // Zappers électriques Tesla
       for (const z of zappers) drawZapper(z);
 
       // Lasers mur-à-mur
@@ -2819,76 +3199,77 @@
       // Capsules Bonus
       for (const bn of bonuses) drawBonus(bn);
 
-      // Joueur / véhicule
+      // Joueur / véhicule 16-bit
       drawPlayer();
 
-      // Lignes de vitesse en Hyper Turbo
+      // Lignes de vitesse pixelisées en Hyper Turbo
       if (turboTimer > 0) {
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
-        ctx.lineWidth = 2;
         for (let i = 0; i < 8; i++) {
-          const ly = CEIL_Y + 22 + ((i * 53 + animTime * 190) % (ROOM_H - 44));
-          const lx = W - ((animTime * 1400 + i * 210) % (W + 180));
-          ctx.beginPath();
-          ctx.moveTo(lx, ly);
-          ctx.lineTo(lx + 95, ly);
-          ctx.stroke();
+          const ly = snap(CEIL_Y + 22 + ((i * 53 + animTime * 190) % (ROOM_H - 44)));
+          const lx = snap(W - ((animTime * 1400 + i * 210) % (W + 180)));
+          px(lx, ly, 92, 2, '#7dd3fc');
+          px(lx + 10, ly, 42, 2, '#ffffff');
         }
       }
 
-      // Anneaux d'onde de choc
+      // Anneaux d'onde de choc pixelisés
       for (const rg of rings) {
         const t = 1 - rg.life / rg.maxLife;
-        ctx.save();
         ctx.globalAlpha = Math.max(0, 1 - t);
-        ctx.strokeStyle = rg.color;
-        ctx.lineWidth = rg.lineWidth * (1 - t * 0.6);
-        ctx.beginPath();
-        ctx.arc(rg.x, rg.y, 10 + t * rg.maxR, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
+        drawPixRing(rg.x, rg.y, 10 + t * rg.maxR, P, rg.color);
+        if (rg.lineWidth >= 4) {
+          drawPixRing(rg.x, rg.y, 8 + t * rg.maxR, P, rg.color);
+        }
       }
+      ctx.globalAlpha = 1;
 
-      // Particules (fumée ronde, étincelles brillantes, douilles, débris)
+      // Particules 100 % pixel art (nuages carrés/octogonaux, étincelles, douilles, débris)
       for (const p of particles) {
         const a = Math.max(0, p.life / p.maxLife);
-        ctx.save();
+        const ix = snap(p.x);
+        const iy = snap(p.y);
         ctx.globalAlpha = a;
         if (p.kind === 'smoke') {
-          ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
+          const r = Math.max(4, snap(p.size));
+          // Nuage de fumée octogonal pixelisé (tramé en fin de vie)
+          const fill = a < 0.45 ? getDither('#cbd5e1', 2) : '#cbd5e1';
+          ctx.fillStyle = fill;
+          ctx.fillRect(ix - r + 2, iy - r, (r - 2) * 2, r * 2);
+          ctx.fillRect(ix - r, iy - r + 2, r * 2, (r - 2) * 2);
+          if (a > 0.5) {
+            px(ix - r + 4, iy - r + 2, Math.max(2, r - 4), 2, '#f8fafc');
+          }
         } else if (p.kind === 'shell') {
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          ctx.fillStyle = p.color;
-          roundRectPath(-3, -1.5, 6, 3, 1);
-          ctx.fill();
+          const horiz = Math.floor(p.rot * 2) % 2 === 0;
+          if (horiz) {
+            px(ix - 4, iy - 2, 8, 4, '#090d1f');
+            px(ix - 2, iy, 4, 2, p.color);
+          } else {
+            px(ix - 2, iy - 4, 4, 8, '#090d1f');
+            px(ix, iy - 2, 2, 4, p.color);
+          }
         } else if (p.kind === 'debris') {
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          ctx.fillStyle = p.color;
-          roundRectPath(-p.size, -p.size * 0.7, p.size * 2, p.size * 1.4, 2);
-          ctx.fill();
+          const sz = Math.max(4, snap(p.size * 1.4));
+          px(ix - (sz >> 1) - 2, iy - (sz >> 1) - 2, sz + 4, sz + 4, '#090d1f');
+          px(ix - (sz >> 1), iy - (sz >> 1), sz, sz, p.color);
+          px(ix - (sz >> 1), iy - (sz >> 1), 2, 2, '#e2e8f0');
         } else {
-          ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
+          const sz = Math.max(2, snap(p.size * 1.3));
+          px(ix - (sz >> 1), iy - (sz >> 1), sz, sz, p.color);
+          if (sz >= 4) px(ix, iy, 2, 2, '#ffffff');
         }
-        ctx.restore();
       }
+      ctx.globalAlpha = 1;
 
-      // Notifications flottantes
+      // Notifications flottantes nettes
       ctx.font = '700 15px Silkscreen, monospace';
       ctx.textAlign = 'center';
       for (const nt of notices) {
         ctx.globalAlpha = Math.min(1, nt.life / 0.5);
-        ctx.fillStyle = 'rgba(7, 9, 23, 0.75)';
-        ctx.fillText(nt.text, nt.x + 2, Math.round(nt.y) + 2);
+        ctx.fillStyle = '#070917';
+        ctx.fillText(nt.text, Math.round(nt.x) + 2, Math.round(nt.y) + 2);
         ctx.fillStyle = nt.color;
-        ctx.fillText(nt.text, nt.x, Math.round(nt.y));
+        ctx.fillText(nt.text, Math.round(nt.x), Math.round(nt.y));
       }
       ctx.globalAlpha = 1;
       ctx.textAlign = 'left';

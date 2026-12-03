@@ -9,6 +9,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../common.css?v=8">
   <style>
+    #gameCanvas {
+      image-rendering: -moz-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
     .hud-biome-badge {
       display: inline-block;
       padding: 2px 10px;
@@ -92,6 +97,7 @@
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
 
     const scoreEl = document.getElementById('scoreEl');
     const distEl = document.getElementById('distEl');
@@ -236,29 +242,146 @@
       return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
     }
 
-    function pathRoundRect(x, y, w, h, r) {
-      const rad = Math.min(r, w / 2, h / 2);
-      ctx.beginPath();
-      ctx.moveTo(x + rad, y);
-      ctx.lineTo(x + w - rad, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-      ctx.lineTo(x + w, y + h - rad);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-      ctx.lineTo(x + rad, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-      ctx.lineTo(x, y + rad);
-      ctx.quadraticCurveTo(x, y, x + rad, y);
-      ctx.closePath();
+    // ==================== MOTEUR PIXEL ART 16-BIT (100% fillRect ENTIER) ====================
+    const PX = 2; // Taille de pixel fin 16-bit (30x30 pixels virtuels par case de 60x60)
+
+    function px(ox, oy, x, y, w, h, col, scale = PX) {
+      if (!col || w <= 0 || h <= 0) return;
+      ctx.fillStyle = col;
+      ctx.fillRect(
+        Math.round(ox + x * scale),
+        Math.round(oy + y * scale),
+        Math.round(w * scale),
+        Math.round(h * scale)
+      );
     }
 
-    function fillRoundRect(x, y, w, h, r) {
-      pathRoundRect(x, y, w, h, r);
-      ctx.fill();
+    // Rectangle pixel art à coins biseautés (en escalier, sans aucune courbe vectorielle)
+    function pxBevel(x, y, w, h, col, cut = 2) {
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      const iw = Math.round(w);
+      const ih = Math.round(h);
+      const c = Math.max(0, Math.min(Math.round(cut), Math.floor(iw / 3), Math.floor(ih / 3)));
+      ctx.fillStyle = col;
+      if (c <= 0) {
+        ctx.fillRect(ix, iy, iw, ih);
+        return;
+      }
+      ctx.fillRect(ix + c, iy, iw - c * 2, ih);
+      ctx.fillRect(ix, iy + c, iw, ih - c * 2);
+      if (c >= 4) {
+        const c2 = Math.floor(c / 2);
+        ctx.fillRect(ix + c2, iy + c2, iw - c2 * 2, ih - c2 * 2);
+      }
     }
 
-    function strokeRoundRect(x, y, w, h, r) {
-      pathRoundRect(x, y, w, h, r);
-      ctx.stroke();
+    // Cadre pixel art biseauté (bordure seule en escalier)
+    function pxBevelFrame(x, y, w, h, col, t = 2, cut = 2) {
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      const iw = Math.round(w);
+      const ih = Math.round(h);
+      const c = Math.round(cut);
+      ctx.fillStyle = col;
+      // Haut et bas
+      ctx.fillRect(ix + c, iy, iw - c * 2, t);
+      ctx.fillRect(ix + c, iy + ih - t, iw - c * 2, t);
+      // Gauche et droite
+      ctx.fillRect(ix, iy + c, t, ih - c * 2);
+      ctx.fillRect(ix + iw - t, iy + c, t, ih - c * 2);
+      // Coins biseautés en pixels
+      if (c >= t) {
+        ctx.fillRect(ix + t, iy + t, c - t + t, t);
+        ctx.fillRect(ix + iw - c - t, iy + t, c, t);
+        ctx.fillRect(ix + t, iy + ih - t * 2, c, t);
+        ctx.fillRect(ix + iw - c - t, iy + ih - t * 2, c, t);
+      }
+    }
+
+    // Tramage (dithering) en damier 16-bit pour halos, faisceaux et ombres douces
+    function pxDither(x, y, w, h, col, step = 2, phase = 0) {
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      const iw = Math.round(w);
+      const ih = Math.round(h);
+      ctx.fillStyle = col;
+      for (let dy = 0; dy < ih; dy += step) {
+        const rowShift = (((Math.floor(dy / step) + phase) & 1) * step);
+        for (let dx = rowShift; dx < iw; dx += step * 2) {
+          ctx.fillRect(ix + dx, iy + dy, Math.min(step, iw - dx), Math.min(step, ih - dy));
+        }
+      }
+    }
+
+    // Ombre octogonale / ovale en escaliers de pixels entiers
+    function pxOvalShadow(cx, cy, rx, ry, col = 'rgba(0,0,0,0.34)', step = 2) {
+      const icx = Math.round(cx);
+      const icy = Math.round(cy);
+      const irx = Math.max(step, Math.round(rx / step) * step);
+      const iry = Math.max(step, Math.round(ry / step) * step);
+      ctx.fillStyle = col;
+      for (let dy = -iry; dy < iry; dy += step) {
+        const ny = (dy + step * 0.5) / iry;
+        const frac = Math.sqrt(Math.max(0, 1 - ny * ny));
+        const halfW = Math.max(step, Math.round((irx * frac) / step) * step);
+        ctx.fillRect(icx - halfW, icy + dy, halfW * 2, step);
+      }
+    }
+
+    // Moteur de sprites en matrices de pixels 16-bit
+    function drawSprite(ox, oy, grid, pal, scale = PX, flipX = false) {
+      const rows = grid.length;
+      const baseX = Math.round(ox);
+      const baseY = Math.round(oy);
+      for (let r = 0; r < rows; r++) {
+        const line = grid[r];
+        const cols = line.length;
+        let runChar = null;
+        let runStart = 0;
+        for (let c = 0; c <= cols; c++) {
+          const ch = c < cols ? line[flipX ? (cols - 1 - c) : c] : '.';
+          if (ch !== runChar) {
+            if (runChar && runChar !== '.' && runChar !== ' ') {
+              const col = pal[runChar];
+              if (col) {
+                ctx.fillStyle = col;
+                ctx.fillRect(
+                  baseX + runStart * scale,
+                  baseY + r * scale,
+                  (c - runStart) * scale,
+                  scale
+                );
+              }
+            }
+            runChar = ch;
+            runStart = c;
+          }
+        }
+      }
+    }
+
+    // Générateur de rampe d'ombrage 16-bit (5 tons : contour, sombre, base, clair, reflet)
+    const RAMP_CACHE = new Map();
+    function getRamp(hex) {
+      if (RAMP_CACHE.has(hex)) return RAMP_CACHE.get(hex);
+      const clean = hex.replace('#', '');
+      const num = parseInt(clean, 16);
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+      const toHex = (rr, gg, bb) =>
+        '#' + ((1 << 24) + (clamp(rr) << 16) + (clamp(gg) << 8) + clamp(bb)).toString(16).slice(1);
+      const ramp = {
+        out: toHex(r * 0.24, g * 0.22, b * 0.30),
+        dark: toHex(r * 0.62, g * 0.58, b * 0.68),
+        mid: hex,
+        light: toHex(r + (255 - r) * 0.34, g + (255 - g) * 0.34, b + (255 - b) * 0.30),
+        spec: toHex(r + (255 - r) * 0.72, g + (255 - g) * 0.72, b + (255 - b) * 0.68)
+      };
+      RAMP_CACHE.set(hex, ramp);
+      return ramp;
     }
 
     function nextBiomeFromBag(excludeId) {
@@ -944,887 +1067,1694 @@
       }
     }
 
-    // ==================== RENDU DES OBSTACLES (PIERRES & PERSONNES) ====================
-    function drawRockObstacle(biome, x, y, variant) {
-      const cx = x + TILE / 2;
-      const cy = y + TILE / 2;
+    // ==================== SPRITES PIXEL ART 16-BIT (OBSTACLES : PIERRES & PERSONNES) ====================
+    // Rochers à facettes pixelisées (22x18 pixels -> 44x36 px à PX=2)
+    const SPR_ROCK_NATURE = [
+      '.......OOOOOOO........',
+      '.....OOggGggggOO......',
+      '....OgGgggggGggmO.....',
+      '...OggmmsssssLmmgO....',
+      '..OOssLLLLLLsssmmmO...',
+      '..OsLLWWLLsssssddmOO..',
+      '.OsLLWLLssssssddddsO..',
+      '.OsLLLssssssddddddsO..',
+      'OOsLsssssssdddddDdsOO.',
+      'OsLsssssssddddDDddssO.',
+      'OssssssssddddDDddddsO.',
+      'OssssddssdddDDdddddsO.',
+      'OsssddddddddDddddddOO.',
+      '.OsddddddddddDDDDddO..',
+      '.OOddddDDDDDDDDDDdOO..',
+      '..OOdDDDDDDDDDDDDdO...',
+      '...OOOOOOOOOOOOOOOO...',
+      '......................'
+    ];
 
-      // Ombre au sol
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 16, 20, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
+    const SPR_ROCK_SNOW = [
+      '........OOOOOO........',
+      '......OOWWWWWWO.......',
+      '....OOWWWWWWWWWO......',
+      '...OWWWWWWiiiiWWOO....',
+      '..OWWWWWiiiiiiWWWWO...',
+      '..OiiiiWWiiiicciiiO...',
+      '.OscciiiiiiccccsscOO..',
+      '.OssccccccssssssddsO..',
+      'OOsLLssssssddddddddOO.',
+      'OsLLssssssddddDDdddsO.',
+      'OssssssccddddDDddddsO.',
+      'OsssscicddddDDdddddsO.',
+      'OsssddccdddDDddddddOO.',
+      '.OsddddddddddDDDDddO..',
+      '.OOddddDDDDDDDDDDdOO..',
+      '..OOdDDDDDDDDDDDDdO...',
+      '...OOOOOOOOOOOOOOOO...',
+      '......................'
+    ];
+
+    const SPR_ROCK_DESERT = [
+      '......OOOOOOOOO.......',
+      '....OOLLLLLLLLLOO.....',
+      '...OLLWWLLLLLLsssO....',
+      '..OLLWLLLLsssssssdO...',
+      '..OLLLLsssssssddddOO..',
+      '.OssssssssddddddddsO..',
+      '.OODDDDDDDDDDDDDDDOO..',
+      'OOLLLLsssssssssddddOO.',
+      'OsssLLLLssssdddddddsO.',
+      'OssssssssdddddddDddsO.',
+      'OODDDDDDDDDDDDDDDDDOO.',
+      'OsssddddddddddDDDDdsO.',
+      'OsssddddddddDDDDdddOO.',
+      '.OsddddddddDDDDDDddO..',
+      '.OOddddDDDDDDDDDDdOO..',
+      '..OOdDDDDDDDDDDDDdO...',
+      '...OOOOOOOOOOOOOOOO...',
+      '......................'
+    ];
+
+    const SPR_ROCK_SPACE = [
+      '...........OO.........',
+      '..........OckO........',
+      '.........OcWkO........',
+      '......OOOcWWcOOO......',
+      '....OOssscckssssOO....',
+      '...OsLLssccsssssddO...',
+      '..OsLLssssDDssssdddO..',
+      '..OsLssssDddDsssdddOO.',
+      '.OsssssssDddDssddddsO.',
+      'OOsssssssDDsssddddsOO.',
+      'OsssssssssssssDDdddsO.',
+      'OssssddssssssDddDddsO.',
+      'OsssddddddsssDddDddOO.',
+      '.OsddddddddddDDddDOO..',
+      '.OOddddDDDDDDDDDDdO...',
+      '..OOdDDDDDDDDDDDDdO...',
+      '...OOOOOOOOOOOOOOOO...',
+      '......................'
+    ];
+
+    // Personnes 16-bit (16x24 pixels -> 32x48 px à PX=2)
+    const SPR_HIKER = [
+      '.....OOOOOO.....',
+      '....OggggggO....',
+      '...OgGGgggggO...',
+      '..ObbbbbbbbbbO..',
+      '.OggggggggggggO.',
+      '..OOppppppppOO..',
+      '...OppWpppppO...',
+      '...OppppppEpO...',
+      '...OpppppEEpO..O',
+      '...OOpddpppOO..T',
+      '.OO.OjjjjjjO...T',
+      'OBBOOjJJjjjOO..T',
+      'OBbOOjJJjjjjO..T',
+      'OBbOOjjjjjjjO..T',
+      'OBbOOjjjjjjjO..T',
+      'OBBOOjddddjjO..T',
+      '.OO.OjjjjjjjO..T',
+      '....OOppppOO...T',
+      '....OllOOllO...T',
+      '....OllOOllO...T',
+      '....OllOOllO...T',
+      '...ObbbOObbbO..T',
+      '...OOOO..OOOO..O',
+      '................'
+    ];
+
+    const SPR_SKIER = [
+      '......OOOO......',
+      '.....OWWWWO.....',
+      '....OrrrrrrO....',
+      '...OrRRrrrrrO...',
+      '...OrrrrrrrrO...',
+      '...ObbbbbbbbO...',
+      '...OppppppppO...',
+      '..OOyWWyyyyyOO..',
+      '..OOyyyyyyyyOO..',
+      '...OOpddpppOO...',
+      '...OjjjjjjjjO...',
+      '..OjJJjjjjjjjO..',
+      '..OjJJjWWjjjjO..',
+      '..OjjjjWWjjjjO..',
+      '..OjjjjjjjjjjO..',
+      '..OjjddddddddO..',
+      '...OjjjjjjjjO...',
+      '....OllOOllO....',
+      '....OllOOllO....',
+      '....OllOOllO....',
+      '...ObbbOObbbO...',
+      '.OSSSSSSSSSSSSO.',
+      '.OOOOOOOOOOOOOO.',
+      '................'
+    ];
+
+    const SPR_SNOWMAN = [
+      '.....OOOOOO.....',
+      '....OddddddO....',
+      '....OddLLddO....',
+      '....OrrrrrrO....',
+      '..OOddddddddOO..',
+      '...OOWWWWWWO....',
+      '...OWWWWWWWO....',
+      '..OWWEOOWEWWO...',
+      '..OWWWWoOOOooO..',
+      '..OWWWWWWiiiO...',
+      '...OrrrrrrrO....',
+      '..OrrRRrrrrrO...',
+      '..OOWWWrrrWWO...',
+      '.OWWWWWOrrWWWO..',
+      '.OWWWWEWOrrWWO..',
+      '.OWWWWWWWiiWWO..',
+      '.OWWWWEWWiiiWO..',
+      '.OWWWWWWWiiiWO..',
+      '..OWWWWWiiiiO...',
+      '..OOiiiisiiOO...',
+      '...OOsssssOO....',
+      '....OOOOOOO.....',
+      '................',
+      '................'
+    ];
+
+    const SPR_EXPLORER = [
+      '.....OOOOOO.....',
+      '....OhhhhhhO....',
+      '...OhHHhhhhhO...',
+      '..OhhhhhhhhhhO..',
+      '.OhHHhhhhhhhhhO.',
+      '..OOppppppppOO..',
+      '...OppWpppppO...',
+      '...OppEppEppO...',
+      '...OppppppppO...',
+      '...OrrrrrrrrO...',
+      '..OrrRRrrrrrrO..',
+      '..OjjjjjjjjjjO..',
+      '..OjJJjbbjjjjO..',
+      '..OjJJjbbjjjjO..',
+      '..OjjjjjjjjjjO..',
+      '..ObbbbbbbbbbO..',
+      '...OjjjjjjjjO...',
+      '....OllOOllO....',
+      '....OllOOllO....',
+      '....OllOOllO....',
+      '...ObbbOObbbO...',
+      '...OOOO..OOOO...',
+      '................',
+      '................'
+    ];
+
+    const SPR_ASTRONAUT = [
+      '...........O....',
+      '.....OOOOO.a....',
+      '....OWWWWWOa....',
+      '...OWWWWWWWO....',
+      '..OWWOggggOWO...',
+      '..OWOgWWgggWO...',
+      '..OWOgWggggWO...',
+      '..OWOggggggWO...',
+      '..OWWOggggOWO...',
+      '..OiiOOOOOOiO...',
+      '.OiiOWWWWWWOiiO.',
+      '.OiOOWWWWWWOiO..',
+      '.OiOWmmmmmmWOiO.',
+      '.OiOWWWWWWWOiO..',
+      '.OiOWWiiiWWOiO..',
+      '.OiiOiiiiiOOiiO.',
+      '..OOOWWWWWWO.O..',
+      '....OiiOOiiO....',
+      '....OWWOOiWO....',
+      '....OiiOOiiO....',
+      '...OddDOOddDO...',
+      '...OOOO..OOOO...',
+      '................',
+      '................'
+    ];
+
+    function drawRockObstacle(biome, x, y, variant) {
+      const cx = Math.round(x + TILE / 2);
+      const cy = Math.round(y + TILE / 2);
+      const flip = variant === 1;
+
+      // Ombre octogonale pixelisée au sol
+      pxOvalShadow(cx, cy + 16, 20, 6, 'rgba(0,0,0,0.34)', 2);
+
+      const ox = cx - 22;
+      const oy = cy - 18;
 
       if (biome === 'nature') {
-        // Rocher moussu arrondi
-        ctx.fillStyle = '#475569';
-        fillRoundRect(cx - 21, cy - 8, 42, 26, 11);
-        ctx.fillStyle = '#64748b';
-        fillRoundRect(cx - 18, cy - 13, 34, 22, 10);
-        ctx.fillStyle = '#94a3b8';
-        fillRoundRect(cx - 13, cy - 11, 18, 8, 4);
-        // Touche de mousse verte
-        ctx.fillStyle = '#22c55e';
-        fillRoundRect(cx - 14 + variant * 5, cy - 13, 14, 6, 3);
-        ctx.fillStyle = '#4ade80';
-        fillRoundRect(cx - 11 + variant * 5, cy - 13, 7, 3, 2);
+        drawSprite(ox, oy, SPR_ROCK_NATURE, {
+          O: '#0f172a',
+          D: '#334155',
+          d: '#475569',
+          s: '#64748b',
+          L: '#94a3b8',
+          W: '#cbd5e1',
+          m: '#15803d',
+          g: '#22c55e',
+          G: '#86efac'
+        }, PX, flip);
+        if (variant === 2) {
+          // Petite pousse pixelisée sur le rocher
+          px(ox, oy, 10, -1, 1, 2, '#4ade80');
+          px(ox, oy, 11, -2, 1, 1, '#86efac');
+        }
       } else if (biome === 'snow') {
-        // Rocher glacé enneigé
-        ctx.fillStyle = '#475569';
-        fillRoundRect(cx - 21, cy - 6, 42, 24, 10);
-        ctx.fillStyle = '#64748b';
-        fillRoundRect(cx - 16, cy - 14, 32, 22, 9);
-        // Calotte de neige + cristal bleu
-        ctx.fillStyle = '#f8fafc';
-        fillRoundRect(cx - 15, cy - 15, 30, 10, 5);
-        ctx.fillStyle = '#bae6fd';
-        fillRoundRect(cx - 8 + variant * 4, cy - 7, 10, 5, 2);
+        drawSprite(ox, oy, SPR_ROCK_SNOW, {
+          O: '#0f172a',
+          D: '#334155',
+          d: '#475569',
+          s: '#64748b',
+          L: '#94a3b8',
+          c: '#38bdf8',
+          i: '#bae6fd',
+          W: '#f8fafc'
+        }, PX, flip);
       } else if (biome === 'desert') {
-        // Rocher de grès rouge-ocre stratifié
-        ctx.fillStyle = '#9a3412';
-        fillRoundRect(cx - 21, cy - 6, 42, 24, 9);
-        ctx.fillStyle = '#c2410c';
-        fillRoundRect(cx - 17, cy - 14, 34, 22, 8);
-        ctx.fillStyle = '#ea580c';
-        fillRoundRect(cx - 13, cy - 12, 20, 7, 3);
-        ctx.fillStyle = '#7c2d12';
-        ctx.fillRect(cx - 16, cy + 2, 32, 3);
+        drawSprite(ox, oy, SPR_ROCK_DESERT, {
+          O: '#431407',
+          D: '#7c2d12',
+          d: '#9a3412',
+          s: '#c2410c',
+          L: '#ea580c',
+          W: '#fdba74'
+        }, PX, flip);
         if (variant === 0) {
-          // Petit buisson sec à côté
-          ctx.fillStyle = '#15803d';
-          fillRoundRect(cx + 10, cy + 4, 9, 10, 4);
+          // Petit cactus pixel art 16-bit au pied du rocher
+          px(ox, oy, 17, 10, 4, 7, '#052e16');
+          px(ox, oy, 18, 11, 2, 5, '#16a34a');
+          px(ox, oy, 18, 11, 1, 4, '#4ade80');
+          px(ox, oy, 16, 12, 2, 2, '#15803d');
+          px(ox, oy, 20, 13, 2, 2, '#15803d');
         }
       } else {
-        // Météorite spatiale avec cristaux néon
-        ctx.fillStyle = '#27273f';
-        fillRoundRect(cx - 21, cy - 9, 42, 27, 12);
-        ctx.fillStyle = '#3f3f63';
-        fillRoundRect(cx - 17, cy - 14, 33, 23, 10);
-        // Cratères
-        ctx.fillStyle = '#1e1e33';
-        ctx.beginPath();
-        ctx.arc(cx - 6, cy - 2, 4.5, 0, Math.PI * 2);
-        ctx.arc(cx + 8, cy + 5, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        // Cristal lumineux violet/cyan
-        ctx.fillStyle = variant % 2 === 0 ? '#c084fc' : '#38bdf8';
-        ctx.beginPath();
-        ctx.moveTo(cx + 2, cy - 19);
-        ctx.lineTo(cx + 9, cy - 8);
-        ctx.lineTo(cx - 2, cy - 7);
-        ctx.closePath();
-        ctx.fill();
+        const isViolet = variant % 2 === 0;
+        drawSprite(ox, oy, SPR_ROCK_SPACE, {
+          O: '#0b0c1e',
+          D: '#1e1e38',
+          d: '#2c2d50',
+          s: '#444675',
+          L: '#63669e',
+          c: isViolet ? '#c084fc' : '#38bdf8',
+          k: isViolet ? '#9333ea' : '#0284c7',
+          W: isViolet ? '#f5d0fe' : '#e0f2fe'
+        }, PX, flip);
+        // Éclat pixel scintillant sur le cristal
+        if (Math.floor(animTime * 4 + variant) % 2 === 0) {
+          px(ox, oy, flip ? 10 : 11, 1, 1, 1, '#ffffff');
+        }
       }
     }
 
     function drawPersonObstacle(biome, x, y, obs) {
-      const cx = x + TILE / 2;
-      const bob = Math.sin(animTime * 3.2 + obs.variant * 2 + x * 0.05) * 1.6;
-      const cy = y + TILE / 2 + bob;
-      const f = obs.facing || 1;
+      const cx = Math.round(x + TILE / 2);
+      const bobPx = Math.round(Math.sin(animTime * 3.2 + obs.variant * 2 + x * 0.05) * 1.5);
+      const cy = Math.round(y + TILE / 2 + bobPx);
+      const flip = (obs.facing || 1) < 0;
 
-      // Ombre au sol
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.beginPath();
-      ctx.ellipse(cx, y + TILE / 2 + 17, 14, 5.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Ombre octogonale pixelisée au sol
+      pxOvalShadow(cx, Math.round(y + TILE / 2 + 18), 14, 5, 'rgba(0,0,0,0.34)', 2);
+
+      const ox = cx - 16;
+      const oy = cy - 26;
 
       if (biome === 'nature') {
-        // Randonneur avec sac à dos, chapeau et bâton
-        // Sac à dos
-        ctx.fillStyle = '#b45309';
-        fillRoundRect(cx - (f > 0 ? 14 : -4), cy - 6, 10, 16, 3);
-        // Jambes
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(cx - 6, cy + 7, 5, 10);
-        ctx.fillRect(cx + 1, cy + 7, 5, 10);
-        // Veste colorée
-        const jackets = ['#ef4444', '#0ea5e9', '#f59e0b'];
-        ctx.fillStyle = jackets[obs.variant % 3];
-        fillRoundRect(cx - 9, cy - 7, 18, 16, 5);
-        // Tête
-        ctx.fillStyle = '#fed7aa';
-        fillRoundRect(cx - 7, cy - 19, 14, 13, 5);
-        // Yeux
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(cx + (f > 0 ? 1 : -5), cy - 14, 2.5, 2.5);
-        // Chapeau rando
-        ctx.fillStyle = '#365314';
-        fillRoundRect(cx - 11, cy - 22, 22, 4, 2);
-        fillRoundRect(cx - 7, cy - 26, 14, 5, 2);
-        // Bâton de marche
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(cx + f * 11, cy - 10, 3, 27);
+        const jackets = [
+          { j: '#ef4444', J: '#fca5a5', d: '#991b1b' },
+          { j: '#0ea5e9', J: '#7dd3fc', d: '#0369a1' },
+          { j: '#f59e0b', J: '#fde047', d: '#b45309' }
+        ][obs.variant % 3];
+        drawSprite(ox, oy, SPR_HIKER, {
+          O: '#0f172a',
+          g: '#3f6212',
+          G: '#65a30d',
+          b: '#78350f',
+          B: '#b45309',
+          p: '#fed7aa',
+          W: '#fff7ed',
+          d: jackets.d,
+          E: '#0f172a',
+          j: jackets.j,
+          J: jackets.J,
+          l: '#1e293b',
+          T: '#92400e'
+        }, PX, flip);
       } else if (biome === 'snow') {
-        // Skieur d'hiver (ou bonhomme de neige variant 2)
         if (obs.variant === 2) {
-          // Bonhomme de neige sympa
-          ctx.fillStyle = '#f8fafc';
-          ctx.beginPath();
-          ctx.arc(cx, cy + 8, 11, 0, Math.PI * 2);
-          ctx.arc(cx, cy - 6, 8.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#93c5fd';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          // Écharpe rouge
-          ctx.fillStyle = '#ef4444';
-          fillRoundRect(cx - 9, cy - 1, 18, 4, 2);
-          ctx.fillRect(cx + 4, cy + 1, 4, 8);
-          // Nez carotte + yeux
-          ctx.fillStyle = '#f97316';
-          ctx.fillRect(cx + 1, cy - 7, 7, 3);
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(cx - 3, cy - 10, 2.5, 2.5);
-          ctx.fillRect(cx + 2, cy - 10, 2.5, 2.5);
-          // Chapeau
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(cx - 9, cy - 15, 18, 3);
-          ctx.fillRect(cx - 6, cy - 23, 12, 8);
+          drawSprite(ox, oy + 2, SPR_SNOWMAN, {
+            O: '#1e293b',
+            d: '#334155',
+            L: '#64748b',
+            r: '#ef4444',
+            R: '#fca5a5',
+            W: '#f8fafc',
+            i: '#bae6fd',
+            s: '#93c5fd',
+            E: '#0f172a',
+            o: '#f97316'
+          }, PX, flip);
         } else {
-          // Skieur avec bonnet, masque et skis
-          ctx.fillStyle = '#1e3a8a';
-          ctx.fillRect(cx - 13, cy + 15, 26, 3);
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(cx - 6, cy + 7, 5, 9);
-          ctx.fillRect(cx + 1, cy + 7, 5, 9);
-          ctx.fillStyle = obs.variant === 0 ? '#ec4899' : '#06b6d4';
-          fillRoundRect(cx - 9, cy - 7, 18, 16, 5);
-          // Tête + lunettes de ski
-          ctx.fillStyle = '#fed7aa';
-          fillRoundRect(cx - 7, cy - 19, 14, 13, 5);
-          ctx.fillStyle = '#facc15';
-          fillRoundRect(cx - 6, cy - 16, 12, 5, 2);
-          // Bonnet à pompon
-          ctx.fillStyle = '#ef4444';
-          fillRoundRect(cx - 8, cy - 24, 16, 7, 4);
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(cx, cy - 26, 3.5, 0, Math.PI * 2);
-          ctx.fill();
+          const parkas = [
+            { j: '#ec4899', J: '#f9a8d4', d: '#9d174d' },
+            { j: '#06b6d4', J: '#67e8f9', d: '#0e7490' }
+          ][obs.variant % 2];
+          drawSprite(ox, oy, SPR_SKIER, {
+            O: '#0f172a',
+            W: '#ffffff',
+            r: '#ef4444',
+            R: '#fca5a5',
+            b: '#334155',
+            p: '#fed7aa',
+            y: '#facc15',
+            d: parkas.d,
+            j: parkas.j,
+            J: parkas.J,
+            l: '#1e293b',
+            S: '#2563eb'
+          }, PX, flip);
         }
       } else if (biome === 'desert') {
-        // Explorateur du désert
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(cx - 6, cy + 7, 5, 10);
-        ctx.fillRect(cx + 1, cy + 7, 5, 10);
-        ctx.fillStyle = obs.variant === 0 ? '#fef3c7' : '#d6b47c';
-        fillRoundRect(cx - 9, cy - 7, 18, 16, 5);
-        // Foulard rouge/orange
-        ctx.fillStyle = '#ea580c';
-        fillRoundRect(cx - 8, cy - 7, 16, 4, 2);
-        // Tête
-        ctx.fillStyle = '#fdba74';
-        fillRoundRect(cx - 7, cy - 19, 14, 13, 5);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(cx - 3, cy - 14, 2.5, 2.5);
-        ctx.fillRect(cx + 2, cy - 14, 2.5, 2.5);
-        // Casque colonial / chapeau safari
-        ctx.fillStyle = '#fef08a';
-        fillRoundRect(cx - 11, cy - 22, 22, 4, 2);
-        fillRoundRect(cx - 8, cy - 26, 16, 6, 4);
+        const tunics = [
+          { j: '#fef3c7', J: '#ffffff', d: '#d97706' },
+          { j: '#d6b47c', J: '#fef08a', d: '#92400e' }
+        ][obs.variant % 2];
+        drawSprite(ox, oy, SPR_EXPLORER, {
+          O: '#271408',
+          h: '#eab308',
+          H: '#fef08a',
+          p: '#fdba74',
+          W: '#ffedd5',
+          E: '#0f172a',
+          r: '#ea580c',
+          R: '#fdba74',
+          j: tunics.j,
+          J: tunics.J,
+          b: '#78350f',
+          l: '#57534e'
+        }, PX, flip);
       } else {
-        // Astronaute spatial !
-        // Jetpack dorsal
-        ctx.fillStyle = '#94a3b8';
-        fillRoundRect(cx - 12, cy - 7, 24, 15, 4);
-        // Bottes & combinaison blanche
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(cx - 6, cy + 8, 5, 9);
-        ctx.fillRect(cx + 1, cy + 8, 5, 9);
-        ctx.fillStyle = '#f8fafc';
-        fillRoundRect(cx - 9, cy - 7, 18, 16, 5);
-        // Bande mission couleur
-        ctx.fillStyle = obs.variant === 0 ? '#38bdf8' : '#f43f5e';
-        ctx.fillRect(cx - 8, cy - 1, 16, 3);
-        // Casque rond blanc + visière dorée réfléchissante
-        ctx.fillStyle = '#f8fafc';
-        ctx.beginPath();
-        ctx.arc(cx, cy - 14, 9.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#f59e0b';
-        fillRoundRect(cx - 6, cy - 18, 12, 8, 4);
-        ctx.fillStyle = '#fef08a';
-        fillRoundRect(cx - 4, cy - 17, 5, 3, 1.5);
+        const blinkOn = Math.floor(animTime * 4 + obs.variant) % 2 === 0;
+        drawSprite(ox, oy, SPR_ASTRONAUT, {
+          O: '#0f172a',
+          W: '#f8fafc',
+          i: '#94a3b8',
+          d: '#475569',
+          D: '#64748b',
+          g: '#f59e0b',
+          m: obs.variant === 0 ? '#38bdf8' : '#f43f5e',
+          a: blinkOn ? '#38bdf8' : '#f43f5e'
+        }, PX, flip);
       }
     }
 
-    // ==================== RENDU DES VÉHICULES PROFILÉS ====================
-    function drawHeadlightBeam(x, y, dir, color = 'rgba(254, 240, 138, 0.16)') {
+    // ==================== RENDU DES VÉHICULES EN PIXEL ART 16-BIT SOIGNÉ (ÉCHELLE 2PX) ====================
+    // Faisceau lumineux pixelisé en tramage (dithering) en escalier
+    function drawHeadlightBeam(frontX, midY, dir, color = 'rgba(254, 240, 138, 0.24)') {
+      const ix = Math.round(frontX);
+      const iy = Math.round(midY);
+      const steps = 8; // 8 tranches de 4px = 32px de portée
       ctx.fillStyle = color;
-      ctx.beginPath();
-      if (dir > 0) {
-        ctx.moveTo(x, y - 10);
-        ctx.lineTo(x + 32, y - 19);
-        ctx.lineTo(x + 32, y + 19);
-        ctx.lineTo(x, y + 10);
-      } else {
-        ctx.moveTo(x, y - 10);
-        ctx.lineTo(x - 32, y - 19);
-        ctx.lineTo(x - 32, y + 19);
-        ctx.lineTo(x, y + 10);
+      for (let s = 0; s < steps; s++) {
+        const halfH = 10 + s * 2;
+        const bx = dir > 0 ? ix + s * 4 : ix - (s + 1) * 4;
+        // Tramage progressif (plus dense près du phare, plus aéré au loin)
+        const stride = s < 3 ? 2 : (s < 6 ? 4 : 6);
+        for (let dy = -halfH; dy < halfH; dy += 2) {
+          const rowIdx = Math.floor((dy + halfH) / 2);
+          if (s < 2 || ((rowIdx + s) % Math.max(2, stride / 2)) === 0) {
+            ctx.fillRect(bx, iy + dy, 2, 2);
+          }
+          if (s < 4 && ((rowIdx + s + 1) % 2) === 0) {
+            ctx.fillRect(bx + 2, iy + dy, 2, 2);
+          }
+        }
       }
-      ctx.closePath();
-      ctx.fill();
+    }
+
+    // Roue crénelée pixel art (pneu noir cranté + jante gris clair)
+    function drawPixelWheel(vpx, gx, gy, gw, topSide) {
+      // Contour / pneu noir
+      vpx(gx + 1, gy, gw - 2, 3, '#0b0f1d');
+      vpx(gx, gy + 1, gw, 1, '#0b0f1d');
+      // Crampons gris foncé
+      for (let i = 1; i < gw - 1; i += 2) {
+        vpx(gx + i, topSide ? gy : gy + 2, 1, 1, '#334155');
+      }
+      // Jante gris clair visible sur le flanc
+      vpx(gx + 2, gy + 1, gw - 4, 1, '#cbd5e1');
+      if (gw >= 7) {
+        vpx(gx + Math.floor(gw / 2), gy + 1, 1, 1, '#f8fafc');
+      }
+    }
+
+    // Pare-brise bleu clair à reflet blanc oblique (en pixels)
+    function drawPixelWindshield(vpx, gx, gy, gw, gh) {
+      vpx(gx, gy, gw, gh, '#0f172a');                 // Joint noir
+      vpx(gx + 1, gy + 1, gw - 2, gh - 2, '#0284c7'); // Base bleu profond
+      vpx(gx + 1, gy + 1, Math.max(1, gw - 3), gh - 2, '#38bdf8'); // Bleu clair lumineux
+      // Reflet blanc oblique 1 pixel par ligne
+      const glintH = Math.min(gh - 3, 6);
+      for (let i = 0; i < glintH; i++) {
+        const rx = gx + 1 + Math.min(gw - 3, Math.floor(i / 2));
+        vpx(rx, gy + 1 + i, 1, 1, '#e0f2fe');
+        if (i < 3 && rx + 1 < gx + gw - 1) {
+          vpx(rx + 1, gy + 1 + i, 1, 1, '#ffffff');
+        }
+      }
+    }
+
+    // Réacteur spatial pixel art animé (flammes 3 couleurs)
+    function drawPixelThruster(vpx, gx, gy, len, cOuter, cMid, cCore) {
+      // gx = bord arrière du réacteur (la flamme part vers la gauche en coords locales)
+      const l = Math.max(3, Math.round(len));
+      vpx(gx - l, gy, l, 1, cOuter);
+      vpx(gx - l + 1, gy - 1, l - 1, 3, cOuter);
+      vpx(gx - Math.max(2, l - 2), gy - 1, Math.max(2, l - 2), 3, cMid);
+      vpx(gx - Math.max(1, Math.floor(l * 0.5)), gy, Math.max(1, Math.floor(l * 0.5)), 1, cCore);
+      // Étincelle pixel qui s'échappe
+      if (l % 2 === 0) {
+        vpx(gx - l - 2, gy, 1, 1, cOuter);
+      }
     }
 
     function drawVehicle(v, y, dir) {
       const vx = Math.round(v.x);
       const w = v.w;
-      const midY = y + TILE / 2;
+      const midY = Math.round(y + TILE / 2);
       const frontX = dir > 0 ? vx + w : vx;
-      const backX = dir > 0 ? vx : vx + w;
 
-      // Faisceau lumineux devant le véhicule
-      drawHeadlightBeam(frontX, midY, dir, v.kind === 'ufo' || v.kind === 'starfighter' || v.kind === 'cruiser'
-        ? 'rgba(56, 189, 248, 0.15)'
-        : 'rgba(254, 240, 138, 0.16)');
+      const isSpaceShip = v.kind === 'ufo' || v.kind === 'starfighter' || v.kind === 'cruiser';
 
-      // Ombre portée arrondie
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-      fillRoundRect(vx + 3, y + 14, w, 36, 12);
+      // Faisceau lumineux pixelisé devant le véhicule
+      drawHeadlightBeam(
+        frontX,
+        midY,
+        dir,
+        isSpaceShip ? 'rgba(56, 189, 248, 0.24)' : 'rgba(254, 240, 138, 0.24)'
+      );
 
-      if (v.kind === 'car' || v.kind === 'suv' || v.kind === 'polar4x4' || v.kind === 'pickup') {
-        const isSUV = v.kind === 'suv' || v.kind === 'polar4x4';
-        const isPickup = v.kind === 'pickup';
-        const bodyH = isSUV ? 36 : 32;
-        const bodyY = midY - bodyH / 2 - 1;
+      // Ombre portée octogonale/biseautée en pixels
+      pxBevel(vx + 2, y + 14, w, 36, 'rgba(0, 0, 0, 0.36)', 6);
 
-        // Roues qui dépassent légèrement
-        ctx.fillStyle = '#0f172a';
-        const wheelW = isSUV ? 14 : 12;
-        fillRoundRect(vx + 10, bodyY - 3, wheelW, 5, 2);
-        fillRoundRect(vx + w - 10 - wheelW, bodyY - 3, wheelW, 5, 2);
-        fillRoundRect(vx + 10, bodyY + bodyH - 2, wheelW, 5, 2);
-        fillRoundRect(vx + w - 10 - wheelW, bodyY + bodyH - 2, wheelW, 5, 2);
+      const gw = Math.round(w / PX); // Largeur en pixels virtuels 2px
+      const oyBase = midY - 22;      // Hauteur de référence 22 pixels virtuels (44px)
+      const r = getRamp(v.color);
+      const flip = dir < 0;
 
-        // Carrosserie profilée arrondie
-        ctx.fillStyle = v.color;
-        fillRoundRect(vx, bodyY, w, bodyH, 11);
+      // Helper local orienté automatiquement selon dir (+1 droite, -1 gauche)
+      const vpx = (gx, gy, pw, ph, col) => {
+        if (!col || pw <= 0 || ph <= 0) return;
+        const fx = flip ? (gw - gx - pw) : gx;
+        ctx.fillStyle = col;
+        ctx.fillRect(vx + fx * PX, oyBase + gy * PX, pw * PX, ph * PX);
+      };
 
-        // Reflet supérieur de carrosserie
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-        fillRoundRect(vx + 6, bodyY + 2, w - 12, 6, 3);
+      if (v.kind === 'car') {
+        // ========== NATURE : CITADINE SPORT PIXEL ART 16-BIT (37x22) ==========
+        // 4 roues crénelées + jantes gris clair
+        drawPixelWheel(vpx, 5, 2, 7, true);
+        drawPixelWheel(vpx, gw - 12, 2, 7, true);
+        drawPixelWheel(vpx, 5, 17, 7, false);
+        drawPixelWheel(vpx, gw - 12, 17, 7, false);
 
-        // Cabine / Toit + pare-brise incliné
-        if (isPickup) {
-          // Benne arrière ouverte
-          const bedX = dir > 0 ? vx + 6 : vx + w - 34;
-          ctx.fillStyle = '#1e293b';
-          fillRoundRect(bedX, bodyY + 5, 28, bodyH - 10, 4);
-          // Cabine avant
-          const cabX = dir > 0 ? vx + 38 : vx + 22;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
-          fillRoundRect(cabX, bodyY + 4, 34, bodyH - 8, 7);
-          const wsX = dir > 0 ? cabX + 20 : cabX + 3;
-          ctx.fillStyle = '#38bdf8';
-          fillRoundRect(wsX, bodyY + 6, 11, bodyH - 12, 3);
-        } else {
-          const cabW = isSUV ? w * 0.56 : w * 0.48;
-          const cabX = dir > 0 ? vx + (w - cabW) * 0.42 : vx + (w - cabW) * 0.58;
-          // Pare-brise avant
-          const wsX = dir > 0 ? cabX + cabW - 11 : cabX - 2;
-          ctx.fillStyle = '#38bdf8';
-          fillRoundRect(wsX, bodyY + 5, 13, bodyH - 10, 4);
-          // Reflet sur pare-brise
-          ctx.fillStyle = 'rgba(255,255,255,0.55)';
-          ctx.fillRect(wsX + 3, bodyY + 7, 3, bodyH - 16);
-          // Lunette arrière
-          const rwX = dir > 0 ? cabX - 2 : cabX + cabW - 8;
-          ctx.fillStyle = '#0284c7';
-          fillRoundRect(rwX, bodyY + 6, 9, bodyH - 12, 3);
-          // Toit arrondi
-          ctx.fillStyle = v.color;
-          fillRoundRect(cabX + 4, bodyY + 5, cabW - 10, bodyH - 10, 5);
-          ctx.fillStyle = 'rgba(255,255,255,0.28)';
-          fillRoundRect(cabX + 7, bodyY + 7, cabW - 16, 5, 2);
+        // Contour sombre biseauté de la carrosserie
+        vpx(2, 4, gw - 5, 14, r.out);
+        vpx(1, 5, gw - 2, 12, r.out);
+        vpx(0, 7, gw, 8, r.out);
 
-          if (v.kind === 'polar4x4') {
-            // Barre de feux de toit arctique
-            ctx.fillStyle = '#fef08a';
-            const barX = dir > 0 ? cabX + cabW - 12 : cabX + 6;
-            fillRoundRect(barX, bodyY + 8, 4, bodyH - 16, 2);
-          }
+        // Carrosserie ombrée 3 tons (capot en escalier vers l'avant)
+        vpx(2, 5, gw - 5, 12, r.dark);
+        vpx(1, 6, gw - 3, 10, r.mid);
+        vpx(2, 6, gw - 6, 3, r.light);
+        vpx(4, 6, gw - 11, 1, r.spec);
+        // Bas de caisse ombré
+        vpx(2, 15, gw - 5, 2, r.dark);
+
+        // Bande sport sur capot & coffre
+        vpx(gw - 11, 10, 9, 2, '#f8fafc');
+        vpx(2, 10, 4, 2, '#f8fafc');
+
+        // Aileron arrière sport
+        vpx(1, 5, 3, 12, '#0f172a');
+        vpx(2, 6, 1, 10, r.light);
+
+        // Lunette arrière & pare-brise avant oblique
+        vpx(7, 6, 4, 10, '#0f172a');
+        vpx(8, 7, 2, 8, '#0284c7');
+        vpx(8, 7, 1, 3, '#7dd3fc');
+        drawPixelWindshield(vpx, gw - 17, 5, 6, 12);
+
+        // Vitres latérales
+        vpx(11, 5, gw - 28, 2, '#0284c7');
+        vpx(11, 15, gw - 28, 2, '#0284c7');
+
+        // Toit ombré
+        vpx(11, 7, gw - 28, 8, r.dark);
+        vpx(12, 7, gw - 30, 7, r.mid);
+        vpx(13, 7, gw - 32, 2, r.light);
+        vpx(14, 7, gw - 35, 1, r.spec);
+
+        // Rétroviseurs latéraux
+        vpx(gw - 14, 3, 2, 2, r.out);
+        vpx(gw - 14, 17, 2, 2, r.out);
+
+        // Phares jaunes avant & feux stop rouges arrière
+        vpx(gw - 2, 6, 2, 3, '#facc15');
+        vpx(gw - 1, 6, 1, 2, '#fef9c3');
+        vpx(gw - 2, 13, 2, 3, '#facc15');
+        vpx(gw - 1, 14, 1, 2, '#fef9c3');
+
+        vpx(0, 6, 1, 3, '#ef4444');
+        vpx(0, 13, 1, 3, '#ef4444');
+
+      } else if (v.kind === 'suv' || v.kind === 'polar4x4') {
+        // ========== NATURE / NEIGE : 4X4 & 4X4 POLAIRE PIXEL ART (45-46x22) ==========
+        const isPolar = v.kind === 'polar4x4';
+        // Grosses roues tout-terrain crénelées + jantes
+        drawPixelWheel(vpx, 6, 1, 8, true);
+        drawPixelWheel(vpx, gw - 14, 1, 8, true);
+        drawPixelWheel(vpx, 6, 18, 8, false);
+        drawPixelWheel(vpx, gw - 14, 18, 8, false);
+
+        // Roue de secours montée à l'arrière
+        vpx(0, 7, 3, 8, '#0f172a');
+        vpx(0, 8, 2, 6, '#334155');
+        vpx(1, 10, 1, 2, '#94a3b8');
+
+        // Pare-buffle avant en acier
+        vpx(gw - 2, 5, 2, 12, '#475569');
+        vpx(gw - 1, 6, 1, 10, '#cbd5e1');
+
+        // Contour sombre & carrosserie massive
+        vpx(3, 3, gw - 6, 16, r.out);
+        vpx(2, 4, gw - 4, 14, r.out);
+        vpx(3, 4, gw - 6, 14, r.dark);
+        vpx(4, 5, gw - 8, 12, r.mid);
+        vpx(4, 4, gw - 9, 3, r.light);
+        vpx(6, 4, gw - 14, 1, r.spec);
+
+        // Capot nervuré à l'avant
+        vpx(gw - 13, 7, 9, 8, r.light);
+        vpx(gw - 12, 8, 7, 6, r.mid);
+        vpx(gw - 9, 9, 3, 4, r.dark);
+
+        // Pare-brise + lunette arrière + vitres latérales
+        drawPixelWindshield(vpx, gw - 19, 4, 6, 14);
+        vpx(6, 5, 4, 12, '#0f172a');
+        vpx(7, 6, 2, 10, '#0284c7');
+        vpx(10, 4, gw - 29, 2, '#0284c7');
+        vpx(10, 16, gw - 29, 2, '#0284c7');
+
+        // Toit 4x4 ombré + galerie de toit
+        vpx(10, 6, gw - 29, 10, r.dark);
+        vpx(11, 6, gw - 31, 9, r.mid);
+        vpx(12, 6, gw - 33, 2, r.light);
+        // Rails de galerie métalliques
+        vpx(11, 7, gw - 31, 1, '#334155');
+        vpx(11, 14, gw - 31, 1, '#334155');
+        vpx(14, 7, 2, 8, '#64748b');
+        vpx(gw - 23, 7, 2, 8, '#64748b');
+
+        if (isPolar) {
+          // Bande neige blanche & rampe de phares arctiques sur le toit
+          vpx(gw - 12, 10, 8, 2, '#f8fafc');
+          vpx(gw - 21, 7, 2, 8, '#1e293b');
+          vpx(gw - 20, 8, 1, 2, '#fef08a');
+          vpx(gw - 20, 11, 1, 2, '#ffffff');
+          vpx(gw - 20, 13, 1, 1, '#fef08a');
         }
 
-        // Phares avant & feux stop arrière
-        const hlX = dir > 0 ? vx + w - 5 : vx + 1;
-        ctx.fillStyle = '#fef08a';
-        fillRoundRect(hlX, bodyY + 4, 4, 7, 2);
-        fillRoundRect(hlX, bodyY + bodyH - 11, 4, 7, 2);
+        // Phares avant & feux arrière
+        vpx(gw - 3, 5, 2, 3, '#facc15');
+        vpx(gw - 2, 5, 1, 2, '#ffffff');
+        vpx(gw - 3, 14, 2, 3, '#facc15');
+        vpx(gw - 2, 15, 1, 2, '#ffffff');
+        vpx(3, 5, 1, 3, '#ef4444');
+        vpx(3, 14, 1, 3, '#ef4444');
 
-        const tlX = dir > 0 ? vx + 1 : vx + w - 5;
-        ctx.fillStyle = '#ef4444';
-        fillRoundRect(tlX, bodyY + 5, 4, 6, 2);
-        fillRoundRect(tlX, bodyY + bodyH - 11, 4, 6, 2);
+      } else if (v.kind === 'pickup') {
+        // ========== DÉSERT : PICKUP TOUT-TERRAIN PIXEL ART (47x22) ==========
+        drawPixelWheel(vpx, 6, 1, 8, true);
+        drawPixelWheel(vpx, gw - 14, 1, 8, true);
+        drawPixelWheel(vpx, 6, 18, 8, false);
+        drawPixelWheel(vpx, gw - 14, 18, 8, false);
+
+        // Contour sombre & carrosserie robuste
+        vpx(1, 3, gw - 3, 16, r.out);
+        vpx(0, 4, gw - 1, 14, r.out);
+        vpx(1, 4, gw - 3, 14, r.dark);
+        vpx(2, 5, gw - 4, 12, r.mid);
+        vpx(2, 4, gw - 6, 2, r.light);
+
+        // Benne arrière ouverte avec plancher sombre + cargaison (roue + jerrican rouge)
+        vpx(3, 5, 16, 12, '#0f172a');
+        vpx(4, 6, 14, 10, '#1e293b');
+        for (let bx = 5; bx < 17; bx += 3) {
+          vpx(bx, 6, 1, 10, '#334155'); // Rainures de benne
+        }
+        // Jerrican & caisse dans la benne
+        vpx(5, 7, 4, 5, '#dc2626');
+        vpx(6, 8, 2, 2, '#fca5a5');
+        vpx(11, 9, 5, 5, '#92400e');
+        vpx(12, 10, 3, 3, '#d97706');
+
+        // Arceau métallique derrière cabine
+        vpx(19, 5, 2, 12, '#cbd5e1');
+        vpx(20, 5, 1, 12, '#f8fafc');
+
+        // Cabine + pare-brise incliné + capot
+        vpx(21, 5, 13, 12, r.dark);
+        vpx(22, 6, 7, 10, r.mid);
+        vpx(23, 6, 5, 2, r.light);
+        vpx(24, 6, 3, 1, r.spec);
+        drawPixelWindshield(vpx, 29, 5, 6, 12);
+
+        // Capot avant avec prise d'air
+        vpx(36, 7, 7, 8, r.light);
+        vpx(37, 8, 5, 6, r.mid);
+        vpx(38, 9, 3, 4, '#1e293b');
+
+        // Pare-chocs chrome + phares + feux arrière
+        vpx(gw - 2, 5, 2, 12, '#cbd5e1');
+        vpx(gw - 2, 6, 2, 3, '#fef08a');
+        vpx(gw - 2, 13, 2, 3, '#fef08a');
+        vpx(1, 5, 1, 3, '#ef4444');
+        vpx(1, 14, 1, 3, '#ef4444');
 
       } else if (v.kind === 'truck' || v.kind === 'snowplow' || v.kind === 'tanker') {
-        const bodyH = 38;
-        const bodyY = midY - bodyH / 2 - 1;
-        const cabW = 34;
-        const trailerW = w - cabW - 8;
-        const cabX = dir > 0 ? vx + w - cabW : vx;
-        const trailerX = dir > 0 ? vx : vx + cabW + 8;
+        // ========== CAMION REMORQUE / CHASSE-NEIGE / CAMION CITERNE PIXEL ART (61-63x23) ==========
+        const isPlow = v.kind === 'snowplow';
+        const isTanker = v.kind === 'tanker';
+        const cabW = 16;
+        const gap = 3;
+        const bladeReserve = isPlow ? 5 : 0;
+        const cabX = gw - cabW - bladeReserve;
+        const trW = cabX - gap;
 
-        // Attelage
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(dir > 0 ? trailerX + trailerW - 2 : cabX + cabW - 2, midY - 6, 12, 12);
+        // 6 roues lourdes crénelées + jantes
+        drawPixelWheel(vpx, 5, 1, 7, true);
+        drawPixelWheel(vpx, 14, 1, 7, true);
+        drawPixelWheel(vpx, cabX + 5, 1, 7, true);
+        drawPixelWheel(vpx, 5, 18, 7, false);
+        drawPixelWheel(vpx, 14, 18, 7, false);
+        drawPixelWheel(vpx, cabX + 5, 18, 7, false);
 
-        // Roues lourdes
-        ctx.fillStyle = '#0f172a';
-        fillRoundRect(vx + 10, bodyY - 2, 14, 4, 2);
-        fillRoundRect(vx + 30, bodyY - 2, 14, 4, 2);
-        fillRoundRect(vx + w - 24, bodyY - 2, 14, 4, 2);
-        fillRoundRect(vx + 10, bodyY + bodyH - 2, 14, 4, 2);
-        fillRoundRect(vx + 30, bodyY + bodyH - 2, 14, 4, 2);
-        fillRoundRect(vx + w - 24, bodyY + bodyH - 2, 14, 4, 2);
+        // Attelage métallique
+        vpx(trW - 1, 8, gap + 3, 6, '#1e293b');
+        vpx(trW, 9, gap + 1, 4, '#64748b');
 
-        // Remorque / Citerne / Benne
-        if (v.kind === 'tanker') {
-          ctx.fillStyle = '#cbd5e1';
-          fillRoundRect(trailerX, bodyY + 2, trailerW, bodyH - 4, 14);
-          ctx.fillStyle = '#f8fafc';
-          fillRoundRect(trailerX + 8, bodyY + 5, trailerW - 16, 7, 4);
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(trailerX + 14, bodyY + 3, 5, bodyH - 6);
-          ctx.fillRect(trailerX + trailerW - 19, bodyY + 3, 5, bodyH - 6);
+        if (isTanker) {
+          // Citerne cylindrique métallique 4 nuances + bandes rouges danger + trappes
+          vpx(1, 3, trW - 2, 16, '#1e293b');
+          vpx(0, 5, trW, 12, '#1e293b');
+          vpx(2, 4, trW - 4, 14, '#64748b');
+          vpx(1, 6, trW - 2, 10, '#94a3b8');
+          vpx(3, 5, trW - 6, 4, '#cbd5e1');
+          vpx(5, 6, trW - 10, 2, '#f8fafc'); // Reflet cylindrique brillant
+          vpx(3, 15, trW - 6, 2, '#475569');
+          // Bandes danger rouges
+          vpx(8, 4, 3, 14, '#dc2626');
+          vpx(trW - 11, 4, 3, 14, '#dc2626');
+          // 2 trappes supérieures
+          vpx(Math.floor(trW * 0.35), 9, 4, 4, '#334155');
+          vpx(Math.floor(trW * 0.35) + 1, 10, 2, 2, '#94a3b8');
+          vpx(Math.floor(trW * 0.65), 9, 4, 4, '#334155');
+          vpx(Math.floor(trW * 0.65) + 1, 10, 2, 2, '#94a3b8');
         } else {
-          ctx.fillStyle = v.kind === 'snowplow' ? '#d97706' : v.color;
-          fillRoundRect(trailerX, bodyY, trailerW, bodyH, 7);
-          ctx.fillStyle = 'rgba(255,255,255,0.22)';
-          fillRoundRect(trailerX + 4, bodyY + 3, trailerW - 8, 7, 3);
-          ctx.fillStyle = 'rgba(15,23,42,0.16)';
-          ctx.fillRect(trailerX + 6, bodyY + bodyH - 9, trailerW - 12, 4);
+          // Remorque / benne chasse-neige
+          const trRamp = isPlow ? getRamp('#d97706') : r;
+          vpx(0, 2, trW, 18, trRamp.out);
+          vpx(1, 3, trW - 2, 16, trRamp.dark);
+          vpx(1, 3, trW - 2, 14, trRamp.mid);
+          vpx(2, 3, trW - 4, 3, trRamp.light);
+          vpx(3, 4, trW - 6, 1, trRamp.spec);
+          // Nervures latérales de remorque
+          for (let rx = 5; rx < trW - 4; rx += 6) {
+            vpx(rx, 5, 1, 12, trRamp.dark);
+            vpx(rx + 1, 5, 1, 12, trRamp.light);
+          }
+          if (isPlow) {
+            // Tas de neige/sel pixelisé dans la benne
+            vpx(4, 6, trW - 8, 10, '#cbd5e1');
+            vpx(6, 7, trW - 12, 7, '#f8fafc');
+            vpx(8, 8, trW - 16, 3, '#ffffff');
+          }
         }
 
-        // Cabine arrondie
-        ctx.fillStyle = v.kind === 'tanker' ? '#dc2626' : (v.kind === 'snowplow' ? '#f59e0b' : '#1e293b');
-        fillRoundRect(cabX, bodyY + 2, cabW, bodyH - 4, 9);
+        // Cabine du camion
+        const cabRamp = isTanker ? getRamp('#dc2626') : (isPlow ? getRamp('#f59e0b') : getRamp('#334155'));
+        vpx(cabX, 3, cabW, 16, cabRamp.out);
+        vpx(cabX + 1, 4, cabW - 2, 14, cabRamp.dark);
+        vpx(cabX + 1, 4, cabW - 3, 12, cabRamp.mid);
+        vpx(cabX + 2, 4, cabW - 5, 3, cabRamp.light);
+        vpx(cabX + 3, 5, 5, 1, cabRamp.spec);
 
-        // Pare-brise panoramique
-        const wsX = dir > 0 ? cabX + cabW - 14 : cabX + 3;
-        ctx.fillStyle = '#38bdf8';
-        fillRoundRect(wsX, bodyY + 6, 11, bodyH - 12, 3);
-        ctx.fillStyle = 'rgba(255,255,255,0.5)';
-        ctx.fillRect(wsX + 3, bodyY + 8, 3, bodyH - 16);
+        // Cheminées d'échappement chrome derrière la cabine
+        vpx(cabX - 1, 4, 2, 2, '#cbd5e1');
+        vpx(cabX - 1, 16, 2, 2, '#cbd5e1');
 
-        // Lame chasse-neige + gyrophare
-        if (v.kind === 'snowplow') {
-          const bladeX = dir > 0 ? cabX + cabW - 1 : cabX - 8;
-          ctx.fillStyle = '#facc15';
-          fillRoundRect(bladeX, bodyY - 2, 9, bodyH + 4, 4);
-          const blink = Math.sin(animTime * 14) > 0;
-          ctx.fillStyle = blink ? '#fde047' : '#ea580c';
-          ctx.beginPath();
-          ctx.arc(cabX + cabW / 2, midY, blink ? 5.5 : 4, 0, Math.PI * 2);
-          ctx.fill();
+        // Pare-brise panoramique pixelisé
+        drawPixelWindshield(vpx, cabX + cabW - 7, 4, 6, 14);
+
+        // Calandre chrome avant
+        vpx(cabX + cabW - 1, 7, 1, 8, '#cbd5e1');
+
+        // Lame chasse-neige pixelisée à bandes danger + gyrophare animé
+        if (isPlow) {
+          // Bras métalliques
+          vpx(cabX + cabW, 6, 2, 2, '#475569');
+          vpx(cabX + cabW, 14, 2, 2, '#475569');
+          // Lame courbée pixel art
+          vpx(cabX + cabW + 1, 1, 4, 20, '#0f172a');
+          vpx(cabX + cabW + 2, 2, 2, 18, '#facc15');
+          vpx(cabX + cabW + 3, 3, 1, 16, '#fef08a');
+          // Bandes noires diagonales de chantier
+          for (let by = 3; by < 19; by += 4) {
+            vpx(cabX + cabW + 2, by, 2, 2, '#1e293b');
+          }
+          // Gyrophare clignotant sur le toit
+          const blink = Math.floor(animTime * 8) % 2 === 0;
+          vpx(cabX + 4, 9, 4, 4, '#0f172a');
+          vpx(cabX + 5, 10, 2, 2, blink ? '#ffffff' : '#ea580c');
+          if (blink) {
+            vpx(cabX + 3, 10, 1, 2, '#fef08a');
+            vpx(cabX + 8, 10, 1, 2, '#fef08a');
+            vpx(cabX + 5, 8, 2, 1, '#fef08a');
+            vpx(cabX + 5, 13, 2, 1, '#fef08a');
+          }
         }
 
-        // Phares & feux arrière
-        const hlX = dir > 0 ? cabX + cabW - 4 : cabX;
-        ctx.fillStyle = '#fef08a';
-        fillRoundRect(hlX, bodyY + 5, 4, 7, 2);
-        fillRoundRect(hlX, bodyY + bodyH - 12, 4, 7, 2);
-        const tlX = dir > 0 ? trailerX + 1 : trailerX + trailerW - 5;
-        ctx.fillStyle = '#ef4444';
-        fillRoundRect(tlX, bodyY + 5, 4, 7, 2);
-        fillRoundRect(tlX, bodyY + bodyH - 12, 4, 7, 2);
+        // Phares jaunes & feux arrière rouges
+        vpx(cabX + cabW - 2, 4, 2, 3, '#fef08a');
+        vpx(cabX + cabW - 2, 15, 2, 3, '#fef08a');
+        vpx(0, 4, 1, 3, '#ef4444');
+        vpx(0, 15, 1, 3, '#ef4444');
 
       } else if (v.kind === 'snowmobile') {
-        // Motoneige profilée avec skis avant + chenille arrière + pilote !
-        const bodyH = 26;
-        const bodyY = midY - bodyH / 2;
+        // ========== NEIGE : MOTONEIGE PIXEL ART 16-BIT (36x22) ==========
+        // Skis avant biseautés + entretoises
+        vpx(gw - 13, 2, 12, 3, '#0f172a');
+        vpx(gw - 12, 3, 10, 1, '#94a3b8');
+        vpx(gw - 2, 2, 2, 2, '#38bdf8'); // Pointe relevée
+        vpx(gw - 13, 17, 12, 3, '#0f172a');
+        vpx(gw - 12, 18, 10, 1, '#94a3b8');
+        vpx(gw - 2, 18, 2, 2, '#38bdf8');
+        vpx(gw - 9, 5, 2, 12, '#475569');
 
-        // Skis avant
-        ctx.fillStyle = '#1e293b';
-        const skiX = dir > 0 ? vx + w - 24 : vx;
-        fillRoundRect(skiX, bodyY - 3, 24, 5, 2);
-        fillRoundRect(skiX, bodyY + bodyH - 2, 24, 5, 2);
+        // Chenille arrière crantée
+        vpx(1, 7, 16, 8, '#0f172a');
+        for (let tx = 2; tx < 16; tx += 2) {
+          vpx(tx, 8, 1, 6, '#334155');
+        }
 
-        // Chenille arrière
-        ctx.fillStyle = '#0f172a';
-        const trkX = dir > 0 ? vx + 2 : vx + w - 34;
-        fillRoundRect(trkX, bodyY + 4, 32, bodyH - 8, 4);
+        // Carénage aérodynamique en escalier
+        vpx(5, 5, gw - 10, 12, r.out);
+        vpx(gw - 6, 7, 3, 8, r.out);
+        vpx(6, 6, gw - 12, 10, r.dark);
+        vpx(7, 6, gw - 14, 8, r.mid);
+        vpx(9, 6, gw - 18, 2, r.light);
+        vpx(gw - 6, 8, 2, 6, r.mid);
 
-        // Carénage profilé
-        ctx.fillStyle = v.color;
-        fillRoundRect(vx + 8, bodyY + 1, w - 16, bodyH - 2, 10);
-        ctx.fillStyle = '#38bdf8';
-        const wsX = dir > 0 ? vx + w - 26 : vx + 16;
-        fillRoundRect(wsX, bodyY + 5, 10, bodyH - 10, 4);
+        // Pare-brise glace oblique
+        drawPixelWindshield(vpx, gw - 14, 6, 5, 10);
 
-        // Casque du pilote
-        const riderX = dir > 0 ? vx + 28 : vx + w - 28;
-        ctx.fillStyle = '#f8fafc';
-        ctx.beginPath();
-        ctx.arc(riderX, midY, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#0f172a';
-        fillRoundRect(riderX + (dir > 0 ? 1 : -7), midY - 4, 6, 8, 2);
+        // Guidon noir
+        vpx(gw - 16, 6, 2, 10, '#1e293b');
 
-        // Phare central
-        ctx.fillStyle = '#fef08a';
-        fillRoundRect(dir > 0 ? vx + w - 11 : vx + 7, midY - 4, 4, 8, 2);
+        // Pilote avec casque pixelisé + visière + écharpe
+        vpx(10, 7, 8, 8, '#0f172a');
+        vpx(11, 8, 6, 6, '#f8fafc');
+        vpx(12, 8, 3, 2, '#ffffff');
+        vpx(15, 9, 2, 4, '#0284c7'); // Visière
+        vpx(7, 10, 4, 2, '#ef4444');  // Écharpe qui flotte
+
+        // Phare avant central brillant
+        vpx(gw - 4, 9, 2, 4, '#facc15');
+        vpx(gw - 3, 10, 1, 2, '#ffffff');
 
       } else if (v.kind === 'buggy') {
-        // Buggy tout-terrain avec arceau de sécurité
-        const bodyH = 30;
-        const bodyY = midY - bodyH / 2;
+        // ========== DÉSERT : BUGGY ARCEAU PIXEL ART 16-BIT (37x22) ==========
+        // Grosses roues crantées tout-terrain
+        drawPixelWheel(vpx, 3, 1, 8, true);
+        drawPixelWheel(vpx, gw - 11, 1, 8, true);
+        drawPixelWheel(vpx, 3, 18, 8, false);
+        drawPixelWheel(vpx, gw - 11, 18, 8, false);
 
-        // Grosses roues crantées
-        ctx.fillStyle = '#111827';
-        fillRoundRect(vx + 6, bodyY - 4, 15, 7, 3);
-        fillRoundRect(vx + w - 21, bodyY - 4, 15, 7, 3);
-        fillRoundRect(vx + 6, bodyY + bodyH - 3, 15, 7, 3);
-        fillRoundRect(vx + w - 21, bodyY + bodyH - 3, 15, 7, 3);
+        // Essieux tubulaires
+        vpx(6, 4, 2, 14, '#475569');
+        vpx(gw - 8, 4, 2, 14, '#475569');
 
-        // Châssis fuselé
-        ctx.fillStyle = v.color;
-        fillRoundRect(vx + 4, bodyY + 2, w - 8, bodyH - 4, 11);
-        // Cockpit ouvert + arceau tubulaire
-        ctx.fillStyle = '#1e293b';
-        fillRoundRect(vx + 20, bodyY + 6, w - 40, bodyH - 12, 6);
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 2.5;
-        strokeRoundRect(vx + 22, bodyY + 6, w - 44, bodyH - 12, 5);
-        // Casque pilote
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(vx + w / 2, midY, 6, 0, Math.PI * 2);
-        ctx.fill();
+        // Châssis fuselé en escalier
+        vpx(2, 5, gw - 5, 12, r.out);
+        vpx(gw - 4, 7, 3, 8, r.out);
+        vpx(3, 6, gw - 7, 10, r.dark);
+        vpx(4, 6, gw - 9, 8, r.mid);
+        vpx(6, 6, gw - 14, 2, r.light);
+        vpx(gw - 4, 8, 2, 6, r.light);
 
-        // Phares
-        ctx.fillStyle = '#fef08a';
-        const hlX = dir > 0 ? vx + w - 8 : vx + 4;
-        fillRoundRect(hlX, bodyY + 6, 4, 6, 2);
-        fillRoundRect(hlX, bodyY + bodyH - 12, 4, 6, 2);
+        // Bloc moteur arrière chromé + pots
+        vpx(1, 8, 4, 6, '#334155');
+        vpx(2, 9, 2, 4, '#94a3b8');
+        vpx(0, 7, 2, 1, '#cbd5e1');
+        vpx(0, 14, 2, 1, '#cbd5e1');
+
+        // Cockpit ouvert + arceau tubulaire blanc pixel art
+        vpx(10, 6, 15, 10, '#0f172a');
+        vpx(11, 7, 13, 8, '#1e293b');
+        // Tubes d'arceau
+        vpx(11, 6, 13, 1, '#f8fafc');
+        vpx(11, 15, 13, 1, '#f8fafc');
+        vpx(11, 6, 1, 10, '#cbd5e1');
+        vpx(23, 6, 1, 10, '#cbd5e1');
+        vpx(17, 6, 1, 10, '#94a3b8');
+
+        // Casque du pilote jaune + lunettes
+        vpx(14, 8, 6, 6, '#0f172a');
+        vpx(15, 9, 4, 4, '#facc15');
+        vpx(15, 9, 2, 1, '#fef9c3');
+        vpx(18, 10, 1, 2, '#0284c7');
+
+        // Doubles phares avant
+        vpx(gw - 3, 7, 2, 3, '#fef08a');
+        vpx(gw - 3, 12, 2, 3, '#fef08a');
 
       } else if (v.kind === 'starfighter') {
-        // Chasseur spatial à ailes en flèche + réacteurs enflammés !
-        const flameLen = 12 + Math.sin(animTime * 35 + vx) * 5;
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        if (dir > 0) {
-          ctx.moveTo(vx + 4, midY - 10);
-          ctx.lineTo(vx - flameLen, midY - 6);
-          ctx.lineTo(vx + 4, midY - 2);
-          ctx.moveTo(vx + 4, midY + 2);
-          ctx.lineTo(vx - flameLen, midY + 6);
-          ctx.lineTo(vx + 4, midY + 10);
-        } else {
-          ctx.moveTo(vx + w - 4, midY - 10);
-          ctx.lineTo(vx + w + flameLen, midY - 6);
-          ctx.lineTo(vx + w - 4, midY - 2);
-          ctx.moveTo(vx + w - 4, midY + 2);
-          ctx.lineTo(vx + w + flameLen, midY + 6);
-          ctx.lineTo(vx + w - 4, midY + 10);
-        }
-        ctx.fill();
+        // ========== ESPACE : CHASSEUR STELLAIRE PIXEL ART 16-BIT (40x22) ==========
+        const pulse = Math.floor(animTime * 22 + vx * 0.1) % 3;
+        // Réacteurs ioniques pixelisés enflammés (double tuyère)
+        drawPixelThruster(vpx, 2, 7, 6 + pulse, '#0284c7', '#38bdf8', '#ffffff');
+        drawPixelThruster(vpx, 2, 14, 6 + ((pulse + 1) % 3), '#0284c7', '#38bdf8', '#ffffff');
 
-        // Ailes delta profilées
-        ctx.fillStyle = v.color;
-        ctx.beginPath();
-        if (dir > 0) {
-          ctx.moveTo(vx + w, midY);
-          ctx.lineTo(vx + 18, midY - 20);
-          ctx.lineTo(vx + 4, midY - 18);
-          ctx.lineTo(vx + 10, midY);
-          ctx.lineTo(vx + 4, midY + 18);
-          ctx.lineTo(vx + 18, midY + 20);
-        } else {
-          ctx.moveTo(vx, midY);
-          ctx.lineTo(vx + w - 18, midY - 20);
-          ctx.lineTo(vx + w - 4, midY - 18);
-          ctx.lineTo(vx + w - 10, midY);
-          ctx.lineTo(vx + w - 4, midY + 18);
-          ctx.lineTo(vx + w - 18, midY + 20);
-        }
-        ctx.closePath();
-        ctx.fill();
+        // Ailes delta en escalier pixel art (contour sombre + 3 tons + blindage)
+        vpx(3, 1, 6, 20, r.out);
+        vpx(9, 2, 5, 18, r.out);
+        vpx(14, 4, 6, 14, r.out);
+        vpx(20, 6, 7, 10, r.out);
+        vpx(27, 8, 8, 6, r.out);
+        vpx(35, 9, 4, 4, r.out);
+        vpx(38, 10, 2, 2, '#ffffff'); // Pointe laser nez
 
-        // Fuselage central
-        ctx.fillStyle = '#e2e8f0';
-        fillRoundRect(vx + 10, midY - 7, w - 20, 14, 7);
+        // Remplissage coloré des ailes en escalier
+        vpx(4, 2, 5, 18, r.dark);
+        vpx(5, 3, 4, 16, r.mid);
+        vpx(9, 3, 5, 16, r.mid);
+        vpx(14, 5, 6, 12, r.light);
+        vpx(20, 7, 7, 8, r.mid);
+        vpx(27, 9, 7, 4, r.light);
+        // Bandes néon sur ailes
+        vpx(6, 4, 6, 2, r.spec);
+        vpx(6, 16, 6, 2, r.spec);
 
-        // Verrière cockpit néon
-        ctx.fillStyle = '#0ea5e9';
-        const ckX = dir > 0 ? vx + w * 0.48 : vx + w * 0.24;
-        fillRoundRect(ckX, midY - 5, 22, 10, 5);
-        ctx.fillStyle = '#e0f2fe';
-        fillRoundRect(ckX + 4, midY - 3, 10, 3, 1.5);
+        // Tuyères sombres à l'arrière
+        vpx(2, 6, 3, 3, '#334155');
+        vpx(2, 13, 3, 3, '#334155');
 
-        // Feux d'extrémités d'ailes
-        ctx.fillStyle = '#fef08a';
-        const tipX = dir > 0 ? vx + 6 : vx + w - 10;
-        ctx.fillRect(tipX, midY - 18, 4, 4);
-        ctx.fillRect(tipX, midY + 14, 4, 4);
+        // Fuselage central argenté 3 nuances
+        vpx(7, 8, 26, 6, '#475569');
+        vpx(8, 8, 24, 5, '#cbd5e1');
+        vpx(10, 8, 20, 2, '#f8fafc');
+
+        // Verrière cockpit cyan néon + reflet blanc oblique
+        vpx(18, 8, 11, 6, '#0f172a');
+        vpx(19, 9, 9, 4, '#0284c7');
+        vpx(20, 9, 7, 3, '#38bdf8');
+        vpx(21, 9, 3, 1, '#e0f2fe');
+        vpx(22, 10, 2, 1, '#ffffff');
+
+        // Canons laser d'extrémités d'ailes
+        vpx(8, 1, 4, 2, '#94a3b8');
+        vpx(12, 1, 2, 2, '#fef08a');
+        vpx(8, 19, 4, 2, '#94a3b8');
+        vpx(12, 19, 2, 2, '#fef08a');
 
       } else if (v.kind === 'ufo') {
-        // Soucoupe volante lumineuse
-        const cx = vx + w / 2;
-        // Halo néon dessous
-        ctx.fillStyle = 'rgba(192, 132, 252, 0.22)';
-        ctx.beginPath();
-        ctx.ellipse(cx, midY, w / 2 + 4, 21, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // ========== ESPACE : SOUCOUPE UFO PIXELISÉE 16-BIT (39x22) ==========
+        const cxUfo = Math.floor(gw / 2);
+        // Halo anti-gravité tramé (dithering) en pixels violets/cyans
+        pxDither(vx - 4, midY - 18, w + 8, 36, 'rgba(192, 132, 252, 0.20)', 2, Math.floor(animTime * 6) & 1);
 
-        // Disque métallique principal
-        ctx.fillStyle = '#64748b';
-        ctx.beginPath();
-        ctx.ellipse(cx, midY, w / 2 - 2, 17, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#94a3b8';
-        ctx.beginPath();
-        ctx.ellipse(cx, midY - 2, w / 2 - 8, 12, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // Disque métallique en escaliers concentriques (contour sombre + 4 nuances)
+        vpx(4, 3, gw - 8, 16, '#0f172a');
+        vpx(2, 5, gw - 4, 12, '#0f172a');
+        vpx(0, 8, gw, 6, '#0f172a');
 
-        // Lumières tournantes sur la couronne
-        for (let i = 0; i < 6; i++) {
-          const ang = animTime * 4 + (i / 6) * Math.PI * 2;
-          const lx = cx + Math.cos(ang) * (w / 2 - 10);
-          const ly = midY + Math.sin(ang) * 11;
-          ctx.fillStyle = i % 2 === 0 ? v.color : '#fef08a';
-          ctx.beginPath();
-          ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
-          ctx.fill();
+        vpx(5, 4, gw - 10, 14, '#475569');
+        vpx(3, 6, gw - 6, 10, '#475569');
+        vpx(1, 8, gw - 2, 6, '#64748b');
+
+        // Couronne métallique brillante
+        vpx(6, 5, gw - 12, 10, '#94a3b8');
+        vpx(4, 7, gw - 8, 7, '#94a3b8');
+        vpx(8, 5, gw - 16, 3, '#cbd5e1');
+        // Rainures de panneaux
+        vpx(cxUfo, 4, 1, 14, '#334155');
+        vpx(3, 11, gw - 6, 1, '#334155');
+
+        // 6 lumières clignotantes autour de la couronne (chenillard pixelisé)
+        const lightPhase = Math.floor(animTime * 7);
+        const ledPositions = [
+          [4, 10], [9, 6], [gw - 11, 6], [gw - 6, 10], [gw - 11, 15], [9, 15]
+        ];
+        for (let i = 0; i < ledPositions.length; i++) {
+          const [lx, ly] = ledPositions[i];
+          const lit = (i + lightPhase) % 2 === 0;
+          vpx(lx, ly, 2, 2, lit ? v.color : '#fef08a');
+          if (lit) vpx(lx, ly, 1, 1, '#ffffff');
         }
 
-        // Dôme central vitré
-        ctx.fillStyle = v.color;
-        ctx.beginPath();
-        ctx.ellipse(cx, midY - 1, 16, 10, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.6)';
-        ctx.beginPath();
-        ctx.ellipse(cx - 4, midY - 4, 6, 3, -0.2, 0, Math.PI * 2);
-        ctx.fill();
+        // Dôme central vitré pixelisé + alien vert à l'intérieur !
+        vpx(cxUfo - 7, 6, 14, 10, '#0f172a');
+        vpx(cxUfo - 8, 8, 16, 6, '#0f172a');
+        vpx(cxUfo - 6, 7, 12, 8, r.dark);
+        vpx(cxUfo - 7, 8, 14, 6, r.mid);
+        vpx(cxUfo - 5, 7, 10, 4, r.light);
+        // Petit alien pixelisé sous la verrière
+        vpx(cxUfo - 2, 9, 4, 4, '#22c55e');
+        vpx(cxUfo - 1, 10, 1, 1, '#090b1c');
+        vpx(cxUfo + 1, 10, 1, 1, '#090b1c');
+        // Reflet blanc 1px sur le dôme
+        vpx(cxUfo - 5, 8, 3, 1, '#ffffff');
+        vpx(cxUfo - 6, 9, 1, 2, '#ffffff');
 
       } else if (v.kind === 'cruiser') {
-        // Croiseur stellaire lourd avec triple réacteurs enflammés
-        const flameLen = 14 + Math.sin(animTime * 28 + vx) * 6;
-        ctx.fillStyle = '#f97316';
-        for (const dy of [-11, 0, 11]) {
-          ctx.beginPath();
-          if (dir > 0) {
-            ctx.moveTo(vx + 2, midY + dy - 4);
-            ctx.lineTo(vx - flameLen, midY + dy);
-            ctx.lineTo(vx + 2, midY + dy + 4);
-          } else {
-            ctx.moveTo(vx + w - 2, midY + dy - 4);
-            ctx.lineTo(vx + w + flameLen, midY + dy);
-            ctx.lineTo(vx + w - 2, midY + dy + 4);
-          }
-          ctx.fill();
+        // ========== ESPACE : CROISEUR SPATIAL DÉTAILLÉ PIXEL ART 16-BIT (63x22) ==========
+        const pulse = Math.floor(animTime * 20 + vx * 0.1) % 3;
+        // Triple réacteurs plasma enflammés
+        drawPixelThruster(vpx, 2, 5, 7 + pulse, '#dc2626', '#f97316', '#fef08a');
+        drawPixelThruster(vpx, 2, 11, 9 + ((pulse + 1) % 3), '#dc2626', '#facc15', '#ffffff');
+        drawPixelThruster(vpx, 2, 17, 7 + ((pulse + 2) % 3), '#dc2626', '#f97316', '#fef08a');
+
+        // Coque principale cuirassée en escalier
+        vpx(3, 1, gw - 18, 20, r.out);
+        vpx(1, 4, gw - 10, 14, r.out);
+        vpx(gw - 15, 3, 7, 16, r.out);
+        vpx(gw - 8, 5, 5, 12, r.out);
+        vpx(gw - 3, 8, 3, 6, r.out);
+
+        // Blindage 3 nuances + reflets de proue
+        vpx(4, 2, gw - 20, 18, r.dark);
+        vpx(2, 5, gw - 12, 12, r.mid);
+        vpx(5, 3, gw - 22, 14, r.mid);
+        vpx(6, 3, gw - 26, 3, r.light);
+        vpx(8, 3, gw - 32, 1, r.spec);
+        vpx(gw - 14, 4, 6, 14, r.mid);
+        vpx(gw - 8, 6, 4, 10, r.light);
+        vpx(gw - 4, 9, 3, 4, r.spec);
+
+        // Blocs moteurs sombres
+        vpx(1, 4, 3, 3, '#1e293b');
+        vpx(1, 9, 3, 4, '#1e293b');
+        vpx(1, 15, 3, 3, '#1e293b');
+
+        // Superstructure blindée centrale + tranchées de panneaux
+        vpx(10, 6, gw - 24, 10, '#1e293b');
+        vpx(11, 7, gw - 26, 8, '#334155');
+        for (let pxLine = 15; pxLine < gw - 22; pxLine += 7) {
+          vpx(pxLine, 7, 1, 8, '#0f172a');
+          vpx(pxLine + 1, 7, 1, 8, '#64748b');
         }
 
-        // Coque principale fuselée
-        ctx.fillStyle = v.color;
-        ctx.beginPath();
-        if (dir > 0) {
-          ctx.moveTo(vx + w, midY);
-          ctx.lineTo(vx + w - 22, midY - 16);
-          ctx.lineTo(vx + 8, midY - 19);
-          ctx.lineTo(vx, midY - 12);
-          ctx.lineTo(vx, midY + 12);
-          ctx.lineTo(vx + 8, midY + 19);
-          ctx.lineTo(vx + w - 22, midY + 16);
-        } else {
-          ctx.moveTo(vx, midY);
-          ctx.lineTo(vx + 22, midY - 16);
-          ctx.lineTo(vx + w - 8, midY - 19);
-          ctx.lineTo(vx + w, midY - 12);
-          ctx.lineTo(vx + w, midY + 12);
-          ctx.lineTo(vx + w - 8, midY + 19);
-          ctx.lineTo(vx + 22, midY + 16);
-        }
-        ctx.closePath();
-        ctx.fill();
+        // Passerelle de commandement lumineuse cyan néon
+        drawPixelWindshield(vpx, gw - 24, 7, 10, 8);
 
-        // Plaques blindées + passerelle lumineuse
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-        fillRoundRect(vx + 18, midY - 10, w - 36, 20, 6);
-        ctx.fillStyle = '#38bdf8';
-        const brX = dir > 0 ? vx + w - 42 : vx + 22;
-        fillRoundRect(brX, midY - 7, 20, 14, 4);
-        ctx.fillStyle = '#f43f5e';
+        // Batteries plasma rouges clignotantes sur les flancs
+        const blink = Math.floor(animTime * 6) % 2 === 0;
         for (let i = 0; i < 4; i++) {
-          ctx.fillRect(vx + 24 + i * 16, midY - 14, 8, 3);
-          ctx.fillRect(vx + 24 + i * 16, midY + 11, 8, 3);
+          const tx = 12 + i * 9;
+          vpx(tx, 3, 4, 2, '#0f172a');
+          vpx(tx + 1, 3, 2, 1, (i % 2 === (blink ? 0 : 1)) ? '#f43f5e' : '#fda4af');
+          vpx(tx, 17, 4, 2, '#0f172a');
+          vpx(tx + 1, 18, 2, 1, (i % 2 === (blink ? 1 : 0)) ? '#f43f5e' : '#fda4af');
         }
+
+        // Feux de proue bleutés
+        vpx(gw - 2, 9, 1, 4, '#38bdf8');
       }
     }
 
-    // ==================== RENDU DES PLATEFORMES MOBILES (RIVIÈRE / FAILLE) ====================
+    // ==================== RENDU DES PLATEFORMES MOBILES EN PIXEL ART 16-BIT ====================
     function drawPlatform(biome, plat, y) {
       const lx = Math.round(plat.x);
-      const w = plat.w;
+      const iy = Math.round(y);
+      const w = Math.round(plat.w);
+      const gw = Math.round(w / PX);
+      const oy = iy + 10;
 
       if (biome === 'nature') {
-        // Rondin de bois naturel arrondi
-        ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        fillRoundRect(lx + 2, y + 14, w, 38, 14);
-        ctx.fillStyle = '#78350f';
-        fillRoundRect(lx, y + 10, w, 38, 14);
-        ctx.fillStyle = '#a16207';
-        fillRoundRect(lx + 4, y + 13, w - 8, 28, 11);
-        ctx.fillStyle = '#ca8a04';
-        fillRoundRect(lx + 10, y + 16, w - 20, 7, 4);
-        // Nervures du bois
-        ctx.fillStyle = '#713f12';
-        ctx.fillRect(lx + 22, y + 29, 26, 3);
-        ctx.fillRect(lx + w - 54, y + 24, 24, 3);
+        // Rondin de bois 16-bit avec écorce ombrée, nervures & tranches aux bouts
+        pxBevel(lx + 2, iy + 14, w, 38, 'rgba(0,0,0,0.28)', 6);
+        // Écume pixelisée sous le rondin
+        pxDither(lx + 4, iy + 48, w - 8, 4, 'rgba(186, 230, 253, 0.35)', 2, Math.floor(animTime * 4) & 1);
+
+        // Contour sombre du rondin
+        px(lx, oy, 2, 0, gw - 4, 19, '#3b1806');
+        px(lx, oy, 1, 1, gw - 2, 17, '#3b1806');
+        px(lx, oy, 0, 3, gw, 13, '#3b1806');
+
+        // Corps d'écorce ombré (4 nuances)
+        px(lx, oy, 2, 1, gw - 4, 17, '#78350f');
+        px(lx, oy, 2, 2, gw - 4, 13, '#92400e');
+        px(lx, oy, 3, 2, gw - 6, 6, '#b45309');
+        px(lx, oy, 5, 3, gw - 10, 2, '#d97706');
+        px(lx, oy, 7, 3, Math.max(4, gw - 22), 1, '#f59e0b');
+        px(lx, oy, 3, 15, gw - 6, 3, '#5c2409');
+
+        // Tranches de bois coupées aux deux extrémités (cernes concentriques)
+        px(lx, oy, 1, 3, 3, 13, '#b45309');
+        px(lx, oy, 1, 5, 2, 9, '#eab308');
+        px(lx, oy, 2, 7, 1, 5, '#fef08a');
+        px(lx, oy, gw - 4, 3, 3, 13, '#b45309');
+        px(lx, oy, gw - 3, 5, 2, 9, '#eab308');
+        px(lx, oy, gw - 3, 7, 1, 5, '#fef08a');
+
+        // Nervures et nœuds d'écorce pixelisés
+        px(lx, oy, 10, 7, 12, 1, '#5c2409');
+        px(lx, oy, 11, 8, 10, 1, '#ca8a04');
+        px(lx, oy, gw - 26, 11, 14, 1, '#5c2409');
+        px(lx, oy, gw - 25, 12, 12, 1, '#ca8a04');
+        px(lx, oy, Math.floor(gw / 2) - 3, 9, 5, 3, '#5c2409');
+        px(lx, oy, Math.floor(gw / 2) - 2, 10, 3, 1, '#78350f');
+
       } else if (biome === 'snow') {
-        // Bloc de glace flottant
-        ctx.fillStyle = 'rgba(12, 74, 110, 0.45)';
-        fillRoundRect(lx + 2, y + 14, w, 38, 10);
-        ctx.fillStyle = '#38bdf8';
-        fillRoundRect(lx, y + 10, w, 38, 10);
-        ctx.fillStyle = '#e0f2fe';
-        fillRoundRect(lx + 4, y + 12, w - 8, 30, 8);
-        ctx.fillStyle = '#ffffff';
-        fillRoundRect(lx + 10, y + 14, w - 20, 10, 4);
-        // Reflets glacés
-        ctx.fillStyle = '#bae6fd';
-        ctx.fillRect(lx + 20, y + 30, 32, 4);
-        ctx.fillRect(lx + w - 48, y + 27, 22, 4);
+        // Banquise pixel art 16-bit à bords fracturés + bord immergé cyan
+        pxBevel(lx + 2, iy + 16, w, 36, 'rgba(7, 89, 133, 0.5)', 4);
+
+        // Bordure immergée bleu glacier
+        px(lx, oy, 2, 0, gw - 4, 19, '#0369a1');
+        px(lx, oy, 0, 2, gw, 15, '#0369a1');
+        px(lx, oy, 2, 1, gw - 4, 17, '#0ea5e9');
+        px(lx, oy, 1, 3, gw - 2, 13, '#38bdf8');
+
+        // Calotte neigeuse supérieure en escalier
+        px(lx, oy, 3, 1, gw - 6, 13, '#bae6fd');
+        px(lx, oy, 2, 3, gw - 4, 10, '#e0f2fe');
+        px(lx, oy, 4, 2, gw - 8, 7, '#f8fafc');
+        px(lx, oy, 6, 2, gw - 14, 3, '#ffffff');
+
+        // Fissures et facettes glacées en pixels
+        px(lx, oy, 12, 7, 6, 1, '#7dd3fc');
+        px(lx, oy, 16, 8, 4, 1, '#7dd3fc');
+        px(lx, oy, gw - 22, 6, 8, 1, '#7dd3fc');
+        px(lx, oy, gw - 18, 7, 5, 1, '#38bdf8');
+        // Éclats cristallins
+        px(lx, oy, 9, 4, 2, 1, '#ffffff');
+        px(lx, oy, gw - 12, 4, 2, 1, '#ffffff');
+
       } else if (biome === 'desert') {
-        // Radeau en rondins attachés par cordes
-        ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        fillRoundRect(lx + 2, y + 14, w, 38, 8);
-        // 3 rondins horizontaux liés
+        // Radeau pixel art : 3 rondins de palmier liés par cordes tressées
+        pxBevel(lx + 2, iy + 14, w, 38, 'rgba(0,0,0,0.30)', 4);
+
         for (let p = 0; p < 3; p++) {
-          ctx.fillStyle = p % 2 === 0 ? '#92400e' : '#b45309';
-          fillRoundRect(lx, y + 10 + p * 13, w, 12, 5);
-          ctx.fillStyle = '#d97706';
-          fillRoundRect(lx + 6, y + 12 + p * 13, w - 12, 4, 2);
+          const ly = oy + p * 13;
+          // Contour sombre du rondin
+          px(lx, ly, 1, 0, gw - 2, 6, '#3b1806');
+          px(lx, ly, 0, 1, gw, 4, '#3b1806');
+          // Corps bois ombré 3 tons
+          px(lx, ly, 1, 1, gw - 2, 4, p % 2 === 0 ? '#92400e' : '#a16207');
+          px(lx, ly, 2, 1, gw - 4, 2, '#d97706');
+          px(lx, ly, 4, 1, gw - 8, 1, '#f59e0b');
+          // Coupes aux extrémités
+          px(lx, ly, 1, 2, 1, 2, '#fde68a');
+          px(lx, ly, gw - 2, 2, 1, 2, '#fde68a');
+          // Nervure
+          px(lx, ly, 14 + p * 7, 3, 10, 1, '#78350f');
         }
-        // Cordes de liage
-        ctx.fillStyle = '#fde68a';
-        ctx.fillRect(lx + 18, y + 9, 6, 40);
-        ctx.fillRect(lx + w - 24, y + 9, 6, 40);
+        // Cordes de liage tressées (double brin)
+        const ropeXs = [9, gw - 12];
+        for (const rx of ropeXs) {
+          px(lx, oy - 1, rx, 0, 3, 20, '#78350f');
+          px(lx, oy - 1, rx + 1, 0, 1, 20, '#fef08a');
+          for (let ry = 1; ry < 19; ry += 3) {
+            px(lx, oy - 1, rx, ry, 3, 1, '#eab308');
+            px(lx, oy - 1, rx + 1, ry + 1, 2, 1, '#fde68a');
+          }
+        }
+
       } else {
-        // Plateforme anti-gravité spatiale
-        const pulse = 0.55 + Math.sin(animTime * 5 + plat.variant) * 0.25;
-        ctx.fillStyle = `rgba(56, 189, 248, ${0.22 * pulse})`;
-        fillRoundRect(lx - 4, y + 8, w + 8, 44, 14);
+        // Plateforme anti-gravité spatiale 16-bit avec halo tramé + cœur pulsant
+        const pulseStep = Math.floor(animTime * 6 + plat.variant) % 4;
+        const glowAlpha = [0.22, 0.30, 0.36, 0.28][pulseStep];
+        pxDither(lx - 4, iy + 8, w + 8, 44, `rgba(56, 189, 248, ${glowAlpha})`, 2, pulseStep & 1);
 
-        ctx.fillStyle = '#1e293b';
-        fillRoundRect(lx, y + 11, w, 38, 10);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        strokeRoundRect(lx + 1, y + 12, w - 2, 36, 9);
+        // Châssis alliage biseauté sombre
+        px(lx, oy, 2, 0, gw - 4, 19, '#090d1f');
+        px(lx, oy, 0, 2, gw, 15, '#090d1f');
+        px(lx, oy, 2, 1, gw - 4, 17, '#1e293b');
+        px(lx, oy, 1, 2, gw - 2, 15, '#334155');
+        px(lx, oy, 3, 2, gw - 6, 13, '#1e293b');
 
-        // Cœur énergétique central
-        ctx.fillStyle = `rgba(192, 132, 252, ${pulse})`;
-        fillRoundRect(lx + 14, y + 23, w - 28, 14, 6);
-        ctx.fillStyle = '#e0f2fe';
-        fillRoundRect(lx + 22, y + 27, w - 44, 6, 3);
+        // Bordure néon cyan pixelisée
+        px(lx, oy, 3, 1, gw - 6, 1, '#38bdf8');
+        px(lx, oy, 3, 17, gw - 6, 1, '#38bdf8');
+        px(lx, oy, 1, 3, 1, 13, '#38bdf8');
+        px(lx, oy, gw - 2, 3, 1, 13, '#38bdf8');
+
+        // 4 propulseurs d'angle lumineux
+        px(lx, oy, 3, 3, 3, 2, '#0284c7');
+        px(lx, oy, 4, 3, 1, 1, '#e0f2fe');
+        px(lx, oy, gw - 6, 3, 3, 2, '#0284c7');
+        px(lx, oy, gw - 5, 3, 1, 1, '#e0f2fe');
+        px(lx, oy, 3, 14, 3, 2, '#0284c7');
+        px(lx, oy, gw - 6, 14, 3, 2, '#0284c7');
+
+        // Rainures de pont métallique
+        for (let sx = 10; sx < gw - 10; sx += 8) {
+          px(lx, oy, sx, 3, 1, 13, '#0f172a');
+        }
+
+        // Cœur énergétique central violet/cyan pulsant
+        const coreCol = pulseStep === 2 ? '#e879f9' : '#a855f7';
+        px(lx, oy, 7, 6, gw - 14, 7, '#0f172a');
+        px(lx, oy, 8, 7, gw - 16, 5, coreCol);
+        px(lx, oy, 10, 8, gw - 20, 3, '#f0abfc');
+        px(lx, oy, 12, 9, gw - 24, 1, '#ffffff');
       }
     }
 
-    // ==================== RENDU DES PIÈCES D'OR ====================
+    // ==================== RENDU DES PIÈCES D'OR PIXEL ART (4 FRAMES TOURNANTES) ====================
+    // Sprites 12x13 -> 24x26 px à PX=2
+    const SPR_COIN_FRAMES = [
+      // Frame 0 : Face octogonale pleine
+      [
+        '...OOOOOO...',
+        '..OyyyyyyO..',
+        '.OyWWyyyyyO.',
+        'OyWyyDDyyydO',
+        'OyyyDWWdyydO',
+        'OyyyDWWdyydO',
+        'OyyyDWWdyydO',
+        'OyyyDWWdyydO',
+        'OyyyDWWdyydO',
+        'OyyyddddyydO',
+        '.OyyddddydO.',
+        '..OddddddO..',
+        '...OOOOOO...'
+      ],
+      // Frame 1 : 3/4 tournée (tranche épaisse à droite)
+      [
+        '....OOOO....',
+        '...OyyyyO...',
+        '..OyWWyydO..',
+        '.OyWyDDyddO.',
+        '.OyyDWydddO.',
+        '.OyyDWydddO.',
+        '.OyyDWydddO.',
+        '.OyyDWydddO.',
+        '.OyyDWydddO.',
+        '.OyyddydddO.',
+        '..OydddddO..',
+        '...OddddO...',
+        '....OOOO....'
+      ],
+      // Frame 2 : Profil fin brillant
+      [
+        '....OOOO....',
+        '....OyyO....',
+        '....OWyO....',
+        '....OWdO....',
+        '....OydO....',
+        '....OWdO....',
+        '....OydO....',
+        '....OydO....',
+        '....OydO....',
+        '....OddO....',
+        '....OddO....',
+        '....OddO....',
+        '....OOOO....'
+      ],
+      // Frame 3 : 3/4 tournée miroir (tranche à gauche)
+      [
+        '....OOOO....',
+        '...OyyyyO...',
+        '..OdyWWyyO..',
+        '.OddyDDyWyO.',
+        '.OdddyWDyyO.',
+        '.OdddyWDyyO.',
+        '.OdddyWDyyO.',
+        '.OdddyWDyyO.',
+        '.OdddyWDyyO.',
+        '.OdddyddyyO.',
+        '..OdddddyO..',
+        '...OddddO...',
+        '....OOOO....'
+      ]
+    ];
+
+    const COIN_PAL = {
+      O: '#78350f',
+      d: '#d97706',
+      D: '#b45309',
+      y: '#facc15',
+      W: '#fef9c3'
+    };
+
     function drawCoin(coin, y) {
-      const cx = coin.col * TILE + TILE / 2;
-      const bob = Math.sin(animTime * 4.5 + coin.phase) * 3;
-      const cy = y + TILE / 2 + bob;
-      const spinScale = Math.max(0.28, Math.abs(Math.cos(animTime * 3.8 + coin.phase)));
-      const rx = 12 * spinScale;
+      const cx = Math.round(coin.col * TILE + TILE / 2);
+      const bob = Math.round(Math.sin(animTime * 4.5 + coin.phase) * 3);
+      const cy = Math.round(y + TILE / 2 + bob);
+      const frameIdx = Math.floor(animTime * 7 + coin.phase * 2) & 3;
 
-      // Halo doux
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 17, 0, Math.PI * 2);
-      ctx.fill();
+      // Halo doré en tramage damier 16-bit
+      pxDither(cx - 14, cy - 14, 28, 28, 'rgba(250, 204, 21, 0.22)', 2, frameIdx & 1);
 
-      // Ombre
-      ctx.fillStyle = 'rgba(0,0,0,0.32)';
-      ctx.beginPath();
-      ctx.ellipse(cx, y + TILE / 2 + 15, 10 * spinScale, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Ombre octogonale pixelisée au sol
+      const shRx = frameIdx === 2 ? 5 : (frameIdx === 0 ? 10 : 8);
+      pxOvalShadow(cx, Math.round(y + TILE / 2 + 16), shRx, 4, 'rgba(0,0,0,0.32)', 2);
 
-      // Bordure or foncé + face brillante
-      ctx.fillStyle = '#d97706';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx + 1.5, 13.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Sprite pièce octogonale tournante
+      drawSprite(cx - 12, cy - 13, SPR_COIN_FRAMES[frameIdx], COIN_PAL, PX, false);
 
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, 12, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Reflet central
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.ellipse(cx - rx * 0.2, cy - 2, rx * 0.45, 6.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Scintillement blanc 1 pixel en haut gauche
+      if (frameIdx === 0) {
+        px(cx - 12, cy - 13, 3, 2, 1, 1, '#ffffff');
+      }
     }
 
-    // ==================== RENDU DES RANGÉES (AVEC DAMIER LÉGER) ====================
+    // ==================== RENDU DES RANGÉES (100% PIXEL ART + DAMIER LÉGER) ====================
     function drawLane(lane, y) {
       const b = BIOMES[lane.biome];
       const r = lane.row;
+      const iy = Math.round(y);
 
       if (lane.type === 'safe') {
         const isEvenRow = ((r % 2) + 2) % 2 === 0;
         // Damier subtil case par case
         for (let c = 0; c < COLS; c++) {
+          const tx = c * TILE;
           const isCheckerLight = (((r + c) % 2) + 2) % 2 === 0;
           if (isEvenRow) {
             ctx.fillStyle = isCheckerLight ? b.groundA : b.groundB;
           } else {
             ctx.fillStyle = isCheckerLight ? b.groundAltA : b.groundAltB;
           }
-          ctx.fillRect(c * TILE, y, TILE, TILE);
+          ctx.fillRect(tx, iy, TILE, TILE);
 
-          // Micro-détails décoratifs discrets par biome
+          // Micro-détails 16-bit pixelisés par biome
           const h = tileHash(r, c, 1);
+          const h2 = tileHash(r, c, 2);
           if (lane.biome === 'nature') {
-            if (h < 0.35) {
-              ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
-              ctx.fillRect(c * TILE + 12, y + 16, 4, 7);
-              ctx.fillRect(c * TILE + 17, y + 19, 4, 4);
-            } else if (h > 0.88 && !lane.obsMap.has(c)) {
-              ctx.fillStyle = h > 0.94 ? '#fef08a' : '#f472b6';
-              ctx.fillRect(c * TILE + 40, y + 40, 4, 4);
+            if (h < 0.42) {
+              // Touffe d'herbe pixel art 3 brins
+              const gx = tx + 8 + Math.floor(h2 * 30);
+              const gy = iy + 12 + Math.floor(h * 28);
+              ctx.fillStyle = '#14532d';
+              ctx.fillRect(gx, gy + 4, 8, 2);
+              ctx.fillStyle = '#4ade80';
+              ctx.fillRect(gx, gy + 2, 2, 2);
+              ctx.fillRect(gx + 3, gy, 2, 4);
+              ctx.fillRect(gx + 6, gy + 2, 2, 2);
+            } else if (h > 0.84 && !lane.obsMap.has(c)) {
+              // Petite fleur pixel art (croix 5 pixels)
+              const fx = tx + 36;
+              const fy = iy + 38;
+              ctx.fillStyle = h > 0.92 ? '#f472b6' : '#facc15';
+              ctx.fillRect(fx, fy - 2, 2, 6);
+              ctx.fillRect(fx - 2, fy, 6, 2);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(fx, fy, 2, 2);
             }
           } else if (lane.biome === 'snow') {
-            if (h < 0.3) {
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-              ctx.fillRect(c * TILE + 14, y + 14, 5, 5);
+            if (h < 0.36) {
+              // Éclat cristal de neige pixelisé (croix)
+              const sx = tx + 10 + Math.floor(h2 * 34);
+              const sy = iy + 10 + Math.floor(h * 34);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(sx, sy - 2, 2, 6);
+              ctx.fillRect(sx - 2, sy, 6, 2);
+              ctx.fillStyle = '#bae6fd';
+              ctx.fillRect(sx, sy, 2, 2);
+            } else if (h > 0.72) {
+              // Congère pixelisée douce
+              ctx.fillStyle = 'rgba(147, 197, 253, 0.35)';
+              ctx.fillRect(tx + 12, iy + 40, 14, 2);
+              ctx.fillRect(tx + 14, iy + 42, 10, 2);
             }
           } else if (lane.biome === 'desert') {
-            if (h < 0.32) {
-              ctx.fillStyle = 'rgba(120, 53, 15, 0.16)';
-              ctx.fillRect(c * TILE + 10, y + 36, 16, 3);
+            if (h < 0.38) {
+              // Rides de sable 2 tons
+              const dx = tx + 8 + Math.floor(h2 * 24);
+              const dy = iy + 26 + Math.floor(h * 22);
+              ctx.fillStyle = 'rgba(120, 53, 15, 0.18)';
+              ctx.fillRect(dx, dy, 18, 2);
+              ctx.fillRect(dx + 4, dy + 2, 10, 2);
+              ctx.fillStyle = 'rgba(254, 243, 199, 0.22)';
+              ctx.fillRect(dx + 2, dy - 2, 14, 2);
+            } else if (h > 0.85) {
+              // Petits cailloux pixelisés
+              ctx.fillStyle = '#9a3412';
+              ctx.fillRect(tx + 40, iy + 18, 4, 2);
+              ctx.fillStyle = '#fdba74';
+              ctx.fillRect(tx + 40, iy + 16, 2, 2);
             }
           } else if (lane.biome === 'space') {
-            ctx.strokeStyle = 'rgba(129, 140, 248, 0.12)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(c * TILE + 0.5, y + 0.5, TILE - 1, TILE - 1);
-            if (h < 0.22) {
-              ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-              ctx.fillRect(c * TILE + 6, y + 6, 3, 3);
+            // Dalles métalliques spatiales avec joints 1px et rivets d'angle
+            ctx.fillStyle = 'rgba(129, 140, 248, 0.14)';
+            ctx.fillRect(tx, iy, TILE, 2);
+            ctx.fillRect(tx, iy, 2, TILE);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.26)';
+            ctx.fillRect(tx + 4, iy + 4, 2, 2);
+            ctx.fillRect(tx + TILE - 6, iy + 4, 2, 2);
+            ctx.fillRect(tx + 4, iy + TILE - 6, 2, 2);
+            ctx.fillRect(tx + TILE - 6, iy + TILE - 6, 2, 2);
+            if (h < 0.24) {
+              ctx.fillStyle = h < 0.12 ? 'rgba(56, 189, 248, 0.42)' : 'rgba(192, 132, 252, 0.36)';
+              ctx.fillRect(tx + 10, iy + 10, 4, 2);
+              ctx.fillRect(tx + 12, iy + 12, 2, 4);
             }
           }
         }
 
-        // Ligne de repère visuelle à chaque changement de biome (100m, 200m...)
+        // Ligne de repère visuelle pixel art à chaque changement de biome (100m, 200m...)
         if (r > 0 && r % BIOME_STEP === 0) {
-          ctx.fillStyle = b.accent;
-          ctx.globalAlpha = 0.28;
-          ctx.fillRect(0, y + TILE - 6, W, 6);
-          ctx.globalAlpha = 0.85;
+          for (let cx = 0; cx < W; cx += 12) {
+            ctx.fillStyle = ((cx / 12) & 1) === 0 ? b.accent : 'rgba(255,255,255,0.22)';
+            ctx.fillRect(cx, iy + TILE - 6, 12, 6);
+          }
           ctx.font = 'bold 12px Silkscreen, monospace';
           ctx.textAlign = 'left';
-          ctx.fillText(`★ ${r} M — ${b.label}`, 14, y + 18);
-          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#090b1c';
+          ctx.fillText(`★ ${r} M — ${b.label}`, 16, iy + 20);
+          ctx.fillStyle = b.accent;
+          ctx.fillText(`★ ${r} M — ${b.label}`, 14, iy + 18);
         }
 
         // Pièces sur sol sûr
         for (const coin of lane.coins) {
-          if (!coin.collected) drawCoin(coin, y);
+          if (!coin.collected) drawCoin(coin, iy);
         }
 
         // Obstacles bloquants (pierres & personnes)
         for (const [col, obs] of lane.obsMap.entries()) {
-          if (obs.kind === 'rock') drawRockObstacle(lane.biome, col * TILE, y, obs.variant);
-          else drawPersonObstacle(lane.biome, col * TILE, y, obs);
+          if (obs.kind === 'rock') drawRockObstacle(lane.biome, col * TILE, iy, obs.variant);
+          else drawPersonObstacle(lane.biome, col * TILE, iy, obs);
         }
 
       } else if (lane.type === 'road') {
         ctx.fillStyle = b.roadBg;
-        ctx.fillRect(0, y, W, TILE);
+        ctx.fillRect(0, iy, W, TILE);
 
         // Damier subtil sur la route pour lire précisément chaque colonne
         ctx.fillStyle = b.roadCheck;
         for (let c = 0; c < COLS; c++) {
           if (((r + c) % 2 + 2) % 2 === 0) {
-            ctx.fillRect(c * TILE, y, TILE, TILE);
+            ctx.fillRect(c * TILE, iy, TILE, TILE);
+          }
+          // Grain pixel art discret sur la chaussée
+          const gh = tileHash(r, c, 5);
+          if (gh < 0.55) {
+            ctx.fillStyle = 'rgba(255,255,255,0.05)';
+            ctx.fillRect(c * TILE + Math.floor(gh * 46), iy + 12 + Math.floor(tileHash(r, c, 6) * 32), 2, 2);
+            ctx.fillStyle = b.roadCheck;
           }
         }
 
-        // Étoiles défilantes dans les voies hyperespace
+        // Étoiles pixelisées défilantes dans les voies hyperespace
         if (lane.biome === 'space') {
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
-          for (let i = 0; i < 12; i++) {
-            const sx = ((tileHash(r, i, 7) * W + animTime * lane.dir * 35) % W + W) % W;
-            const sy = y + 8 + tileHash(r, i, 9) * (TILE - 16);
-            ctx.fillRect(sx, sy, 5, 2);
+          for (let i = 0; i < 14; i++) {
+            const sx = Math.round(((tileHash(r, i, 7) * W + animTime * lane.dir * 38) % W + W) % W);
+            const sy = Math.round(iy + 8 + tileHash(r, i, 9) * (TILE - 16));
+            ctx.fillStyle = i % 3 === 0 ? 'rgba(192, 132, 252, 0.45)' : 'rgba(224, 242, 254, 0.42)';
+            ctx.fillRect(sx, sy, i % 2 === 0 ? 6 : 2, 2);
           }
         }
 
-        // Bordures de voie + petits repères de colonnes
+        // Bordures de voie pixel art segmentées + repères de colonnes
         ctx.fillStyle = b.roadCurb;
-        ctx.fillRect(0, y, W, 3);
-        ctx.fillRect(0, y + TILE - 3, W, 3);
-
-        ctx.fillStyle = 'rgba(255,255,255,0.12)';
-        for (let c = 1; c < COLS; c++) {
-          ctx.fillRect(c * TILE - 1, y + 3, 2, 5);
-          ctx.fillRect(c * TILE - 1, y + TILE - 8, 2, 5);
+        ctx.fillRect(0, iy, W, 4);
+        ctx.fillRect(0, iy + TILE - 4, W, 4);
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        for (let bx = 0; bx < W; bx += 20) {
+          ctx.fillRect(bx, iy, 2, 4);
+          ctx.fillRect(bx, iy + TILE - 4, 2, 4);
         }
 
-        // Ligne pointillée centrale
-        ctx.fillStyle = b.roadDash;
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        for (let c = 1; c < COLS; c++) {
+          ctx.fillRect(c * TILE - 1, iy + 4, 2, 4);
+          ctx.fillRect(c * TILE - 1, iy + TILE - 8, 2, 4);
+        }
+
+        // Ligne pointillée centrale pixel art (avec reflet haut)
         for (let sx = 14; sx < W; sx += 60) {
-          ctx.fillRect(sx, y + TILE / 2 - 2, 28, 4);
+          ctx.fillStyle = b.roadDash;
+          ctx.fillRect(sx, iy + TILE / 2 - 2, 28, 4);
+          ctx.fillStyle = 'rgba(255,255,255,0.25)';
+          ctx.fillRect(sx + 2, iy + TILE / 2 - 2, 24, 2);
         }
 
         // Pièces sur la route (dessinées sous les véhicules)
         for (const coin of lane.coins) {
-          if (!coin.collected) drawCoin(coin, y);
+          if (!coin.collected) drawCoin(coin, iy);
         }
 
-        // Véhicules
+        // Véhicules pixel art 16-bit
         for (const v of lane.objs) {
-          drawVehicle(v, y, lane.dir);
+          drawVehicle(v, iy, lane.dir);
         }
 
       } else if (lane.type === 'river') {
         ctx.fillStyle = b.waterBg;
-        ctx.fillRect(0, y, W, TILE);
+        ctx.fillRect(0, iy, W, TILE);
 
-        // Bandes et reflets animés (ou étoiles cosmiques pour l'espace)
+        // Bandes, tramages et vaguelettes pixel art (ou nébuleuse cosmique)
         if (lane.biome === 'space') {
-          ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
-          ctx.fillRect(0, y + 10, W, 16);
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.1)';
-          ctx.fillRect(0, y + 34, W, 14);
-          for (let i = 0; i < 16; i++) {
-            const sx = tileHash(r, i, 13) * W;
-            const sy = y + 6 + tileHash(r, i, 17) * (TILE - 12);
-            const tw = 0.35 + 0.65 * Math.abs(Math.sin(animTime * 2.5 + i));
-            ctx.fillStyle = `rgba(255, 255, 255, ${tw})`;
-            ctx.fillRect(sx, sy, 2.5, 2.5);
+          pxDither(0, iy + 8, W, 16, 'rgba(139, 92, 246, 0.16)', 2, 0);
+          pxDither(0, iy + 34, W, 16, 'rgba(56, 189, 248, 0.12)', 2, 1);
+          for (let i = 0; i < 18; i++) {
+            const sx = Math.round(tileHash(r, i, 13) * W);
+            const sy = Math.round(iy + 6 + tileHash(r, i, 17) * (TILE - 12));
+            const bright = Math.floor(animTime * 3 + i) % 3 === 0;
+            ctx.fillStyle = bright ? '#ffffff' : 'rgba(224, 242, 254, 0.45)';
+            ctx.fillRect(sx, sy, 2, 2);
+            if (bright && i % 4 === 0) {
+              ctx.fillStyle = 'rgba(192, 132, 252, 0.55)';
+              ctx.fillRect(sx - 2, sy, 2, 2);
+              ctx.fillRect(sx + 2, sy, 2, 2);
+              ctx.fillRect(sx, sy - 2, 2, 2);
+              ctx.fillRect(sx, sy + 2, 2, 2);
+            }
           }
         } else {
           ctx.fillStyle = b.waterDeep;
-          ctx.fillRect(0, y + 6, W, 10);
-          ctx.fillRect(0, y + 38, W, 10);
-          ctx.fillStyle = b.waterWave;
-          const waveShift = (animTime * lane.dir * 26) % 80;
+          ctx.fillRect(0, iy + 6, W, 10);
+          ctx.fillRect(0, iy + 38, W, 10);
+          // Vaguelettes pixelisées en escalier animées
+          const waveShift = Math.round((animTime * lane.dir * 26) % 80);
           for (let wx = -80; wx < W + 80; wx += 80) {
-            ctx.fillRect(wx + waveShift, y + 18, 22, 3);
-            ctx.fillRect(wx + waveShift + 34, y + 46, 18, 3);
+            const x1 = wx + waveShift;
+            ctx.fillStyle = b.waterWave;
+            ctx.fillRect(x1, iy + 18, 12, 2);
+            ctx.fillRect(x1 + 10, iy + 16, 10, 2);
+            ctx.fillRect(x1 + 36, iy + 46, 10, 2);
+            ctx.fillRect(x1 + 44, iy + 44, 10, 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(x1 + 12, iy + 16, 4, 2);
+            ctx.fillRect(x1 + 46, iy + 44, 4, 2);
           }
         }
 
         // Repères subtils de colonnes sur les berges
-        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
         for (let c = 1; c < COLS; c++) {
-          ctx.fillRect(c * TILE - 1, y, 2, 4);
-          ctx.fillRect(c * TILE - 1, y + TILE - 4, 2, 4);
+          ctx.fillRect(c * TILE - 1, iy, 2, 4);
+          ctx.fillRect(c * TILE - 1, iy + TILE - 4, 2, 4);
         }
 
-        // Plateformes flottantes (rondins / glaces / radeaux / anti-gravité)
+        // Plateformes flottantes 16-bit (rondins / banquises / radeaux / anti-gravité)
         for (const plat of lane.objs) {
-          drawPlatform(lane.biome, plat, y);
+          drawPlatform(lane.biome, plat, iy);
         }
       }
     }
 
-    // ==================== RENDU DU POULET ====================
+    // ==================== RENDU DU POULET PIXEL ART 16-BIT (20x22 -> 40x44 PX) ====================
+    const CHICKEN_PAL = {
+      O: '#11162b', // Contour sombre pixelisé
+      W: '#ffffff', // Plumes blanc pur
+      L: '#f1f5f9', // Plumes blanc doux
+      s: '#cbd5e1', // Ombre plume 1
+      d: '#94a3b8', // Ombre plume 2 (sous le ventre / aile)
+      r: '#ef4444', // Crête / barbillon rouge vif
+      R: '#fca5a5', // Reflet crête
+      k: '#b91c1c', // Ombre crête
+      b: '#f59e0b', // Bec / pattes jaune-orange
+      B: '#fde047', // Reflet bec brillant
+      p: '#c2410c', // Ombre pattes / bec
+      E: '#090b1c', // Œil noir profond
+      g: '#ffffff'  // Reflet brillant 1px dans l'œil
+    };
+
+    // Poulet vu de face vers le HAUT (dos / crête + yeux lisibles + bec pointant haut)
+    const SPR_CHICKEN_UP_IDLE = [
+      '.......OO..OO.......',
+      '......OrROOrRO......',
+      '......OrrOOrrO......',
+      '......OOBBBBOO......',
+      '.....OOWWWWWWO......',
+      '....OWWWbBBbWWWO....',
+      '....OWEgWWWWgEWO....',
+      '....OWEEWWWWEEWO....',
+      '....OWWWWWWWWWWO....',
+      '...OOWWWWWWWWWWO....',
+      '..OsOWWWWWWWWWWOdO..',
+      '..OsOWWWWWWWWWWOdO..',
+      '..OsOWWWWWWWWWWOdO..',
+      '..OsOWWWWWLLWWWOdO..',
+      '..OdOWWWWLLLLWWOsO..',
+      '...OOsWWLLLLWWsOO...',
+      '....OOsWWWWWWsOO....',
+      '.....OOssssssOO.....',
+      '......OObOObOO......',
+      '.....ObBO..ObBO.....',
+      '.....OOO....OOO.....',
+      '....................'
+    ];
+
+    const SPR_CHICKEN_UP_HOP = [
+      '.......OO..OO.......',
+      '......OrROOrRO......',
+      '......OrrOOrrO......',
+      '......OOBBBBOO......',
+      '.....OOWWWWWWO......',
+      '....OWWWbBBbWWWO....',
+      '....OWEgWWWWgEWO....',
+      '....OWEEWWWWEEWO....',
+      '.OOOOWWWWWWWWWWOOOO.',
+      'OWWWOWWWWWWWWWWOWWWO',
+      'OWssOWWWWWWWWWWOssWO',
+      '.OddOWWWWWWWWWWOddO.',
+      '..OOOWWWWWWWWWWOOO..',
+      '....OWWWWLLWWWWWO...',
+      '....OsWWWLLWWWWsO...',
+      '....OOsWWWWWWWsOO...',
+      '.....OOsssssssOO....',
+      '......OObOObOO......',
+      '......OOO..OOO......',
+      '....................',
+      '....................',
+      '....................'
+    ];
+
+    // Poulet vu de FACE vers le BAS (adorable regard + bec + barbillon)
+    const SPR_CHICKEN_DOWN_IDLE = [
+      '.......OO..OO.......',
+      '......OrROOrRO......',
+      '......OrrkOrrO......',
+      '.....OOWWWWWWO......',
+      '....OWWWWWWWWWWO....',
+      '....OWWWWWWWWWWO....',
+      '....OWEgWWWWgEWO....',
+      '....OWEEWWWWEEWO....',
+      '....OWWWbBBbWWWO....',
+      '...OOWWWbbbbWWWO....',
+      '..OsOWWWWrrWWWWOdO..',
+      '..OsOWWWWWWWWWWOdO..',
+      '..OsOWWWWWWWWWWOdO..',
+      '..OsOWWWWLLLLWWOdO..',
+      '..OdOWWWLLLLWWWOdO..',
+      '...OOsWWLLLLWWsOO...',
+      '....OOsWWWWWWsOO....',
+      '.....OOssssssOO.....',
+      '......OObOObOO......',
+      '.....ObBO..ObBO.....',
+      '.....OOO....OOO.....',
+      '....................'
+    ];
+
+    const SPR_CHICKEN_DOWN_HOP = [
+      '.......OO..OO.......',
+      '......OrROOrRO......',
+      '......OrrkOrrO......',
+      '.....OOWWWWWWO......',
+      '....OWWWWWWWWWWO....',
+      '....OWWWWWWWWWWO....',
+      '....OWEgWWWWgEWO....',
+      '....OWEEWWWWEEWO....',
+      '.OOOOWWWbBBbWWWOOOO.',
+      'OWWWOWWWbbbbWWWOWWWO',
+      'OWssOWWWWrrWWWWOssWO',
+      '.OddOWWWWWWWWWWOddO.',
+      '..OOOWWWWWWWWWWOOO..',
+      '....OWWWWLLLLWWWO...',
+      '....OsWWWLLLLWWsO...',
+      '....OOsWWWWWWWsOO...',
+      '.....OOsssssssOO....',
+      '......OObOObOO......',
+      '......OOO..OOO......',
+      '....................',
+      '....................',
+      '....................'
+    ];
+
+    // Poulet de PROFIL vers la DROITE (miroir automatique pour GAUCHE)
+    const SPR_CHICKEN_SIDE_IDLE = [
+      '........OO..OO......',
+      '.......OrROOrRO.....',
+      '.......OrrkOrrO.....',
+      '......OOWWWWWWO.....',
+      '.....OWWWWWWWWWO....',
+      '.....OWWWWWWWgEWO...',
+      '.....OWWWWWWWEEWOO..',
+      '.....OWWWWWWWWOBBBO.',
+      '....OOWWWWWWWWObppO.',
+      '..OOOWWWWWWWWWOrO...',
+      '.OWWOWWWWWWsssWO....',
+      '.OWWOWWWWWsWWsWO....',
+      '..OWOWWWWWsWWsWO....',
+      '..OsOWWWWWsddsWO....',
+      '...OOWWWWWWssWWO....',
+      '....OOsWWWWWWsO.....',
+      '.....OOssssssOO.....',
+      '.......OObOObO......',
+      '.......OObOObO......',
+      '......ObBOObBO......',
+      '......OOO.OOO.......',
+      '....................'
+    ];
+
+    const SPR_CHICKEN_SIDE_HOP = [
+      '........OO..OO......',
+      '.......OrROOrRO.....',
+      '.......OrrkOrrO.....',
+      '......OOWWWWWWO.....',
+      '.....OWWWWWWWWWO....',
+      '.....OWWWWWWWgEWO...',
+      '.....OWWWWWWWEEWOO..',
+      '..OOOOOWWWWWWWOBBBO.',
+      '.OWWWWOWWWWWWWObppO.',
+      '.OWWssOWWWWWWWOrO...',
+      '..OdddOWWWWWWWWO....',
+      '..OOOWWWWWWWWWWO....',
+      '...OWWWWWWWWWWWO....',
+      '...OsWWWWWWWWsWO....',
+      '....OOsWWWWWWsO.....',
+      '.....OOssssssOO.....',
+      '.......OObOObO......',
+      '......OOO.OOO.......',
+      '....................',
+      '....................',
+      '....................',
+      '....................'
+    ];
+
+    // Casque spatial pixel art 16-bit (bulle octogonale transparente + reflet blanc)
+    const SPR_SPACE_HELMET = [
+      '......OOOOOOOO......',
+      '....OOccccccccOO....',
+      '...OcWWccccccccOO...',
+      '..OcWWc........ccO..',
+      '..OcWc..........cO..',
+      '.OcW.............cO.',
+      '.Oc...............O.',
+      '.Oc...............O.',
+      '.Oc...............O.',
+      '.Oc...............O.',
+      '.Oc...............O.',
+      '.Oc...............O.',
+      '..Oc.............O..',
+      '..Occ...........cO..',
+      '...OOcccccccccccO...',
+      '....OOOOOOOOOOOO....'
+    ];
+
     function drawChicken() {
       const hopArc = Math.sin(chicken.hopT * Math.PI) * 20;
       let bumpX = 0;
@@ -1838,101 +2768,58 @@
       const cx = Math.round(chicken.x + bumpX);
       const cy = Math.round(H - (chicken.row - cameraRow) * TILE - TILE / 2 + bumpY);
 
-      // Repère discret de la case actuelle sous le poulet
+      // Repère pixel art (4 coins en équerre) de la case actuelle sous le poulet
       const activeCol = Math.max(0, Math.min(COLS - 1, Math.round((chicken.x - TILE / 2) / TILE)));
+      const cellX = activeCol * TILE;
       const cellY = Math.round(H - (Math.round(chicken.row) - cameraRow + 1) * TILE);
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.28)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(activeCol * TILE + 3, cellY + 3, TILE - 6, TILE - 6);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.42)';
+      // Coin haut-gauche
+      ctx.fillRect(cellX + 4, cellY + 4, 10, 2);
+      ctx.fillRect(cellX + 4, cellY + 4, 2, 10);
+      // Coin haut-droite
+      ctx.fillRect(cellX + TILE - 14, cellY + 4, 10, 2);
+      ctx.fillRect(cellX + TILE - 6, cellY + 4, 2, 10);
+      // Coin bas-gauche
+      ctx.fillRect(cellX + 4, cellY + TILE - 6, 10, 2);
+      ctx.fillRect(cellX + 4, cellY + TILE - 14, 2, 10);
+      // Coin bas-droite
+      ctx.fillRect(cellX + TILE - 14, cellY + TILE - 6, 10, 2);
+      ctx.fillRect(cellX + TILE - 6, cellY + TILE - 14, 2, 10);
 
-      // Ombre au sol
+      // Ombre octogonale pixelisée au sol (se rétrécit par paliers pendant le saut)
       const shadowScale = 1 - hopArc / 60;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 15, 16 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
-      ctx.fill();
+      pxOvalShadow(cx, cy + 16, Math.max(8, 16 * shadowScale), Math.max(4, 6 * shadowScale), 'rgba(0, 0, 0, 0.38)', 2);
 
-      const squashAmt = chicken.squash * 0.16;
-      const sx = 1 + squashAmt;
-      const sy = 1 - squashAmt;
-      const py = Math.round(cy - hopArc);
+      // Petit tassement entier à l'atterrissage (aucun flou subpixel)
+      const squashDrop = chicken.squash > 0.35 ? 2 : 0;
+      const py = Math.round(cy - hopArc) + squashDrop;
+      const isHopping = chicken.hopT < 1;
 
-      ctx.save();
-      ctx.translate(cx, py + 12);
-      ctx.scale(sx, sy);
-      ctx.translate(-cx, -(py + 12));
-
-      // Pattes orange
-      ctx.fillStyle = '#f59e0b';
-      const legLift = chicken.hopT < 1 ? -3 : 0;
-      ctx.fillRect(cx - 8, py + 11 + legLift, 5, 8);
-      ctx.fillRect(cx + 3, py + 11 + legLift, 5, 8);
-
-      // Corps blanc profilé
-      ctx.fillStyle = '#cbd5e1';
-      fillRoundRect(cx - 15, py - 10, 30, 24, 8);
-      ctx.fillStyle = '#ffffff';
-      fillRoundRect(cx - 13, py - 17, 26, 26, 8);
-
-      // Ailes qui battent pendant le saut
-      const wingY = chicken.hopT < 1 ? py - 6 : py - 2;
-      ctx.fillStyle = '#e2e8f0';
-      fillRoundRect(cx - 17, wingY, 6, 12, 3);
-      fillRoundRect(cx + 11, wingY, 6, 12, 3);
-
-      // Crête rouge
-      ctx.fillStyle = '#ef4444';
-      fillRoundRect(cx - 6, py - 23, 12, 7, 3);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(cx - 2, py - 25, 4, 3);
-
-      // Direction du bec et des yeux
-      if (chicken.facing === 'left') {
-        ctx.fillStyle = '#f97316';
-        fillRoundRect(cx - 20, py - 11, 9, 6, 2);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(cx - 16, py - 5, 4, 4);
-        ctx.fillStyle = '#090b1c';
-        ctx.fillRect(cx - 10, py - 14, 4, 4);
-      } else if (chicken.facing === 'right') {
-        ctx.fillStyle = '#f97316';
-        fillRoundRect(cx + 11, py - 11, 9, 6, 2);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(cx + 12, py - 5, 4, 4);
-        ctx.fillStyle = '#090b1c';
-        ctx.fillRect(cx + 6, py - 14, 4, 4);
+      let sprite = SPR_CHICKEN_UP_IDLE;
+      let flipX = false;
+      if (chicken.facing === 'up') {
+        sprite = isHopping ? SPR_CHICKEN_UP_HOP : SPR_CHICKEN_UP_IDLE;
       } else if (chicken.facing === 'down') {
-        ctx.fillStyle = '#090b1c';
-        ctx.fillRect(cx - 8, py - 12, 4, 4);
-        ctx.fillRect(cx + 4, py - 12, 4, 4);
-        ctx.fillStyle = '#f97316';
-        fillRoundRect(cx - 4, py - 7, 8, 6, 2);
+        sprite = isHopping ? SPR_CHICKEN_DOWN_HOP : SPR_CHICKEN_DOWN_IDLE;
+      } else if (chicken.facing === 'right') {
+        sprite = isHopping ? SPR_CHICKEN_SIDE_HOP : SPR_CHICKEN_SIDE_IDLE;
       } else {
-        // Facing up
-        ctx.fillStyle = '#090b1c';
-        ctx.fillRect(cx - 8, py - 14, 4, 4);
-        ctx.fillRect(cx + 4, py - 14, 4, 4);
-        ctx.fillStyle = '#f97316';
-        fillRoundRect(cx - 4, py - 18, 8, 5, 2);
+        sprite = isHopping ? SPR_CHICKEN_SIDE_HOP : SPR_CHICKEN_SIDE_IDLE;
+        flipX = true;
       }
 
-      // Casque spatial transparent dans le biome ESPACE !
+      drawSprite(cx - 20, py - 24, sprite, CHICKEN_PAL, PX, flipX);
+
+      // Casque spatial transparent en pur pixel art dans le biome ESPACE !
       const chickenBiome = getBiomeForRow(Math.round(chicken.row));
       if (chickenBiome === 'space') {
-        ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
-        ctx.lineWidth = 2;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.beginPath();
-        ctx.arc(cx, py - 10, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-        ctx.beginPath();
-        ctx.ellipse(cx - 6, py - 17, 5, 2.5, -0.5, 0, Math.PI * 2);
-        ctx.fill();
+        pxDither(cx - 16, py - 24, 32, 26, 'rgba(56, 189, 248, 0.16)', 2, 0);
+        drawSprite(cx - 20, py - 28, SPR_SPACE_HELMET, {
+          O: 'rgba(125, 211, 252, 0.90)',
+          c: 'rgba(56, 189, 248, 0.35)',
+          W: 'rgba(255, 255, 255, 0.78)'
+        }, PX, false);
       }
-
-      ctx.restore();
     }
 
     function drawBiomeBanner() {
@@ -1952,35 +2839,50 @@
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      const bw = 390;
-      const bh = biomeBanner.sub ? 66 : 48;
-      const bx = (W - bw) / 2;
-      const by = 22 + offsetY;
+      const bw = 392;
+      const bh = biomeBanner.sub ? 68 : 50;
+      const bx = Math.round((W - bw) / 2);
+      const by = Math.round(22 + offsetY);
 
-      ctx.fillStyle = biomeBanner.bg;
-      fillRoundRect(bx, by, bw, bh, 12);
-      ctx.strokeStyle = biomeBanner.accent;
-      ctx.lineWidth = 2.5;
-      strokeRoundRect(bx, by, bw, bh, 12);
+      // Cadre pixel art 16-bit biseauté (double bordure + rivets d'angle)
+      pxBevel(bx - 2, by - 2, bw + 4, bh + 4, '#090b1c', 6);
+      pxBevel(bx, by, bw, bh, biomeBanner.bg, 4);
+      pxBevelFrame(bx, by, bw, bh, biomeBanner.accent, 2, 4);
+      pxBevelFrame(bx + 4, by + 4, bw - 8, bh - 8, 'rgba(255,255,255,0.16)', 2, 2);
+
+      // Rivets lumineux aux 4 coins
+      ctx.fillStyle = biomeBanner.accent;
+      ctx.fillRect(bx + 8, by + 8, 4, 4);
+      ctx.fillRect(bx + bw - 12, by + 8, 4, 4);
+      ctx.fillRect(bx + 8, by + bh - 12, 4, 4);
+      ctx.fillRect(bx + bw - 12, by + bh - 12, 4, 4);
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = biomeBanner.accent;
       ctx.font = 'bold 20px Silkscreen, monospace';
-      ctx.fillText(biomeBanner.title, W / 2, by + 30);
+      ctx.fillStyle = '#090b1c';
+      ctx.fillText(biomeBanner.title, Math.round(W / 2) + 2, by + 32);
+      ctx.fillStyle = biomeBanner.accent;
+      ctx.fillText(biomeBanner.title, Math.round(W / 2), by + 30);
 
       if (biomeBanner.sub) {
-        ctx.fillStyle = '#f8fafc';
         ctx.font = 'bold 12px Silkscreen, monospace';
-        ctx.fillText(biomeBanner.sub, W / 2, by + 51);
+        ctx.fillStyle = '#090b1c';
+        ctx.fillText(biomeBanner.sub, Math.round(W / 2) + 1, by + 53);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(biomeBanner.sub, Math.round(W / 2), by + 52);
       }
       ctx.restore();
     }
 
     function draw() {
+      ctx.imageSmoothingEnabled = false;
       ctx.save();
       if (screenShake > 0) {
         const mag = (screenShake / 0.25) * 6;
-        ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+        ctx.translate(
+          Math.round((Math.random() - 0.5) * mag * 2),
+          Math.round((Math.random() - 0.5) * mag * 2)
+        );
       }
 
       ctx.fillStyle = '#070917';
@@ -1997,11 +2899,12 @@
 
       drawChicken();
 
-      // Particules
+      // Particules pixel art (carrés pairs alignés sur la grille 2px)
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
-        ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), Math.round(p.size), Math.round(p.size));
+        const sz = Math.max(2, Math.round(p.size / 2) * 2);
+        ctx.fillRect(Math.round(p.x - sz / 2), Math.round(p.y - sz / 2), sz, sz);
       }
       ctx.globalAlpha = 1;
 

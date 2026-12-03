@@ -117,11 +117,32 @@
     const MIN_SPAWN = 0.215;
 
     const LANE_META = [
-      { sym: '←', alt: 'Q / 1', color: '#ff1b7c', mid: '#be125c', light: '#fda4af', rgb: '255,27,124' },
-      { sym: '↓', alt: 'S / 2', color: '#06b6d4', mid: '#0e7490', light: '#67e8f9', rgb: '6,182,212' },
-      { sym: '↑', alt: 'Z / 3', color: '#6ee71b', mid: '#4d9f12', light: '#bef264', rgb: '110,231,27' },
-      { sym: '→', alt: 'D / 4', color: '#facc15', mid: '#b48907', light: '#fef08a', rgb: '250,204,21' }
+      { sym: '←', alt: 'Q / 1', color: '#ff1b7c', mid: '#be125c', dark: '#6b0a34', light: '#fda4af', rgb: '255,27,124' },
+      { sym: '↓', alt: 'S / 2', color: '#06b6d4', mid: '#0e7490', dark: '#083a4d', light: '#67e8f9', rgb: '6,182,212' },
+      { sym: '↑', alt: 'Z / 3', color: '#6ee71b', mid: '#4d9f12', dark: '#255208', light: '#bef264', rgb: '110,231,27' },
+      { sym: '→', alt: 'D / 4', color: '#facc15', mid: '#b48907', dark: '#664c03', light: '#fef08a', rgb: '250,204,21' }
     ];
+
+    const P = 2;
+
+    // Sprites pixel-art 11x11 des flèches directionnelles (← ↓ ↑ →)
+    const ARROW_LEFT = [
+      '.....1.....',
+      '....11.....',
+      '...111.....',
+      '..111111111',
+      '.1111111111',
+      '11111111111',
+      '.1111111111',
+      '..111111111',
+      '...111.....',
+      '....11.....',
+      '.....1.....'
+    ];
+    const ARROW_RIGHT = ARROW_LEFT.map((row) => row.split('').reverse().join(''));
+    const ARROW_UP = ARROW_LEFT[0].split('').map((_, col) => ARROW_LEFT.map((row) => row[col]).join(''));
+    const ARROW_DOWN = ARROW_UP.slice().reverse();
+    const ARROW_SPRITES = [ARROW_LEFT, ARROW_DOWN, ARROW_UP, ARROW_RIGHT];
 
     let diff = 'hard';
     let score = 0;
@@ -476,60 +497,266 @@
     }
 
     function drawPixelRect(x, y, w, h, fill) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      if (rw <= 0 || rh <= 0) return;
       ctx.fillStyle = fill;
-      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      ctx.fillRect(rx, ry, rw, rh);
+    }
+
+    function drawPixelBorder(x, y, w, h, thickness, color) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      const t = Math.max(1, Math.round(thickness));
+      if (rw <= 0 || rh <= 0) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(rx, ry, rw, t);
+      ctx.fillRect(rx, ry + rh - t, rw, t);
+      ctx.fillRect(rx, ry + t, t, rh - t * 2);
+      ctx.fillRect(rx + rw - t, ry + t, t, rh - t * 2);
+    }
+
+    // Remplissage 16-bit à coins biseautés (marche d'escalier de taille c)
+    function drawBeveledFill(x, y, w, h, c, color) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      const rc = Math.max(1, Math.round(c));
+      if (rw <= rc * 2 || rh <= rc * 2) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(rx + rc, ry, rw - rc * 2, rh);
+      ctx.fillRect(rx, ry + rc, rw, rh - rc * 2);
+    }
+
+    // Contour 16-bit à coins biseautés (100% fillRect)
+    function drawBeveledBorder(x, y, w, h, c, color) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      const rc = Math.max(1, Math.round(c));
+      if (rw <= rc * 2 || rh <= rc * 2) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(rx + rc, ry, rw - rc * 2, rc);
+      ctx.fillRect(rx + rc, ry + rh - rc, rw - rc * 2, rc);
+      ctx.fillRect(rx, ry + rc, rc, rh - rc * 2);
+      ctx.fillRect(rx + rw - rc, ry + rc, rc, rh - rc * 2);
+      // Pixels d'angle intérieurs (biseau pixelisé)
+      ctx.fillRect(rx + rc, ry + rc, rc, rc);
+      ctx.fillRect(rx + rw - rc * 2, ry + rc, rc, rc);
+      ctx.fillRect(rx + rc, ry + rh - rc * 2, rc, rc);
+      ctx.fillRect(rx + rw - rc * 2, ry + rh - rc * 2, rc, rc);
+    }
+
+    // Tramage (dithering) en damier pixel-art (densité 0.25 / 0.5 / 0.75)
+    function drawDitherRect(x, y, w, h, step, color, density = 0.5) {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      if (rw <= 0 || rh <= 0) return;
+      const st = Math.max(1, Math.round(step));
+      ctx.fillStyle = color;
+      const xEnd = rx + rw;
+      const yEnd = ry + rh;
+      let row = 0;
+      for (let py = ry; py < yEnd; py += st, row++) {
+        const ph = Math.min(st, yEnd - py);
+        let col = 0;
+        for (let px = rx; px < xEnd; px += st, col++) {
+          let plot = false;
+          if (density >= 0.75) {
+            plot = !((row & 1) === 1 && (col & 1) === 1);
+          } else if (density >= 0.5) {
+            plot = ((row + col) & 1) === 0;
+          } else {
+            plot = ((row & 1) === 0 && (col & 1) === 0);
+          }
+          if (plot) {
+            ctx.fillRect(px, py, Math.min(st, xEnd - px), ph);
+          }
+        }
+      }
+    }
+
+    // Sprite flèche pixel-art 11x11 (taille de pixel P)
+    function drawPixelArrow(sprite, cx, cy, size, fill, highlight) {
+      const rows = sprite.length;
+      const cols = sprite[0].length;
+      const ox = Math.round(cx - (cols * size) / 2);
+      const oy = Math.round(cy - (rows * size) / 2);
+      // Reflet gravé décalé de 1 pixel vers le bas
+      if (highlight) {
+        ctx.fillStyle = highlight;
+        for (let r = 0; r < rows; r++) {
+          const line = sprite[r];
+          for (let c = 0; c < cols; c++) {
+            if (line[c] === '1') {
+              ctx.fillRect(ox + c * size, oy + r * size + size, size, size);
+            }
+          }
+        }
+      }
+      // Corps principal net
+      ctx.fillStyle = fill;
+      for (let r = 0; r < rows; r++) {
+        const line = sprite[r];
+        for (let c = 0; c < cols; c++) {
+          if (line[c] === '1') {
+            ctx.fillRect(ox + c * size, oy + r * size, size, size);
+          }
+        }
+      }
+    }
+
+    // Onde de choc octogonale / losange 100% pixel-art (blocs fillRect entiers)
+    function drawPixelOctagonRing(cx, cy, radius, color, lifeRatio) {
+      const step = P;
+      const ox = Math.round(cx / step) * step;
+      const oy = Math.round(cy / step) * step;
+      const r = Math.max(step * 4, Math.round(radius / step) * step);
+      const flat = Math.max(step, Math.round((r * 0.414) / step) * step);
+      const diag = r - flat;
+
+      const alpha = Math.max(0, lifeRatio) * 0.9;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+
+      // 4 côtés droits (haut, bas, gauche, droite)
+      ctx.fillRect(ox - flat, oy - r, flat * 2 + step, step);
+      ctx.fillRect(ox - flat, oy + r, flat * 2 + step, step);
+      ctx.fillRect(ox - r, oy - flat, step, flat * 2 + step);
+      ctx.fillRect(ox + r, oy - flat, step, flat * 2 + step);
+
+      // 4 diagonales en escalier pixel-art
+      for (let s = step; s < diag; s += step) {
+        ctx.fillRect(ox + flat + s, oy - r + s, step, step);
+        ctx.fillRect(ox - flat - s, oy - r + s, step, step);
+        ctx.fillRect(ox + flat + s, oy + r - s, step, step);
+        ctx.fillRect(ox - flat - s, oy + r - s, step, step);
+      }
+
+      // Éclats cardinaux 16-bit (pixels blancs de pointe)
+      ctx.globalAlpha = Math.max(0, lifeRatio) * 0.75;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ox, oy - r - step, step, step);
+      ctx.fillRect(ox, oy + r + step, step, step);
+      ctx.fillRect(ox - r - step, oy, step, step);
+      ctx.fillRect(ox + r + step, oy, step, step);
+
+      // Losange intérieur secondaire tramé (écho 16-bit)
+      const rIn = Math.max(step * 2, Math.round((r * 0.62) / step) * step);
+      if (rIn >= step * 4) {
+        ctx.globalAlpha = Math.max(0, lifeRatio) * 0.45;
+        ctx.fillStyle = color;
+        for (let s = 0; s <= rIn; s += step * 2) {
+          const d = rIn - s;
+          ctx.fillRect(ox + s, oy - d, step, step);
+          ctx.fillRect(ox - s, oy - d, step, step);
+          ctx.fillRect(ox + s, oy + d, step, step);
+          ctx.fillRect(ox - s, oy + d, step, step);
+        }
+      }
+      ctx.globalAlpha = 1;
     }
 
     function drawReadyCountdown() {
       const progress = Math.max(0, Math.min(1, 1 - readyTimer / READY_DELAY));
-      const boxW = 310;
+      const boxW = 312;
       const boxH = 128;
       const bx = Math.round((W - boxW) / 2);
       const by = Math.round(H / 2 - boxH / 2 - 22);
 
-      // Ombre et panneau pixel-art centré
-      ctx.fillStyle = 'rgba(4, 6, 18, 0.88)';
-      ctx.fillRect(bx, by, boxW, boxH);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(bx + 1.5, by + 1.5, boxW - 3, boxH - 3);
+      // Ombre portée pixel-art décalée
+      drawBeveledFill(bx + 4, by + 4, boxW, boxH, 4, '#03040d');
 
-      // Coins lumineux
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(bx, by, 8, 8);
-      ctx.fillRect(bx + boxW - 8, by, 8, 8);
-      ctx.fillRect(bx, by + boxH - 8, 8, 8);
-      ctx.fillRect(bx + boxW - 8, by + boxH - 8, 8, 8);
+      // Panneau pixel-art 16-bit biseauté (contour sombre + cadre cyan + reflet)
+      drawBeveledFill(bx, by, boxW, boxH, 4, '#050713');
+      drawBeveledFill(bx + 2, by + 2, boxW - 4, boxH - 4, 2, '#0a0f26');
+      drawBeveledBorder(bx + 2, by + 2, boxW - 4, boxH - 4, 2, '#38bdf8');
+      drawPixelRect(bx + 8, by + 4, boxW - 16, 2, '#7dd3fc');
+      drawDitherRect(bx + 6, by + 6, boxW - 12, 8, 2, 'rgba(56, 189, 248, 0.14)', 0.25);
+
+      // Clous d'angle dorés 16-bit avec reflet blanc 1px
+      const studs = [
+        [bx + 4, by + 4],
+        [bx + boxW - 12, by + 4],
+        [bx + 4, by + boxH - 12],
+        [bx + boxW - 12, by + boxH - 12]
+      ];
+      for (const [sx, sy] of studs) {
+        drawPixelRect(sx, sy, 8, 8, '#b48907');
+        drawPixelRect(sx, sy, 6, 6, '#facc15');
+        drawPixelRect(sx + 1, sy + 1, 2, 2, '#ffffff');
+      }
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#7dd3fc';
       ctx.font = '700 14px Silkscreen, monospace';
       ctx.fillText(readyTimer <= 0.45 ? 'ATTENTION...' : 'PRÊT...', W / 2, by + 30);
 
-      // Chronomètre 1.5s -> 0.1s
-      ctx.fillStyle = '#facc15';
+      // Chronomètre 1.5s -> 0.1s (avec ombre pixel)
       ctx.font = '700 32px Silkscreen, monospace';
+      ctx.fillStyle = '#050713';
+      ctx.fillText(`${readyTimer.toFixed(1)}s`, W / 2 + 2, by + 70);
+      ctx.fillStyle = '#facc15';
       ctx.fillText(`${readyTimer.toFixed(1)}s`, W / 2, by + 68);
 
-      // Barre de progression segmentée
+      // Barre de progression segmentée 100% pixel-art (zéro dégradé vectoriel)
       const barX = bx + 26;
       const barY = by + 84;
       const barW = boxW - 52;
       const barH = 14;
-      ctx.fillStyle = '#0e1433';
-      ctx.fillRect(barX, barY, barW, barH);
-      ctx.strokeStyle = '#2b3670';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(barX, barY, barW, barH);
+      drawPixelRect(barX, barY, barW, barH, '#090d24');
+      drawPixelBorder(barX, barY, barW, barH, 2, '#2b3670');
+      drawPixelRect(barX + 2, barY + 2, barW - 4, 2, '#131b45');
 
-      const fillW = Math.round((barW - 4) * progress);
-      if (fillW > 0) {
-        const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-        grad.addColorStop(0, '#06b6d4');
-        grad.addColorStop(0.55, '#6ee71b');
-        grad.addColorStop(1, '#facc15');
-        ctx.fillStyle = grad;
-        ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
+      const innerX = barX + 4;
+      const innerY = barY + 3;
+      const innerW = barW - 8;
+      const innerH = barH - 6;
+      const segCount = 25;
+      const segPitch = Math.floor(innerW / segCount);
+      const segW = Math.max(4, segPitch - 2);
+      const activeFloat = progress * segCount;
+      const litCount = Math.floor(activeFloat);
+
+      for (let s = 0; s < segCount; s++) {
+        const sx = innerX + s * segPitch;
+        const t = s / (segCount - 1);
+        let colMain, colLight, colDark;
+        if (t < 0.36) {
+          colMain = '#06b6d4';
+          colLight = '#67e8f9';
+          colDark = '#0e7490';
+        } else if (t < 0.72) {
+          colMain = '#6ee71b';
+          colLight = '#bef264';
+          colDark = '#4d9f12';
+        } else {
+          colMain = '#facc15';
+          colLight = '#fef08a';
+          colDark = '#b48907';
+        }
+
+        if (s < litCount) {
+          drawPixelRect(sx, innerY, segW, innerH, colMain);
+          drawPixelRect(sx, innerY, segW, 2, colLight);
+          drawPixelRect(sx, innerY + innerH - 2, segW, 2, colDark);
+          drawPixelRect(sx + 1, innerY + 1, 1, 1, '#ffffff');
+        } else if (s === litCount && activeFloat > litCount + 0.15) {
+          // Transition en damier pixelisé sur le segment de tête
+          drawPixelRect(sx, innerY, segW, innerH, '#121a40');
+          drawDitherRect(sx, innerY, segW, innerH, 2, colMain, 0.5);
+          drawPixelRect(sx, innerY, segW, 2, colLight);
+        } else {
+          drawPixelRect(sx, innerY, segW, innerH, '#121a40');
+        }
       }
 
       ctx.fillStyle = '#94a3c4';
@@ -539,6 +766,7 @@
 
     function draw() {
       ctx.save();
+      ctx.imageSmoothingEnabled = false;
       if (shakeTimer > 0) {
         const mag = Math.ceil((shakeTimer / 0.22) * 6);
         const sx = Math.round((Math.random() - 0.5) * 2 * mag);
@@ -550,63 +778,123 @@
       ctx.fillStyle = '#070917';
       ctx.fillRect(0, 0, W, H);
 
-      // Colonnes + glow de touche + flash d'erreur
+      // Colonnes + faisceau pixel-art en bandes + flash d'erreur
       for (let i = 0; i < LANES; i++) {
         const x = i * LANE_W;
         const meta = LANE_META[i];
         ctx.fillStyle = i % 2 === 0 ? '#0a0e24' : '#0e1330';
         ctx.fillRect(x, 0, LANE_W, H);
 
+        // Liserés latéraux pixel-art discrets dans chaque colonne
+        ctx.fillStyle = i % 2 === 0 ? '#0d1230' : '#12183c';
+        ctx.fillRect(x + 2, 0, 2, H);
+        ctx.fillRect(x + LANE_W - 4, 0, 2, H);
+
         if (laneFlash[i] > 0 || keyHeld[i]) {
-          const alpha = Math.max(keyHeld[i] ? 0.16 : 0, (laneFlash[i] / 0.18) * 0.34);
-          const colGrad = ctx.createLinearGradient(0, HIT_Y + 40, 0, 80);
-          colGrad.addColorStop(0, `rgba(${meta.rgb}, ${alpha.toFixed(3)})`);
-          colGrad.addColorStop(1, `rgba(${meta.rgb}, 0)`);
-          ctx.fillStyle = colGrad;
-          ctx.fillRect(x, 0, LANE_W, H);
+          const alpha = Math.max(keyHeld[i] ? 0.18 : 0, (laneFlash[i] / 0.18) * 0.36);
+          // Faisceau lumineux 16-bit par bandes dégressives + tramage en damier
+          const bands = [
+            { y0: HIT_Y - 12, y1: H, mul: 1.0, ditherTop: 0 },
+            { y0: HIT_Y - 88, y1: HIT_Y - 12, mul: 0.78, ditherTop: 12 },
+            { y0: HIT_Y - 172, y1: HIT_Y - 88, mul: 0.54, ditherTop: 12 },
+            { y0: HIT_Y - 256, y1: HIT_Y - 172, mul: 0.34, ditherTop: 16 },
+            { y0: HIT_Y - 332, y1: HIT_Y - 256, mul: 0.18, ditherTop: 16 },
+            { y0: 80, y1: HIT_Y - 332, mul: 0.0, ditherTop: 24 }
+          ];
+          for (let b = 0; b < bands.length; b++) {
+            const band = bands[b];
+            const by0 = Math.max(24, Math.round(band.y0));
+            const by1 = Math.min(H, Math.round(band.y1));
+            if (by1 <= by0) continue;
+            if (band.mul > 0) {
+              const ba = (alpha * band.mul).toFixed(3);
+              ctx.fillStyle = `rgba(${meta.rgb}, ${ba})`;
+              ctx.fillRect(x + 2, by0, LANE_W - 4, by1 - by0);
+            }
+            if (band.ditherTop > 0) {
+              const prevMul = b > 0 ? bands[b - 1].mul : band.mul;
+              const da = (alpha * (band.mul > 0 ? band.mul : prevMul * 0.55)).toFixed(3);
+              const dh = Math.min(band.ditherTop, by1 - by0);
+              drawDitherRect(
+                x + 2,
+                band.mul > 0 ? by0 - dh : by1 - dh,
+                LANE_W - 4,
+                dh,
+                4,
+                `rgba(${meta.rgb}, ${da})`,
+                band.mul > 0 ? 0.5 : 0.25
+              );
+            }
+          }
+          // Bordures internes néon pixelisées sur la colonne active
+          ctx.fillStyle = `rgba(${meta.rgb}, ${(alpha * 1.1).toFixed(3)})`;
+          ctx.fillRect(x + 2, 120, 2, H - 120);
+          ctx.fillRect(x + LANE_W - 4, 120, 2, H - 120);
         }
 
         if (laneErrorFlash[i] > 0) {
           const errAlpha = (laneErrorFlash[i] / 0.34) * 0.42;
           ctx.fillStyle = `rgba(255, 27, 90, ${errAlpha.toFixed(3)})`;
           ctx.fillRect(x, 0, LANE_W, H);
+          drawDitherRect(x + 4, 24, LANE_W - 8, H - 24, 4, `rgba(255, 27, 90, ${(errAlpha * 0.55).toFixed(3)})`, 0.25);
         }
       }
 
-      // Lignes horizontales de tempo défilantes
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      // Lignes horizontales de tempo défilantes (style grille arcade 16-bit)
       for (let y = Math.floor(gridOffset) - 64; y < H; y += 64) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.09)';
         ctx.fillRect(0, y, W, 2);
+        // Petits repères pixelisés sur les séparateurs
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.22)';
+        for (let i = 1; i < LANES; i++) {
+          ctx.fillRect(i * LANE_W - 3, y, 6, 2);
+        }
       }
 
-      // Séparateurs de colonnes
+      // Séparateurs de colonnes avec relief pixel-art
       for (let i = 1; i < LANES; i++) {
+        ctx.fillStyle = '#050713';
+        ctx.fillRect(i * LANE_W - 2, 0, 4, H);
         ctx.fillStyle = '#1f2757';
         ctx.fillRect(i * LANE_W - 1, 0, 2, H);
       }
 
-      // Bande de frappe lumineuse
+      // Bande de frappe lumineuse avec liseré tramé en damier
       const pulse = 0.05 + 0.03 * Math.sin(beatPulse);
       ctx.fillStyle = `rgba(56, 189, 248, ${pulse.toFixed(3)})`;
-      ctx.fillRect(0, HIT_Y - 36, W, 72);
+      ctx.fillRect(0, HIT_Y - 32, W, 64);
+      drawDitherRect(0, HIT_Y - 38, W, 6, 2, `rgba(56, 189, 248, ${(pulse * 0.9).toFixed(3)})`, 0.25);
+      drawDitherRect(0, HIT_Y + 32, W, 6, 2, `rgba(56, 189, 248, ${(pulse * 0.9).toFixed(3)})`, 0.25);
 
-      // Repères cibles individuels sur chaque colonne
+      // Repères cibles individuels sur chaque colonne (cadres 16-bit biseautés)
       for (let i = 0; i < LANES; i++) {
         const meta = LANE_META[i];
         const cx = i * LANE_W + 10;
+        const cy = HIT_Y - 24;
         const cw = LANE_W - 20;
+        const ch = 48;
         const lit = laneFlash[i] > 0 || keyHeld[i];
-        ctx.fillStyle = lit ? `rgba(${meta.rgb}, 0.28)` : 'rgba(15, 22, 54, 0.72)';
-        ctx.fillRect(cx, HIT_Y - 24, cw, 48);
-        ctx.strokeStyle = lit ? meta.light : `rgba(${meta.rgb}, 0.55)`;
-        ctx.lineWidth = lit ? 3 : 2;
-        ctx.strokeRect(cx + 1, HIT_Y - 23, cw - 2, 46);
+
+        drawBeveledFill(cx, cy, cw, ch, 2, lit ? `rgba(${meta.rgb}, 0.30)` : 'rgba(15, 22, 54, 0.78)');
+        if (lit) {
+          drawDitherRect(cx + 4, cy + 4, cw - 8, 8, 2, `rgba(${meta.rgb}, 0.45)`, 0.5);
+        }
+        drawBeveledBorder(cx, cy, cw, ch, 2, lit ? meta.light : `rgba(${meta.rgb}, 0.62)`);
+
+        // Rivets d'angle 2x2 pixel-art
+        const rivetCol = lit ? '#ffffff' : meta.color;
+        drawPixelRect(cx + 4, cy + 4, 2, 2, rivetCol);
+        drawPixelRect(cx + cw - 6, cy + 4, 2, 2, rivetCol);
+        drawPixelRect(cx + 4, cy + ch - 6, 2, 2, rivetCol);
+        drawPixelRect(cx + cw - 6, cy + ch - 6, 2, 2, rivetCol);
       }
 
-      // Ligne centrale de timing parfait
+      // Ligne centrale de timing parfait (pixel-art 3 tons)
+      ctx.fillStyle = '#0e7490';
+      ctx.fillRect(0, HIT_Y - 3, W, 6);
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(0, HIT_Y - 2, W, 4);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.fillStyle = '#e0f2fe';
       ctx.fillRect(0, HIT_Y - 1, W, 2);
 
       // Tuiles qui descendent
@@ -617,38 +905,62 @@
         const ty = Math.round(t.y);
         const tw = LANE_W - 20;
 
-        // Légère traînée lumineuse à haute vitesse
+        // Traînée lumineuse 16-bit en paliers pixelisés + tramage damier (zéro gradient)
         if (speedRatio > 0.2) {
-          const trailH = Math.round(16 + speedRatio * 28);
-          const tGrad = ctx.createLinearGradient(0, ty - trailH, 0, ty);
-          tGrad.addColorStop(0, `rgba(${meta.rgb}, 0)`);
-          tGrad.addColorStop(1, `rgba(${meta.rgb}, ${(0.25 * speedRatio).toFixed(2)})`);
-          ctx.fillStyle = tGrad;
-          ctx.fillRect(tx + 4, ty - trailH, tw - 8, trailH);
+          const trailH = Math.max(16, Math.round((16 + speedRatio * 28) / 4) * 4);
+          const sH = Math.max(4, Math.floor(trailH / 4));
+          const baseA = 0.32 * speedRatio;
+          // Palier 0 (proche de la tuile)
+          drawPixelRect(tx + 4, ty - sH, tw - 8, sH, `rgba(${meta.rgb}, ${baseA.toFixed(3)})`);
+          drawDitherRect(tx + 6, ty - sH, tw - 12, sH, 2, `rgba(${meta.rgb}, ${(baseA * 0.7).toFixed(3)})`, 0.25);
+          // Palier 1
+          drawPixelRect(tx + 8, ty - sH * 2, tw - 16, sH, `rgba(${meta.rgb}, ${(baseA * 0.65).toFixed(3)})`);
+          drawDitherRect(tx + 8, ty - sH * 2, tw - 16, sH, 4, `rgba(${meta.rgb}, ${(baseA * 0.55).toFixed(3)})`, 0.5);
+          // Palier 2 (damier 50%)
+          drawDitherRect(tx + 12, ty - sH * 3, tw - 24, sH, 4, `rgba(${meta.rgb}, ${(baseA * 0.55).toFixed(3)})`, 0.5);
+          // Palier 3 (pointe damier 25%)
+          drawDitherRect(tx + 16, ty - sH * 4, tw - 32, sH, 4, `rgba(${meta.rgb}, ${(baseA * 0.45).toFixed(3)})`, 0.25);
         }
 
-        // Corps pixel-art biseauté
-        drawPixelRect(tx, ty, tw, TILE_H, meta.mid);
-        drawPixelRect(tx + 3, ty + 3, tw - 6, TILE_H - 9, meta.color);
-        drawPixelRect(tx + 5, ty + 5, tw - 10, 9, meta.light);
-        drawPixelRect(tx + 5, ty + TILE_H - 11, tw - 10, 5, '#090b1c');
+        // Corps pixel-art 16-bit biseauté (contour sombre + 4 nuances + reflet blanc 1px)
+        // 1. Contour sombre extérieur biseauté
+        drawBeveledFill(tx, ty, tw, TILE_H, 4, '#050713');
+        // 2. Biseau sombre bas/droite
+        drawBeveledFill(tx + 2, ty + 2, tw - 4, TILE_H - 4, 2, meta.dark);
+        // 3. Biseau intermédiaire
+        drawBeveledFill(tx + 2, ty + 2, tw - 4, TILE_H - 8, 2, meta.mid);
+        // 4. Face principale vive
+        drawPixelRect(tx + 4, ty + 4, tw - 8, TILE_H - 14, meta.color);
+        // 5. Reflet supérieur clair + éclat blanc 1px
+        drawPixelRect(tx + 6, ty + 4, tw - 12, 6, meta.light);
+        drawPixelRect(tx + 6, ty + 4, 14, 2, '#ffffff');
+        drawPixelRect(tx + 4, ty + 6, 2, 10, meta.light);
+        // 6. Ombre interne inférieure tramée en damier
+        drawDitherRect(tx + 4, ty + TILE_H - 18, tw - 8, 6, 2, meta.mid, 0.5);
+        // 7. Rainure sombre 16-bit en bas de la tuile
+        drawPixelRect(tx + 6, ty + TILE_H - 10, tw - 12, 4, '#090b1c');
+        drawPixelRect(tx + 8, ty + TILE_H - 8, tw - 16, 2, meta.dark);
 
         // Cadre interne brillant quand la tuile approche de la ligne
         const distToHit = Math.abs((ty + TILE_H / 2) - HIT_Y);
         if (distToHit <= 74) {
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(tx + 1, ty + 1, tw - 2, TILE_H - 2);
+          drawBeveledBorder(tx, ty, tw, TILE_H, 2, '#ffffff');
+          drawPixelRect(tx + 4, ty + 2, 4, 2, '#ffffff');
+          drawPixelRect(tx + tw - 8, ty + 2, 4, 2, '#ffffff');
         }
 
-        // Symbole directionnel net
-        ctx.fillStyle = '#090b1c';
-        ctx.font = '700 26px Silkscreen, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(meta.sym, tx + tw / 2, ty + TILE_H / 2 + 8);
+        // Flèche directionnelle 100% pixel-art (matrice 11x11, taille P=2)
+        drawPixelArrow(
+          ARROW_SPRITES[t.lane],
+          tx + tw / 2,
+          ty + TILE_H / 2 - 2,
+          P,
+          '#090b1c',
+          meta.light
+        );
       }
 
-      // Touches piano en bas
+      // Touches piano 16-bit en bas
       for (let i = 0; i < LANES; i++) {
         const meta = LANE_META[i];
         const pressed = laneFlash[i] > 0 || keyHeld[i];
@@ -657,20 +969,27 @@
         const bw = LANE_W - 16;
         const bh = KEY_H - (pressed ? 3 : 0);
 
-        // Ombre sous la touche
+        // Ombre portée sous la touche
         if (!pressed) {
-          drawPixelRect(bx, KEY_Y + KEY_H - 2, bw, 5, '#050713');
+          drawBeveledFill(bx, KEY_Y + KEY_H - 2, bw, 6, 2, '#040612');
         }
 
-        drawPixelRect(bx, by, bw, bh, pressed ? meta.color : '#141a3d');
+        // Contour sombre extérieur + corps biseauté 4 nuances
+        drawBeveledFill(bx, by, bw, bh, 2, '#050713');
+        drawBeveledFill(bx + 2, by + 2, bw - 4, bh - 4, 2, pressed ? meta.mid : '#0d122e');
+        drawPixelRect(bx + 2, by + 2, bw - 4, bh - 7, pressed ? meta.color : '#141a3d');
+
         if (pressed) {
-          drawPixelRect(bx + 3, by + 3, bw - 6, 5, meta.light);
+          drawPixelRect(bx + 4, by + 3, bw - 8, 4, meta.light);
+          drawPixelRect(bx + 4, by + 3, 10, 2, '#ffffff');
+          drawDitherRect(bx + 4, by + bh - 11, bw - 8, 4, 2, meta.dark, 0.5);
         } else {
-          drawPixelRect(bx + 2, by + 2, bw - 4, 4, '#242e66');
+          drawPixelRect(bx + 4, by + 3, bw - 8, 4, '#242e66');
+          drawPixelRect(bx + 4, by + 3, 10, 2, '#3b4a96');
+          drawPixelRect(bx + 4, by + bh - 6, bw - 8, 2, '#090d22');
         }
-        ctx.strokeStyle = pressed ? '#ffffff' : meta.color;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+
+        drawBeveledBorder(bx, by, bw, bh, 2, pressed ? '#ffffff' : meta.color);
 
         ctx.textAlign = 'center';
         ctx.fillStyle = pressed ? '#090b1c' : meta.light;
@@ -682,22 +1001,25 @@
         ctx.fillText(meta.alt, bx + bw / 2, by + 38);
       }
 
-      // Ondes de choc sur note frappée
+      // Ondes de choc octogonales/losanges 100% pixel-art (zéro ctx.arc)
       for (const r of rings) {
-        ctx.globalAlpha = Math.max(0, r.life / r.maxLife) * 0.85;
-        ctx.strokeStyle = r.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
-        ctx.stroke();
+        drawPixelOctagonRing(r.x, r.y, r.radius, r.color, r.life / r.maxLife);
       }
       ctx.globalAlpha = 1;
 
-      // Particules pixel-art
+      // Particules pixel-art (avec reflet 1px sur les grosses particules)
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        const px = Math.round(p.x - p.size / 2);
+        const py = Math.round(p.y - p.size / 2);
+        ctx.fillStyle = '#050713';
+        ctx.fillRect(px - 1, py - 1, p.size + 2, p.size + 2);
         ctx.fillStyle = p.color;
-        ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
+        ctx.fillRect(px, py, p.size, p.size);
+        if (p.size >= 6) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(px, py, 2, 2);
+        }
       }
       ctx.globalAlpha = 1;
 
@@ -715,25 +1037,36 @@
 
       // Bandeau discret de vitesse progressive en haut du plateau
       const multSpeed = (speed / BASE_SPEED).toFixed(1);
-      ctx.fillStyle = 'rgba(7, 9, 23, 0.72)';
+      ctx.fillStyle = 'rgba(7, 9, 23, 0.84)';
       ctx.fillRect(0, 0, W, 24);
       ctx.fillStyle = '#1b224d';
-      ctx.fillRect(0, 23, W, 1);
+      ctx.fillRect(0, 22, W, 2);
 
       ctx.textAlign = 'left';
       ctx.font = '700 10px Silkscreen, monospace';
       ctx.fillStyle = '#94a3c4';
       ctx.fillText(`RYTHME x${multSpeed}`, 12, 15);
 
-      // Jauge de vitesse
+      // Jauge de vitesse segmentée pixel-art
       const gaugeX = 118;
-      const gaugeY = 8;
+      const gaugeY = 7;
       const gaugeW = 110;
-      ctx.fillStyle = '#111738';
-      ctx.fillRect(gaugeX, gaugeY, gaugeW, 8);
-      const gaugeFill = Math.max(6, Math.round(gaugeW * speedRatio));
-      ctx.fillStyle = speedRatio > 0.7 ? '#ff1b7c' : speedRatio > 0.35 ? '#facc15' : '#06b6d4';
-      ctx.fillRect(gaugeX, gaugeY, gaugeFill, 8);
+      const gaugeH = 10;
+      drawPixelRect(gaugeX, gaugeY, gaugeW, gaugeH, '#090d24');
+      drawPixelBorder(gaugeX, gaugeY, gaugeW, gaugeH, 1, '#242e66');
+      const gSegs = 13;
+      const gLit = Math.max(1, Math.round(gSegs * speedRatio));
+      const gColor = speedRatio > 0.7 ? '#ff1b7c' : speedRatio > 0.35 ? '#facc15' : '#06b6d4';
+      const gLight = speedRatio > 0.7 ? '#fda4af' : speedRatio > 0.35 ? '#fef08a' : '#67e8f9';
+      for (let s = 0; s < gSegs; s++) {
+        const sx = gaugeX + 3 + s * 8;
+        if (s < gLit) {
+          drawPixelRect(sx, gaugeY + 2, 6, 6, gColor);
+          drawPixelRect(sx, gaugeY + 2, 6, 2, gLight);
+        } else {
+          drawPixelRect(sx, gaugeY + 2, 6, 6, '#141c45');
+        }
+      }
 
       // Indicateur de multiplicateur de combo à droite
       const mult = Math.min(5, 1 + Math.floor(combo / 10));
@@ -743,17 +1076,13 @@
 
       // Compteur de combo flottant au centre haut quand combo >= 5
       if (running && readyTimer <= 0 && combo >= 5) {
-        const pop = 1 + comboBannerScale * 0.16;
-        ctx.save();
-        ctx.translate(W / 2, 62);
-        ctx.scale(pop, pop);
+        const fontSize = comboBannerScale > 0.55 ? 26 : comboBannerScale > 0.2 ? 24 : 22;
         ctx.textAlign = 'center';
-        ctx.font = '700 22px Silkscreen, monospace';
-        ctx.fillStyle = 'rgba(7, 9, 23, 0.85)';
-        ctx.fillText(`${combo} COMBO`, 2, 2);
+        ctx.font = `700 ${fontSize}px Silkscreen, monospace`;
+        ctx.fillStyle = '#050713';
+        ctx.fillText(`${combo} COMBO`, Math.round(W / 2) + 2, 64);
         ctx.fillStyle = combo >= 30 ? '#ff1b7c' : combo >= 15 ? '#facc15' : '#38bdf8';
-        ctx.fillText(`${combo} COMBO`, 0, 0);
-        ctx.restore();
+        ctx.fillText(`${combo} COMBO`, Math.round(W / 2), 62);
       }
 
       // Décompte visuel de 1,5s au lancement
@@ -768,20 +1097,20 @@
         ctx.textAlign = 'center';
         ctx.font = '700 34px Silkscreen, monospace';
         ctx.fillStyle = '#070917';
-        ctx.fillText('GO !', W / 2 + 3, H / 2 - 20 + 3);
+        ctx.fillText('GO !', Math.round(W / 2) + 3, Math.round(H / 2 - 20) + 3);
         ctx.fillStyle = '#6ee71b';
-        ctx.fillText('GO !', W / 2, H / 2 - 20);
+        ctx.fillText('GO !', Math.round(W / 2), Math.round(H / 2 - 20));
         ctx.globalAlpha = 1;
       }
 
-      // Flash rouge périphérique à chaque vie perdue
+      // Flash rouge périphérique pixel-art à chaque vie perdue
       if (damageFlash > 0) {
         const a = Math.min(0.65, damageFlash);
-        ctx.fillStyle = `rgba(255, 27, 90, ${(a * 0.32).toFixed(3)})`;
+        ctx.fillStyle = `rgba(255, 27, 90, ${(a * 0.30).toFixed(3)})`;
         ctx.fillRect(0, 0, W, H);
-        ctx.strokeStyle = `rgba(255, 27, 90, ${(a * 0.95).toFixed(3)})`;
-        ctx.lineWidth = 10;
-        ctx.strokeRect(5, 5, W - 10, H - 10);
+        drawPixelBorder(0, 0, W, H, 10, `rgba(255, 27, 90, ${(a * 0.95).toFixed(3)})`);
+        drawDitherRect(10, 10, W - 20, 8, 4, `rgba(255, 27, 90, ${(a * 0.7).toFixed(3)})`, 0.5);
+        drawDitherRect(10, H - 18, W - 20, 8, 4, `rgba(255, 27, 90, ${(a * 0.7).toFixed(3)})`, 0.5);
       }
 
       ctx.restore();
