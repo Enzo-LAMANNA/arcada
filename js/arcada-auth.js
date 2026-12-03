@@ -1,0 +1,927 @@
+// Arcada — Authentification sans e-mail, Profil, Avatars sécurisés & Classements (Supabase)
+(function () {
+  if (window.ArcadaAuth) return;
+
+  const EMAIL_DOMAIN = 'users.arcada.local';
+  const USERNAME_RE = /^[a-zA-Z0-9_-]{3,20}$/;
+  const MAX_AVATAR_BYTES = 524288; // 512 Ko (également imposé côté serveur Supabase Storage)
+  const MAX_RAW_UPLOAD_BYTES = 6 * 1024 * 1024; // 6 Mo brut avant redimensionnement canvas
+  const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+
+  let client = null;
+  let initPromise = null;
+  let state = {
+    configured: false,
+    user: null,
+    profile: null,
+    isGuest: true
+  };
+  const listeners = new Set();
+
+  function getRootPrefix() {
+    const p = window.location.pathname.replace(/\\/g, '/');
+    if (p.includes('/games/')) {
+      const afterGames = p.split('/games/')[1] || '';
+      return afterGames.includes('/') ? '../../' : '../';
+    }
+    return '';
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        if (existing.dataset.loaded === 'true') return resolve();
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error('Échec chargement ' + src)), { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => { s.dataset.loaded = 'true'; resolve(); };
+      s.onerror = () => reject(new Error('Échec chargement ' + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  function toInternalEmail(username) {
+    return `${String(username || '').trim().toLowerCase()}@${EMAIL_DOMAIN}`;
+  }
+
+  function generateRecoveryCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    let raw = '';
+    for (let i = 0; i < bytes.length; i++) {
+      raw += alphabet[bytes[i] % alphabet.length];
+    }
+    return `ARC-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+  }
+
+  function notify() {
+    const snap = getState();
+    listeners.forEach((cb) => {
+      try { cb(snap); } catch (_) {}
+    });
+  }
+
+  function getState() {
+    return {
+      configured: state.configured,
+      user: state.user,
+      profile: state.profile,
+      isGuest: !state.user
+    };
+  }
+
+  function isConfigured() {
+    const cfg = window.ARCADA_SUPABASE_CONFIG || {};
+    return Boolean(
+      typeof cfg.url === 'string' &&
+      cfg.url.startsWith('https://') &&
+      typeof cfg.anonKey === 'string' &&
+      cfg.anonKey.length > 20
+    );
+  }
+
+  async function fetchOwnProfile(uid) {
+    if (!client || !uid) return null;
+    const { data, error } = await client
+      .from('profiles')
+      .select('id, username, avatar_url, bio, country_code, created_at')
+      .eq('id', uid)
+      .maybeSingle();
+    if (error) return null;
+    return data;
+  }
+
+  async function init() {
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      const root = getRootPrefix();
+      if (!window.ARCADA_SUPABASE_CONFIG) {
+        try { await loadScriptOnce(`${root}config/supabase-config.js`); } catch (_) {}
+      }
+      if (!window.ArcadaCountries) {
+        try { await loadScriptOnce(`${root}js/countries.js`); } catch (_) {}
+      }
+
+      if (!isConfigured()) {
+        state = { configured: false, user: null, profile: null, isGuest: true };
+        notify();
+        return getState();
+      }
+
+      if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+        await loadScriptOnce(SUPABASE_CDN);
+      }
+
+      const cfg = window.ARCADA_SUPABASE_CONFIG;
+      client = window.supabase.createClient(cfg.url, cfg.anonKey, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: false
+        }
+      });
+
+      state.configured = true;
+
+      const { data: sessData } = await client.auth.getSession();
+      const user = sessData && sessData.session ? sessData.session.user : null;
+      state.user = user;
+      state.profile = user ? await fetchOwnProfile(user.id) : null;
+      state.isGuest = !user;
+
+      client.auth.onAuthStateChange(async (_event, session) => {
+        const u = session ? session.user : null;
+        state.user = u;
+        state.profile = u ? await fetchOwnProfile(u.id) : null;
+        state.isGuest = !u;
+        notify();
+      });
+
+      notify();
+      return getState();
+    })();
+    return initPromise;
+  }
+
+  function requireConfigured() {
+    if (!state.configured || !client) {
+      throw new Error('Backend Supabase non encore configuré. Renseigne config/supabase-config.js (voir SUPABASE_SETUP.md).');
+    }
+  }
+
+  async function signUp(username, password, countryCode) {
+    await init();
+    requireConfigured();
+
+    const cleanUser = String(username || '').trim();
+    const cleanPass = String(password || '');
+    const cleanCountry = String(countryCode || 'FR').toUpperCase();
+
+    if (!USERNAME_RE.test(cleanUser)) {
+      throw new Error('Pseudo invalide : 3 à 20 caractères (lettres, chiffres, _ ou -).');
+    }
+    if (cleanPass.length < 8) {
+      throw new Error('Le mot de passe doit contenir au moins 8 caractères.');
+    }
+
+    const { data: available, error: availErr } = await client.rpc('check_username_available', {
+      p_username: cleanUser
+    });
+    if (availErr) throw new Error('Erreur lors de la vérification du pseudo.');
+    if (!available) throw new Error('Ce pseudo est déjà pris. Choisis-en un autre.');
+
+    const { data, error } = await client.auth.signUp({
+      email: toInternalEmail(cleanUser),
+      password: cleanPass,
+      options: {
+        data: {
+          username: cleanUser,
+          country_code: /^[A-Z]{2}$/.test(cleanCountry) ? cleanCountry : 'FR'
+        }
+      }
+    });
+
+    if (error) {
+      if (/already registered/i.test(error.message)) {
+        throw new Error('Ce pseudo est déjà utilisé.');
+      }
+      throw new Error(error.message || 'Impossible de créer le compte.');
+    }
+
+    if (!data.session) {
+      throw new Error('La confirmation par e-mail est encore activée dans Supabase. Désactive "Confirm email" dans Authentication > Providers > Email.');
+    }
+
+    const recoveryCode = generateRecoveryCode();
+    const { error: recErr } = await client.rpc('set_recovery_code', { p_code: recoveryCode });
+    if (recErr) {
+      throw new Error('Compte créé mais impossible d\'enregistrer le code de secours.');
+    }
+
+    state.user = data.user;
+    state.profile = await fetchOwnProfile(data.user.id);
+    state.isGuest = false;
+    notify();
+
+    return { ok: true, profile: state.profile, recoveryCode };
+  }
+
+  async function signIn(username, password) {
+    await init();
+    requireConfigured();
+
+    const cleanUser = String(username || '').trim();
+    const cleanPass = String(password || '');
+    if (!cleanUser || !cleanPass) {
+      throw new Error('Saisis ton pseudo et ton mot de passe.');
+    }
+
+    const { data, error } = await client.auth.signInWithPassword({
+      email: toInternalEmail(cleanUser),
+      password: cleanPass
+    });
+
+    if (error) {
+      throw new Error('Pseudo ou mot de passe incorrect.');
+    }
+
+    state.user = data.user;
+    state.profile = await fetchOwnProfile(data.user.id);
+    state.isGuest = false;
+    notify();
+
+    return { ok: true, profile: state.profile };
+  }
+
+  async function signOut() {
+    await init();
+    if (client) {
+      await client.auth.signOut();
+    }
+    state.user = null;
+    state.profile = null;
+    state.isGuest = true;
+    notify();
+  }
+
+  async function resetPasswordWithCode(username, recoveryCode, newPassword) {
+    await init();
+    requireConfigured();
+
+    const cleanUser = String(username || '').trim();
+    const cleanCode = String(recoveryCode || '').trim().toUpperCase();
+    const cleanPass = String(newPassword || '');
+
+    if (!USERNAME_RE.test(cleanUser)) throw new Error('Pseudo invalide.');
+    if (cleanCode.length < 16) throw new Error('Code de secours invalide (ex. ARC-XXXX-XXXX-XXXX).');
+    if (cleanPass.length < 8) throw new Error('Le nouveau mot de passe doit faire au moins 8 caractères.');
+
+    const cfg = window.ARCADA_SUPABASE_CONFIG;
+    const res = await fetch(`${cfg.url.replace(/\/$/, '')}/functions/v1/reset-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': cfg.anonKey,
+        'Authorization': `Bearer ${cfg.anonKey}`
+      },
+      body: JSON.stringify({
+        username: cleanUser,
+        recoveryCode: cleanCode,
+        newPassword: cleanPass
+      })
+    });
+
+    const json = await res.json().catch(() => ({ ok: false, error: 'Réponse serveur invalide.' }));
+    if (!res.ok || !json.ok) {
+      throw new Error(json.error || 'Échec de la réinitialisation.');
+    }
+    return json;
+  }
+
+  async function regenerateRecoveryCode() {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Tu dois être connecté.');
+
+    const newCode = generateRecoveryCode();
+    const { error } = await client.rpc('set_recovery_code', { p_code: newCode });
+    if (error) throw new Error('Impossible de régénérer le code de secours.');
+    return newCode;
+  }
+
+  async function updateProfile({ bio, country_code }) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+
+    const cleanBio = String(bio || '').trim().slice(0, 160);
+    const cleanCountry = String(country_code || 'FR').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cleanCountry)) throw new Error('Code pays invalide.');
+
+    const { data, error } = await client
+      .from('profiles')
+      .update({ bio: cleanBio, country_code: cleanCountry })
+      .eq('id', state.user.id)
+      .select('id, username, avatar_url, bio, country_code, created_at')
+      .single();
+
+    if (error) throw new Error(error.message || 'Erreur lors de la sauvegarde du profil.');
+    state.profile = data;
+    notify();
+    return data;
+  }
+
+  // Vérification réelle des octets magiques PNG / JPEG (pas seulement l'extension !)
+  async function detectRealImageType(file) {
+    const buf = await file.slice(0, 12).arrayBuffer();
+    const b = new Uint8Array(buf);
+    const isPng =
+      b.length >= 8 &&
+      b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 &&
+      b[4] === 0x0D && b[5] === 0x0A && b[6] === 0x1A && b[7] === 0x0A;
+    if (isPng) return { mime: 'image/png', ext: 'png' };
+
+    const isJpeg = b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF;
+    if (isJpeg) return { mime: 'image/jpeg', ext: 'jpeg' };
+
+    return null;
+  }
+
+  // Ré-encodage sur canvas 256x256 : supprime EXIF et neutralise tout contenu malveillant
+  async function sanitizeAvatarToBlob(file) {
+    if (!file) throw new Error('Aucun fichier sélectionné.');
+    if (file.size > MAX_RAW_UPLOAD_BYTES) {
+      throw new Error('Fichier trop lourd (maximum 6 Mo avant compression).');
+    }
+
+    const detected = await detectRealImageType(file);
+    if (!detected) {
+      throw new Error('Format refusé : seules les vraies images .PNG et .JPEG sont autorisées.');
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Image corrompue ou illisible.'));
+        el.src = objectUrl;
+      });
+
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      const minSide = Math.min(img.width, img.height);
+      const sx = Math.floor((img.width - minSide) / 2);
+      const sy = Math.floor((img.height - minSide) / 2);
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+      let outMime = detected.mime;
+      let outExt = detected.ext;
+      let blob = await new Promise((resolve) => canvas.toBlob(resolve, outMime, 0.9));
+
+      // Si PNG dépasse 512 Ko, compresse proprement en JPEG pour respecter la limite serveur
+      if (!blob || blob.size > MAX_AVATAR_BYTES) {
+        outMime = 'image/jpeg';
+        outExt = 'jpeg';
+        blob = await new Promise((resolve) => canvas.toBlob(resolve, outMime, 0.84));
+      }
+
+      if (!blob || blob.size > MAX_AVATAR_BYTES) {
+        throw new Error('L\'image dépasse la limite de 512 Ko même après redimensionnement.');
+      }
+
+      return { blob, mime: outMime, ext: outExt };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  async function uploadAvatar(file) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+
+    const { blob, mime, ext } = await sanitizeAvatarToBlob(file);
+    const uid = state.user.id;
+    const otherExt = ext === 'png' ? 'jpeg' : 'png';
+    const path = `${uid}/avatar.${ext}`;
+
+    // Nettoyer l'autre extension éventuelle dans son dossier isolé
+    await client.storage.from('avatars').remove([`${uid}/avatar.${otherExt}`]).catch(() => {});
+
+    const { error: upErr } = await client.storage.from('avatars').upload(path, blob, {
+      upsert: true,
+      contentType: mime,
+      cacheControl: '3600'
+    });
+    if (upErr) throw new Error(upErr.message || 'Échec de l\'upload de l\'avatar.');
+
+    const { data: urlData } = client.storage.from('avatars').getPublicUrl(path);
+    const avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
+
+    const { data: prof, error: profErr } = await client
+      .from('profiles')
+      .update({ avatar_url: avatarUrl })
+      .eq('id', uid)
+      .select('id, username, avatar_url, bio, country_code, created_at')
+      .single();
+
+    if (profErr) throw new Error(profErr.message || 'Impossible de lier l\'avatar au profil.');
+    state.profile = prof;
+    notify();
+    return prof;
+  }
+
+  async function removeAvatar() {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+
+    const uid = state.user.id;
+    await client.storage.from('avatars').remove([`${uid}/avatar.png`, `${uid}/avatar.jpeg`]).catch(() => {});
+
+    const { data: prof, error } = await client
+      .from('profiles')
+      .update({ avatar_url: null })
+      .eq('id', uid)
+      .select('id, username, avatar_url, bio, country_code, created_at')
+      .single();
+
+    if (error) throw new Error('Impossible de supprimer l\'avatar.');
+    state.profile = prof;
+    notify();
+    return prof;
+  }
+
+  async function submitScore(gameId, score) {
+    await init();
+    if (!state.configured || !client || !state.user) {
+      return { saved: false, reason: 'guest' };
+    }
+    const cleanScore = Math.round(Number(score));
+    if (!Number.isFinite(cleanScore) || cleanScore <= 0) {
+      return { saved: false, reason: 'invalid' };
+    }
+    const { data, error } = await client.rpc('submit_score', {
+      p_game_id: String(gameId),
+      p_score: cleanScore
+    });
+    if (error) return { saved: false, reason: error.message };
+    return data || { saved: false };
+  }
+
+  async function getMyBestScore(gameId) {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    const { data, error } = await client
+      .from('scores')
+      .select('best_score')
+      .eq('user_id', state.user.id)
+      .eq('game_id', gameId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return Number(data.best_score);
+  }
+
+  async function getMyAllScores() {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    const { data, error } = await client
+      .from('scores')
+      .select('game_id, best_score, updated_at, games_meta(score_unit, sort_order)')
+      .eq('user_id', state.user.id)
+      .order('updated_at', { ascending: false });
+    if (error || !data) return [];
+    return data;
+  }
+
+  async function getTotalPlayers() {
+    await init();
+    if (!state.configured || !client) return null;
+    const { data, error } = await client.rpc('get_total_players');
+    if (error) return null;
+    return Number(data || 0);
+  }
+
+  async function getGameLeaderboard(gameId, limit = 50) {
+    await init();
+    if (!state.configured || !client) return [];
+    const { data, error } = await client.rpc('get_game_leaderboard', {
+      p_game_id: gameId,
+      p_limit: limit
+    });
+    if (error) return [];
+    return data || [];
+  }
+
+  async function getGlobalLeaderboard(limit = 100) {
+    await init();
+    if (!state.configured || !client) return [];
+    const { data, error } = await client.rpc('get_global_leaderboard', {
+      p_limit: limit
+    });
+    if (error) return [];
+    return data || [];
+  }
+
+  async function getPlayerPublicCard(userId) {
+    await init();
+    if (!state.configured || !client) return null;
+    const { data, error } = await client.rpc('get_player_public_card', {
+      p_user_id: userId
+    });
+    if (error) return null;
+    return data;
+  }
+
+  function formatScore(score, unit, sortOrder) {
+    const n = Number(score || 0);
+    if (unit === 'cs' || sortOrder === 'asc') {
+      const totalSec = n / 100;
+      const mins = Math.floor(totalSec / 60);
+      const secs = Math.floor(totalSec % 60);
+      const cs = Math.floor(n % 100);
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+    }
+    const formatted = n.toLocaleString('fr-FR');
+    if (unit === 'm') return `${formatted} m`;
+    if (unit === 'niv') return `Niv. ${formatted}`;
+    if (unit === 'série') return `${formatted} mots`;
+    if (unit === 'vict') return `${formatted} vict.`;
+    return `${formatted} pts`;
+  }
+
+  // Rendu sûr d'un avatar (zéro innerHTML non contrôlé)
+  function createAvatarEl(profile, sizeClass = '') {
+    const wrap = document.createElement('span');
+    wrap.className = `arc-avatar ${sizeClass}`.trim();
+    if (profile && profile.avatar_url && /^https:\/\//.test(profile.avatar_url)) {
+      const img = document.createElement('img');
+      img.src = profile.avatar_url;
+      img.alt = profile.username || 'Avatar';
+      img.className = wrap.className;
+      img.loading = 'lazy';
+      img.onerror = () => {
+        img.replaceWith(createAvatarEl({ username: profile.username }, sizeClass));
+      };
+      return img;
+    }
+    const initial = (profile && profile.username ? profile.username[0] : '?').toUpperCase();
+    wrap.textContent = initial;
+    return wrap;
+  }
+
+  // ==================== MODALE AUTHENTIFICATION (SANS E-MAIL) ====================
+  let modalEl = null;
+
+  function ensureAuthModal() {
+    if (modalEl) return modalEl;
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'arc-modal-backdrop hidden';
+    backdrop.id = 'arcAuthModal';
+
+    const modal = document.createElement('div');
+    modal.className = 'arc-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+
+    const head = document.createElement('div');
+    head.className = 'arc-modal-head';
+    const title = document.createElement('h2');
+    title.className = 'arc-modal-title';
+    title.textContent = 'COMPTE ARCADA';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'arc-modal-close';
+    closeBtn.textContent = '✕';
+    closeBtn.addEventListener('click', closeAuthModal);
+    head.append(title, closeBtn);
+
+    const tabs = document.createElement('div');
+    tabs.className = 'arc-tabs';
+    const tabDefs = [
+      { id: 'login', label: 'CONNEXION' },
+      { id: 'signup', label: 'INSCRIPTION' },
+      { id: 'reset', label: 'CODE SECOURS' }
+    ];
+    const tabBtns = {};
+    tabDefs.forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'arc-tab';
+      b.textContent = t.label;
+      b.addEventListener('click', () => renderTab(t.id));
+      tabBtns[t.id] = b;
+      tabs.appendChild(b);
+    });
+
+    const body = document.createElement('div');
+    modal.append(head, tabs, body);
+    backdrop.appendChild(modal);
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeAuthModal();
+    });
+
+    document.body.appendChild(backdrop);
+    modalEl = { backdrop, tabs, tabBtns, body, renderTab };
+
+    function makeField(labelText, inputEl) {
+      const f = document.createElement('div');
+      f.className = 'arc-field';
+      const l = document.createElement('label');
+      l.textContent = labelText;
+      f.append(l, inputEl);
+      return f;
+    }
+
+    function showRecoverySuccess(code, headingText) {
+      tabs.style.display = 'none';
+      body.innerHTML = '';
+
+      const box = document.createElement('div');
+      box.className = 'arc-form';
+
+      const warn = document.createElement('div');
+      warn.className = 'arc-alert arc-alert-warn';
+      warn.textContent = headingText;
+
+      const codeBox = document.createElement('div');
+      codeBox.className = 'recovery-code-box';
+      codeBox.textContent = code;
+
+      const row = document.createElement('div');
+      row.className = 'arc-row-actions';
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'arc-btn arc-btn-cyan';
+      copyBtn.textContent = 'COPIER LE CODE';
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard?.writeText(code).catch(() => {});
+        copyBtn.textContent = 'COPIÉ ✓';
+      });
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'arc-btn';
+      dlBtn.textContent = 'TÉLÉCHARGER (.TXT)';
+      dlBtn.addEventListener('click', () => {
+        const blob = new Blob([
+          `Code de secours Arcada (à conserver en lieu sûr)\nCode : ${code}\nDate : ${new Date().toLocaleString('fr-FR')}\n`
+        ], { type: 'text/plain;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'arcada-code-secours.txt';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      });
+
+      const doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.className = 'arc-btn arc-btn-green';
+      doneBtn.textContent = 'J\'AI BIEN NOTÉ MON CODE';
+      doneBtn.addEventListener('click', () => {
+        tabs.style.display = '';
+        closeAuthModal();
+      });
+
+      row.append(copyBtn, dlBtn);
+      box.append(warn, codeBox, row, doneBtn);
+      body.appendChild(box);
+    }
+
+    function renderTab(tabId) {
+      tabs.style.display = '';
+      Object.entries(tabBtns).forEach(([id, btn]) => {
+        btn.classList.toggle('active', id === tabId);
+      });
+      body.innerHTML = '';
+
+      if (!state.configured) {
+        const notice = document.createElement('div');
+        notice.className = 'arc-alert arc-alert-warn';
+        notice.textContent = 'Configuration Supabase en attente : renseigne ton URL et ta clé publique "anon" dans config/supabase-config.js (voir le guide SUPABASE_SETUP.md) pour activer les comptes et classements mondiaux.';
+        body.appendChild(notice);
+        return;
+      }
+
+      const form = document.createElement('form');
+      form.className = 'arc-form';
+      const msgBox = document.createElement('div');
+
+      if (tabId === 'login') {
+        const uIn = document.createElement('input');
+        uIn.className = 'arc-input'; uIn.placeholder = 'Ton pseudo'; uIn.required = true; uIn.autocomplete = 'username';
+        const pIn = document.createElement('input');
+        pIn.type = 'password'; pIn.className = 'arc-input'; pIn.placeholder = '••••••••'; pIn.required = true; pIn.autocomplete = 'current-password';
+        const submit = document.createElement('button');
+        submit.type = 'submit'; submit.className = 'arc-btn arc-btn-primary'; submit.textContent = 'SE CONNECTER';
+
+        form.append(makeField('PSEUDO', uIn), makeField('MOT DE PASSE', pIn), msgBox, submit);
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          msgBox.innerHTML = '';
+          submit.disabled = true; submit.textContent = 'CONNEXION...';
+          try {
+            await signIn(uIn.value, pIn.value);
+            closeAuthModal();
+          } catch (err) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = err.message;
+            msgBox.appendChild(al);
+          } finally {
+            submit.disabled = false; submit.textContent = 'SE CONNECTER';
+          }
+        });
+      } else if (tabId === 'signup') {
+        const info = document.createElement('div');
+        info.className = 'arc-alert arc-alert-success';
+        info.textContent = 'Inscription rapide sans e-mail ! Un code de secours unique te sera donné juste après.';
+
+        const uIn = document.createElement('input');
+        uIn.className = 'arc-input'; uIn.placeholder = 'Ex: Enzo_42 (3-20 car.)'; uIn.required = true; uIn.minLength = 3; uIn.maxLength = 20;
+        const pIn = document.createElement('input');
+        pIn.type = 'password'; pIn.className = 'arc-input'; pIn.placeholder = 'Min. 8 caractères'; pIn.required = true; pIn.minLength = 8;
+        const p2In = document.createElement('input');
+        p2In.type = 'password'; p2In.className = 'arc-input'; p2In.placeholder = 'Confirme ton mot de passe'; p2In.required = true; p2In.minLength = 8;
+
+        const cSel = document.createElement('select');
+        cSel.className = 'arc-select';
+        const countries = (window.ArcadaCountries && window.ArcadaCountries.list) || [{ code: 'FR', name: 'France', flag: '🇫🇷' }];
+        countries.forEach((c) => {
+          const opt = document.createElement('option');
+          opt.value = c.code;
+          opt.textContent = `${c.flag} ${c.name}`;
+          cSel.appendChild(opt);
+        });
+
+        const submit = document.createElement('button');
+        submit.type = 'submit'; submit.className = 'arc-btn arc-btn-green'; submit.textContent = 'CRÉER MON COMPTE';
+
+        form.append(
+          info,
+          makeField('PSEUDO UNIQUE (sans espace)', uIn),
+          makeField('MOT DE PASSE (min. 8 car.)', pIn),
+          makeField('CONFIRMER LE MOT DE PASSE', p2In),
+          makeField('DRAPEAU / PAYS', cSel),
+          msgBox,
+          submit
+        );
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          msgBox.innerHTML = '';
+          if (pIn.value !== p2In.value) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = 'Les deux mots de passe ne correspondent pas.';
+            msgBox.appendChild(al);
+            return;
+          }
+          submit.disabled = true; submit.textContent = 'CRÉATION...';
+          try {
+            const res = await signUp(uIn.value, pIn.value, cSel.value);
+            showRecoverySuccess(
+              res.recoveryCode,
+              'COMPTE CRÉÉ ! Note précieusement ce code de secours : il est affiché UNE SEULE FOIS et c\'est l\'unique moyen de récupérer ton compte sans e-mail.'
+            );
+          } catch (err) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = err.message;
+            msgBox.appendChild(al);
+          } finally {
+            submit.disabled = false; submit.textContent = 'CRÉER MON COMPTE';
+          }
+        });
+      } else {
+        const info = document.createElement('div');
+        info.className = 'arc-alert arc-alert-warn';
+        info.textContent = 'Mot de passe oublié ? Utilise ton pseudo et ton code de secours unique pour définir un nouveau mot de passe.';
+
+        const uIn = document.createElement('input');
+        uIn.className = 'arc-input'; uIn.placeholder = 'Ton pseudo'; uIn.required = true;
+        const cIn = document.createElement('input');
+        cIn.className = 'arc-input'; cIn.placeholder = 'ARC-XXXX-XXXX-XXXX'; cIn.required = true;
+        const pIn = document.createElement('input');
+        pIn.type = 'password'; pIn.className = 'arc-input'; pIn.placeholder = 'Nouveau mot de passe (min. 8 car.)'; pIn.required = true; pIn.minLength = 8;
+
+        const submit = document.createElement('button');
+        submit.type = 'submit'; submit.className = 'arc-btn arc-btn-cyan'; submit.textContent = 'RÉINITIALISER';
+
+        form.append(
+          info,
+          makeField('PSEUDO', uIn),
+          makeField('CODE DE SECOURS', cIn),
+          makeField('NOUVEAU MOT DE PASSE', pIn),
+          msgBox,
+          submit
+        );
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          msgBox.innerHTML = '';
+          submit.disabled = true; submit.textContent = 'VÉRIFICATION...';
+          try {
+            const res = await resetPasswordWithCode(uIn.value, cIn.value, pIn.value);
+            showRecoverySuccess(
+              res.newRecoveryCode,
+              'MOT DE PASSE MIS À JOUR ! Voici ton NOUVEAU code de secours (l\'ancien est désactivé). Note-le avant de fermer.'
+            );
+          } catch (err) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = err.message;
+            msgBox.appendChild(al);
+          } finally {
+            submit.disabled = false; submit.textContent = 'RÉINITIALISER';
+          }
+        });
+      }
+
+      body.appendChild(form);
+    }
+
+    return modalEl;
+  }
+
+  function openAuthModal(tab = 'login') {
+    init().then(() => {
+      const m = ensureAuthModal();
+      m.renderTab(tab);
+      m.backdrop.classList.remove('hidden');
+    });
+  }
+
+  function closeAuthModal() {
+    if (modalEl) modalEl.backdrop.classList.add('hidden');
+  }
+
+  function renderNavbarAccount(container, options = {}) {
+    if (!container) return;
+    const root = options.rootPrefix ?? getRootPrefix();
+
+    function draw(snap) {
+      container.innerHTML = '';
+      if (snap.user && snap.profile) {
+        const country = window.ArcadaCountries ? window.ArcadaCountries.get(snap.profile.country_code) : { flag: '' };
+        const pill = document.createElement('a');
+        pill.href = `${root}profile.html`;
+        pill.className = 'nav-user-pill';
+        pill.title = 'Ouvrir mon profil Arcada';
+        pill.appendChild(createAvatarEl(snap.profile));
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = `${country.flag} ${snap.profile.username}`;
+        pill.appendChild(nameSpan);
+
+        const logoutBtn = document.createElement('button');
+        logoutBtn.type = 'button';
+        logoutBtn.className = 'arc-btn';
+        logoutBtn.textContent = 'SORTIR';
+        logoutBtn.addEventListener('click', () => signOut());
+
+        container.append(pill, logoutBtn);
+      } else {
+        const guestTag = document.createElement('span');
+        guestTag.style.fontSize = '0.6rem';
+        guestTag.style.color = '#94a3c4';
+        guestTag.textContent = 'MODE INVITÉ';
+
+        const loginBtn = document.createElement('button');
+        loginBtn.type = 'button';
+        loginBtn.className = 'arc-btn arc-btn-primary';
+        loginBtn.textContent = 'CONNEXION';
+        loginBtn.addEventListener('click', () => openAuthModal('login'));
+
+        container.append(guestTag, loginBtn);
+      }
+    }
+
+    listeners.add(draw);
+    init().then(draw);
+  }
+
+  window.ArcadaAuth = {
+    init,
+    ready: init,
+    isConfigured,
+    getState,
+    onChange(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    signUp,
+    signIn,
+    signOut,
+    resetPasswordWithCode,
+    regenerateRecoveryCode,
+    updateProfile,
+    uploadAvatar,
+    removeAvatar,
+    submitScore,
+    getMyBestScore,
+    getMyAllScores,
+    getTotalPlayers,
+    getGameLeaderboard,
+    getGlobalLeaderboard,
+    getPlayerPublicCard,
+    formatScore,
+    createAvatarEl,
+    openAuthModal,
+    closeAuthModal,
+    renderNavbarAccount
+  };
+})();

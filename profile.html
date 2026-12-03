@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mon Profil — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="css/account.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="index.html" class="brand" aria-label="Arcada">
+        <svg class="brand-icon" viewBox="0 0 20 22" fill="none" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="3" y="1" width="14" height="20" fill="#13193B"/>
+          <rect x="2" y="2" width="1" height="18" fill="#3B82F6"/>
+          <rect x="17" y="2" width="1" height="18" fill="#3B82F6"/>
+          <rect x="3" y="1" width="14" height="1" fill="#3B82F6"/>
+          <rect x="3" y="20" width="14" height="1" fill="#3B82F6"/>
+          <rect x="4" y="2" width="12" height="3" fill="#1E295E"/>
+          <rect x="6" y="3" width="8" height="1" fill="#FF1B7C"/>
+          <rect x="4" y="6" width="12" height="7" fill="#070A1D"/>
+          <rect x="5" y="7" width="10" height="5" fill="#0B1330"/>
+          <rect x="6" y="8" width="3" height="3" fill="#38BDF8"/>
+          <rect x="11" y="9" width="3" height="2" fill="#FACC15"/>
+          <rect x="3" y="14" width="14" height="2" fill="#2563EB"/>
+          <rect x="5" y="12" width="1" height="3" fill="#FF1B7C"/>
+          <rect x="4" y="11" width="3" height="2" fill="#FF1B7C"/>
+          <rect x="11" y="14" width="2" height="1" fill="#6EE71B"/>
+          <rect x="14" y="14" width="2" height="1" fill="#FACC15"/>
+          <rect x="7" y="17" width="6" height="3" fill="#070A1D"/>
+          <rect x="9" y="18" width="2" height="1" fill="#FF1B7C"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">ARCADA</span>
+          <span class="brand-sub">ESPACE PROFIL</span>
+        </div>
+      </a>
+
+      <div class="nav-right">
+        <nav class="nav-links" aria-label="Navigation principale">
+          <a href="index.html" class="nav-link">DASHBOARD</a>
+          <a href="leaderboard.html" class="nav-link">CLASSEMENT</a>
+          <a href="profile.html" class="nav-link active">PROFIL</a>
+        </nav>
+        <div class="nav-account-slot" id="navAccountSlot"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <section class="page-hero">
+      <div>
+        <h1>ESPACE PROFIL</h1>
+        <p>Personnalise ton avatar (.png / .jpeg), ta biographie, ton drapeau et consulte tes records mondiaux.</p>
+      </div>
+      <div class="arc-row-actions">
+        <a href="leaderboard.html" class="arc-btn arc-btn-cyan">VOIR LE CLASSEMENT</a>
+        <a href="index.html" class="arc-btn">RETOUR AUX JEUX</a>
+      </div>
+    </section>
+
+    <div id="profileRoot">
+      <div class="panel-card">
+        <p style="font-size:0.72rem;color:#94a3c4;">Chargement de ton profil...</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="data/games.js"></script>
+  <script src="config/supabase-config.js"></script>
+  <script src="js/countries.js"></script>
+  <script src="js/arcada-auth.js"></script>
+  <script>
+    const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
+    const profileRoot = document.getElementById('profileRoot');
+    window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
+
+    async function renderProfilePage(snap) {
+      profileRoot.innerHTML = '';
+
+      if (!snap.configured) {
+        const card = document.createElement('div');
+        card.className = 'panel-card';
+        const warn = document.createElement('div');
+        warn.className = 'arc-alert arc-alert-warn';
+        warn.textContent = 'Backend Supabase non encore activé : suis le guide SUPABASE_SETUP.md (5 min, 100 % gratuit) puis renseigne config/supabase-config.js.';
+        card.appendChild(warn);
+        profileRoot.appendChild(card);
+        return;
+      }
+
+      if (!snap.user || !snap.profile) {
+        const card = document.createElement('div');
+        card.className = 'panel-card';
+        const h2 = document.createElement('h2');
+        h2.textContent = 'TU ES EN MODE INVITÉ';
+        const p = document.createElement('p');
+        p.style.fontSize = '0.72rem';
+        p.style.color = '#94a3c4';
+        p.style.lineHeight = '1.6';
+        p.textContent = 'Connecte-toi ou crée un compte (sans e-mail !) pour personnaliser ton profil, sauvegarder tes meilleurs scores et apparaître dans le classement mondial.';
+
+        const actions = document.createElement('div');
+        actions.className = 'arc-row-actions';
+        const b1 = document.createElement('button');
+        b1.type = 'button'; b1.className = 'arc-btn arc-btn-primary'; b1.textContent = 'SE CONNECTER';
+        b1.addEventListener('click', () => window.ArcadaAuth.openAuthModal('login'));
+        const b2 = document.createElement('button');
+        b2.type = 'button'; b2.className = 'arc-btn arc-btn-green'; b2.textContent = 'CRÉER UN COMPTE';
+        b2.addEventListener('click', () => window.ArcadaAuth.openAuthModal('signup'));
+        actions.append(b1, b2);
+
+        card.append(h2, p, actions);
+        profileRoot.appendChild(card);
+        return;
+      }
+
+      const prof = snap.profile;
+      const country = window.ArcadaCountries.get(prof.country_code);
+
+      const grid = document.createElement('div');
+      grid.className = 'profile-grid';
+
+      // ==================== COLONNE GAUCHE : AVATAR, BIO, DRAPEAU, SÉCURITÉ ====================
+      const leftCol = document.createElement('div');
+      leftCol.style.display = 'flex';
+      leftCol.style.flexDirection = 'column';
+      leftCol.style.gap = '18px';
+
+      const idCard = document.createElement('section');
+      idCard.className = 'panel-card';
+
+      const headRow = document.createElement('div');
+      headRow.style.display = 'flex';
+      headRow.style.alignItems = 'center';
+      headRow.style.gap = '16px';
+
+      const avatarWrap = document.createElement('div');
+      avatarWrap.appendChild(window.ArcadaAuth.createAvatarEl(prof, 'arc-avatar-lg'));
+
+      const meta = document.createElement('div');
+      const uTitle = document.createElement('h2');
+      uTitle.style.color = '#facc15';
+      uTitle.style.fontSize = '1.1rem';
+      uTitle.textContent = `${country.flag} ${prof.username}`;
+      const joined = document.createElement('p');
+      joined.style.fontSize = '0.62rem';
+      joined.style.color = '#94a3c4';
+      joined.style.marginTop = '6px';
+      joined.textContent = `Membre depuis le ${new Date(prof.created_at).toLocaleDateString('fr-FR')}`;
+      meta.append(uTitle, joined);
+      headRow.append(avatarWrap, meta);
+
+      // Upload Avatar strict .png / .jpeg
+      const avMsg = document.createElement('div');
+      const avFile = document.createElement('input');
+      avFile.type = 'file';
+      avFile.accept = '.png,.jpeg,.jpg,image/png,image/jpeg';
+      avFile.style.display = 'none';
+
+      const avBtns = document.createElement('div');
+      avBtns.className = 'arc-row-actions';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button'; upBtn.className = 'arc-btn arc-btn-cyan'; upBtn.textContent = 'PHOTO (.PNG / .JPEG)';
+      upBtn.addEventListener('click', () => avFile.click());
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button'; rmBtn.className = 'arc-btn'; rmBtn.textContent = 'RETIRER';
+      rmBtn.disabled = !prof.avatar_url;
+      rmBtn.addEventListener('click', async () => {
+        avMsg.innerHTML = '';
+        rmBtn.disabled = true;
+        try {
+          await window.ArcadaAuth.removeAvatar();
+        } catch (err) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = err.message;
+          avMsg.appendChild(al);
+        }
+      });
+
+      avFile.addEventListener('change', async () => {
+        const file = avFile.files && avFile.files[0];
+        if (!file) return;
+        avMsg.innerHTML = '';
+        upBtn.disabled = true;
+        upBtn.textContent = 'VÉRIFICATION & ENVOI...';
+        try {
+          await window.ArcadaAuth.uploadAvatar(file);
+          const ok = document.createElement('div');
+          ok.className = 'arc-alert arc-alert-success';
+          ok.textContent = 'Avatar mis à jour et sécurisé (256×256, métadonnées nettoyées) !';
+          avMsg.appendChild(ok);
+        } catch (err) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = err.message;
+          avMsg.appendChild(al);
+        } finally {
+          avFile.value = '';
+          upBtn.disabled = false;
+          upBtn.textContent = 'PHOTO (.PNG / .JPEG)';
+        }
+      });
+
+      const avHint = document.createElement('p');
+      avHint.style.fontSize = '0.58rem';
+      avHint.style.color = '#94a3c4';
+      avHint.textContent = 'Formats stricts : .PNG ou .JPEG uniquement (vérification réelle des octets + max 512 Ko).';
+
+      avBtns.append(upBtn, rmBtn);
+
+      // Formulaire Bio + Drapeau
+      const form = document.createElement('form');
+      form.className = 'arc-form';
+
+      const cField = document.createElement('div');
+      cField.className = 'arc-field';
+      const cLabel = document.createElement('label');
+      cLabel.textContent = 'DRAPEAU / PAYS';
+      const cSel = document.createElement('select');
+      cSel.className = 'arc-select';
+      window.ArcadaCountries.list.forEach((c) => {
+        const opt = document.createElement('option');
+        opt.value = c.code;
+        opt.textContent = `${c.flag} ${c.name}`;
+        if (c.code === prof.country_code) opt.selected = true;
+        cSel.appendChild(opt);
+      });
+      cField.append(cLabel, cSel);
+
+      const bField = document.createElement('div');
+      bField.className = 'arc-field';
+      const bLabel = document.createElement('label');
+      const bioVal = prof.bio || '';
+      bLabel.textContent = `COURTE BIOGRAPHIE (${bioVal.length}/160)`;
+      const bArea = document.createElement('textarea');
+      bArea.className = 'arc-textarea';
+      bArea.maxLength = 160;
+      bArea.placeholder = 'Présente-toi en quelques mots...';
+      bArea.value = bioVal;
+      bArea.addEventListener('input', () => {
+        bLabel.textContent = `COURTE BIOGRAPHIE (${bArea.value.length}/160)`;
+      });
+      bField.append(bLabel, bArea);
+
+      const formMsg = document.createElement('div');
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'submit'; saveBtn.className = 'arc-btn arc-btn-green'; saveBtn.textContent = 'ENREGISTRER LE PROFIL';
+
+      form.append(cField, bField, formMsg, saveBtn);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        formMsg.innerHTML = '';
+        saveBtn.disabled = true; saveBtn.textContent = 'ENREGISTREMENT...';
+        try {
+          await window.ArcadaAuth.updateProfile({ bio: bArea.value, country_code: cSel.value });
+          const ok = document.createElement('div');
+          ok.className = 'arc-alert arc-alert-success';
+          ok.textContent = 'Profil enregistré avec succès !';
+          formMsg.appendChild(ok);
+        } catch (err) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = err.message;
+          formMsg.appendChild(al);
+        } finally {
+          saveBtn.disabled = false; saveBtn.textContent = 'ENREGISTRER LE PROFIL';
+        }
+      });
+
+      idCard.append(headRow, avFile, avBtns, avHint, avMsg, form);
+
+      // Carte Sécurité : Régénération du code de secours
+      const secCard = document.createElement('section');
+      secCard.className = 'panel-card';
+      const secH = document.createElement('h2');
+      secH.textContent = 'SÉCURITÉ & CODE DE SECOURS';
+      const secP = document.createElement('p');
+      secP.style.fontSize = '0.62rem';
+      secP.style.color = '#94a3c4';
+      secP.style.lineHeight = '1.5';
+      secP.textContent = 'Si tu as perdu ton code de secours, génère-en un nouveau ici (l\'ancien sera immédiatement invalidé).';
+
+      const secOut = document.createElement('div');
+      const regenBtn = document.createElement('button');
+      regenBtn.type = 'button'; regenBtn.className = 'arc-btn'; regenBtn.textContent = 'NOUVEAU CODE DE SECOURS';
+      regenBtn.addEventListener('click', async () => {
+        secOut.innerHTML = '';
+        regenBtn.disabled = true;
+        try {
+          const code = await window.ArcadaAuth.regenerateRecoveryCode();
+          const box = document.createElement('div');
+          box.className = 'recovery-code-box';
+          box.textContent = code;
+          const cp = document.createElement('button');
+          cp.type = 'button'; cp.className = 'arc-btn arc-btn-cyan'; cp.style.marginTop = '8px'; cp.textContent = 'COPIER CE CODE';
+          cp.addEventListener('click', () => {
+            navigator.clipboard?.writeText(code).catch(() => {});
+            cp.textContent = 'COPIÉ ✓';
+          });
+          secOut.append(box, cp);
+        } catch (err) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = err.message;
+          secOut.appendChild(al);
+        } finally {
+          regenBtn.disabled = false;
+        }
+      });
+
+      const outBtn = document.createElement('button');
+      outBtn.type = 'button'; outBtn.className = 'arc-btn arc-btn-danger'; outBtn.textContent = 'SE DÉCONNECTER';
+      outBtn.addEventListener('click', () => window.ArcadaAuth.signOut());
+
+      const secBtns = document.createElement('div');
+      secBtns.className = 'arc-row-actions';
+      secBtns.append(regenBtn, outBtn);
+      secCard.append(secH, secP, secBtns, secOut);
+
+      leftCol.append(idCard, secCard);
+
+      // ==================== COLONNE DROITE : STATS & MES SCORES ====================
+      const rightCol = document.createElement('div');
+      rightCol.style.display = 'flex';
+      rightCol.style.flexDirection = 'column';
+      rightCol.style.gap = '18px';
+
+      const statsRow = document.createElement('div');
+      statsRow.className = 'stat-cards';
+      const cardRank = makeStatCard('RANG MONDIAL', '...');
+      const cardAvg = makeStatCard('SCORE GÉNÉRAL', '...');
+      const cardCount = makeStatCard('JEUX CLASSÉS', '...');
+      statsRow.append(cardRank.el, cardAvg.el, cardCount.el);
+
+      const scoresPanel = document.createElement('section');
+      scoresPanel.className = 'panel-card';
+      const scTitle = document.createElement('h2');
+      scTitle.textContent = 'MES MEILLEURS SCORES';
+      const scBody = document.createElement('div');
+      scBody.textContent = 'Chargement...';
+      scBody.style.fontSize = '0.68rem';
+      scBody.style.color = '#94a3c4';
+      scoresPanel.append(scTitle, scBody);
+
+      rightCol.append(statsRow, scoresPanel);
+      grid.append(leftCol, rightCol);
+      profileRoot.appendChild(grid);
+
+      // Charger les stats globales + scores personnels
+      const cardData = await window.ArcadaAuth.getPlayerPublicCard(prof.id);
+      if (cardData && cardData.global) {
+        cardRank.val.textContent = `#${cardData.global.rank}`;
+        cardAvg.val.textContent = `${cardData.global.global_score} / 1000`;
+        cardCount.val.textContent = `${cardData.global.games_played} / 35`;
+      } else {
+        cardRank.val.textContent = 'NON CLASSÉ';
+        cardAvg.val.textContent = '0 / 1000';
+        cardCount.val.textContent = '0 / 35';
+      }
+
+      const scores = (cardData && cardData.scores) || [];
+      scBody.innerHTML = '';
+      if (!scores.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Aucun score enregistré pour le moment. Lance un mini-jeu en Solo pour apparaître au classement !';
+        scBody.appendChild(empty);
+      } else {
+        const wrap = document.createElement('div');
+        wrap.className = 'lb-table-wrap';
+        const tbl = document.createElement('table');
+        tbl.className = 'lb-table';
+        tbl.innerHTML = '<thead><tr><th>JEU</th><th>MEILLEUR SCORE</th><th>DATE</th><th>ACTION</th></tr></thead>';
+        const tbody = document.createElement('tbody');
+        scores.forEach((s) => {
+          const g = gamesById.get(s.game_id);
+          const tr = document.createElement('tr');
+          const tdName = document.createElement('td');
+          tdName.textContent = g ? g.name : s.game_id;
+          const tdScore = document.createElement('td');
+          tdScore.style.color = '#facc15';
+          tdScore.style.fontWeight = '700';
+          tdScore.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
+          const tdDate = document.createElement('td');
+          tdDate.style.color = '#94a3c4';
+          tdDate.textContent = new Date(s.updated_at).toLocaleDateString('fr-FR');
+          const tdAct = document.createElement('td');
+          if (g) {
+            const a = document.createElement('a');
+            a.href = g.url;
+            a.className = 'arc-btn';
+            a.textContent = 'JOUER';
+            tdAct.appendChild(a);
+          }
+          tr.append(tdName, tdScore, tdDate, tdAct);
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        scBody.appendChild(wrap);
+      }
+    }
+
+    function makeStatCard(label, initialVal) {
+      const el = document.createElement('div');
+      el.className = 'stat-card';
+      const l = document.createElement('span');
+      l.className = 'stat-card-label';
+      l.textContent = label;
+      const val = document.createElement('span');
+      val.className = 'stat-card-value';
+      val.textContent = initialVal;
+      el.append(l, val);
+      return { el, val };
+    }
+
+    window.ArcadaAuth.onChange(renderProfilePage);
+    window.ArcadaAuth.ready().then(renderProfilePage);
+  </script>
+</body>
+</html>

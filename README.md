@@ -2,7 +2,7 @@
 
 **Jouer en ligne gratuitement :** https://enzo-lamanna.github.io/arcada/
 
-**Arcada** (*Arcada Game*) est un portail de **Mini-jeux arcade 100 % pixel art**, fluides, silencieux et gratuits directement dans le navigateur, **seul ou en Mode Duo Bleu (ZQSD) vs Rouge (Flèches)**. Chaque joueur conserve automatiquement ses propres scores et records dans son navigateur (`localStorage`).
+**Arcada** (*Arcada Game*) est un portail de **Mini-jeux arcade 100 % pixel art**, fluides, silencieux et gratuits directement dans le navigateur, **seul ou en Mode Duo Bleu (ZQSD) vs Rouge (Flèches)**, avec **comptes sans e-mail, profils personnalisables et classements mondiaux** (voir `SUPABASE_SETUP.md` pour la configuration gratuite Supabase).
 
 ## Jeux inclus
 - **Course** : **★ RC Racing** (mieux noté — vue du dessus, 8 pilotes, 3/5/infini tours, chrono MM:SS.CC, 5 circuits : Grand Stade, Désert Canyon, Néon City, Forêt Rallye, Arène Trèfle, 1J ou 2 écrans), Paperboy, Turbo Dash
