@@ -9,7 +9,7 @@ window.ARCADA_GAMES = [
     topRated: true,
     url: 'games/rc-racing/index.html',
     defaultRating: 5.0,
-    description: 'Course vue du dessus à 8 pilotes sur 5 circuits (Désert, Ville Néon, Forêt, Stade) en 1J ou 2 écrans.'
+    description: 'Course dans différents environnements.'
   },
 
   // ACTION

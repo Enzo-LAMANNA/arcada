@@ -544,19 +544,36 @@
 
       const m = trackPoints.length;
 
-      // Accélérateurs (Boost Pads 1.5s) sur la Route Arc-en-Ciel !
-      if (theme === 'rainbow') {
-        const numBoosts = 11;
-        for (let k = 1; k <= numBoosts; k++) {
-          const idx = (startLineIdx + Math.floor((m * k) / (numBoosts + 1))) % m;
-          const p = trackPoints[idx];
-          boostPads.push({
-            idx,
-            x: p.x,
-            y: p.y,
-            angle: Math.atan2(p.ty, p.tx)
-          });
+      // Accélérateurs stratégiques sur CHAQUE circuit (plus le circuit est long, plus il y en a !)
+      // Placés en sortie de virage / début de portion droite pour des relances stratégiques
+      const numBoosts = theme === 'rainbow'
+        ? 11
+        : Math.max(4, Math.min(9, Math.round((m - 300) / 28) + 3));
+      const zoneSize = Math.floor(m / numBoosts);
+      for (let k = 0; k < numBoosts; k++) {
+        const zoneStart = (startLineIdx + 16 + k * zoneSize) % m;
+        let bestIdx = zoneStart;
+        let bestScore = -Infinity;
+        for (let off = 0; off < Math.max(6, Math.floor(zoneSize * 0.65)); off++) {
+          const cand = (zoneStart + off) % m;
+          if (Math.abs(cand - startLineIdx) < 14) continue;
+          const prevCurv = trackPoints[(cand - 8 + m) % m].curv;
+          const hereCurv = trackPoints[cand].curv;
+          const nextCurv = trackPoints[(cand + 6) % m].curv;
+          // Privilégie une portion droite juste après un virage (sortie de courbe stratégique)
+          const strategic = prevCurv * 2.2 - (hereCurv + nextCurv) * 1.8;
+          if (strategic > bestScore) {
+            bestScore = strategic;
+            bestIdx = cand;
+          }
         }
+        const p = trackPoints[bestIdx];
+        boostPads.push({
+          idx: bestIdx,
+          x: p.x,
+          y: p.y,
+          angle: Math.atan2(p.ty, p.tx)
+        });
       }
 
       // Gradins parfaitement alignés parallèlement à la route !
@@ -729,6 +746,7 @@
           steerSmooth: 0,
           offTrack: false,
           boostTimer: 0,
+          boostTrail: [],
           trackIdx: idx,
           nextCp: 0,
           lap: 1,
@@ -937,15 +955,29 @@
       car.x = Math.max(50, Math.min(WORLD_W - 50, car.x + Math.cos(car.angle) * car.speed * dt));
       car.y = Math.max(50, Math.min(WORLD_H - 50, car.y + Math.sin(car.angle) * car.speed * dt));
 
-      if (car.boostTimer > 0 && Math.random() < 0.75) {
-        const hue = (animTime * 400 + car.id * 45) % 360;
-        particles.push({
-          x: car.x - Math.cos(car.angle) * 18,
-          y: car.y - Math.sin(car.angle) * 18,
-          vx: -Math.cos(car.angle) * 90 + (Math.random() - 0.5) * 40,
-          vy: -Math.sin(car.angle) * 90 + (Math.random() - 0.5) * 40,
-          life: 0.32, maxLife: 0.32, color: `hsl(${hue}, 95%, 60%)`
-        });
+      // Traînée lumineuse continue derrière la voiture pendant l'accélération turbo !
+      for (let i = car.boostTrail.length - 1; i >= 0; i--) {
+        car.boostTrail[i].life -= dt;
+        if (car.boostTrail[i].life <= 0) car.boostTrail.splice(i, 1);
+      }
+
+      if (car.boostTimer > 0) {
+        const tailX = car.x - Math.cos(car.angle) * 18;
+        const tailY = car.y - Math.sin(car.angle) * 18;
+        const hue = (animTime * 420 + car.id * 45) % 360;
+        const trailCol = tr.theme === 'rainbow' ? `hsl(${hue}, 96%, 62%)` : (car.human === 'p2' ? '#ff1b7c' : '#38bdf8');
+        car.boostTrail.push({ x: tailX, y: tailY, life: 0.34, maxLife: 0.34, color: trailCol });
+        if (car.boostTrail.length > 26) car.boostTrail.shift();
+
+        if (Math.random() < 0.8) {
+          particles.push({
+            x: tailX + (Math.random() - 0.5) * 10,
+            y: tailY + (Math.random() - 0.5) * 10,
+            vx: -Math.cos(car.angle) * 110 + (Math.random() - 0.5) * 45,
+            vy: -Math.sin(car.angle) * 110 + (Math.random() - 0.5) * 45,
+            life: 0.30, maxLife: 0.30, color: tr.theme === 'rainbow' ? `hsl(${hue}, 96%, 65%)` : '#fef08a'
+          });
+        }
       } else if (Math.abs(steer) > 0.65 && car.speed > 260 && !offTrack && Math.random() < 0.30) {
         skidMarks.push({ x: car.x - Math.cos(car.angle) * 12, y: car.y - Math.sin(car.angle) * 12, rainbow: tr.theme === 'rainbow' });
         if (skidMarks.length > 260) skidMarks.shift();
@@ -1641,6 +1673,26 @@
       }
       ctx.globalAlpha = 1;
 
+      // Dessiner les traînées turbo lumineuses derrière les voitures boostées
+      for (const c of cars) {
+        if (c.boostTrail && c.boostTrail.length > 1) {
+          ctx.lineCap = 'round';
+          for (let i = 1; i < c.boostTrail.length; i++) {
+            const p0 = c.boostTrail[i - 1];
+            const p1 = c.boostTrail[i];
+            const alpha = Math.max(0, p1.life / p1.maxLife);
+            ctx.globalAlpha = alpha * 0.85;
+            ctx.strokeStyle = p1.color;
+            ctx.lineWidth = 4 + alpha * 14;
+            ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+            ctx.strokeStyle = '#fef9c3';
+            ctx.lineWidth = 2 + alpha * 5;
+            ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+
       for (const c of cars) drawDetailedCar(c, tr.vehicle);
       ctx.restore();
 
@@ -1672,6 +1724,19 @@
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       ctx.closePath(); ctx.stroke();
+
+      // Petit drapeau à damier de la ligne d'arrivée sur la mini-map !
+      const spMini = trackPoints[startLineIdx];
+      const fx = Math.round(mx + (spMini.x / WORLD_W) * mw);
+      const fy = Math.round(my + (spMini.y / WORLD_H) * mh);
+      ctx.fillStyle = '#ff1b7c';
+      ctx.fillRect(fx - 3, fy - 3, 6, 6);
+      // Mât + petit drapeau à damier 2x2 au-dessus du point d'arrivée
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(fx, fy - 14, 2, 14);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(fx + 2, fy - 14, 4, 3); ctx.fillRect(fx + 6, fy - 11, 4, 3);
+      ctx.fillStyle = '#090b1c'; ctx.fillRect(fx + 6, fy - 14, 4, 3); ctx.fillRect(fx + 2, fy - 11, 4, 3);
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1; ctx.strokeRect(fx + 2, fy - 14, 8, 6);
 
       for (const c of cars) {
         const cx = mx + (c.x / WORLD_W) * mw, cy = my + (c.y / WORLD_H) * mh;
