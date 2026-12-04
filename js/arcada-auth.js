@@ -590,29 +590,45 @@
     }
 
     const ranked = [];
-    for (const [uid, agg] of userAgg.entries()) {
-      const p = profMap.get(uid);
-      if (!p) continue;
-      const rawAvg = Math.round(agg.sumPoints / Math.max(1, agg.gamesPlayed));
-      const varietyFactor = 0.80 + 0.20 * (Math.min(agg.gamesPlayed, 5) / 5);
-      const extraBonus = Math.max(0, agg.gamesPlayed - 5) * 5;
-      const globalScore = Math.min(1000, Math.round(rawAvg * varietyFactor + extraBonus));
-
-      ranked.push({
-        user_id: p.id,
-        username: p.username,
-        avatar_url: p.avatar_url,
-        country_code: p.country_code,
-        bio: p.bio,
-        created_at: p.created_at,
-        games_played: agg.gamesPlayed,
-        raw_avg: rawAvg,
-        global_score: globalScore,
-        last_record_date: agg.latestDate
-      });
+    for (const p of profiles) {
+      const agg = userAgg.get(p.id);
+      if (agg && agg.gamesPlayed > 0) {
+        const rawAvg = Math.round(agg.sumPoints / Math.max(1, agg.gamesPlayed));
+        const varietyFactor = 0.80 + 0.20 * (Math.min(agg.gamesPlayed, 5) / 5);
+        const extraBonus = Math.max(0, agg.gamesPlayed - 5) * 5;
+        const globalScore = Math.min(1000, Math.round(rawAvg * varietyFactor + extraBonus));
+        ranked.push({
+          user_id: p.id,
+          username: p.username,
+          avatar_url: p.avatar_url,
+          country_code: p.country_code,
+          bio: p.bio,
+          created_at: p.created_at,
+          games_played: agg.gamesPlayed,
+          raw_avg: rawAvg,
+          global_score: globalScore,
+          last_record_date: agg.latestDate
+        });
+      } else {
+        ranked.push({
+          user_id: p.id,
+          username: p.username,
+          avatar_url: p.avatar_url,
+          country_code: p.country_code,
+          bio: p.bio,
+          created_at: p.created_at,
+          games_played: 0,
+          raw_avg: 0,
+          global_score: 0,
+          last_record_date: null
+        });
+      }
     }
 
     ranked.sort((a, b) => {
+      const aHas = a.games_played > 0 ? 1 : 0;
+      const bHas = b.games_played > 0 ? 1 : 0;
+      if (bHas !== aHas) return bHas - aHas;
       if (b.global_score !== a.global_score) return b.global_score - a.global_score;
       if (b.games_played !== a.games_played) return b.games_played - a.games_played;
       if (b.raw_avg !== a.raw_avg) return b.raw_avg - a.raw_avg;
@@ -639,7 +655,7 @@
     const match = globalRows.find((r) => r.user_id === userId) || null;
     return {
       profile: data.profile,
-      global: match,
+      global: match && match.games_played > 0 ? match : null,
       total_ranked: globalRows.length,
       scores: data.scores || []
     };

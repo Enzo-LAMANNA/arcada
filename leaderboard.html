@@ -43,7 +43,8 @@
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
           <a href="index.html" class="nav-link">TABLEAU DE JEU</a>
-          <a href="leaderboard.html" class="nav-link active">CLASSEMENT</a>
+          <a href="leaderboard.html" class="nav-link active" id="navLbLink">CLASSEMENT</a>
+          <a href="leaderboard.html?tab=players" class="nav-link" id="navPlayersLink">JOUEURS</a>
           <a href="profile.html" class="nav-link">PROFIL</a>
         </nav>
         <div class="nav-account-slot" id="navAccountSlot"></div>
@@ -90,6 +91,7 @@
           <div class="arc-row-actions" style="justify-content:center;margin-top:4px;">
             <button type="button" id="btnTabGlobal" class="arc-btn arc-btn-cyan">CLASSEMENT MONDIAL</button>
             <button type="button" id="btnTabGame" class="arc-btn">CLASSEMENT PAR JEU</button>
+            <button type="button" id="btnTabPlayers" class="arc-btn">JOUEURS</button>
           </div>
         </div>
 
@@ -159,6 +161,46 @@
             </table>
           </div>
         </div>
+
+        <!-- ONGLET RECHERCHE & ANNUAIRE DES JOUEURS -->
+        <div id="panelPlayers" style="display:none;">
+          <div class="arcade-board-controls" style="gap:10px;">
+            <span id="playersCountLabel" style="font-size:0.78rem;color:#6ee71b;">TOUS LES JOUEURS ARCADA</span>
+            <div class="arc-row-actions" style="align-items:center;flex-wrap:wrap;gap:8px;">
+              <input
+                type="search"
+                id="playerSearchInput"
+                class="arc-input"
+                placeholder="Rechercher un pseudo..."
+                autocomplete="off"
+                aria-label="Rechercher un joueur par pseudo"
+                style="width:250px;padding:8px 12px;font-size:0.74rem;"
+              >
+              <select id="playerSortSelect" class="arc-select" style="width:auto;min-width:190px;font-size:0.7rem;">
+                <option value="recent">PLUS RÉCENTS</option>
+                <option value="oldest">PLUS ANCIENS</option>
+                <option value="rank">CLASSEMENT MONDIAL</option>
+                <option value="alpha">ORDRE A → Z</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="lb-table-wrap" style="margin-top:10px;">
+            <table class="lb-table">
+              <thead>
+                <tr>
+                  <th>JOUEUR &amp; BIO</th>
+                  <th>RANG</th>
+                  <th>SCORE &amp; JEUX</th>
+                  <th>DATE DE CRÉATION</th>
+                </tr>
+              </thead>
+              <tbody id="playersTbody">
+                <tr><td colspan="4" style="color:#94a3c4;">Chargement...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
     </div>
   </main>
@@ -179,7 +221,7 @@
   <script src="config/supabase-config.js?v=7"></script>
   <script src="js/countries.js?v=7"></script>
   <script src="js/ranks.js?v=7"></script>
-  <script src="js/arcada-auth.js?v=7"></script>
+  <script src="js/arcada-auth.js?v=11"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -200,13 +242,22 @@
 
     const btnTabGlobal = document.getElementById('btnTabGlobal');
     const btnTabGame = document.getElementById('btnTabGame');
+    const btnTabPlayers = document.getElementById('btnTabPlayers');
     const panelGlobal = document.getElementById('panelGlobal');
     const panelGame = document.getElementById('panelGame');
+    const panelPlayers = document.getElementById('panelPlayers');
+    const navLbLink = document.getElementById('navLbLink');
+    const navPlayersLink = document.getElementById('navPlayersLink');
     const gameSelect = document.getElementById('gameSelect');
     const playSelectedGameBtn = document.getElementById('playSelectedGameBtn');
     const selectedGameTitle = document.getElementById('selectedGameTitle');
     const globalTbody = document.getElementById('globalTbody');
     const gameTbody = document.getElementById('gameTbody');
+    const playersTbody = document.getElementById('playersTbody');
+    const playerSearchInput = document.getElementById('playerSearchInput');
+    const playerSortSelect = document.getElementById('playerSortSelect');
+    const playersCountLabel = document.getElementById('playersCountLabel');
+    let allPlayersCache = [];
     const totalPlayersEl = document.getElementById('totalPlayersEl');
     const configWarning = document.getElementById('configWarning');
     const globalTierLegend = document.getElementById('globalTierLegend');
@@ -420,12 +471,100 @@
         const tdD = document.createElement('td');
         tdD.style.color = '#cbd5e1';
         tdD.style.whiteSpace = 'nowrap';
-        tdD.textContent = window.ArcadaAuth.formatDateOnly(r.last_record_date);
+        tdD.textContent = r.last_record_date
+          ? window.ArcadaAuth.formatDateOnly(r.last_record_date)
+          : window.ArcadaAuth.formatDateOnly(r.created_at);
 
         tr.append(tdR, tdP, tdTier, tdS, tdD);
         frag.appendChild(tr);
       });
       globalTbody.appendChild(frag);
+    }
+
+    function normalizeSearch(str) {
+      return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function renderPlayersDirectory() {
+      const snap = window.ArcadaAuth.getState();
+      const myId = snap.user ? snap.user.id : null;
+      const q = normalizeSearch(playerSearchInput.value.trim());
+      const sortMode = playerSortSelect.value || 'recent';
+
+      let list = allPlayersCache.filter((r) => !q || normalizeSearch(r.username).includes(q));
+      list = [...list].sort((a, b) => {
+        if (sortMode === 'recent') return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        if (sortMode === 'oldest') return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        if (sortMode === 'alpha') return String(a.username || '').localeCompare(String(b.username || ''), 'fr', { sensitivity: 'base' });
+        return Number(a.rank) - Number(b.rank);
+      });
+
+      playersCountLabel.textContent = q
+        ? `${list.length} JOUEUR${list.length > 1 ? 'S' : ''} TROUVÉ${list.length > 1 ? 'S' : ''} SUR ${allPlayersCache.length}`
+        : `TOUS LES JOUEURS (${allPlayersCache.length})`;
+
+      playersTbody.innerHTML = '';
+      if (!list.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.style.color = '#94a3c4';
+        td.textContent = q
+          ? `Aucun joueur ne correspond à « ${playerSearchInput.value.trim()} ».`
+          : 'Aucun joueur inscrit pour le moment.';
+        tr.appendChild(td);
+        playersTbody.appendChild(tr);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      list.forEach((r, idx) => {
+        const tr = document.createElement('tr');
+        tr.className = `arcade-row-${idx % 5}` + (myId && r.user_id === myId ? ' is-me' : '');
+
+        const tdP = document.createElement('td');
+        tdP.appendChild(makePlayerCell(r));
+
+        const tdTier = document.createElement('td');
+        const tier = window.ArcadaRanks.getGlobalTier(r.global_score, r.games_played);
+        const tierWrap = document.createElement('div');
+        tierWrap.style.display = 'flex';
+        tierWrap.style.flexDirection = 'column';
+        tierWrap.style.gap = '4px';
+        tierWrap.appendChild(window.ArcadaRanks.createBadgeEl(tier));
+        const posSub = document.createElement('span');
+        posSub.style.fontSize = '0.62rem';
+        posSub.style.color = '#94a3c4';
+        posSub.textContent = r.games_played > 0 ? `Place mondiale #${r.rank}` : 'Aucun score classé';
+        tierWrap.appendChild(posSub);
+        tdTier.appendChild(tierWrap);
+
+        const tdS = document.createElement('td');
+        const scoreMain = document.createElement('div');
+        scoreMain.className = 'row-accent';
+        scoreMain.style.fontWeight = '700';
+        scoreMain.textContent = `${r.global_score} / 1000`;
+        const scoreSub = document.createElement('div');
+        scoreSub.style.fontSize = '0.62rem';
+        scoreSub.style.color = '#94a3c4';
+        scoreSub.textContent = `${r.games_played} jeu${r.games_played > 1 ? 'x' : ''}`;
+        tdS.append(scoreMain, scoreSub);
+
+        const tdCreated = document.createElement('td');
+        tdCreated.style.color = '#e2e8f0';
+        tdCreated.style.whiteSpace = 'nowrap';
+        tdCreated.textContent = window.ArcadaAuth.formatDateOnly(r.created_at);
+
+        tr.append(tdP, tdTier, tdS, tdCreated);
+        frag.appendChild(tr);
+      });
+      playersTbody.appendChild(frag);
+    }
+
+    async function loadPlayersDirectory() {
+      playersTbody.innerHTML = '<tr><td colspan="4" style="color:#94a3c4;">Chargement des joueurs...</td></tr>';
+      allPlayersCache = await window.ArcadaAuth.getGlobalLeaderboard(500);
+      renderPlayersDirectory();
     }
 
     async function loadGameLeaderboard(gameId) {
@@ -503,15 +642,24 @@
 
     function showTab(mode) {
       const isGlobal = mode === 'global';
+      const isGame = mode === 'game';
+      const isPlayers = mode === 'players';
       panelGlobal.style.display = isGlobal ? '' : 'none';
-      panelGame.style.display = isGlobal ? 'none' : '';
+      panelGame.style.display = isGame ? '' : 'none';
+      panelPlayers.style.display = isPlayers ? '' : 'none';
       btnTabGlobal.className = isGlobal ? 'arc-btn arc-btn-cyan' : 'arc-btn';
-      btnTabGame.className = !isGlobal ? 'arc-btn arc-btn-cyan' : 'arc-btn';
+      btnTabGame.className = isGame ? 'arc-btn arc-btn-cyan' : 'arc-btn';
+      btnTabPlayers.className = isPlayers ? 'arc-btn arc-btn-cyan' : 'arc-btn';
+      if (navLbLink) navLbLink.classList.toggle('active', !isPlayers);
+      if (navPlayersLink) navPlayersLink.classList.toggle('active', isPlayers);
     }
 
     btnTabGlobal.addEventListener('click', () => { showTab('global'); loadGlobal(); });
     btnTabGame.addEventListener('click', () => { showTab('game'); loadGameLeaderboard(gameSelect.value); });
+    btnTabPlayers.addEventListener('click', () => { showTab('players'); loadPlayersDirectory(); });
     gameSelect.addEventListener('change', () => loadGameLeaderboard(gameSelect.value));
+    playerSearchInput.addEventListener('input', renderPlayersDirectory);
+    playerSortSelect.addEventListener('change', renderPlayersDirectory);
 
     async function bootstrap() {
       const [snap, total] = await Promise.all([
@@ -521,8 +669,13 @@
       configWarning.style.display = snap.configured ? 'none' : 'block';
       totalPlayersEl.textContent = total !== null ? total.toLocaleString('fr-FR') : '—';
 
-      const qGame = new URLSearchParams(window.location.search).get('game');
-      if (qGame && gamesById.has(qGame)) {
+      const qs = new URLSearchParams(window.location.search);
+      const qTab = qs.get('tab');
+      const qGame = qs.get('game');
+      if (qTab === 'players') {
+        showTab('players');
+        await loadPlayersDirectory();
+      } else if (qGame && gamesById.has(qGame)) {
         showTab('game');
         await loadGameLeaderboard(qGame);
       } else {
@@ -532,7 +685,8 @@
     }
 
     window.ArcadaAuth.onChange(() => {
-      if (panelGlobal.style.display !== 'none') loadGlobal();
+      if (panelPlayers.style.display !== 'none') loadPlayersDirectory();
+      else if (panelGlobal.style.display !== 'none') loadGlobal();
       else loadGameLeaderboard(gameSelect.value);
     });
 

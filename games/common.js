@@ -30,22 +30,40 @@
     return Boolean(btn2p && btn2p.classList.contains('active'));
   }
 
-  function hasActiveSupabaseSessionSync() {
+  function getActiveSupabaseUserIdSync() {
     try {
       for (let i = 0; i < window.localStorage.length; i++) {
         const k = window.localStorage.key(i);
         if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
           const val = rawGetItem.call(window.localStorage, k);
-          if (val && val.includes('access_token')) return true;
+          if (!val || !val.includes('access_token')) continue;
+          try {
+            const parsed = JSON.parse(val);
+            if (parsed && parsed.user && parsed.user.id) return String(parsed.user.id);
+            if (parsed && parsed.currentSession && parsed.currentSession.user && parsed.currentSession.user.id) {
+              return String(parsed.currentSession.user.id);
+            }
+          } catch (_) {}
+          return 'session';
         }
       }
     } catch (_) {}
-    return false;
+    return null;
+  }
+
+  function namespacedStorageKey(key) {
+    if (!activeUserId) return key;
+    return `arc_u_${activeUserId}_${key}`;
   }
 
   const sessionMemoryStore = new Map();
-  let isLoggedInSync = hasActiveSupabaseSessionSync();
-  let lastSubmittedScore = null;
+  let activeUserId = getActiveSupabaseUserIdSync();
+  let isLoggedInSync = Boolean(activeUserId);
+  let confirmedCloudScore = null;
+  let pendingCloudScore = null;
+  let pendingTrackGameId = null;
+  let lastSubmitTimestamp = 0;
+  let isSubmittingNow = false;
   let liveBestDisplayScore = 0;
   let activeRankGameId = gameSlug;
   let scoreSubmitTimer = null;
@@ -66,12 +84,77 @@
     }
   }
 
+  async function flushCloudScoreSubmit() {
+    if (isSubmittingNow || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
+    if (pendingCloudScore === null || !Number.isFinite(pendingCloudScore) || pendingCloudScore <= 0) return;
+    if (!window.ArcadaAuth) return;
+
+    const snap = await window.ArcadaAuth.ready();
+    if (!snap || snap.isGuest || !snap.user) return;
+    if (isTwoPlayerActive()) return;
+
+    const targetScore = pendingCloudScore;
+    const targetTrack = pendingTrackGameId;
+
+    const elapsed = Date.now() - lastSubmitTimestamp;
+    if (elapsed < 1150) {
+      clearTimeout(scoreSubmitTimer);
+      scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1200 - elapsed);
+      return;
+    }
+
+    isSubmittingNow = true;
+    try {
+      lastSubmitTimestamp = Date.now();
+      if (gameSlug === 'rc-racing') {
+        if (targetTrack && targetTrack !== 'rc-racing') {
+          window.ArcadaAuth.submitScore(targetTrack, targetScore).catch(() => {});
+        }
+        const res = await window.ArcadaAuth.submitScore('rc-racing', targetScore);
+        if (res && res.reason === 'cooldown') {
+          clearTimeout(scoreSubmitTimer);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+          return;
+        }
+        if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score <= targetScore))) {
+          confirmedCloudScore = typeof res.best_score === 'number' ? res.best_score : targetScore;
+          if (pendingCloudScore === targetScore) pendingCloudScore = null;
+          if (res.is_new_best) {
+            const b = document.getElementById('arcCloudBestText');
+            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
+          }
+        }
+      } else {
+        const res = await window.ArcadaAuth.submitScore(gameSlug, targetScore);
+        if (res && res.reason === 'cooldown') {
+          clearTimeout(scoreSubmitTimer);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+          return;
+        }
+        if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score >= targetScore))) {
+          confirmedCloudScore = typeof res.best_score === 'number' ? res.best_score : targetScore;
+          if (pendingCloudScore === targetScore) pendingCloudScore = null;
+          if (res.is_new_best) {
+            const b = document.getElementById('arcCloudBestText');
+            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      isSubmittingNow = false;
+      if (pendingCloudScore !== null && pendingCloudScore !== targetScore) {
+        clearTimeout(scoreSubmitTimer);
+        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1200);
+      }
+    }
+  }
+
   function queueCloudScoreSubmit(rawVal, keyHint) {
     if (isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
     let numeric = Number(rawVal);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
 
-    // RC Racing : stocke le chrono du circuit courant + soumet au circuit spécifique (et fallback rc-racing)
     if (gameSlug === 'rc-racing') {
       if (keyHint && !String(keyHint).includes('arcada_rc_best_')) return;
       numeric = Math.round(numeric * 100);
@@ -79,41 +162,23 @@
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
       const trackMatch = String(keyHint || '').match(/^arcada_rc_best_([a-z0-9]+)_/i);
-      const trackGameId = trackMatch ? `rc-racing-${trackMatch[1]}` : 'rc-racing';
-      clearTimeout(scoreSubmitTimer);
-      scoreSubmitTimer = setTimeout(() => {
-        if (isTwoPlayerActive()) return;
-        if (window.ArcadaAuth && !window.ArcadaAuth.getState().isGuest) {
-          window.ArcadaAuth.submitScore(trackGameId, numeric).catch(() => {});
-          window.ArcadaAuth.submitScore('rc-racing', numeric).then((res) => {
-            if (res && res.is_new_best) {
-              const b = document.getElementById('arcCloudBestText');
-              if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
-            }
-          }).catch(() => {});
-        }
-      }, 650);
-      return;
+      pendingTrackGameId = trackMatch ? `rc-racing-${trackMatch[1]}` : 'rc-racing';
+      if (confirmedCloudScore !== null && numeric >= confirmedCloudScore) return;
+      if (pendingCloudScore === null || numeric < pendingCloudScore) {
+        pendingCloudScore = numeric;
+      }
     } else {
       numeric = Math.round(numeric);
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
-      if (lastSubmittedScore !== null && numeric <= lastSubmittedScore) return;
+      if (confirmedCloudScore !== null && numeric <= confirmedCloudScore) return;
+      if (pendingCloudScore === null || numeric > pendingCloudScore) {
+        pendingCloudScore = numeric;
+      }
     }
 
-    lastSubmittedScore = numeric;
     clearTimeout(scoreSubmitTimer);
-    scoreSubmitTimer = setTimeout(() => {
-      if (isTwoPlayerActive()) return;
-      if (window.ArcadaAuth && !window.ArcadaAuth.getState().isGuest) {
-        window.ArcadaAuth.submitScore(gameSlug, lastSubmittedScore).then((res) => {
-          if (res && res.is_new_best) {
-            const b = document.getElementById('arcCloudBestText');
-            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
-          }
-        }).catch(() => {});
-      }
-    }, 650);
+    scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 700);
   }
 
   Storage.prototype.getItem = function (key) {
@@ -121,6 +186,8 @@
       if (!isLoggedInSync || isTwoPlayerActive()) {
         return sessionMemoryStore.has(key) ? sessionMemoryStore.get(key) : null;
       }
+      const scoped = rawGetItem.call(this, namespacedStorageKey(key));
+      return scoped !== null ? scoped : null;
     }
     return rawGetItem.call(this, key);
   };
@@ -128,7 +195,6 @@
   Storage.prototype.setItem = function (key, value) {
     if (this === window.localStorage && !isSystemStorageKey(key)) {
       const strVal = String(value);
-      // Mode Invité OU Mode 2 Joueurs : jamais sauvegardé sur disque ni envoyé au classement !
       if (!isLoggedInSync || isTwoPlayerActive()) {
         sessionMemoryStore.set(key, strVal);
         if (!isTwoPlayerActive() && /best|record|score/i.test(String(key))) {
@@ -139,7 +205,7 @@
         }
         return;
       }
-      rawSetItem.call(this, key, strVal);
+      rawSetItem.call(this, namespacedStorageKey(key), strVal);
       if (/best|record|score/i.test(String(key))) {
         queueCloudScoreSubmit(strVal, key);
       }
@@ -528,7 +594,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=7';
+  authScript.src = '../../js/arcada-auth.js?v=11';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -557,7 +623,13 @@
     }
 
     function updateBanner(snap) {
-      isLoggedInSync = Boolean(snap.user);
+      const nextUid = snap && snap.user ? String(snap.user.id) : null;
+      if (nextUid !== activeUserId) {
+        activeUserId = nextUid;
+        confirmedCloudScore = null;
+        pendingCloudScore = null;
+      }
+      isLoggedInSync = Boolean(nextUid);
       if (!banner) return;
       banner.innerHTML = '';
 
@@ -582,12 +654,13 @@
 
         window.ArcadaAuth.getMyBestScore(gameSlug).then((cloudBest) => {
           if (cloudBest !== null) {
-            lastSubmittedScore = cloudBest;
+            confirmedCloudScore = cloudBest;
             updateLiveRankScore(cloudBest);
             const unit = gameSlug === 'rc-racing' ? 'cs' : 'pts';
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
             txt.textContent = `RECORD MONDIAL PERSO (${snap.profile.username}) : ${window.ArcadaAuth.formatScore(cloudBest, unit, sort)}`;
           }
+          if (pendingCloudScore !== null) flushCloudScoreSubmit();
         });
       } else {
         banner.classList.remove('connected');
@@ -606,6 +679,16 @@
     window.ArcadaAuth.ready().then((snap) => {
       buildGameRanksPanel(gameSlug === 'rc-racing' ? 'rc-racing-stade8' : gameSlug);
       updateBanner(snap);
+      if (pendingCloudScore !== null) flushCloudScoreSubmit();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && pendingCloudScore !== null) {
+        flushCloudScoreSubmit();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (pendingCloudScore !== null) flushCloudScoreSubmit();
     });
 
     if (gameSlug === 'rc-racing') {
@@ -633,13 +716,13 @@
         .observe(btn2p, { attributes: true, attributeFilter: ['class'] });
     }
 
-    // Observateur universel des éléments HUD de score pour les jeux qui n'écrivent pas dans localStorage
+    // Observateur universel des éléments HUD de score actif (sans observer #bestEl pour éviter les faux records)
     if (!UNRANKED_GAMES.has(gameSlug) && gameSlug !== 'rc-racing') {
       const watchedIds =
         gameSlug === 'hangman' ? ['streakEl'] :
         gameSlug === 'platformer' ? ['levelEl'] :
         gameSlug === 'pong' ? ['scoreP1'] :
-        ['scoreEl', 'bestEl'];
+        ['scoreEl'];
 
       const readAndSubmit = () => {
         if (isTwoPlayerActive()) return;
