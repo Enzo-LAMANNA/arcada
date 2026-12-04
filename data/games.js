@@ -35,13 +35,13 @@ window.ARCADA_GAMES = [
   },
   {
     id: 'asteroids',
-    name: 'Asteroids',
+    name: 'Jupiter 2011',
     genre: 'action',
     genreLabel: 'ACTION',
     accent: 'pink',
     url: 'games/asteroids/index.html',
     defaultRating: 4.7,
-    description: 'Pilote ton vaisseau dans le vide spatial et pulvérise les astéroïdes.'
+    description: 'Pilote ton vaisseau autour de Jupiter et détruis les cailloux spatiaux et les clés méchantes.'
   },
   {
     id: 'piano-tiles',

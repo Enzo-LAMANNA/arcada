@@ -3,32 +3,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Asteroids — Arcada</title>
+  <title>Jupiter 2011 — Arcada</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=7">
+  <link rel="stylesheet" href="../common.css?v=8">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand-mini">ARCADA <span>/ ASTEROIDS</span></div>
+      <div class="brand-mini">ARCADA <span>/ JUPITER 2011</span></div>
       <a href="../../index.html" class="topbar-nav">TABLEAU DE JEU</a>
     </div>
   </header>
 
   <main class="game-wrapper">
     <div class="game-header">
-      <h1>ASTEROIDS</h1>
-      <p>Catégorie ACTION — Pulvérise tous les astéroïdes dans le vide spatial</p>
+      <h1>JUPITER 2011</h1>
+      <p>Catégorie ACTION — Survie orbitale autour de Jupiter face aux cailloux et aux clés méchantes</p>
     </div>
 
     <div class="controls-bar">
       <div class="ctrl-group">
         <span class="ctrl-group-label">DIFF :</span>
         <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
-        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
-        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+        <button type="button" class="ctrl-btn" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="hard">DIFFICILE</button>
       </div>
       <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
       <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
@@ -38,6 +38,10 @@
       <div class="hud-item">
         <span class="hud-label">SCORE</span>
         <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">VAGUE</span>
@@ -52,14 +56,14 @@
     <div class="game-stage">
       <canvas id="gameCanvas" width="860" height="520"></canvas>
       <div class="overlay" id="overlay">
-        <h2 class="overlay-title" id="overlayTitle">ASTEROIDS</h2>
-        <p class="overlay-sub" id="overlaySub">Tourne avec ← / → (Q / D), propulse avec ↑ (Z) et tire avec CLIC GAUCHE ou ESPACE !</p>
+        <h2 class="overlay-title" id="overlayTitle">JUPITER 2011</h2>
+        <p class="overlay-sub" id="overlaySub">Pulvérise les cailloux et élimine les Clés Méchantes (+200 PTS) en orbite autour de Jupiter ! ←/→ (Q/D) tourner • ↑ (Z) propulser • ↓ (S) freiner • ESPACE ou CLIC tirer</p>
         <button type="button" class="btn-start" id="btnStart">DÉCOLLER</button>
       </div>
     </div>
 
     <div class="keys-help">
-      <span><strong>PILOTER :</strong> ← / → tourner • ↑ avancer</span>
+      <span><strong>PILOTER :</strong> ← / → (Q / D) tourner • ↑ (Z) gaz • ↓ (S) frein</span>
       <span><strong>TIRER :</strong> CLIC GAUCHE ou ESPACE</span>
       <span><strong>PAUSE :</strong> P</span>
       <span><strong>ENTRÉE :</strong> Rejouer</span>
@@ -70,13 +74,14 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=7"></script>
+  <script src="../common.js?v=8"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
     const scoreEl = document.getElementById('scoreEl');
+    const bestEl = document.getElementById('bestEl');
     const waveEl = document.getElementById('waveEl');
     const livesEl = document.getElementById('livesEl');
     const overlay = document.getElementById('overlay');
@@ -88,69 +93,702 @@
 
     const W = canvas.width;
     const H = canvas.height;
+    const BEST_KEY = 'arcada_asteroids_best';
+
     const keys = {};
     const DIFFS = {
-      easy: { count: 4, spd: 65, lives: 4 },
-      medium: { count: 6, spd: 95, lives: 3 },
-      hard: { count: 8, spd: 135, lives: 2 }
+      easy:   { rocks: 4, keysBase: 1, rockSpd: 68,  keySpd: 78,  lives: 4 },
+      medium: { rocks: 5, keysBase: 2, rockSpd: 92,  keySpd: 96,  lives: 3 },
+      hard:   { rocks: 6, keysBase: 2, rockSpd: 112, keySpd: 112, lives: 3 }
     };
-
-    const stars = Array.from({ length: 65 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() < 0.7 ? 2 : 3 }));
 
     let diff = 'hard';
     let mouseDown = false;
     let ship = null;
     let bullets = [];
+    let enemyBullets = [];
     let rocks = [];
+    let evilKeys = [];
     let particles = [];
+    let popups = [];
+    let pendingKeySpawns = [];
+
     let score = 0;
+    let best = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
     let wave = 1;
     let lives = 3;
+    let maxLives = 3;
     let running = false;
     let paused = false;
     let gameOver = false;
     let lastTime = 0;
+    let elapsed = 0;
+    let radarAngle = 0;
+    let keyAlertTimer = 0;
+    let waveBannerText = '';
+    let waveBannerTimer = 0;
+    let shakeTimer = 0;
+    let shakeMag = 0;
+
+    bestEl.textContent = String(best);
+
+    // =========================================================================
+    // OUTILS PIXEL ART PUR (100% fillRect + fillText)
+    // =========================================================================
+
+    function drawPixelLine(x0, y0, x1, y1, step, color) {
+      ctx.fillStyle = color;
+      let ix0 = Math.round(x0);
+      let iy0 = Math.round(y0);
+      const ix1 = Math.round(x1);
+      const iy1 = Math.round(y1);
+      const dx = Math.abs(ix1 - ix0);
+      const dy = Math.abs(iy1 - iy0);
+      const sx = ix0 < ix1 ? 1 : -1;
+      const sy = iy0 < iy1 ? 1 : -1;
+      let err = dx - dy;
+      let guard = 0;
+      while (guard++ < 400) {
+        ctx.fillRect(ix0, iy0, step, step);
+        if (ix0 === ix1 && iy0 === iy1) break;
+        const e2 = err * 2;
+        if (e2 > -dy) { err -= dy; ix0 += sx; }
+        if (e2 < dx)  { err += dx; iy0 += sy; }
+      }
+    }
+
+    function drawPixelRing(cx, cy, radius, step, color, skipMod) {
+      ctx.fillStyle = color;
+      const steps = Math.max(20, Math.round(radius * 2.6));
+      for (let i = 0; i < steps; i++) {
+        if (skipMod && (i % skipMod === 0)) continue;
+        const a = (i / steps) * Math.PI * 2;
+        const px = Math.round((cx + Math.cos(a) * radius) / step) * step;
+        const py = Math.round((cy + Math.sin(a) * radius) / step) * step;
+        ctx.fillRect(px, py, step, step);
+      }
+    }
+
+    function drawRLE(spans, cx, cy, pSize) {
+      const ox = Math.round(cx);
+      const oy = Math.round(cy);
+      for (let i = 0; i < spans.length; i++) {
+        const s = spans[i];
+        ctx.fillStyle = s[3];
+        ctx.fillRect(ox + s[0], oy + s[1], s[2], pSize);
+      }
+    }
+
+    function encodePixelsToRLE(grid, halfW, halfH, pSize) {
+      const spans = [];
+      const rows = grid.length;
+      const cols = grid[0].length;
+      for (let y = 0; y < rows; y++) {
+        const row = grid[y];
+        let x = 0;
+        while (x < cols) {
+          const col = row[x];
+          if (!col) { x++; continue; }
+          let xEnd = x + 1;
+          while (xEnd < cols && row[xEnd] === col) xEnd++;
+          spans.push([
+            (x - halfW) * pSize,
+            (y - halfH) * pSize,
+            (xEnd - x) * pSize,
+            col
+          ]);
+          x = xEnd;
+        }
+      }
+      return spans;
+    }
+
+    function bakeRotatedSprite(rows, palette, angle, pSize, flipX) {
+      const sh = rows.length;
+      const sw = rows[0].length;
+      const scx = (sw - 1) * 0.5;
+      const scy = (sh - 1) * 0.5;
+      const pad = Math.ceil(Math.hypot(sw, sh) * 0.5) + 1;
+      const size = pad * 2 + 1;
+      const cos = Math.cos(-angle);
+      const sin = Math.sin(-angle);
+      const grid = [];
+
+      for (let oy = -pad; oy <= pad; oy++) {
+        const line = new Array(size).fill(null);
+        for (let ox = -pad; ox <= pad; ox++) {
+          const rx = ox * cos - oy * sin;
+          const ry = ox * sin + oy * cos;
+          const sx = Math.round((flipX ? -rx : rx) + scx);
+          const sy = Math.round(ry + scy);
+          if (sy >= 0 && sy < sh && sx >= 0 && sx < sw) {
+            const ch = rows[sy][sx];
+            if (ch !== '.' && palette[ch]) {
+              line[ox + pad] = palette[ch];
+            }
+          }
+        }
+        grid.push(line);
+      }
+      return encodePixelsToRLE(grid, pad, pad, pSize);
+    }
+
+    // =========================================================================
+    // FOND SPATIAL : ÉTOILES 2 PROFONDEURS + PLANÈTE JUPITER PIXEL ART + IO
+    // =========================================================================
+
+    const starsFar = [];
+    const starsNear = [];
+    for (let i = 0; i < 74; i++) {
+      const cols = ['#1e2a4a', '#2d3d66', '#3d507d', '#4c5f8c'];
+      starsFar.push({
+        x: Math.floor(Math.random() * W),
+        y: Math.floor(Math.random() * H),
+        c: cols[i % cols.length],
+        phase: Math.random() * Math.PI * 2,
+        spd: 1.0 + Math.random() * 1.8
+      });
+    }
+    for (let i = 0; i < 34; i++) {
+      const cols = ['#94a3c4', '#cbd5e1', '#7dd3fc', '#fde68a', '#e2e8f0'];
+      starsNear.push({
+        x: Math.floor(Math.random() * W),
+        y: Math.floor(Math.random() * H),
+        c: cols[i % cols.length],
+        cross: i % 5 === 0,
+        phase: Math.random() * Math.PI * 2,
+        spd: 1.8 + Math.random() * 2.4
+      });
+    }
+
+    // Jupiter pixelisée pré-compilée (P = 4, R = 88px -> grille 45x45, RLE ultra-rapide)
+    const JUPITER_CX = 192;
+    const JUPITER_CY = 166;
+    const JUPITER_P = 4;
+    const JUPITER_SPANS = (function buildJupiter() {
+      const R = 22; // 22 * 4 = 88px de rayon
+      const size = R * 2 + 1;
+      const bayer = [
+        [0, 2],
+        [3, 1]
+      ];
+      const grid = [];
+
+      for (let gy = -R; gy <= R; gy++) {
+        const line = new Array(size).fill(null);
+        for (let gx = -R; gx <= R; gx++) {
+          const dist2 = gx * gx + gy * gy;
+          if (dist2 > R * R + 2) continue;
+
+          const nx = gx / R;
+          const ny = gy / R;
+          const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+
+          // Éclairage directionnel haut-gauche avec tramage Bayer 2x2
+          const light = nx * -0.58 + ny * -0.45 + nz * 0.68;
+          const dither = (bayer[(gy + R) & 1][(gx + R) & 1] - 1.5) * 0.085;
+          const shade = light + dither;
+
+          // Bandes atmosphériques turbulentes de Jupiter (légèrement inclinées)
+          const rotY = ny * 0.96 - nx * 0.28;
+          const rotX = nx * 0.96 + ny * 0.28;
+          const turb = 0.048 * Math.sin(rotX * 6.5 + rotY * 9.0) + 0.024 * Math.cos(rotX * 13.0 - rotY * 4.0);
+          const lat = rotY + turb;
+
+          // Grande Tache Rouge (ovale pixel art bien lisible)
+          const grsDx = (rotX - 0.22) / 0.30;
+          const grsDy = (rotY - 0.26) / 0.16;
+          const grsD = grsDx * grsDx + grsDy * grsDy;
+
+          let color;
+          if (grsD < 0.28) {
+            color = '#9e261b';
+          } else if (grsD < 0.68) {
+            color = '#d94d34';
+          } else if (grsD < 1.0) {
+            color = '#c23a25';
+          } else if (grsD < 1.24 && grsDy < 0.3) {
+            color = '#f0d8aa';
+          } else if (Math.abs(lat) > 0.78) {
+            color = '#7a5a4a';
+          } else if (lat < -0.52) {
+            color = '#b87a46';
+          } else if (lat < -0.30) {
+            color = '#e6c893';
+          } else if (lat < -0.06) {
+            color = '#c76d34';
+          } else if (lat < 0.14) {
+            color = '#f2dcb0';
+          } else if (lat < 0.38) {
+            color = '#a85128';
+          } else if (lat < 0.58) {
+            color = '#e0be84';
+          } else {
+            color = '#8a4c2d';
+          }
+
+          // Ombrage sphérique pixel art pour profondeur et lisibilité du jeu
+          if (shade < -0.14) {
+            color = '#0b0c1c';
+          } else if (shade < 0.04) {
+            color = '#1b1424';
+          } else if (shade < 0.20) {
+            color = '#3b2121';
+          } else if (shade < 0.36) {
+            color = grsD < 1.0 ? '#782018' : '#633724';
+          } else if (dist2 > (R - 0.7) * (R - 0.7) && shade > 0.55) {
+            color = '#f7e5be';
+          }
+
+          line[gx + R] = color;
+        }
+        grid.push(line);
+      }
+      return encodePixelsToRLE(grid, R, R, JUPITER_P);
+    })();
+
+    // Petite lune pixel art Io en orbite haute
+    const IO_ROWS = [
+      '..YYYY..',
+      '.YLLYYY.',
+      'YLOYYOOB',
+      'YYYYOOBB',
+      'YYOYYBBD',
+      'YOOYBBDD',
+      '.OBBBDD.',
+      '..DDDD..'
+    ];
+    const IO_PAL = {
+      L: '#fef08a',
+      Y: '#eab308',
+      O: '#c26d27',
+      B: '#713f12',
+      D: '#1e1b2e'
+    };
+    const IO_SPANS = bakeRotatedSprite(IO_ROWS, IO_PAL, 0, 2, false);
+
+    // =========================================================================
+    // VAISSEAU SPATIAL PIXEL ART (48 ANGLES PRÉ-COMPILÉS + FLAMMES RÉACTEUR)
+    // =========================================================================
+
+    const SHIP_ANGLES = 48;
+    const SHIP_P = 2;
+    const SHIP_ROWS = [
+      '.....RR............',
+      '....RBBWYY.........',
+      '....DBBMDD.........',
+      '...DDBBCMD.........',
+      '...DMBBCCD.........',
+      '..EDMMBBMMMD.......',
+      '..EDMMSSCCSWWD.....',
+      '..EEMSSCKKSSWWWD...',
+      '..EEMSSCKKSWWWWWW..',
+      '..EEMSSCKKSSWWWD...',
+      '..EDMMSSCCSWWD.....',
+      '..EDMMBBMMMD.......',
+      '...DMBBCCD.........',
+      '...DDBBCMD.........',
+      '....DBBMDD.........',
+      '....RBBWYY.........',
+      '.....RR............'
+    ];
+    const SHIP_PAL = {
+      W: '#f8fafc',
+      S: '#cbd5e1',
+      M: '#64748b',
+      D: '#1e293b',
+      E: '#0f172a',
+      C: '#38bdf8',
+      K: '#cffafe',
+      B: '#0284c7',
+      R: '#ff2a55',
+      Y: '#facc15'
+    };
+
+    const SHIP_FRAMES = [];
+    for (let i = 0; i < SHIP_ANGLES; i++) {
+      const a = (i / SHIP_ANGLES) * Math.PI * 2;
+      SHIP_FRAMES.push(bakeRotatedSprite(SHIP_ROWS, SHIP_PAL, a, SHIP_P, false));
+    }
+
+    const FLAME_PAL = {
+      W: '#ffffff',
+      Y: '#facc15',
+      O: '#f97316',
+      R: '#ef4444'
+    };
+    const FLAME_GRIDS = [
+      [
+        '....O..',
+        '..OYW..',
+        '.ROYYW.',
+        'RROYYWW',
+        '.ROYYW.',
+        '..OYW..',
+        '....O..'
+      ],
+      [
+        '...RO..',
+        '.ROYYW.',
+        'RROYYWW',
+        'ROOYYWW',
+        'RROYYWW',
+        '.ROYYW.',
+        '...RO..'
+      ],
+      [
+        '.....O.',
+        '...OYW.',
+        '.ROYYW.',
+        '..OYYWW',
+        '.ROYYW.',
+        '...OYW.',
+        '.....O.'
+      ]
+    ];
+    const FLAME_FRAMES = FLAME_GRIDS.map((grid) => {
+      const list = [];
+      for (let i = 0; i < SHIP_ANGLES; i++) {
+        const a = (i / SHIP_ANGLES) * Math.PI * 2;
+        list.push(bakeRotatedSprite(grid, FLAME_PAL, a, SHIP_P, false));
+      }
+      return list;
+    });
+
+    // =========================================================================
+    // ASTÉROÏDES / CAILLOUX PIXEL ART DÉTAILLÉS (3 TAILLES × 4 FORMES × 16 ANGLES)
+    // =========================================================================
+
+    const ROCK_ANGLES = 16;
+    const ROCK_P = 3;
+    const ROCK_THEMES = [
+      { edge: '#1e2436', dark: '#465066', mid: '#6e7b94', light: '#9aa7bf', hi: '#cbd5e1', pit: '#2a3142' },
+      { edge: '#241e1c', dark: '#544741', mid: '#7c6b62', light: '#a39186', hi: '#d4c6bc', pit: '#332925' }
+    ];
+
+    function buildRockTemplates() {
+      const templates = { 1: [], 2: [], 3: [] };
+      const gridRadii = { 1: 4, 2: 7, 3: 11 };
+
+      for (const size of [1, 2, 3]) {
+        const R = gridRadii[size];
+        const dim = R * 2 + 1;
+        for (let v = 0; v < 4; v++) {
+          const theme = ROCK_THEMES[v % 2];
+          const p1 = v * 1.7 + size * 0.9;
+          const p2 = v * 2.9 + size * 1.5;
+          const p3 = v * 0.8 + size * 2.3;
+
+          // Cratères déterministes à l'intérieur du caillou
+          const craters = [];
+          if (size >= 2) {
+            craters.push({ x: Math.round(R * 0.28), y: Math.round(-R * 0.18), r: size === 3 ? 2.4 : 1.7 });
+          }
+          if (size === 3) {
+            craters.push({ x: Math.round(-R * 0.34), y: Math.round(R * 0.24), r: 2.1 });
+            craters.push({ x: Math.round(-R * 0.08), y: Math.round(R * 0.42), r: 1.4 });
+          } else if (size === 1) {
+            craters.push({ x: 1, y: 0, r: 1.2 });
+          }
+
+          // Construction de la grille de base non-tournée
+          const mask = [];
+          for (let y = -R; y <= R; y++) {
+            const mRow = [];
+            for (let x = -R; x <= R; x++) {
+              const ang = Math.atan2(y, x);
+              const radMod = 0.84 +
+                0.14 * Math.sin(ang * 3 + p1) +
+                0.10 * Math.cos(ang * 5 + p2) +
+                0.06 * Math.sin(ang * 7 + p3);
+              const dist = Math.hypot(x, y);
+              mRow.push(dist <= R * radMod);
+            }
+            mask.push(mRow);
+          }
+
+          const baseRows = [];
+          for (let yi = 0; yi < dim; yi++) {
+            let rowStr = '';
+            const y = yi - R;
+            for (let xi = 0; xi < dim; xi++) {
+              const x = xi - R;
+              if (!mask[yi][xi]) {
+                rowStr += '.';
+                continue;
+              }
+              const isBorder =
+                yi === 0 || yi === dim - 1 || xi === 0 || xi === dim - 1 ||
+                !mask[yi - 1][xi] || !mask[yi + 1][xi] || !mask[yi][xi - 1] || !mask[yi][xi + 1];
+
+              if (isBorder) {
+                rowStr += (x + y < -R * 0.25) ? 'H' : 'E';
+                continue;
+              }
+
+              // Vérifier cratères
+              let inPit = false;
+              let pitRim = false;
+              for (const c of craters) {
+                const cd = Math.hypot(x - c.x, y - c.y);
+                if (cd < c.r) { inPit = true; break; }
+                if (cd < c.r + 0.9 && (x - c.x + y - c.y) > 0.3) pitRim = true;
+              }
+
+              if (inPit) {
+                rowStr += 'P';
+              } else if (pitRim) {
+                rowStr += 'L';
+              } else {
+                const lit = (-x * 0.65 - y * 0.75) / Math.max(1, R);
+                const noise = (((xi * 17 + yi * 31 + v * 13) & 7) - 3.5) * 0.06;
+                const val = lit + noise;
+                if (val > 0.42) rowStr += 'H';
+                else if (val > 0.12) rowStr += 'L';
+                else if (val > -0.25) rowStr += 'M';
+                else rowStr += 'D';
+              }
+            }
+            baseRows.push(rowStr);
+          }
+
+          const pal = {
+            E: theme.edge,
+            D: theme.dark,
+            M: theme.mid,
+            L: theme.light,
+            H: theme.hi,
+            P: theme.pit
+          };
+          const frames = [];
+          for (let aIdx = 0; aIdx < ROCK_ANGLES; aIdx++) {
+            const a = (aIdx / ROCK_ANGLES) * Math.PI * 2;
+            frames.push(bakeRotatedSprite(baseRows, pal, a, ROCK_P, false));
+          }
+          templates[size].push(frames);
+        }
+      }
+      return templates;
+    }
+
+    const ROCK_SPRITES = buildRockTemplates();
+
+    // =========================================================================
+    // CLÉS MÉCHANTES PIXEL ART (ANNEAU DORÉ, YEUX ROUGES FURIEUX, DENTS ACÉRÉES)
+    // =========================================================================
+
+    const KEY_P = 2;
+    const KEY_TILTS = [-0.26, -0.13, 0, 0.13, 0.26];
+    const KEY_ROWS = [
+      '..KKKKKKKK..............',
+      '.KLLLGGGGBK.............',
+      'KLGGKDDKGGGK............',
+      'KGGCKDDKCGGK............',
+      'KGDRRKRRDGGKKKKKKKKKKKK.',
+      'KGDRWKWRDGGLGGGGGGGGGGGK',
+      'KGDDDDDDDGGBGGGGGGGGGGWK',
+      'KGGDCCCCDGGKBBBBBBBBBBBK',
+      'KLGGDDDDGGGK..KGKKGKKGK.',
+      '.KBBGGGGGBK...KGLKGBKGLK',
+      '..KKKKKKKK....KCRKCRKCRK',
+      '...............KK.KK.KK.'
+    ];
+    const KEY_PAL_NORMAL = {
+      K: '#2a070b',
+      L: '#fef08a',
+      G: '#facc15',
+      B: '#b45309',
+      D: '#17040b',
+      C: '#dc2626',
+      R: '#ff1e42',
+      W: '#ffffff'
+    };
+    const KEY_PAL_ELITE = {
+      K: '#38050d',
+      L: '#fff3b0',
+      G: '#f59e0b',
+      B: '#991b1b',
+      D: '#140208',
+      C: '#ff1b7c',
+      R: '#ff2244',
+      W: '#ffffff'
+    };
+
+    function buildKeySprites(pal) {
+      const right = KEY_TILTS.map((a) => bakeRotatedSprite(KEY_ROWS, pal, a, KEY_P, false));
+      const left  = KEY_TILTS.map((a) => bakeRotatedSprite(KEY_ROWS, pal, a, KEY_P, true));
+      return { right, left };
+    }
+    const KEY_SPRITES_NORMAL = buildKeySprites(KEY_PAL_NORMAL);
+    const KEY_SPRITES_ELITE  = buildKeySprites(KEY_PAL_ELITE);
+
+    // =========================================================================
+    // MÉCANIQUES DE JEU : CAILLOUX, CLÉS MÉCHANTES, TIRS, PARTICULES, POPUPS
+    // =========================================================================
+
+    function addScore(pts) {
+      score += pts;
+      scoreEl.textContent = String(score);
+      if (score > best) {
+        best = score;
+        bestEl.textContent = String(best);
+        localStorage.setItem(BEST_KEY, String(best));
+      }
+    }
+
+    function addPopup(x, y, text, color) {
+      popups.push({ x, y, vy: -34, text, color, life: 1.05, maxLife: 1.05 });
+    }
+
+    function triggerShake(mag, dur) {
+      shakeMag = Math.max(shakeMag, mag);
+      shakeTimer = Math.max(shakeTimer, dur);
+    }
+
+    function explode(x, y, colors, count, speedScale) {
+      const list = Array.isArray(colors) ? colors : [colors];
+      const sp = speedScale || 1;
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = (40 + Math.random() * 175) * sp;
+        const life = 0.28 + Math.random() * 0.36;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          size: Math.random() < 0.45 ? 4 : 2,
+          life,
+          maxLife: life,
+          color: list[i % list.length]
+        });
+      }
+    }
 
     function makeRock(x, y, size) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (DIFFS[diff].spd + wave * 12) * (size === 3 ? 0.75 : size === 2 ? 1.1 : 1.45);
-      return { x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, size, r: size * 13 };
+      const baseSpd = DIFFS[diff].rockSpd + (wave - 1) * 11;
+      const mult = size === 3 ? 0.72 : size === 2 ? 1.08 : 1.44;
+      const spd = baseSpd * mult * (0.85 + Math.random() * 0.3);
+      return {
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size,
+        r: size === 3 ? 32 : size === 2 ? 20 : 12,
+        variant: Math.floor(Math.random() * 4),
+        rot: Math.random() * Math.PI * 2,
+        rotSpd: (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 1.15)
+      };
+    }
+
+    function spawnEvilKey(isElite) {
+      // Apparition sur un bord sûr, loin du vaisseau
+      let kx = 0;
+      let ky = 0;
+      for (let tries = 0; tries < 24; tries++) {
+        const side = Math.floor(Math.random() * 4);
+        if (side === 0) { kx = 24; ky = 60 + Math.random() * (H - 120); }
+        else if (side === 1) { kx = W - 24; ky = 60 + Math.random() * (H - 120); }
+        else if (side === 2) { kx = 60 + Math.random() * (W - 120); ky = 24; }
+        else { kx = 60 + Math.random() * (W - 120); ky = H - 24; }
+        if (Math.hypot(kx - ship.x, ky - ship.y) >= 220) break;
+      }
+
+      const spd = (DIFFS[diff].keySpd + (wave - 1) * 7) * (isElite ? 1.08 : 0.96);
+      evilKeys.push({
+        x: kx,
+        y: ky,
+        vx: 0,
+        vy: 0,
+        r: 19,
+        spd,
+        elite: Boolean(isElite),
+        phase: Math.random() * Math.PI * 2,
+        weaveFreq: 2.3 + Math.random() * 1.2,
+        weaveAmp: 62 + Math.random() * 34,
+        facingLeft: kx > ship.x,
+        tilt: 0,
+        fireTimer: 2.0 + Math.random() * 1.4,
+        chargeTimer: 0,
+        sparkTimer: 0
+      });
+      keyAlertTimer = 3.2;
+      explode(kx, ky, ['#ff1e42', '#facc15', '#ffffff'], 12, 0.75);
     }
 
     function spawnWave() {
       rocks = [];
-      const count = DIFFS[diff].count + wave - 1;
-      for (let i = 0; i < count; i++) {
+      evilKeys = [];
+      enemyBullets = [];
+      pendingKeySpawns = [];
+
+      const cfg = DIFFS[diff];
+      const rockCount = Math.min(11, cfg.rocks + Math.floor((wave - 1) * 1.1));
+      for (let i = 0; i < rockCount; i++) {
         let rx, ry;
+        let guard = 0;
         do {
-          rx = Math.random() * W;
-          ry = Math.random() * H;
-        } while (Math.hypot(rx - ship.x, ry - ship.y) < 170);
+          rx = 30 + Math.random() * (W - 60);
+          ry = 30 + Math.random() * (H - 60);
+          guard++;
+        } while (guard < 40 && Math.hypot(rx - ship.x, ry - ship.y) < 175);
         rocks.push(makeRock(rx, ry, 3));
       }
-    }
 
-    function explode(x, y, color, n = 12) {
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const s = 50 + Math.random() * 170;
-        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.4, maxLife: 0.4, color });
+      // Clés Méchantes : 1 à 2 dès la vague 1, puis davantage + élites dès la vague 2
+      const totalKeys = Math.min(6, cfg.keysBase + Math.floor((wave - 1) * 0.85));
+      for (let k = 0; k < totalKeys; k++) {
+        const isElite = wave >= 2 && (k % 2 === 1 || wave >= 4);
+        if (k === 0) {
+          pendingKeySpawns.push({ delay: 1.4, elite: isElite });
+        } else {
+          pendingKeySpawns.push({ delay: 4.0 + k * 3.8, elite: isElite });
+        }
       }
+
+      waveBannerText = wave === 1
+        ? 'VAGUE 01 — ORBITE JUPITER-2011'
+        : `VAGUE ${String(wave).padStart(2, '0')} — ALERTE CLÉS ÉLITES !`;
+      waveBannerTimer = 2.4;
     }
 
-    function resetGame(startNow = false) {
-      ship = { x: W / 2, y: H / 2, vx: 0, vy: 0, angle: -Math.PI / 2, cooldown: 0, invuln: 1.5 };
+    function resetGame(startNow) {
+      const cfg = DIFFS[diff];
+      maxLives = cfg.lives;
+      lives = cfg.lives;
+      ship = {
+        x: W / 2,
+        y: H / 2,
+        vx: 0,
+        vy: 0,
+        angle: -Math.PI / 2,
+        cooldown: 0,
+        maxCooldown: 0.17,
+        invuln: 2.0,
+        muzzleTimer: 0,
+        thrusting: false,
+        braking: false
+      };
       bullets = [];
+      enemyBullets = [];
       particles = [];
+      popups = [];
       score = 0;
       wave = 1;
-      lives = DIFFS[diff].lives;
       gameOver = false;
       paused = false;
+      keyAlertTimer = 0;
+      shakeTimer = 0;
+      shakeMag = 0;
+
       scoreEl.textContent = '0';
+      bestEl.textContent = String(best);
       waveEl.textContent = '1';
       livesEl.textContent = String(lives);
       btnPause.textContent = 'PAUSE';
+
       spawnWave();
 
       if (startNow) {
@@ -158,8 +796,8 @@
         overlay.classList.add('hidden');
       } else {
         running = false;
-        overlayTitle.textContent = 'ASTEROIDS';
-        overlaySub.textContent = '← / → tourner, ↑ propulser, CLIC GAUCHE ou ESPACE pour tirer !';
+        overlayTitle.textContent = 'JUPITER 2011';
+        overlaySub.textContent = 'Pulvérise les cailloux et élimine les Clés Méchantes (+200 PTS) en orbite autour de Jupiter ! ←/→ (Q/D) tourner • ↑ (Z) propulser • ↓ (S) freiner • ESPACE ou CLIC tirer';
         btnStart.textContent = 'DÉCOLLER';
         overlay.classList.remove('hidden');
       }
@@ -175,62 +813,213 @@
       overlay.classList.toggle('hidden', !paused);
     }
 
-    function wrap(o) {
-      if (o.x < -20) o.x = W + 20;
-      if (o.x > W + 20) o.x = -20;
-      if (o.y < -20) o.y = H + 20;
-      if (o.y > H + 20) o.y = -20;
+    function wrap(o, margin) {
+      const m = margin || 22;
+      if (o.x < -m) o.x = W + m;
+      if (o.x > W + m) o.x = -m;
+      if (o.y < -m) o.y = H + m;
+      if (o.y > H + m) o.y = -m;
     }
 
+    function damageShip() {
+      if (ship.invuln > 0) return;
+      lives--;
+      livesEl.textContent = String(lives);
+      explode(ship.x, ship.y, ['#38bdf8', '#facc15', '#ff1b7c', '#ffffff'], 28, 1.2);
+      triggerShake(7, 0.34);
+
+      if (lives <= 0) {
+        gameOver = true;
+        running = false;
+        overlayTitle.textContent = 'VAISSEAU DÉTRUIT';
+        overlaySub.textContent = `Score : ${score} (Record : ${best} • Vague ${wave}) — ENTRÉE pour rejouer`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+      } else {
+        ship.x = W / 2;
+        ship.y = H / 2;
+        ship.vx = 0;
+        ship.vy = 0;
+        ship.angle = -Math.PI / 2;
+        ship.invuln = 2.4;
+        enemyBullets = [];
+      }
+    }
+
+    // =========================================================================
+    // BOUCLE LOGIQUE (UPDATE)
+    // =========================================================================
+
     function update(dt) {
+      elapsed += dt;
+      radarAngle = (radarAngle + dt * 2.1) % (Math.PI * 2);
+
+      if (shakeTimer > 0) {
+        shakeTimer = Math.max(0, shakeTimer - dt);
+        if (shakeTimer <= 0) shakeMag = 0;
+      }
+      if (waveBannerTimer > 0) waveBannerTimer = Math.max(0, waveBannerTimer - dt);
+      if (keyAlertTimer > 0) keyAlertTimer = Math.max(0, keyAlertTimer - dt);
+
+      // Particules et popups toujours animés
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= Math.pow(0.28, dt);
+        p.vy *= Math.pow(0.28, dt);
+        p.life -= dt;
         if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const pop = popups[i];
+        pop.y += pop.vy * dt;
+        pop.life -= dt;
+        if (pop.life <= 0) popups.splice(i, 1);
       }
 
       if (!running || paused || gameOver) return;
 
-      if (ship.invuln > 0) ship.invuln = Math.max(0, ship.invuln - dt);
-      if (keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']) ship.angle -= 3.8 * dt;
-      if (keys['ArrowRight'] || keys['KeyD']) ship.angle += 3.8 * dt;
-      if (keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW']) {
-        ship.vx += Math.cos(ship.angle) * 320 * dt;
-        ship.vy += Math.sin(ship.angle) * 320 * dt;
+      // Spawns différés des Clés Méchantes
+      for (let i = pendingKeySpawns.length - 1; i >= 0; i--) {
+        pendingKeySpawns[i].delay -= dt;
+        if (pendingKeySpawns[i].delay <= 0) {
+          const item = pendingKeySpawns.splice(i, 1)[0];
+          spawnEvilKey(item.elite);
+        }
       }
 
-      ship.vx *= Math.pow(0.55, dt);
-      ship.vy *= Math.pow(0.55, dt);
+      // Contrôles du vaisseau
+      if (ship.invuln > 0) ship.invuln = Math.max(0, ship.invuln - dt);
+      if (ship.muzzleTimer > 0) ship.muzzleTimer = Math.max(0, ship.muzzleTimer - dt);
+
+      const rotLeft  = keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA'];
+      const rotRight = keys['ArrowRight'] || keys['KeyD'];
+      const thrust   = keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW'];
+      const brake    = keys['ArrowDown'] || keys['KeyS'];
+
+      if (rotLeft) ship.angle -= 3.9 * dt;
+      if (rotRight) ship.angle += 3.9 * dt;
+
+      ship.thrusting = Boolean(thrust);
+      ship.braking = Boolean(brake);
+
+      if (thrust) {
+        ship.vx += Math.cos(ship.angle) * 355 * dt;
+        ship.vy += Math.sin(ship.angle) * 355 * dt;
+        // Étincelles de propulsion arrière
+        if (Math.random() < 0.65) {
+          const backX = ship.x - Math.cos(ship.angle) * 18;
+          const backY = ship.y - Math.sin(ship.angle) * 18;
+          const spread = (Math.random() - 0.5) * 0.55;
+          const a = ship.angle + Math.PI + spread;
+          particles.push({
+            x: backX,
+            y: backY,
+            vx: Math.cos(a) * (75 + Math.random() * 90),
+            vy: Math.sin(a) * (75 + Math.random() * 90),
+            size: 2,
+            life: 0.16 + Math.random() * 0.1,
+            maxLife: 0.26,
+            color: Math.random() < 0.5 ? '#facc15' : '#f97316'
+          });
+        }
+      }
+
+      if (brake) {
+        // Frein / stabilisateur doux
+        const damp = Math.pow(0.06, dt);
+        ship.vx *= damp;
+        ship.vy *= damp;
+        if (Math.hypot(ship.vx, ship.vy) > 25 && Math.random() < 0.45) {
+          const frontX = ship.x + Math.cos(ship.angle) * 14;
+          const frontY = ship.y + Math.sin(ship.angle) * 14;
+          particles.push({
+            x: frontX,
+            y: frontY,
+            vx: Math.cos(ship.angle) * 70 + (Math.random() - 0.5) * 35,
+            vy: Math.sin(ship.angle) * 70 + (Math.random() - 0.5) * 35,
+            size: 2,
+            life: 0.14,
+            maxLife: 0.14,
+            color: '#38bdf8'
+          });
+        }
+      }
+
+      // Frottement spatial doux + vitesse max réaliste
+      const drag = Math.pow(0.58, dt);
+      ship.vx *= drag;
+      ship.vy *= drag;
+      const spdNow = Math.hypot(ship.vx, ship.vy);
+      const maxSpd = 340;
+      if (spdNow > maxSpd) {
+        ship.vx = (ship.vx / spdNow) * maxSpd;
+        ship.vy = (ship.vy / spdNow) * maxSpd;
+      }
+
       ship.x += ship.vx * dt;
       ship.y += ship.vy * dt;
-      wrap(ship);
+      wrap(ship, 18);
 
-      if (ship.cooldown > 0) ship.cooldown -= dt;
+      // Tir laser joueur
+      if (ship.cooldown > 0) ship.cooldown = Math.max(0, ship.cooldown - dt);
       if ((keys['Space'] || mouseDown) && ship.cooldown <= 0) {
+        const noseX = ship.x + Math.cos(ship.angle) * 18;
+        const noseY = ship.y + Math.sin(ship.angle) * 18;
         bullets.push({
-          x: ship.x + Math.cos(ship.angle) * 18,
-          y: ship.y + Math.sin(ship.angle) * 18,
-          vx: Math.cos(ship.angle) * 560,
-          vy: Math.sin(ship.angle) * 560,
-          life: 1.05
+          x: noseX,
+          y: noseY,
+          vx: Math.cos(ship.angle) * 590 + ship.vx * 0.22,
+          vy: Math.sin(ship.angle) * 590 + ship.vy * 0.22,
+          angle: ship.angle,
+          life: 0.96
         });
-        ship.cooldown = 0.2;
+        ship.cooldown = ship.maxCooldown;
+        ship.muzzleTimer = 0.075;
       }
 
+      // Mise à jour des tirs joueur + collisions
       for (let i = bullets.length - 1; i >= 0; i--) {
         const b = bullets[i];
-        b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
-        wrap(b);
-        if (b.life <= 0) { bullets.splice(i, 1); continue; }
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+        wrap(b, 10);
+        if (b.life <= 0) {
+          bullets.splice(i, 1);
+          continue;
+        }
 
+        let hit = false;
+
+        // Impact sur Clés Méchantes (+200 PTS!)
+        for (let k = evilKeys.length - 1; k >= 0; k--) {
+          const ek = evilKeys[k];
+          if (Math.hypot(b.x - ek.x, b.y - ek.y) < ek.r + 5) {
+            bullets.splice(i, 1);
+            evilKeys.splice(k, 1);
+            addScore(200);
+            explode(ek.x, ek.y, ['#facc15', '#ff1e42', '#fef08a', '#f97316', '#ffffff'], 26, 1.25);
+            addPopup(ek.x, ek.y - 10, '+200 CLÉ !', '#facc15');
+            triggerShake(5, 0.22);
+            hit = true;
+            break;
+          }
+        }
+        if (hit) continue;
+
+        // Impact sur Cailloux
         for (let j = rocks.length - 1; j >= 0; j--) {
           const r = rocks[j];
-          if (Math.hypot(b.x - r.x, b.y - r.y) < r.r) {
+          if (Math.hypot(b.x - r.x, b.y - r.y) < r.r + 3) {
             bullets.splice(i, 1);
             rocks.splice(j, 1);
-            score += (4 - r.size) * 25;
-            scoreEl.textContent = score;
-            explode(r.x, r.y, '#94a3c4', 12);
+            const pts = r.size === 3 ? 25 : r.size === 2 ? 50 : 100;
+            addScore(pts);
+            addPopup(r.x, r.y - 6, `+${pts}`, '#cbd5e1');
+            explode(r.x, r.y, ['#94a3c4', '#cbd5e1', '#7c6b62', '#facc15'], 10 + r.size * 3, 0.95);
             if (r.size > 1) {
               rocks.push(makeRock(r.x, r.y, r.size - 1));
               rocks.push(makeRock(r.x, r.y, r.size - 1));
@@ -240,85 +1029,623 @@
         }
       }
 
-      if (rocks.length === 0) {
-        wave++;
-        waveEl.textContent = wave;
-        spawnWave();
-        return;
+      // Mise à jour des Cailloux
+      for (const r of rocks) {
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        r.rot += r.rotSpd * dt;
+        wrap(r, r.r + 4);
+        if (ship.invuln <= 0 && Math.hypot(ship.x - r.x, ship.y - r.y) < r.r + 11) {
+          damageShip();
+          if (gameOver) return;
+        }
       }
 
-      for (const r of rocks) {
-        r.x += r.vx * dt; r.y += r.vy * dt;
-        wrap(r);
-        if (ship.invuln <= 0 && Math.hypot(ship.x - r.x, ship.y - r.y) < r.r + 12) {
-          lives--;
-          livesEl.textContent = lives;
-          explode(ship.x, ship.y, '#ff1b7c', 22);
-          if (lives <= 0) {
-            gameOver = true;
-            running = false;
-            overlayTitle.textContent = 'VAISSEAU DÉTRUIT';
-            overlaySub.textContent = `Score : ${score} (Vague ${wave}) • ENTRÉE pour rejouer`;
-            btnStart.textContent = 'REJOUER';
-            overlay.classList.remove('hidden');
-            return;
+      // Mise à jour des Clés Méchantes (poursuite zigzag + tir élite dès vague 2)
+      for (const ek of evilKeys) {
+        const dx = ship.x - ek.x;
+        const dy = ship.y - ek.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const dirX = dx / dist;
+        const dirY = dy / dist;
+        const perpX = -dirY;
+        const perpY = dirX;
+        const weave = Math.sin(elapsed * ek.weaveFreq + ek.phase) * ek.weaveAmp;
+
+        const targetVx = dirX * ek.spd + perpX * weave;
+        const targetVy = dirY * ek.spd + perpY * weave;
+        const steer = Math.min(1, dt * 3.2);
+        ek.vx += (targetVx - ek.vx) * steer;
+        ek.vy += (targetVy - ek.vy) * steer;
+
+        ek.x += ek.vx * dt;
+        ek.y += ek.vy * dt;
+        wrap(ek, 26);
+
+        ek.facingLeft = dx < 0;
+        const desiredTilt = Math.max(-0.26, Math.min(0.26, (ek.vy / 260) * (ek.facingLeft ? -1 : 1)));
+        ek.tilt += (desiredTilt - ek.tilt) * Math.min(1, dt * 6);
+
+        // Étincelles rouges/dorées derrière la clé
+        ek.sparkTimer -= dt;
+        if (ek.sparkTimer <= 0) {
+          ek.sparkTimer = 0.08 + Math.random() * 0.07;
+          particles.push({
+            x: ek.x + (ek.facingLeft ? 14 : -14) + (Math.random() - 0.5) * 8,
+            y: ek.y + (Math.random() - 0.5) * 10,
+            vx: -ek.vx * 0.3 + (Math.random() - 0.5) * 35,
+            vy: -ek.vy * 0.3 + (Math.random() - 0.5) * 35,
+            size: 2,
+            life: 0.22,
+            maxLife: 0.22,
+            color: Math.random() < 0.65 ? '#ff1e42' : '#facc15'
+          });
+        }
+
+        // Comportement de tir des clés élites (vague 2+)
+        if (ek.elite) {
+          if (ek.chargeTimer > 0) {
+            ek.chargeTimer -= dt;
+            if (ek.chargeTimer <= 0) {
+              const aimA = Math.atan2(ship.y - ek.y, ship.x - ek.x);
+              const tipX = ek.x + (ek.facingLeft ? -20 : 20);
+              const tipY = ek.y;
+              enemyBullets.push({
+                x: tipX,
+                y: tipY,
+                vx: Math.cos(aimA) * 235,
+                vy: Math.sin(aimA) * 235,
+                life: 2.3
+              });
+              ek.fireTimer = 2.7 + Math.random() * 1.3;
+            }
           } else {
-            ship.x = W / 2; ship.y = H / 2; ship.vx = 0; ship.vy = 0; ship.invuln = 2.0;
+            ek.fireTimer -= dt;
+            if (ek.fireTimer <= 0 && dist > 115 && ek.x > 30 && ek.x < W - 30 && ek.y > 30 && ek.y < H - 30) {
+              ek.chargeTimer = 0.45;
+            }
           }
+        }
+
+        // Collision clé méchante ↔ vaisseau
+        if (ship.invuln <= 0 && Math.hypot(ship.x - ek.x, ship.y - ek.y) < ek.r + 11) {
+          damageShip();
+          if (gameOver) return;
+        }
+      }
+
+      // Mise à jour des lasers rouges ennemis
+      for (let i = enemyBullets.length - 1; i >= 0; i--) {
+        const eb = enemyBullets[i];
+        eb.x += eb.vx * dt;
+        eb.y += eb.vy * dt;
+        eb.life -= dt;
+        if (eb.life <= 0 || eb.x < -12 || eb.x > W + 12 || eb.y < -12 || eb.y > H + 12) {
+          enemyBullets.splice(i, 1);
+          continue;
+        }
+        if (ship.invuln <= 0 && Math.hypot(ship.x - eb.x, ship.y - eb.y) < 13) {
+          enemyBullets.splice(i, 1);
+          damageShip();
+          if (gameOver) return;
+        }
+      }
+
+      // Fin de vague quand tous les cailloux et clés sont éliminés
+      if (rocks.length === 0 && evilKeys.length === 0 && pendingKeySpawns.length === 0) {
+        wave++;
+        waveEl.textContent = String(wave);
+        addScore(150);
+        addPopup(ship.x, ship.y - 26, `VAGUE ${wave} +150`, '#38bdf8');
+        spawnWave();
+      }
+    }
+
+    // =========================================================================
+    // RENDU 100% PIXEL ART (FOND JUPITER + ENTITÉS + COCKPIT HUD)
+    // =========================================================================
+
+    function drawBackground() {
+      ctx.fillStyle = '#050714';
+      ctx.fillRect(0, 0, W, H);
+
+      // Parallaxe douce selon le déplacement du vaisseau
+      const pxFar = ship ? Math.round((-ship.x * 0.03) % W) : 0;
+      const pyFar = ship ? Math.round((-ship.y * 0.03) % H) : 0;
+      const pxNear = ship ? Math.round((-ship.x * 0.07) % W) : 0;
+      const pyNear = ship ? Math.round((-ship.y * 0.07) % H) : 0;
+
+      // Couche étoiles lointaines
+      for (let i = 0; i < starsFar.length; i++) {
+        const s = starsFar[i];
+        const tw = Math.sin(elapsed * s.spd + s.phase);
+        if (tw < -0.55) continue;
+        const sx = ((s.x + pxFar) % W + W) % W;
+        const sy = ((s.y + pyFar) % H + H) % H;
+        ctx.fillStyle = s.c;
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+
+      // Planète Jupiter pixelisée + petite lune Io
+      drawRLE(JUPITER_SPANS, JUPITER_CX, JUPITER_CY, JUPITER_P);
+      const ioAngle = elapsed * 0.14;
+      const ioX = Math.round(JUPITER_CX + 112 + Math.cos(ioAngle) * 14);
+      const ioY = Math.round(JUPITER_CY - 64 + Math.sin(ioAngle) * 6);
+      drawRLE(IO_SPANS, ioX, ioY, 2);
+
+      // Couche étoiles proches scintillantes
+      for (let i = 0; i < starsNear.length; i++) {
+        const s = starsNear[i];
+        const tw = Math.sin(elapsed * s.spd + s.phase);
+        const sx = ((s.x + pxNear) % W + W) % W;
+        const sy = ((s.y + pyNear) % H + H) % H;
+        ctx.fillStyle = s.c;
+        ctx.fillRect(sx, sy, 2, 2);
+        if (s.cross && tw > 0.35) {
+          ctx.fillRect(sx - 2, sy, 6, 2);
+          ctx.fillRect(sx, sy - 2, 2, 6);
         }
       }
     }
 
-    function draw() {
-      ctx.fillStyle = '#060816';
-      ctx.fillRect(0, 0, W, H);
+    function drawShip(sxOff, syOff) {
+      const cx = Math.round(ship.x) + sxOff;
+      const cy = Math.round(ship.y) + syOff;
+      const normAngle = ((ship.angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const idx = Math.round((normAngle / (Math.PI * 2)) * SHIP_ANGLES) % SHIP_ANGLES;
+      const qAngle = (idx / SHIP_ANGLES) * Math.PI * 2;
 
-      ctx.fillStyle = '#334155';
-      for (const s of stars) ctx.fillRect(Math.round(s.x), Math.round(s.y), s.s, s.s);
-
-      // Astéroïdes pixel art texturés
-      for (const r of rocks) {
-        const rx = Math.round(r.x - r.r);
-        const ry = Math.round(r.y - r.r);
-        const d = r.r * 2;
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(rx + 6, ry, d - 12, d);
-        ctx.fillRect(rx, ry + 6, d, d - 12);
-        ctx.fillStyle = '#94a3c4';
-        ctx.fillRect(rx + 8, ry + 4, d - 16, d - 12);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(rx + Math.round(d * 0.35), ry + Math.round(d * 0.35), Math.max(5, r.size * 3), Math.max(5, r.size * 3));
-      }
-
-      // Lasers
-      ctx.fillStyle = '#facc15';
-      for (const b of bullets) ctx.fillRect(Math.round(b.x - 3), Math.round(b.y - 3), 6, 6);
-
-      // Vaisseau
-      if (!(ship.invuln > 0 && Math.floor(ship.invuln * 12) % 2 === 0)) {
-        ctx.save();
-        ctx.translate(Math.round(ship.x), Math.round(ship.y));
-        ctx.rotate(ship.angle);
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.moveTo(18, 0); ctx.lineTo(-14, -12); ctx.lineTo(-8, 0); ctx.lineTo(-14, 12);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#ff1b7c';
-        ctx.fillRect(-4, -3, 8, 6);
-        if (keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW']) {
-          ctx.fillStyle = '#facc15';
-          ctx.fillRect(-20, -4, 10, 8);
+      // Anneau / aura bouclier pixel art clignotant pendant l'invulnérabilité
+      if (ship.invuln > 0) {
+        const blink = Math.floor(elapsed * 14) % 2 === 0;
+        drawPixelRing(cx, cy, 24, 2, blink ? '#38bdf8' : '#a5f3fc', blink ? 3 : 2);
+        if (blink) {
+          drawPixelRing(cx, cy, 28, 2, 'rgba(56, 189, 248, 0.45)', 4);
         }
-        ctx.restore();
       }
 
+      // Flamme de réacteur pixel art animée derrière le vaisseau
+      if (ship.thrusting && running && !paused && !gameOver) {
+        const flameIdx = Math.floor(elapsed * 22) % FLAME_FRAMES.length;
+        const fx = cx - Math.round(Math.cos(qAngle) * 19);
+        const fy = cy - Math.round(Math.sin(qAngle) * 19);
+        drawRLE(FLAME_FRAMES[flameIdx][idx], fx, fy, SHIP_P);
+      }
+
+      // Vaisseau spatial pixel art
+      if (!(ship.invuln > 0 && Math.floor(elapsed * 16) % 3 === 0)) {
+        drawRLE(SHIP_FRAMES[idx], cx, cy, SHIP_P);
+      }
+
+      // Flash de bouche lumineux au tir laser
+      if (ship.muzzleTimer > 0) {
+        const mx = cx + Math.round(Math.cos(qAngle) * 20);
+        const my = cy + Math.round(Math.sin(qAngle) * 20);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(mx - 6, my - 2, 12, 4);
+        ctx.fillRect(mx - 2, my - 6, 4, 12);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(mx - 4, my - 4, 8, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(mx - 2, my - 2, 4, 4);
+      }
+    }
+
+    function drawEvilKey(ek, sxOff, syOff) {
+      const cx = Math.round(ek.x) + sxOff;
+      const cy = Math.round(ek.y) + syOff;
+      const bank = ek.elite ? KEY_SPRITES_ELITE : KEY_SPRITES_NORMAL;
+      const list = ek.facingLeft ? bank.left : bank.right;
+
+      // Trouver l'inclinaison la plus proche parmi KEY_TILTS
+      let bestIdx = 2;
+      let bestDiff = 99;
+      for (let i = 0; i < KEY_TILTS.length; i++) {
+        const d = Math.abs(ek.tilt - KEY_TILTS[i]);
+        if (d < bestDiff) { bestDiff = d; bestIdx = i; }
+      }
+
+      // Halo/étincelles rouges pulsants autour de la clé méchante
+      const pulse = Math.floor(elapsed * 10 + ek.phase * 3) % 2 === 0;
+      ctx.fillStyle = ek.elite ? 'rgba(255, 27, 124, 0.55)' : 'rgba(255, 30, 66, 0.45)';
+      const hx = ek.facingLeft ? cx + 10 : cx - 10;
+      if (pulse) {
+        ctx.fillRect(hx - 14, cy - 12, 4, 2);
+        ctx.fillRect(hx + 10, cy - 12, 4, 2);
+        ctx.fillRect(hx - 14, cy + 10, 4, 2);
+        ctx.fillRect(hx + 10, cy + 10, 4, 2);
+      } else {
+        ctx.fillRect(hx - 16, cy - 2, 2, 4);
+        ctx.fillRect(hx + 14, cy - 2, 2, 4);
+      }
+
+      // Sprite pixel art de la Clé Méchante
+      drawRLE(list[bestIdx], cx, cy, KEY_P);
+
+      // Télégraphe visuel quand une clé élite charge un tir laser rouge
+      if (ek.chargeTimer > 0) {
+        const tipX = cx + (ek.facingLeft ? -24 : 24);
+        const tipY = cy;
+        const flash = Math.floor(elapsed * 24) % 2 === 0;
+        ctx.fillStyle = flash ? '#ff1e42' : '#ffffff';
+        ctx.fillRect(tipX - 5, tipY - 1, 10, 2);
+        ctx.fillRect(tipX - 1, tipY - 5, 2, 10);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(tipX - 2, tipY - 2, 4, 4);
+      }
+    }
+
+    function drawCockpitHUD() {
+      // 1. Coins de visière / cadre cockpit fins dans les 4 angles
+      const cMain = 'rgba(56, 189, 248, 0.55)';
+      const cDim  = 'rgba(56, 189, 248, 0.22)';
+      ctx.fillStyle = cMain;
+      // Haut gauche
+      ctx.fillRect(6, 6, 26, 2); ctx.fillRect(6, 6, 2, 26);
+      // Haut droit
+      ctx.fillRect(W - 32, 6, 26, 2); ctx.fillRect(W - 8, 6, 2, 26);
+      // Bas gauche
+      ctx.fillRect(6, H - 8, 26, 2); ctx.fillRect(6, H - 32, 2, 26);
+      // Bas droit
+      ctx.fillRect(W - 32, H - 8, 26, 2); ctx.fillRect(W - 8, H - 32, 2, 26);
+
+      // Repères de visière discrets sur les côtés
+      ctx.fillStyle = cDim;
+      for (let y = 180; y <= 340; y += 40) {
+        ctx.fillRect(6, y, 6, 2);
+        ctx.fillRect(W - 12, y, 6, 2);
+      }
+
+      // 2. HAUT GAUCHE — ÉTAT VAISSEAU (SECTEUR + COQUE + BOUCLIER)
+      const tlX = 16;
+      const tlY = 14;
+      const tlW = 214;
+      const tlH = 58;
+      ctx.fillStyle = 'rgba(5, 10, 26, 0.72)';
+      ctx.fillRect(tlX, tlY, tlW, tlH);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.fillRect(tlX, tlY, tlW, 2);
+      ctx.fillRect(tlX, tlY + tlH - 2, tlW, 2);
+      ctx.fillRect(tlX, tlY, 2, tlH);
+      ctx.fillRect(tlX + tlW - 2, tlY, 2, tlH);
+
+      ctx.font = '700 9px Silkscreen, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillText('SECTEUR JUPITER-2011', tlX + 8, tlY + 6);
+
+      // Barre COQUE (blocs verts / jaunes / rouges selon les vies)
+      ctx.fillStyle = '#94a3c4';
+      ctx.fillText('COQUE', tlX + 8, tlY + 22);
+      const hullColor = lives >= maxLives ? '#4ade80' : lives >= 2 ? '#facc15' : '#ef4444';
+      const hullBlink = lives === 1 && Math.floor(elapsed * 8) % 2 === 0;
+      const barX = tlX + 62;
+      const barY = tlY + 21;
+      const totalSegs = Math.max(1, maxLives * 3);
+      const filledSegs = Math.max(0, lives * 3);
+      for (let s = 0; s < totalSegs; s++) {
+        const sx = barX + s * 10;
+        if (s < filledSegs) {
+          ctx.fillStyle = hullBlink ? '#ff8080' : hullColor;
+        } else {
+          ctx.fillStyle = '#1e293b';
+        }
+        ctx.fillRect(sx, barY, 7, 10);
+      }
+
+      // Témoin BOUCLIER
+      const shActive = ship.invuln > 0;
+      const shFlash = shActive && Math.floor(elapsed * 12) % 2 === 0;
+      ctx.fillStyle = shActive ? (shFlash ? '#ffffff' : '#38bdf8') : '#334155';
+      ctx.fillRect(tlX + 8, tlY + 39, 8, 8);
+      ctx.fillStyle = shActive ? '#a5f3fc' : '#64748b';
+      ctx.fillText(shActive ? 'BOUCLIER ACTIF' : 'BOUCLIER VEILLE', tlX + 22, tlY + 39);
+      if (shActive) {
+        const frac = Math.min(1, ship.invuln / 2.4);
+        ctx.fillStyle = '#0c4a6e';
+        ctx.fillRect(tlX + 156, tlY + 41, 48, 6);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(tlX + 156, tlY + 41, Math.round(48 * frac), 6);
+      }
+
+      // 3. HAUT DROITE — MENACES & VAGUE (décalé de 52px pour ne pas chevaucher le bouton plein écran)
+      const trW = 216;
+      const trH = 58;
+      const trX = W - trW - 52;
+      const trY = 14;
+      const hasEvilKey = evilKeys.length > 0;
+      const alertBlink = (hasEvilKey || keyAlertTimer > 0) && Math.floor(elapsed * 8) % 2 === 0;
+
+      ctx.fillStyle = 'rgba(5, 10, 26, 0.72)';
+      ctx.fillRect(trX, trY, trW, trH);
+      ctx.fillStyle = alertBlink ? 'rgba(255, 30, 66, 0.85)' : 'rgba(56, 189, 248, 0.45)';
+      ctx.fillRect(trX, trY, trW, 2);
+      ctx.fillRect(trX, trY + trH - 2, trW, 2);
+      ctx.fillRect(trX, trY, 2, trH);
+      ctx.fillRect(trX + trW - 2, trY, 2, trH);
+
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(`VAGUE ${String(wave).padStart(2, '0')}`, trX + 8, trY + 6);
+      ctx.fillStyle = '#94a3c4';
+      ctx.fillText(`MENACES : ${rocks.length + evilKeys.length}`, trX + 96, trY + 6);
+
+      // Compteur CAILLOUX + mini icône
+      ctx.fillStyle = '#94a3c4';
+      ctx.fillRect(trX + 9, trY + 23, 6, 6);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(trX + 10, trY + 22, 4, 2);
+      ctx.fillText(`CAILLOUX : ${rocks.length}`, trX + 20, trY + 22);
+
+      // Compteur CLÉS + mini icône
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(trX + 128, trY + 23, 4, 4);
+      ctx.fillRect(trX + 132, trY + 24, 6, 2);
+      ctx.fillStyle = '#ff1e42';
+      ctx.fillRect(trX + 134, trY + 26, 2, 2);
+      ctx.fillStyle = hasEvilKey ? '#ff4d6d' : '#facc15';
+      ctx.fillText(`CLÉS : ${evilKeys.length}`, trX + 142, trY + 22);
+
+      // Alerte clignotante CLÉ MÉCHANTE
+      if (hasEvilKey || keyAlertTimer > 0) {
+        ctx.fillStyle = alertBlink ? '#ff1e42' : '#5e1120';
+        ctx.fillRect(trX + 8, trY + 38, trW - 16, 13);
+        ctx.fillStyle = alertBlink ? '#ffffff' : '#fde047';
+        ctx.fillText('⚠ CLÉ MÉCHANTE', trX + 42, trY + 40);
+      } else {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(trX + 8, trY + 38, trW - 16, 13);
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('RADAR CLÉ : EN APPROCHE', trX + 20, trY + 40);
+      }
+
+      // 4. BAS GAUCHE — TABLEAU DE BORD PILOTAGE (POUSSÉE KM/S + CAP + LASER)
+      const blW = 242;
+      const blH = 66;
+      const blX = 16;
+      const blY = H - blH - 14;
+      ctx.fillStyle = 'rgba(5, 10, 26, 0.75)';
+      ctx.fillRect(blX, blY, blW, blH);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.fillRect(blX, blY, blW, 2);
+      ctx.fillRect(blX, blY + blH - 2, blW, 2);
+      ctx.fillRect(blX, blY, 2, blH);
+      ctx.fillRect(blX + blW - 2, blY, 2, blH);
+
+      // Vitesse / Poussée en KM/S
+      const speedPx = Math.hypot(ship.vx, ship.vy);
+      const speedRatio = Math.min(1, speedPx / 340);
+      const speedKms = Math.round(speedRatio * 420);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillText('POUSSÉE', blX + 8, blY + 7);
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(`${String(speedKms).padStart(3, '0')} KM/S`, blX + 94, blY + 7);
+
+      // Jauge poussée pixelisée (10 blocs)
+      const activeBars = Math.round(speedRatio * 10);
+      for (let b = 0; b < 10; b++) {
+        let col = '#1e293b';
+        if (b < activeBars) {
+          col = b < 5 ? '#38bdf8' : b < 8 ? '#facc15' : '#f97316';
+        }
+        ctx.fillStyle = col;
+        ctx.fillRect(blX + 8 + b * 14, blY + 21, 11, 8);
+      }
+
+      // Jauge LASER (PRÊT / rechargement)
+      const laserReady = ship.cooldown <= 0.001;
+      const laserPct = laserReady ? 1 : Math.max(0, 1 - ship.cooldown / ship.maxCooldown);
+      ctx.fillStyle = '#94a3c4';
+      ctx.fillText('LASER', blX + 8, blY + 37);
+      ctx.fillStyle = laserReady ? '#4ade80' : '#f59e0b';
+      ctx.fillText(laserReady ? 'PRÊT' : 'CHARGE', blX + 94, blY + 37);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(blX + 8, blY + 50, 137, 6);
+      ctx.fillStyle = laserReady ? '#4ade80' : '#facc15';
+      ctx.fillRect(blX + 8, blY + 50, Math.round(137 * laserPct), 6);
+
+      // Séparateur vertical + CAP (boussole 000°-359° + mini-indicateur orientation)
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.3)';
+      ctx.fillRect(blX + 158, blY + 6, 2, blH - 12);
+
+      const deg = ((Math.round((ship.angle * 180) / Math.PI) + 90) % 360 + 360) % 360;
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillText(`CAP ${String(deg).padStart(3, '0')}°`, blX + 166, blY + 7);
+
+      // Mini boussole pixel art
+      const compCx = blX + 198;
+      const compCy = blY + 40;
+      drawPixelRing(compCx, compCy, 15, 2, 'rgba(56, 189, 248, 0.45)', 0);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(compCx - 1, compCy - 17, 2, 2); // Nord
+      ctx.fillRect(compCx + 15, compCy - 1, 2, 2); // Est
+      ctx.fillRect(compCx - 1, compCy + 15, 2, 2); // Sud
+      ctx.fillRect(compCx - 17, compCy - 1, 2, 2); // Ouest
+      const tipX = compCx + Math.round(Math.cos(ship.angle) * 11);
+      const tipY = compCy + Math.round(Math.sin(ship.angle) * 11);
+      drawPixelLine(compCx, compCy, tipX, tipY, 2, '#facc15');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(compCx - 1, compCy - 1, 2, 2);
+
+      // 5. BAS DROITE — MINI-RADAR SPATIAL PIXEL ART
+      const rdW = 132;
+      const rdH = 80;
+      const rdX = W - rdW - 16;
+      const rdY = H - rdH - 14;
+      const rdCx = rdX + Math.floor(rdW / 2);
+      const rdCy = rdY + Math.floor((rdH + 10) / 2);
+
+      ctx.fillStyle = 'rgba(3, 20, 22, 0.84)';
+      ctx.fillRect(rdX, rdY, rdW, rdH);
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.65)';
+      ctx.fillRect(rdX, rdY, rdW, 2);
+      ctx.fillRect(rdX, rdY + rdH - 2, rdW, 2);
+      ctx.fillRect(rdX, rdY, 2, rdH);
+      ctx.fillRect(rdX + rdW - 2, rdY, 2, rdH);
+
+      // En-tête radar
+      ctx.fillStyle = 'rgba(6, 78, 59, 0.55)';
+      ctx.fillRect(rdX + 2, rdY + 2, rdW - 4, 12);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillText('RADAR ORBITAL', rdX + 10, rdY + 4);
+
+      // Quadrillage discret du radar
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+      ctx.fillRect(rdCx, rdY + 14, 1, rdH - 16);
+      ctx.fillRect(rdX + 2, rdCy, rdW - 4, 1);
+      for (let gx = rdX + 22; gx < rdX + rdW - 10; gx += 22) {
+        for (let gy = rdY + 22; gy < rdY + rdH - 6; gy += 14) {
+          ctx.fillRect(gx, gy, 2, 2);
+        }
+      }
+
+      // Balayage radar discret en pur pixel art
+      const swLen = 30;
+      const swX = rdCx + Math.round(Math.cos(radarAngle) * swLen);
+      const swY = rdCy + Math.round(Math.sin(radarAngle) * (swLen * 0.78));
+      const swPrevX = rdCx + Math.round(Math.cos(radarAngle - 0.18) * (swLen - 4));
+      const swPrevY = rdCy + Math.round(Math.sin(radarAngle - 0.18) * ((swLen - 4) * 0.78));
+      drawPixelLine(rdCx, rdCy, swPrevX, swPrevY, 2, 'rgba(34, 197, 94, 0.20)');
+      drawPixelLine(rdCx, rdCy, swX, swY, 2, 'rgba(74, 222, 128, 0.55)');
+
+      // Fonction d'offset torique centré sur le vaisseau
+      const mapToRadar = (tx, ty) => {
+        let dx = tx - ship.x;
+        let dy = ty - ship.y;
+        if (dx > W * 0.5) dx -= W;
+        if (dx < -W * 0.5) dx += W;
+        if (dy > H * 0.5) dy -= H;
+        if (dy < -H * 0.5) dy += H;
+        const rx = Math.round(rdCx + (dx / (W * 0.5)) * (rdW * 0.44));
+        const ry = Math.round(rdCy + (dy / (H * 0.5)) * ((rdH - 18) * 0.44));
+        return [
+          Math.max(rdX + 4, Math.min(rdX + rdW - 6, rx)),
+          Math.max(rdY + 16, Math.min(rdY + rdH - 6, ry))
+        ];
+      };
+
+      // Cailloux sur le radar (points gris / ambre)
+      for (const r of rocks) {
+        const pt = mapToRadar(r.x, r.y);
+        ctx.fillStyle = r.size === 3 ? '#f59e0b' : '#94a3c4';
+        const s = r.size === 3 ? 3 : 2;
+        ctx.fillRect(pt[0] - 1, pt[1] - 1, s, s);
+      }
+
+      // Lasers ennemis sur le radar
+      ctx.fillStyle = '#fb7185';
+      for (const eb of enemyBullets) {
+        const pt = mapToRadar(eb.x, eb.y);
+        ctx.fillRect(pt[0], pt[1], 2, 2);
+      }
+
+      // Clés méchantes sur le radar (points rouges clignotants)
+      const keyBlink = Math.floor(elapsed * 10) % 2 === 0;
+      for (const ek of evilKeys) {
+        const pt = mapToRadar(ek.x, ek.y);
+        ctx.fillStyle = keyBlink ? '#ff1e42' : '#facc15';
+        ctx.fillRect(pt[0] - 2, pt[1] - 2, 4, 4);
+      }
+
+      // Position du joueur au centre du radar
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(rdCx - 2, rdCy - 2, 4, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rdCx - 1, rdCy - 1, 2, 2);
+
+      // Bannière d'annonce de vague (discrète en haut-centre)
+      if (waveBannerTimer > 0 && running && !paused) {
+        const alpha = Math.min(1, waveBannerTimer * 1.4);
+        ctx.globalAlpha = alpha;
+        ctx.font = '700 13px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const bw = 350;
+        const bx = Math.round((W - bw) / 2);
+        const by = 84;
+        ctx.fillStyle = 'rgba(5, 10, 28, 0.82)';
+        ctx.fillRect(bx, by, bw, 28);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(bx, by, bw, 2);
+        ctx.fillRect(bx, by + 26, bw, 2);
+        ctx.fillText(waveBannerText, Math.round(W / 2), by + 15);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function draw() {
+      drawBackground();
+
+      const sxOff = shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
+      const syOff = shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
+
+      // Astéroïdes / Cailloux pixel art rotatifs
+      for (const r of rocks) {
+        const normRot = ((r.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const fIdx = Math.round((normRot / (Math.PI * 2)) * ROCK_ANGLES) % ROCK_ANGLES;
+        const spans = ROCK_SPRITES[r.size][r.variant][fIdx];
+        drawRLE(spans, r.x + sxOff, r.y + syOff, ROCK_P);
+      }
+
+      // Clés Méchantes pixel art
+      for (const ek of evilKeys) {
+        drawEvilKey(ek, sxOff, syOff);
+      }
+
+      // Tirs laser joueur (pixel art cyan/jaune lumineux avec traînée)
+      for (const b of bullets) {
+        const bx = Math.round(b.x) + sxOff;
+        const by = Math.round(b.y) + syOff;
+        const tx = Math.round(b.x - Math.cos(b.angle) * 10) + sxOff;
+        const ty = Math.round(b.y - Math.sin(b.angle) * 10) + syOff;
+        drawPixelLine(tx, ty, bx, by, 2, '#38bdf8');
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(bx - 2, by - 2, 5, 5);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(bx - 1, by - 1, 3, 3);
+      }
+
+      // Tirs laser rouges des clés élites
+      for (const eb of enemyBullets) {
+        const bx = Math.round(eb.x) + sxOff;
+        const by = Math.round(eb.y) + syOff;
+        ctx.fillStyle = '#ff1e42';
+        ctx.fillRect(bx - 4, by - 2, 8, 4);
+        ctx.fillRect(bx - 2, by - 4, 4, 8);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(bx - 2, by - 2, 4, 4);
+      }
+
+      // Vaisseau joueur
+      if (ship) {
+        drawShip(sxOff, syOff);
+      }
+
+      // Particules d'explosions pixel art
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
-        ctx.fillRect(Math.round(p.x), Math.round(p.y), 4, 4);
+        ctx.fillRect(Math.round(p.x) + sxOff, Math.round(p.y) + syOff, p.size, p.size);
       }
       ctx.globalAlpha = 1;
+
+      // Popups de score flottants (+200 CLÉ !, +25, etc.)
+      ctx.font = '700 12px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pop of popups) {
+        ctx.globalAlpha = Math.max(0, Math.min(1, pop.life / pop.maxLife * 1.3));
+        ctx.fillStyle = '#050714';
+        ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
+        ctx.fillStyle = pop.color;
+        ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+      }
+      ctx.globalAlpha = 1;
+
+      // HUD de cockpit spatial intégré dans le canvas
+      if (ship) {
+        drawCockpitHUD();
+      }
     }
 
     function loop(ts) {
@@ -329,19 +1656,43 @@
       requestAnimationFrame(loop);
     }
 
-    window.addEventListener('keydown', (e) => {
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
-      keys[e.code] = true;
-      if (e.code === 'KeyP') togglePause();
-    });
-    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-    canvas.addEventListener('mousedown', (e) => { if (e.button === 0) mouseDown = true; });
-    window.addEventListener('mouseup', () => { mouseDown = false; });
+    // =========================================================================
+    // ÉVÉNEMENTS (SANS LIER Enter / KeyH / KeyR / KeyF)
+    // =========================================================================
 
-    document.querySelectorAll('[data-diff]').forEach(btn => {
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      keys[e.code] = true;
+      if (e.code === 'KeyP' && !e.repeat) {
+        togglePause();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button === 0) mouseDown = true;
+    });
+
+    window.addEventListener('mouseup', () => {
+      mouseDown = false;
+    });
+
+    window.addEventListener('blur', () => {
+      mouseDown = false;
+      for (const k in keys) keys[k] = false;
+    });
+
+    document.querySelectorAll('[data-diff]').forEach((btn) => {
       btn.addEventListener('click', () => {
         diff = btn.dataset.diff;
-        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
+        document.querySelectorAll('[data-diff]').forEach((b) => {
+          b.classList.toggle('diff-active', b === btn);
+        });
         resetGame(true);
       });
     });
@@ -349,8 +1700,12 @@
     btnStart.addEventListener('click', () => {
       if (gameOver) resetGame(true);
       else if (paused) togglePause();
-      else { running = true; overlay.classList.add('hidden'); }
+      else {
+        running = true;
+        overlay.classList.add('hidden');
+      }
     });
+
     btnPause.addEventListener('click', togglePause);
     btnRestart.addEventListener('click', () => resetGame(true));
 

@@ -16,10 +16,10 @@
       display: inline-block;
       width: 10px;
       height: 10px;
-      border-radius: 2px;
       margin-right: 5px;
       vertical-align: middle;
-      border: 1px solid rgba(255, 255, 255, 0.35);
+      border: 2px solid #0b1411;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
     }
     .overlay-legend {
       display: flex;
@@ -27,10 +27,9 @@
       justify-content: center;
       gap: 10px 18px;
       font-size: 0.64rem;
-      color: #cbd5e1;
-      background: rgba(16, 19, 43, 0.78);
-      border: 1px solid #2b346b;
-      border-radius: 8px;
+      color: #dcfce7;
+      background: rgba(14, 30, 24, 0.9);
+      border: 2px solid #4b4559;
       padding: 8px 14px;
     }
     .overlay-legend span {
@@ -51,7 +50,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>SNAKE</h1>
-      <p>Catégorie AVENTURE — Grande arène, pierres aléatoires, serpent rival IA et Duel 2 Joueurs</p>
+      <p>Catégorie AVENTURE — Arène pixel art rétro, rochers aléatoires, rival IA piégeable et Duel 2 Joueurs</p>
     </div>
 
     <div class="controls-bar">
@@ -106,7 +105,7 @@
       <canvas id="gameCanvas" width="800" height="600"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">SNAKE</h2>
-        <p class="overlay-sub" id="overlaySub">Évite les blocs de pierre, récolte les fruits et piège le serpent rival IA (+50 pts) !</p>
+        <p class="overlay-sub" id="overlaySub">Récolte les fruits, évite les rochers et coupe la route au serpent rival IA (+50 pts) !</p>
         <div class="overlay-legend" id="overlayLegend"></div>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
@@ -157,47 +156,52 @@
     const btnMode1P = document.getElementById('btnMode1P');
     const btnMode2P = document.getElementById('btnMode2P');
 
-    // Grille agrandie : 32 x 24 cases sur canvas 800 x 600 (25px par case)
+    // Arène rétro 30 x 22 entourée d'une bordure en briques de 1 case (32 x 24 total = 800 x 600)
     const TILE = 25;
-    const COLS = canvas.width / TILE; // 32
-    const ROWS = canvas.height / TILE; // 24
+    const TOTAL_COLS = 32;
+    const TOTAL_ROWS = 24;
+    const OFFSET_X = TILE;
+    const OFFSET_Y = TILE;
+    const COLS = TOTAL_COLS - 2; // 30
+    const ROWS = TOTAL_ROWS - 2; // 22
+
     const BEST_KEY = 'arcada_snake_best';
     const FRUIT_TYPES = ['apple', 'strawberry', 'cherry', 'banana', 'melon', 'orange', 'grape'];
     const FRUIT_COUNT = 2;
 
-    // Paires de thèmes néon harmonieux (JAMAIS bleu/rouge fixe !)
+    // Paires de palettes pixel art rétro chaleureuses et contrastées sur herbe émeraude
     const COLOR_PAIRS = [
       [
-        { name: 'ÉMERAUDE', dark: '#14532d', head: '#6ee71b', body1: '#22c55e', body2: '#4ade80', hi: '#d9f99d' },
-        { name: 'MAGENTA',  dark: '#831843', head: '#ff2e93', body1: '#ec4899', body2: '#f472b6', hi: '#fbcfe8' }
+        { name: 'JADE',      outline: '#091a10', shade: '#15803d', head: '#4ade80', body1: '#22c55e', body2: '#4ade80', scale: '#16a34a', hi: '#dcfce7' },
+        { name: 'RUBIS',     outline: '#240912', shade: '#9f1239', head: '#fb7185', body1: '#e11d48', body2: '#f43f5e', scale: '#be123c', hi: '#ffe4e6' }
       ],
       [
-        { name: 'TURQUOISE', dark: '#115e59', head: '#2dd4bf', body1: '#14b8a6', body2: '#5eead4', hi: '#ccfbf1' },
-        { name: 'AMBRE',     dark: '#78350f', head: '#fbbf24', body1: '#f59e0b', body2: '#fcd34d', hi: '#fef3c7' }
+        { name: 'TURQUOISE', outline: '#071b1c', shade: '#115e59', head: '#2dd4bf', body1: '#14b8a6', body2: '#5eead4', scale: '#0f766e', hi: '#ccfbf1' },
+        { name: 'AMBRE',     outline: '#241406', shade: '#b45309', head: '#fbbf24', body1: '#f59e0b', body2: '#fcd34d', scale: '#d97706', hi: '#fef3c7' }
       ],
       [
-        { name: 'CITRON',    dark: '#365314', head: '#a3e635', body1: '#84cc16', body2: '#bef264', hi: '#ecfccb' },
-        { name: 'AMÉTHYSTE', dark: '#4c1d95', head: '#c084fc', body1: '#9333ea', body2: '#a855f7', hi: '#f3e8ff' }
+        { name: 'CITRON',    outline: '#131d07', shade: '#4d7c0f', head: '#a3e635', body1: '#84cc16', body2: '#bef264', scale: '#65a30d', hi: '#ecfccb' },
+        { name: 'AMÉTHYSTE', outline: '#190a29', shade: '#6b21a8', head: '#c084fc', body1: '#9333ea', body2: '#a855f7', scale: '#7e22ce', hi: '#f3e8ff' }
       ],
       [
-        { name: 'CORAIL', dark: '#881337', head: '#fb7185', body1: '#f43f5e', body2: '#fda4af', hi: '#ffe4e6' },
-        { name: 'MENTHE', dark: '#064e3b', head: '#34d399', body1: '#10b981', body2: '#6ee7b7', hi: '#d1fae5' }
+        { name: 'MANDARINE', outline: '#261006', shade: '#c2410c', head: '#fb923c', body1: '#f97316', body2: '#fdba74', scale: '#ea580c', hi: '#ffedd5' },
+        { name: 'AZUR',      outline: '#071826', shade: '#0369a1', head: '#38bdf8', body1: '#0ea5e9', body2: '#7dd3fc', scale: '#0284c7', hi: '#e0f2fe' }
       ],
       [
-        { name: 'OR SOLAIRE', dark: '#713f12', head: '#fde047', body1: '#eab308', body2: '#facc15', hi: '#fef9c3' },
-        { name: 'INDIGO',     dark: '#312e81', head: '#818cf8', body1: '#6366f1', body2: '#a5b4fc', hi: '#e0e7ff' }
+        { name: 'OR SOLAIRE', outline: '#241a05', shade: '#a16207', head: '#fde047', body1: '#eab308', body2: '#facc15', scale: '#ca8a04', hi: '#fef9c3' },
+        { name: 'MAGENTA',    outline: '#260818', shade: '#9d174d', head: '#f472b6', body1: '#db2777', body2: '#ec4899', scale: '#be185d', hi: '#fce7f3' }
       ],
       [
-        { name: 'FUCHSIA', dark: '#701a75', head: '#e879f9', body1: '#d946ef', body2: '#f0abfc', hi: '#fae8ff' },
-        { name: 'JADE',    dark: '#065f46', head: '#4ade80', body1: '#22c55e', body2: '#86efac', hi: '#dcfce7' }
+        { name: 'CORAIL',    outline: '#260a0a', shade: '#b91c1c', head: '#f87171', body1: '#ef4444', body2: '#fca5a5', scale: '#dc2626', hi: '#fee2e2' },
+        { name: 'MENTHE',    outline: '#071f16', shade: '#047857', head: '#34d399', body1: '#10b981', body2: '#6ee7b7', scale: '#059669', hi: '#d1fae5' }
       ],
       [
-        { name: 'MANDARINE', dark: '#7c2d12', head: '#fb923c', body1: '#f97316', body2: '#fdba74', hi: '#ffedd5' },
-        { name: 'LAGON',     dark: '#155e75', head: '#22d3ee', body1: '#06b6d4', body2: '#67e8f9', hi: '#cffafe' }
+        { name: 'LAVANDE',   outline: '#160d2b', shade: '#5b21b6', head: '#a78bfa', body1: '#7c3aed', body2: '#c4b5fd', scale: '#6d28d9', hi: '#ede9fe' },
+        { name: 'PÊCHE',     outline: '#261308', shade: '#c2410c', head: '#fdba74', body1: '#fb923c', body2: '#fed7aa', scale: '#ea580c', hi: '#fff7ed' }
       ],
       [
-        { name: 'LAVANDE', dark: '#581c87', head: '#d8b4fe', body1: '#a855f7', body2: '#c084fc', hi: '#f3e8ff' },
-        { name: 'PÊCHE',   dark: '#9a3412', head: '#fdba74', body1: '#fb923c', body2: '#fed7aa', hi: '#fff7ed' }
+        { name: 'LAGON',     outline: '#071d24', shade: '#0e7490', head: '#22d3ee', body1: '#06b6d4', body2: '#67e8f9', scale: '#0891b2', hi: '#cffafe' },
+        { name: 'FUCHSIA',   outline: '#240826', shade: '#86198f', head: '#e879f9', body1: '#d946ef', body2: '#f0abfc', scale: '#a21caf', hi: '#fae8ff' }
       ]
     ];
 
@@ -221,6 +225,7 @@
     let score = 0;
     let aiKills = 0;
     let foodsEaten = 0;
+    let aiTickCount = 0;
     let p1Wins = 0;
     let p2Wins = 0;
 
@@ -235,8 +240,46 @@
     let shakeTime = 0;
     let shakeMag = 0;
 
+    // Pré-calcul déterministe des touffes d'herbe statiques sur le sol (zéro clignotement)
+    const floorDetails = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const h = ((c * 73856093) ^ (r * 19349663) ^ 0x5bd1e995) >>> 0;
+        const mod = h % 29;
+        if (mod === 1 || mod === 7 || mod === 14) {
+          floorDetails.push({
+            x: OFFSET_X + c * TILE + 4 + (h % 13),
+            y: OFFSET_Y + r * TILE + 5 + ((h >>> 4) % 13),
+            kind: mod === 14 ? 1 : 0
+          });
+        } else if (mod === 22) {
+          floorDetails.push({
+            x: OFFSET_X + c * TILE + 6 + (h % 12),
+            y: OFFSET_Y + r * TILE + 7 + ((h >>> 5) % 11),
+            kind: 2
+          });
+        }
+      }
+    }
+
     function keyOf(x, y) {
       return `${x},${y}`;
+    }
+
+    function tileCenterX(gx) {
+      return OFFSET_X + gx * TILE + 12;
+    }
+
+    function tileCenterY(gy) {
+      return OFFSET_Y + gy * TILE + 12;
+    }
+
+    function drawPixelBorder(x, y, w, h, t, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, t);
+      ctx.fillRect(x, y + h - t, w, t);
+      ctx.fillRect(x, y, t, h);
+      ctx.fillRect(x + w - t, y, t, h);
     }
 
     function pickRandomColorPair() {
@@ -264,13 +307,13 @@
     }
 
     function computeStepIntervalMs() {
-      // Vitesse agréable et précise : ~130 ms de base, descendant doucement jusqu'à ~95 ms
+      // Vitesse agréable et précise : ~130 ms de base, descendant doucement jusqu'à ~98 ms
       const maxLen = Math.max(
         p1 ? p1.body.length : 3,
         (mode === '2p' && p2 && p2.alive) ? p2.body.length : 3
       );
-      const progress = Math.max(0, maxLen - 3) * 0.9 + foodsEaten * 0.35 + aiKills * 1.5;
-      return Math.max(95, 130 - Math.min(35, progress));
+      const progress = Math.max(0, maxLen - 3) * 0.85 + foodsEaten * 0.3 + aiKills * 1.4;
+      return Math.max(98, 130 - Math.min(32, progress));
     }
 
     function createSnake(startX, startY, dx, dy, isAI) {
@@ -292,27 +335,27 @@
     }
 
     function isInSpawnSafeZone(x, y) {
-      // Zones de départ protégées pour les 2 serpents
-      if (x >= 2 && x <= 12 && y >= 9 && y <= 15) return true;
-      if (x >= 19 && x <= 29 && y >= 9 && y <= 15) return true;
+      if (x >= 2 && x <= 11 && y >= 8 && y <= 14) return true;
+      if (x >= COLS - 12 && x <= COLS - 3 && y >= 8 && y <= 14) return true;
       return false;
     }
 
     function isGridValidWithoutDeadEnds(blockedSet) {
-      const startX = 6, startY = 12;
+      const startX = 6;
+      const startY = 11;
       if (blockedSet.has(keyOf(startX, startY))) return false;
 
       let totalFree = 0;
       const dirs4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-      // 1. Aucun cul-de-sac (chaque case libre doit avoir au moins 2 voisins libres)
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
           if (blockedSet.has(keyOf(x, y))) continue;
           totalFree++;
           let deg = 0;
           for (const [dx, dy] of dirs4) {
-            const nx = x + dx, ny = y + dy;
+            const nx = x + dx;
+            const ny = y + dy;
             if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !blockedSet.has(keyOf(nx, ny))) {
               deg++;
             }
@@ -321,11 +364,11 @@
         }
       }
 
-      // 2. Toutes les cases libres forment une seule composante connexe (aucun enclos fermé)
       const visited = new Uint8Array(COLS * ROWS);
       const qx = new Int16Array(COLS * ROWS);
       const qy = new Int16Array(COLS * ROWS);
-      let head = 0, tail = 0;
+      let head = 0;
+      let tail = 0;
       qx[tail] = startX;
       qy[tail] = startY;
       tail++;
@@ -336,7 +379,8 @@
         const cy = qy[head];
         head++;
         for (const [dx, dy] of dirs4) {
-          const nx = cx + dx, ny = cy + dy;
+          const nx = cx + dx;
+          const ny = cy + dy;
           if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
           const idx = ny * COLS + nx;
           if (visited[idx] || blockedSet.has(keyOf(nx, ny))) continue;
@@ -353,16 +397,15 @@
     function generateRocks() {
       rocks = [];
       rockSet = new Set();
-      const targetCount = 12 + Math.floor(Math.random() * 7); // 12 à 18 blocs
+      const targetCount = 11 + Math.floor(Math.random() * 6); // 11 à 16 rochers
       let attempts = 0;
 
       while (rocks.length < targetCount && attempts < 320) {
         attempts++;
-        // Garder une marge de 1 case avec les murs extérieurs pour éviter les étranglements
         const rx = 2 + Math.floor(Math.random() * (COLS - 4));
         const ry = 2 + Math.floor(Math.random() * (ROWS - 4));
 
-        const makePair = Math.random() < 0.48 && (rocks.length + 2 <= targetCount);
+        const makePair = Math.random() < 0.45 && (rocks.length + 2 <= targetCount);
         const candidates = [{ x: rx, y: ry }];
         if (makePair) {
           if (Math.random() < 0.5) candidates.push({ x: rx + 1, y: ry });
@@ -373,7 +416,6 @@
         for (const c of candidates) {
           if (c.x < 2 || c.x >= COLS - 2 || c.y < 2 || c.y >= ROWS - 2) { ok = false; break; }
           if (isInSpawnSafeZone(c.x, c.y) || rockSet.has(keyOf(c.x, c.y))) { ok = false; break; }
-          // Éviter de former des gros blocs massifs : garder de l'air autour des autres pierres
           for (const existing of rocks) {
             if (Math.abs(existing.x - c.x) <= 1 && Math.abs(existing.y - c.y) <= 1) {
               ok = false;
@@ -410,7 +452,9 @@
 
     function spawnOneFruit(prevType = null) {
       const hasGoldAlready = fruits.some(f => f.gold);
-      let fx = 0, fy = 0, found = false;
+      let fx = 0;
+      let fy = 0;
+      let found = false;
       for (let tries = 0; tries < 250; tries++) {
         fx = Math.floor(Math.random() * COLS);
         fy = Math.floor(Math.random() * ROWS);
@@ -423,7 +467,9 @@
         outer: for (let y = 0; y < ROWS; y++) {
           for (let x = 0; x < COLS; x++) {
             if (!isCellOccupied(x, y)) {
-              fx = x; fy = y; found = true;
+              fx = x;
+              fy = y;
+              found = true;
               break outer;
             }
           }
@@ -477,8 +523,8 @@
       const colors = [skin.head, skin.body1, skin.body2, skin.hi, '#ffffff'];
       for (let i = 0; i < snakeObj.body.length; i++) {
         const seg = snakeObj.body[i];
-        const cx = seg.x * TILE + TILE / 2;
-        const cy = seg.y * TILE + TILE / 2;
+        const cx = tileCenterX(seg.x);
+        const cy = tileCenterY(seg.y);
         const count = i === 0 ? 18 : 7;
         for (let k = 0; k < count; k++) {
           const a = Math.random() * Math.PI * 2;
@@ -501,8 +547,8 @@
     }
 
     function addPopup(px, py, text, color = '#facc15', big = false) {
-      const clampedX = Math.max(85, Math.min(canvas.width - 85, px));
-      const clampedY = Math.max(42, Math.min(canvas.height - 24, py));
+      const clampedX = Math.max(OFFSET_X + 95, Math.min(canvas.width - OFFSET_X - 95, Math.round(px)));
+      const clampedY = Math.max(OFFSET_Y + 26, Math.min(canvas.height - OFFSET_Y - 16, Math.round(py)));
       popups.push({
         x: clampedX,
         y: clampedY,
@@ -523,7 +569,7 @@
       ];
       const p1Head = p1 && p1.alive ? p1.body[0] : { x: -10, y: -10 };
 
-      for (let minHeadDist of [11, 8, 5]) {
+      for (const minHeadDist of [11, 8, 5]) {
         for (let tries = 0; tries < 180; tries++) {
           const dir = candidates[Math.floor(Math.random() * candidates.length)];
           const hx = 3 + Math.floor(Math.random() * (COLS - 6));
@@ -539,7 +585,6 @@
           ];
 
           let valid = true;
-          // Vérifier les 3 cases du corps + 4 cases libres devant la tête
           for (let step = -2; step <= 4; step++) {
             const cx = hx + dir.x * step;
             const cy = hy + dir.y * step;
@@ -579,44 +624,9 @@
       return true;
     }
 
-    function buildHazardSetForAI(aiSnake, playerSnake) {
-      const blocked = new Set(rockSet);
-      // Corps de l'IA (sauf la queue qui libère sa case si elle ne mange pas)
-      for (let i = 0; i < aiSnake.body.length - 1; i++) {
-        blocked.add(keyOf(aiSnake.body[i].x, aiSnake.body[i].y));
-      }
-      // Corps du joueur
-      if (playerSnake && playerSnake.alive) {
-        for (let i = 0; i < playerSnake.body.length; i++) {
-          blocked.add(keyOf(playerSnake.body[i].x, playerSnake.body[i].y));
-        }
-      }
-      return blocked;
-    }
-
-    function floodFillCount(startX, startY, blockedSet, limit = 45) {
-      if (startX < 0 || startX >= COLS || startY < 0 || startY >= ROWS) return 0;
-      if (blockedSet.has(keyOf(startX, startY))) return 0;
-      const visited = new Set([keyOf(startX, startY)]);
-      const queue = [{ x: startX, y: startY }];
-      let idx = 0;
-      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-      while (idx < queue.length && visited.size < limit) {
-        const cur = queue[idx++];
-        for (const [dx, dy] of dirs) {
-          const nx = cur.x + dx;
-          const ny = cur.y + dy;
-          if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
-          const k = keyOf(nx, ny);
-          if (visited.has(k) || blockedSet.has(k)) continue;
-          visited.add(k);
-          queue.push({ x: nx, y: ny });
-          if (visited.size >= limit) break;
-        }
-      }
-      return visited.size;
-    }
-
+    // IA gourmande et imparfaite : aucun flood-fill, aucune anticipation multi-cases !
+    // Elle vise simplement le fruit le plus proche en ne regardant qu'à 1 seule case devant elle.
+    // Si le joueur lui coupe brusquement la route devant le nez, elle garde son élan ~18 % du temps.
     function chooseAIDirection(aiSnake, playerSnake) {
       const head = aiSnake.body[0];
       const d = aiSnake.dir;
@@ -626,22 +636,35 @@
         { x: d.y, y: -d.x }        // Gauche
       ];
 
-      const blocked = buildHazardSetForAI(aiSnake, playerSnake);
+      // Temps de réaction imparfait : si le corps du joueur bloque juste devant, ~18 % de chance de percuter
+      const straightX = head.x + d.x;
+      const straightY = head.y + d.y;
+      if (playerSnake && playerSnake.alive) {
+        const playerDirectlyAhead = playerSnake.body.some(s => s.x === straightX && s.y === straightY);
+        if (playerDirectlyAhead && Math.random() < 0.18) {
+          return d;
+        }
+      }
 
-      // Prédiction simple de la case devant la tête du joueur (pour éviter les collisions frontales injustes)
-      const p1Head = playerSnake && playerSnake.alive ? playerSnake.body[0] : null;
-      const p1Next = p1Head ? { x: p1Head.x + playerSnake.dir.x, y: p1Head.y + playerSnake.dir.y } : null;
+      // Obstacles immédiats uniquement (1 seule case devant)
+      const blocked = new Set(rockSet);
+      for (let i = 0; i < aiSnake.body.length - 1; i++) {
+        blocked.add(keyOf(aiSnake.body[i].x, aiSnake.body[i].y));
+      }
+      if (playerSnake && playerSnake.alive) {
+        for (let i = 0; i < playerSnake.body.length; i++) {
+          blocked.add(keyOf(playerSnake.body[i].x, playerSnake.body[i].y));
+        }
+      }
 
-      // Choisir le fruit cible le plus intéressant
-      let targetFruit = fruits[0] || null;
-      if (fruits.length > 1) {
-        let bestFruitScore = Infinity;
-        for (const f of fruits) {
-          const dist = Math.abs(f.x - head.x) + Math.abs(f.y - head.y) - (f.gold ? 3 : 0);
-          if (dist < bestFruitScore) {
-            bestFruitScore = dist;
-            targetFruit = f;
-          }
+      // Fruit le plus proche uniquement (comportement gourmand)
+      let targetFruit = null;
+      let minDist = Infinity;
+      for (const f of fruits) {
+        const dist = Math.abs(f.x - head.x) + Math.abs(f.y - head.y);
+        if (dist < minDist) {
+          minDist = dist;
+          targetFruit = f;
         }
       }
 
@@ -656,42 +679,18 @@
         if (blocked.has(keyOf(nx, ny))) continue;
 
         hasSafeMove = true;
-        const space = floodFillCount(nx, ny, blocked, 48);
         let moveScore = 0;
 
-        // Priorité à la survie : éviter les petites poches
-        if (space < aiSnake.body.length + 3) {
-          moveScore -= (aiSnake.body.length + 10 - space) * 24;
-        } else {
-          moveScore += Math.min(space, 40) * 1.4;
-        }
-
-        // Chasser le fruit cible
         if (targetFruit) {
           const dist = Math.abs(targetFruit.x - nx) + Math.abs(targetFruit.y - ny);
-          moveScore -= dist * 3.8;
-          if (nx === targetFruit.x && ny === targetFruit.y) {
-            moveScore += targetFruit.gold ? 42 : 24;
-          }
+          moveScore -= dist * 4.0;
         }
 
-        // Éviter la case exacte devant la tête du joueur (évite les chocs frontaux gratuits)
-        if (p1Next && nx === p1Next.x && ny === p1Next.y) {
-          moveScore -= 85;
-        }
-
-        // Légère préférence pour garder sa trajectoire (mouvement naturel)
+        // Légère inertie naturelle vers l'avant + petite imprécision
         if (cand.x === d.x && cand.y === d.y) {
-          moveScore += 2.2;
+          moveScore += 0.8;
         }
-
-        // Légère préférence pour ne pas coller les bords extrêmes
-        if (nx === 0 || nx === COLS - 1 || ny === 0 || ny === ROWS - 1) {
-          moveScore -= 3.0;
-        }
-
-        // Petite touche organique pour varier les trajets
-        moveScore += (Math.random() - 0.5) * 2.5;
+        moveScore += (Math.random() - 0.5) * 1.4;
 
         if (moveScore > bestScore) {
           bestScore = moveScore;
@@ -729,12 +728,12 @@
         overlayLegend.innerHTML =
           `<span><i class="hud-swatch" style="background:${skinP1.head}"></i>TOI (${skinP1.name})</span>` +
           `<span><i class="hud-swatch" style="background:${skinP2.head}"></i>RIVAL IA (${skinP2.name})</span>` +
-          `<span><i class="hud-swatch" style="background:#64748b"></i>PIERRES ALÉATOIRES</span>`;
+          `<span><i class="hud-swatch" style="background:#7b8499"></i>ROCHERS ALÉATOIRES</span>`;
       } else {
         overlayLegend.innerHTML =
           `<span><i class="hud-swatch" style="background:${skinP1.head}"></i>J1 : ZQSD (${skinP1.name})</span>` +
           `<span><i class="hud-swatch" style="background:${skinP2.head}"></i>J2 : FLÈCHES (${skinP2.name})</span>` +
-          `<span><i class="hud-swatch" style="background:#64748b"></i>PIERRES ALÉATOIRES</span>`;
+          `<span><i class="hud-swatch" style="background:#7b8499"></i>ROCHERS ALÉATOIRES</span>`;
       }
     }
 
@@ -772,8 +771,8 @@
 
     function resetGame(startNow = false) {
       pickRandomColorPair();
-      p1 = createSnake(6, 12, 1, 0, false);
-      p2 = createSnake(COLS - 7, 12, -1, 0, mode === '1p');
+      p1 = createSnake(6, 11, 1, 0, false);
+      p2 = createSnake(COLS - 7, 11, -1, 0, mode === '1p');
 
       generateRocks();
       fruits = [];
@@ -784,6 +783,7 @@
       score = 0;
       aiKills = 0;
       foodsEaten = 0;
+      aiTickCount = 0;
       roundTime = 0;
       stepTimerMs = 0;
       currentStepMs = computeStepIntervalMs();
@@ -803,7 +803,7 @@
         running = false;
         if (mode === '1p') {
           overlayTitle.textContent = 'SNAKE SOLO';
-          overlaySub.textContent = 'Évite les blocs de pierre, mange les fruits et coupe la route au serpent rival IA (+50 pts) !';
+          overlaySub.textContent = 'Évite les rochers, récolte les fruits et coupe la route au serpent rival IA (+50 pts) !';
           btnStart.textContent = 'LANCER LA PARTIE';
         } else {
           overlayTitle.textContent = 'SNAKE DUEL 2J';
@@ -864,22 +864,29 @@
     }
 
     function stepLogic() {
-      // Sauvegarder les positions précédentes pour l'interpolation
       p1.prev = p1.body.map(s => ({ ...s }));
-      if (p2.alive) p2.prev = p2.body.map(s => ({ ...s }));
-
       if (p1.queue.length > 0) p1.dir = p1.queue.shift();
 
+      let p2Moves = false;
       if (p2.alive) {
+        p2.prev = p2.body.map(s => ({ ...s }));
         if (mode === '1p') {
-          p2.dir = chooseAIDirection(p2, p1);
-        } else if (p2.queue.length > 0) {
-          p2.dir = p2.queue.shift();
+          aiTickCount++;
+          // L'IA saute 1 tick sur 5 pour rester légèrement plus lente et piégeable
+          if (aiTickCount % 5 !== 0) {
+            p2Moves = true;
+            p2.dir = chooseAIDirection(p2, p1);
+          }
+        } else {
+          p2Moves = true;
+          if (p2.queue.length > 0) p2.dir = p2.queue.shift();
         }
       }
 
       const next1 = { x: p1.body[0].x + p1.dir.x, y: p1.body[0].y + p1.dir.y };
-      const next2 = p2.alive ? { x: p2.body[0].x + p2.dir.x, y: p2.body[0].y + p2.dir.y } : null;
+      const next2 = (p2.alive && p2Moves)
+        ? { x: p2.body[0].x + p2.dir.x, y: p2.body[0].y + p2.dir.y }
+        : null;
 
       const fruitIdx1 = fruits.findIndex(f => f.x === next1.x && f.y === next1.y);
       const fruitIdx2 = next2 ? fruits.findIndex(f => f.x === next2.x && f.y === next2.y) : -1;
@@ -887,25 +894,29 @@
       const grow1 = fruitIdx1 !== -1;
       const grow2 = fruitIdx2 !== -1;
 
-      // Vérifier collisions pour P1
+      // Collisions pour P1
       let p1Dead = false;
       let p1Reason = 'Collision fatale';
       if (next1.x < 0 || next1.x >= COLS || next1.y < 0 || next1.y >= ROWS) {
-        p1Dead = true; p1Reason = 'Tu as percuté le mur';
+        p1Dead = true;
+        p1Reason = 'Tu as percuté le mur';
       } else if (rockSet.has(keyOf(next1.x, next1.y))) {
-        p1Dead = true; p1Reason = 'Tu as percuté un bloc de pierre';
+        p1Dead = true;
+        p1Reason = 'Tu as percuté un rocher';
       } else {
         const selfLimit1 = grow1 ? p1.body.length : p1.body.length - 1;
         for (let i = 0; i < selfLimit1; i++) {
           if (p1.body[i].x === next1.x && p1.body[i].y === next1.y) {
-            p1Dead = true; p1Reason = 'Tu t\'es mordu la queue'; break;
+            p1Dead = true;
+            p1Reason = 'Tu t\'es mordu la queue';
+            break;
           }
         }
       }
 
-      // Vérifier collisions pour P2 / IA
+      // Collisions pour P2 / IA (uniquement quand il avance sur ce tick)
       let p2Dead = false;
-      if (p2.alive && next2) {
+      if (p2.alive && p2Moves && next2) {
         if (next2.x < 0 || next2.x >= COLS || next2.y < 0 || next2.y >= ROWS) {
           p2Dead = true;
         } else if (rockSet.has(keyOf(next2.x, next2.y))) {
@@ -914,37 +925,6 @@
           const selfLimit2 = grow2 ? p2.body.length : p2.body.length - 1;
           for (let i = 0; i < selfLimit2; i++) {
             if (p2.body[i].x === next2.x && p2.body[i].y === next2.y) {
-              p2Dead = true; break;
-            }
-          }
-        }
-      }
-
-      // Interactions entre les deux serpents
-      if (p2.alive && next2) {
-        const sameHeadCell = next1.x === next2.x && next1.y === next2.y;
-        const headSwap =
-          next1.x === p2.body[0].x && next1.y === p2.body[0].y &&
-          next2.x === p1.body[0].x && next2.y === p1.body[0].y;
-
-        if (sameHeadCell || headSwap) {
-          p1Dead = true;
-          p2Dead = true;
-          p1Reason = 'Collision frontale avec le rival IA';
-        } else {
-          // Tête P1 dans le corps de P2
-          const limit2 = grow2 ? p2.body.length : p2.body.length - 1;
-          for (let i = 0; i < limit2; i++) {
-            if (p2.body[i].x === next1.x && p2.body[i].y === next1.y) {
-              p1Dead = true;
-              p1Reason = 'Tu as percuté le serpent rival IA';
-              break;
-            }
-          }
-          // Tête P2 dans le corps de P1
-          const limit1 = grow1 ? p1.body.length : p1.body.length - 1;
-          for (let i = 0; i < limit1; i++) {
-            if (p1.body[i].x === next2.x && p1.body[i].y === next2.y) {
               p2Dead = true;
               break;
             }
@@ -952,7 +932,48 @@
         }
       }
 
-      // Résolution en Mode 2J (Duel)
+      // Interactions entre les deux serpents
+      if (p2.alive) {
+        if (p2Moves && next2) {
+          const sameHeadCell = next1.x === next2.x && next1.y === next2.y;
+          const headSwap =
+            next1.x === p2.body[0].x && next1.y === p2.body[0].y &&
+            next2.x === p1.body[0].x && next2.y === p1.body[0].y;
+
+          if (sameHeadCell || headSwap) {
+            p1Dead = true;
+            p2Dead = true;
+            p1Reason = 'Collision frontale avec le rival IA';
+          } else {
+            const limit2 = grow2 ? p2.body.length : p2.body.length - 1;
+            for (let i = 0; i < limit2; i++) {
+              if (p2.body[i].x === next1.x && p2.body[i].y === next1.y) {
+                p1Dead = true;
+                p1Reason = 'Tu as percuté le serpent rival IA';
+                break;
+              }
+            }
+            const limit1 = grow1 ? p1.body.length : p1.body.length - 1;
+            for (let i = 0; i < limit1; i++) {
+              if (p1.body[i].x === next2.x && p1.body[i].y === next2.y) {
+                p2Dead = true;
+                break;
+              }
+            }
+          }
+        } else {
+          // L'IA est immobile sur son tick sauté : tout son corps reste solide
+          for (let i = 0; i < p2.body.length; i++) {
+            if (p2.body[i].x === next1.x && p2.body[i].y === next1.y) {
+              p1Dead = true;
+              p1Reason = 'Tu as percuté le serpent rival IA';
+              break;
+            }
+          }
+        }
+      }
+
+      // Résolution Mode 2J (Duel)
       if (mode === '2p') {
         if (p1Dead || p2Dead) {
           if (p1Dead) { p1.alive = false; explodeSnake(p1, skinP1); }
@@ -963,7 +984,7 @@
           return;
         }
       } else {
-        // Résolution en Mode 1J (Solo + Rival IA)
+        // Résolution Mode 1J (Solo + Rival IA)
         if (p1Dead) {
           p1.alive = false;
           explodeSnake(p1, skinP1);
@@ -976,8 +997,8 @@
         }
 
         if (p2.alive && p2Dead) {
-          const ex = p2.body[0].x * TILE + TILE / 2;
-          const ey = p2.body[0].y * TILE + TILE / 2;
+          const ex = tileCenterX(p2.body[0].x);
+          const ey = tileCenterY(p2.body[0].y);
           explodeSnake(p2, skinP2);
           p2.alive = false;
           p2.body = [];
@@ -988,7 +1009,7 @@
           aiKills++;
           score += 50;
           saveBestIfSolo();
-          addPopup(ex, ey, 'SERPENT ÉLIMINÉ ! +50', '#facc15', true);
+          addPopup(ex, ey, 'RIVAL ÉLIMINÉ ! +50', '#facc15', true);
         }
       }
 
@@ -999,28 +1020,20 @@
         fruits.splice(fruitIdx1, 1);
         foodsEaten++;
         const pts = eaten.gold ? 30 : 10;
+        const cx = tileCenterX(eaten.x);
+        const cy = tileCenterY(eaten.y);
         if (mode === '1p') {
           score += pts;
           saveBestIfSolo();
-          addPopup(
-            eaten.x * TILE + TILE / 2,
-            eaten.y * TILE + TILE / 2,
-            eaten.gold ? '+30 ★' : '+10',
-            eaten.gold ? '#facc15' : skinP1.hi
-          );
+          addPopup(cx, cy, eaten.gold ? '+30 ★' : '+10', eaten.gold ? '#facc15' : skinP1.hi);
         } else {
-          addPopup(
-            eaten.x * TILE + TILE / 2,
-            eaten.y * TILE + TILE / 2,
-            eaten.gold ? 'J1 +2 ★' : 'J1 +1',
-            eaten.gold ? '#facc15' : skinP1.hi
-          );
+          addPopup(cx, cy, eaten.gold ? 'J1 +2 ★' : 'J1 +1', eaten.gold ? '#facc15' : skinP1.hi);
           if (eaten.gold) {
             p1.body.push({ ...p1.body[p1.body.length - 1] });
             p1.prev.push({ ...p1.prev[p1.prev.length - 1] });
           }
         }
-        spawnBurst(eaten.x * TILE + TILE / 2, eaten.y * TILE + TILE / 2, eaten.gold ? '#facc15' : '#ff1b7c', eaten.gold ? 22 : 14);
+        spawnBurst(cx, cy, eaten.gold ? '#facc15' : '#ff4d6d', eaten.gold ? 22 : 14);
         p1.prev.push({ ...p1.prev[p1.prev.length - 1] });
         const fresh = spawnOneFruit(eaten.type);
         if (fresh) fruits.push(fresh);
@@ -1028,27 +1041,24 @@
         p1.body.pop();
       }
 
-      // Avancer P2 / IA (si toujours vivant)
-      if (p2.alive && next2) {
+      // Avancer P2 / IA (si vivant et en mouvement sur ce tick)
+      if (p2.alive && p2Moves && next2) {
         const idx2Now = fruits.findIndex(f => f.x === next2.x && f.y === next2.y);
         p2.body.unshift(next2);
         if (idx2Now !== -1) {
           const eaten = fruits[idx2Now];
           fruits.splice(idx2Now, 1);
           foodsEaten++;
+          const cx = tileCenterX(eaten.x);
+          const cy = tileCenterY(eaten.y);
           if (mode === '2p') {
-            addPopup(
-              eaten.x * TILE + TILE / 2,
-              eaten.y * TILE + TILE / 2,
-              eaten.gold ? 'J2 +2 ★' : 'J2 +1',
-              eaten.gold ? '#facc15' : skinP2.hi
-            );
+            addPopup(cx, cy, eaten.gold ? 'J2 +2 ★' : 'J2 +1', eaten.gold ? '#facc15' : skinP2.hi);
             if (eaten.gold) {
               p2.body.push({ ...p2.body[p2.body.length - 1] });
               p2.prev.push({ ...p2.prev[p2.prev.length - 1] });
             }
           }
-          spawnBurst(eaten.x * TILE + TILE / 2, eaten.y * TILE + TILE / 2, eaten.gold ? '#facc15' : skinP2.head, 14);
+          spawnBurst(cx, cy, eaten.gold ? '#facc15' : skinP2.head, 14);
           p2.prev.push({ ...p2.prev[p2.prev.length - 1] });
           const fresh = spawnOneFruit(eaten.type);
           if (fresh) fruits.push(fresh);
@@ -1090,7 +1100,7 @@
 
       roundTime += dt;
 
-      // Compte à rebours de réapparition du serpent rival IA (5 secondes)
+      // Compte à rebours de réapparition du rival IA (5 secondes)
       if (mode === '1p' && p2 && !p2.alive) {
         p2.respawnTimer -= dt;
         if (p2.respawnTimer <= 1.2 && !p2.spawnPreview) {
@@ -1111,8 +1121,11 @@
             p2.alive = true;
             p2.respawnTimer = 0;
             p2.spawnPreview = null;
-            spawnBurst(p2.body[0].x * TILE + TILE / 2, p2.body[0].y * TILE + TILE / 2, skinP2.head, 16);
-            addPopup(p2.body[0].x * TILE + TILE / 2, p2.body[0].y * TILE + TILE / 2, 'RIVAL DE RETOUR !', skinP2.hi, false);
+            aiTickCount = 0;
+            const cx = tileCenterX(p2.body[0].x);
+            const cy = tileCenterY(p2.body[0].y);
+            spawnBurst(cx, cy, skinP2.head, 16);
+            addPopup(cx, cy, 'RIVAL DE RETOUR !', skinP2.hi, false);
           } else {
             p2.respawnTimer = 0.25;
           }
@@ -1128,155 +1141,395 @@
       }
     }
 
+    // ==================== RENDU 100 % PIXEL ART RÉTRO ====================
+
+    function drawBrickBlock(x, y, w, h, altShade) {
+      ctx.fillStyle = altShade ? '#534c63' : '#4a4459';
+      ctx.fillRect(x, y, w, h);
+      // Reflet supérieur / gauche
+      ctx.fillStyle = '#756d8a';
+      ctx.fillRect(x, y, w, 2);
+      ctx.fillRect(x, y, 2, h - 1);
+      // Ombre inférieure / droite
+      ctx.fillStyle = '#302b3b';
+      ctx.fillRect(x, y + h - 2, w, 2);
+      ctx.fillRect(x + w - 2, y + 1, 2, h - 1);
+    }
+
+    function drawBorderTile(gx, gy) {
+      const x = gx * TILE;
+      const y = gy * TILE;
+      const isCorner = (gx === 0 || gx === TOTAL_COLS - 1) && (gy === 0 || gy === TOTAL_ROWS - 1);
+
+      // Mortier sombre
+      ctx.fillStyle = '#1e1b29';
+      ctx.fillRect(x, y, TILE, TILE);
+
+      if (isCorner) {
+        // Pierre d'angle sculptée
+        drawBrickBlock(x + 1, y + 1, TILE - 2, TILE - 2, true);
+        ctx.fillStyle = '#292435';
+        ctx.fillRect(x + 7, y + 7, 11, 11);
+        ctx.fillStyle = '#68607d';
+        ctx.fillRect(x + 8, y + 8, 9, 9);
+        ctx.fillStyle = '#a399ba';
+        ctx.fillRect(x + 9, y + 9, 3, 3);
+        ctx.fillStyle = '#342f42';
+        ctx.fillRect(x + 14, y + 14, 3, 3);
+        return;
+      }
+
+      const hash = ((gx * 37) ^ (gy * 71)) & 255;
+
+      if (gy === 0 || gy === TOTAL_ROWS - 1) {
+        // Briques horizontales en quinconce (2 rangées par case)
+        const odd = (gx % 2) === 1;
+        drawBrickBlock(x + 1, y + 1, 23, 10, odd);
+        drawBrickBlock(x + 1, y + 13, 11, 11, !odd);
+        drawBrickBlock(x + 14, y + 13, 10, 11, odd);
+      } else {
+        // Briques verticales en quinconce
+        const odd = (gy % 2) === 1;
+        drawBrickBlock(x + 1, y + 1, 11, 11, odd);
+        drawBrickBlock(x + 14, y + 1, 10, 11, !odd);
+        drawBrickBlock(x + 1, y + 14, 23, 10, !odd);
+      }
+
+      // Petite fissure ou patine discrète
+      if (hash % 5 === 0) {
+        ctx.fillStyle = '#2b2738';
+        ctx.fillRect(x + 6 + (hash % 9), y + 5 + ((hash >> 2) % 9), 3, 2);
+      }
+
+      // Touche de mousse rétro sur quelques briques de la bordure
+      if (hash % 9 === 2) {
+        const mx = x + 3 + (hash % 12);
+        const my = gy === 0 ? y + 19 : (gy === TOTAL_ROWS - 1 ? y + 2 : y + 4 + (hash % 12));
+        ctx.fillStyle = '#166534';
+        ctx.fillRect(mx, my, 6, 3);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(mx + 1, my, 4, 2);
+        ctx.fillStyle = '#86efac';
+        ctx.fillRect(mx + 2, my, 2, 1);
+      }
+    }
+
+    function drawArenaBackground() {
+      // Bordure en briques/pierres pixel art sur tout le pourtour
+      for (let gx = 0; gx < TOTAL_COLS; gx++) {
+        drawBorderTile(gx, 0);
+        drawBorderTile(gx, TOTAL_ROWS - 1);
+      }
+      for (let gy = 1; gy < TOTAL_ROWS - 1; gy++) {
+        drawBorderTile(0, gy);
+        drawBorderTile(TOTAL_COLS - 1, gy);
+      }
+
+      // Sol damier pixel art rétro vert forêt / émeraude doux (#122921 / #173329)
+      ctx.fillStyle = '#122921';
+      ctx.fillRect(OFFSET_X, OFFSET_Y, COLS * TILE, ROWS * TILE);
+
+      ctx.fillStyle = '#173329';
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (((r + c) & 1) === 1) {
+            ctx.fillRect(OFFSET_X + c * TILE, OFFSET_Y + r * TILE, TILE, TILE);
+          }
+        }
+      }
+
+      // Touches d'herbe pixelisée très discrètes (statiques, zéro clignotement)
+      for (let i = 0; i < floorDetails.length; i++) {
+        const d = floorDetails[i];
+        if (d.kind === 0) {
+          ctx.fillStyle = '#1d4034';
+          ctx.fillRect(d.x, d.y + 1, 2, 3);
+          ctx.fillRect(d.x + 3, d.y, 2, 4);
+        } else if (d.kind === 1) {
+          ctx.fillStyle = '#20473a';
+          ctx.fillRect(d.x, d.y + 2, 2, 2);
+          ctx.fillRect(d.x + 2, d.y, 2, 4);
+          ctx.fillRect(d.x + 4, d.y + 1, 2, 3);
+        } else {
+          ctx.fillStyle = '#0d2019';
+          ctx.fillRect(d.x, d.y, 2, 2);
+          ctx.fillStyle = '#1c3e32';
+          ctx.fillRect(d.x + 2, d.y + 1, 2, 1);
+        }
+      }
+
+      // Ombre interne portée par le mur de briques + liseré sombre net
+      ctx.fillStyle = '#091712';
+      ctx.fillRect(OFFSET_X, OFFSET_Y, COLS * TILE, 3);
+      ctx.fillRect(OFFSET_X, OFFSET_Y, 3, ROWS * TILE);
+      drawPixelBorder(OFFSET_X, OFFSET_Y, COLS * TILE, ROWS * TILE, 1, '#081410');
+    }
+
     function drawRock(r) {
-      const x = r.x * TILE;
-      const y = r.y * TILE;
-      const s = TILE;
+      const x = OFFSET_X + r.x * TILE;
+      const y = OFFSET_Y + r.y * TILE;
 
-      // Ombre portée
-      ctx.fillStyle = '#050712';
-      ctx.fillRect(x + 2, y + 3, s - 2, s - 2);
+      // Ombre portée sur l'herbe
+      ctx.fillStyle = '#091712';
+      ctx.fillRect(x + 4, y + 21, 19, 3);
+      ctx.fillRect(x + 21, y + 6, 3, 17);
 
-      // Contour roche sombre
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      // Contour rocheux sombre pixelisé (coins coupés)
+      ctx.fillStyle = '#1a1c26';
+      ctx.fillRect(x + 4, y + 2, 17, 21);
+      ctx.fillRect(x + 2, y + 4, 21, 17);
 
-      // Base pierre ardoise
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(x + 3, y + 3, s - 6, s - 6);
+      // Base pierre ardoise chaleureuse
+      ctx.fillStyle = '#5a6070';
+      ctx.fillRect(x + 5, y + 4, 15, 17);
+      ctx.fillRect(x + 4, y + 5, 17, 15);
 
-      // Reflet haut-gauche pixel art
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(x + 3, y + 3, s - 9, 3);
-      ctx.fillRect(x + 3, y + 6, 3, s - 12);
+      // Facette éclairée haut-gauche
+      ctx.fillStyle = '#7e869c';
+      ctx.fillRect(x + 5, y + 4, 12, 4);
+      ctx.fillRect(x + 4, y + 5, 4, 10);
 
-      // Facette claire centrale
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(x + 6, y + 6, s - 12, s - 12);
+      // Arête lumineuse pixel art
+      ctx.fillStyle = '#a8b0c7';
+      ctx.fillRect(x + 6, y + 5, 7, 2);
+      ctx.fillRect(x + 5, y + 6, 2, 4);
 
       // Ombre bas-droite
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(x + 6, y + s - 6, s - 9, 3);
-      ctx.fillRect(x + s - 6, y + 6, 3, s - 9);
+      ctx.fillStyle = '#3b3f4d';
+      ctx.fillRect(x + 6, y + 18, 14, 3);
+      ctx.fillRect(x + 17, y + 7, 4, 13);
+      ctx.fillRect(x + 15, y + 16, 4, 4);
 
       // Fissures pixelisées selon la variante
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#262936';
       if (r.variant === 0) {
-        ctx.fillRect(x + 9, y + 8, 2, 5);
-        ctx.fillRect(x + 11, y + 12, 4, 2);
+        ctx.fillRect(x + 9, y + 9, 2, 5);
+        ctx.fillRect(x + 11, y + 13, 4, 2);
+        ctx.fillStyle = '#727a8f';
+        ctx.fillRect(x + 11, y + 9, 1, 4);
       } else if (r.variant === 1) {
-        ctx.fillRect(x + 13, y + 7, 2, 4);
-        ctx.fillRect(x + 10, y + 11, 4, 2);
-        ctx.fillRect(x + 10, y + 13, 2, 4);
+        ctx.fillRect(x + 13, y + 8, 2, 4);
+        ctx.fillRect(x + 10, y + 12, 4, 2);
+        ctx.fillRect(x + 10, y + 14, 2, 3);
       } else if (r.variant === 2) {
         ctx.fillRect(x + 8, y + 13, 5, 2);
         ctx.fillRect(x + 13, y + 11, 3, 2);
+        ctx.fillStyle = '#727a8f';
+        ctx.fillRect(x + 8, y + 12, 5, 1);
       } else {
         ctx.fillRect(x + 10, y + 9, 2, 3);
         ctx.fillRect(x + 12, y + 12, 2, 4);
-        ctx.fillRect(x + 15, y + 8, 2, 2);
+        ctx.fillRect(x + 15, y + 9, 2, 2);
       }
 
-      // Petit éclat minéral
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(x + 5, y + 5, 2, 2);
+      // Petite touffe de mousse pixel art sur le rocher
+      const mx = (r.variant % 2 === 0) ? x + 13 : x + 5;
+      const my = (r.variant < 2) ? y + 3 : y + 16;
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(mx, my + 1, 7, 3);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(mx + 1, my, 5, 3);
+      ctx.fillStyle = '#86efac';
+      ctx.fillRect(mx + 2, my, 2, 1);
     }
 
     function drawFruit(fruit) {
-      const fx = fruit.x * TILE;
-      const bob = Math.round(Math.sin(animTime * 5.5 + fruit.phase) * 1.8);
-      const fy = fruit.y * TILE + bob;
+      const fx = OFFSET_X + fruit.x * TILE;
+      const baseY = OFFSET_Y + fruit.y * TILE;
+      const bob = Math.round(Math.sin(animTime * 5 + fruit.phase) * 1.6);
+      const fy = baseY + bob;
 
-      // Ombre au sol
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.fillRect(fx + 6, fruit.y * TILE + TILE - 4, 13, 3);
+      // Ombre au sol fixe
+      ctx.fillStyle = '#091812';
+      ctx.fillRect(fx + 6, baseY + 21, 13, 3);
 
       if (fruit.gold) {
-        // Halo scintillant pour fruit doré
-        const pulse = 0.25 + 0.18 * Math.sin(animTime * 10);
-        ctx.fillStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
-        ctx.fillRect(fx + 1, fy + 2, 23, 21);
+        // Fruit doré rétro avec contour sombre et étincelles pixel en croix
+        ctx.fillStyle = '#3b1e06';
+        ctx.fillRect(fx + 5, fy + 6, 15, 15);
+        ctx.fillRect(fx + 4, fy + 8, 17, 11);
 
-        ctx.fillStyle = '#a16207'; ctx.fillRect(fx + 4, fy + 6, 17, 15);
-        ctx.fillStyle = '#facc15'; ctx.fillRect(fx + 6, fy + 7, 13, 13);
-        ctx.fillStyle = '#fef9c3'; ctx.fillRect(fx + 8, fy + 9, 4, 4);
-        ctx.fillStyle = '#6ee71b'; ctx.fillRect(fx + 11, fy + 2, 3, 5);
+        ctx.fillStyle = '#ca8a04';
+        ctx.fillRect(fx + 6, fy + 7, 13, 13);
+        ctx.fillRect(fx + 5, fy + 9, 15, 9);
+
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(fx + 6, fy + 7, 11, 10);
+        ctx.fillRect(fx + 7, fy + 17, 8, 2);
+
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(fx + 8, fy + 9, 4, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 8, fy + 9, 2, 2);
+
+        // Tige + feuille
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(fx + 11, fy + 3, 3, 4);
+        ctx.fillStyle = '#22c55e';
         ctx.fillRect(fx + 14, fy + 3, 4, 3);
-        // Étincelles
-        if (Math.floor(animTime * 8) % 2 === 0) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(fx + 2, fy + 4, 2, 2);
-          ctx.fillRect(fx + 21, fy + 16, 2, 2);
+        ctx.fillStyle = '#86efac';
+        ctx.fillRect(fx + 15, fy + 3, 2, 1);
+
+        // Étincelles pixel alternées
+        const sp = Math.floor(animTime * 7) % 2;
+        ctx.fillStyle = '#fef08a';
+        if (sp === 0) {
+          ctx.fillRect(fx + 2, fy + 4, 3, 1);
+          ctx.fillRect(fx + 3, fy + 3, 1, 3);
+          ctx.fillRect(fx + 20, fy + 17, 3, 1);
+          ctx.fillRect(fx + 21, fy + 16, 1, 3);
+        } else {
+          ctx.fillRect(fx + 20, fy + 5, 3, 1);
+          ctx.fillRect(fx + 21, fy + 4, 1, 3);
+          ctx.fillRect(fx + 2, fy + 16, 3, 1);
+          ctx.fillRect(fx + 3, fy + 15, 1, 3);
         }
         return;
       }
 
       const t = fruit.type;
       if (t === 'apple') {
-        ctx.fillStyle = '#9d174d'; ctx.fillRect(fx + 4, fy + 7, 17, 14);
-        ctx.fillStyle = '#ff1b7c'; ctx.fillRect(fx + 6, fy + 8, 13, 12);
-        ctx.fillStyle = '#fda4af'; ctx.fillRect(fx + 8, fy + 10, 4, 4);
-        ctx.fillStyle = '#78350f'; ctx.fillRect(fx + 11, fy + 3, 3, 5);
-        ctx.fillStyle = '#4ade80'; ctx.fillRect(fx + 14, fy + 3, 5, 3);
+        ctx.fillStyle = '#26080d';
+        ctx.fillRect(fx + 5, fy + 6, 15, 15);
+        ctx.fillRect(fx + 4, fy + 8, 17, 11);
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(fx + 6, fy + 7, 13, 13);
+        ctx.fillRect(fx + 5, fy + 9, 15, 9);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(fx + 6, fy + 7, 11, 10);
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillRect(fx + 7, fy + 9, 4, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 8, fy + 9, 2, 2);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(fx + 11, fy + 3, 3, 4);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(fx + 14, fy + 3, 5, 3);
+        ctx.fillStyle = '#86efac';
+        ctx.fillRect(fx + 15, fy + 3, 3, 1);
       } else if (t === 'strawberry') {
-        ctx.fillStyle = '#22c55e'; ctx.fillRect(fx + 6, fy + 3, 13, 4);
-        ctx.fillStyle = '#dc2626'; ctx.fillRect(fx + 5, fy + 7, 15, 9);
-        ctx.fillStyle = '#ef4444'; ctx.fillRect(fx + 7, fy + 16, 11, 4);
-        ctx.fillRect(fx + 10, fy + 20, 5, 2);
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(fx + 8, fy + 10, 2, 2);
-        ctx.fillRect(fx + 14, fy + 10, 2, 2);
-        ctx.fillRect(fx + 11, fy + 14, 2, 2);
-        ctx.fillRect(fx + 9, fy + 17, 2, 2);
-      } else if (t === 'cherry') {
+        ctx.fillStyle = '#24070c';
+        ctx.fillRect(fx + 5, fy + 6, 15, 10);
+        ctx.fillRect(fx + 7, fy + 16, 11, 4);
+        ctx.fillRect(fx + 9, fy + 20, 7, 2);
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(fx + 6, fy + 7, 13, 9);
+        ctx.fillRect(fx + 8, fy + 16, 9, 3);
+        ctx.fillRect(fx + 10, fy + 19, 5, 2);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(fx + 6, fy + 7, 10, 8);
+        ctx.fillRect(fx + 8, fy + 15, 7, 3);
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(fx + 6, fy + 3, 13, 4);
         ctx.fillStyle = '#4ade80';
-        ctx.fillRect(fx + 11, fy + 2, 2, 8);
-        ctx.fillRect(fx + 13, fy + 4, 4, 6);
+        ctx.fillRect(fx + 8, fy + 3, 9, 2);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(fx + 8, fy + 9, 2, 2);
+        ctx.fillRect(fx + 14, fy + 10, 2, 2);
+        ctx.fillRect(fx + 11, fy + 13, 2, 2);
+        ctx.fillRect(fx + 9, fy + 16, 2, 2);
+        ctx.fillRect(fx + 13, fy + 16, 2, 2);
+      } else if (t === 'cherry') {
+        // Tiges
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(fx + 11, fy + 2, 2, 5);
+        ctx.fillRect(fx + 8, fy + 6, 3, 6);
+        ctx.fillRect(fx + 13, fy + 5, 3, 8);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(fx + 13, fy + 2, 5, 3);
+        // Cerise gauche
+        ctx.fillStyle = '#260610';
+        ctx.fillRect(fx + 3, fy + 11, 10, 10);
         ctx.fillStyle = '#be123c';
-        ctx.fillRect(fx + 3, fy + 11, 9, 9);
-        ctx.fillRect(fx + 13, fy + 13, 9, 9);
-        ctx.fillStyle = '#fb7185';
-        ctx.fillRect(fx + 5, fy + 13, 3, 3);
-        ctx.fillRect(fx + 15, fy + 15, 3, 3);
+        ctx.fillRect(fx + 4, fy + 12, 8, 8);
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(fx + 4, fy + 12, 6, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 5, fy + 13, 2, 2);
+        // Cerise droite
+        ctx.fillStyle = '#260610';
+        ctx.fillRect(fx + 12, fy + 12, 10, 10);
+        ctx.fillStyle = '#be123c';
+        ctx.fillRect(fx + 13, fy + 13, 8, 8);
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(fx + 13, fy + 13, 6, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 14, fy + 14, 2, 2);
       } else if (t === 'banana') {
+        ctx.fillStyle = '#261a05';
+        ctx.fillRect(fx + 3, fy + 13, 16, 8);
+        ctx.fillRect(fx + 12, fy + 4, 8, 15);
         ctx.fillStyle = '#ca8a04';
-        ctx.fillRect(fx + 4, fy + 14, 15, 7);
-        ctx.fillRect(fx + 13, fy + 5, 7, 13);
+        ctx.fillRect(fx + 5, fy + 14, 13, 6);
+        ctx.fillRect(fx + 13, fy + 6, 6, 12);
         ctx.fillStyle = '#facc15';
-        ctx.fillRect(fx + 6, fy + 14, 12, 5);
-        ctx.fillRect(fx + 14, fy + 7, 5, 10);
+        ctx.fillRect(fx + 6, fy + 14, 11, 4);
+        ctx.fillRect(fx + 14, fy + 7, 4, 9);
         ctx.fillStyle = '#fef9c3';
         ctx.fillRect(fx + 8, fy + 15, 6, 2);
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(fx + 17, fy + 3, 3, 3);
-        ctx.fillRect(fx + 3, fy + 17, 3, 3);
+        ctx.fillRect(fx + 15, fy + 8, 2, 5);
+        ctx.fillStyle = '#713f12';
+        ctx.fillRect(fx + 16, fy + 3, 3, 3);
+        ctx.fillRect(fx + 3, fy + 16, 3, 3);
       } else if (t === 'melon') {
-        ctx.fillStyle = '#15803d'; ctx.fillRect(fx + 3, fy + 12, 19, 10);
-        ctx.fillStyle = '#4ade80'; ctx.fillRect(fx + 4, fy + 12, 17, 8);
-        ctx.fillStyle = '#fb7185'; ctx.fillRect(fx + 5, fy + 8, 15, 10);
-        ctx.fillStyle = '#090b1c';
+        ctx.fillStyle = '#0b1f13';
+        ctx.fillRect(fx + 3, fy + 11, 19, 10);
+        ctx.fillRect(fx + 5, fy + 8, 15, 5);
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(fx + 4, fy + 15, 17, 5);
+        ctx.fillStyle = '#86efac';
+        ctx.fillRect(fx + 5, fy + 14, 15, 3);
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(fx + 5, fy + 9, 15, 6);
+        ctx.fillRect(fx + 7, fy + 7, 11, 3);
+        ctx.fillStyle = '#fda4af';
+        ctx.fillRect(fx + 8, fy + 8, 5, 2);
+        ctx.fillStyle = '#14121d';
         ctx.fillRect(fx + 8, fy + 11, 2, 2);
         ctx.fillRect(fx + 12, fy + 10, 2, 2);
-        ctx.fillRect(fx + 16, fy + 12, 2, 2);
+        ctx.fillRect(fx + 16, fy + 11, 2, 2);
       } else if (t === 'orange') {
-        ctx.fillStyle = '#c2410c'; ctx.fillRect(fx + 4, fy + 6, 17, 15);
-        ctx.fillStyle = '#f97316'; ctx.fillRect(fx + 6, fy + 7, 13, 13);
-        ctx.fillStyle = '#fdba74'; ctx.fillRect(fx + 8, fy + 9, 4, 4);
+        ctx.fillStyle = '#291005';
+        ctx.fillRect(fx + 5, fy + 6, 15, 15);
+        ctx.fillRect(fx + 4, fy + 8, 17, 11);
+        ctx.fillStyle = '#c2410c';
+        ctx.fillRect(fx + 6, fy + 7, 13, 13);
+        ctx.fillRect(fx + 5, fy + 9, 15, 9);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(fx + 6, fy + 7, 11, 10);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fillRect(fx + 8, fy + 9, 4, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 8, fy + 9, 2, 2);
         ctx.fillStyle = '#ea580c';
         ctx.fillRect(fx + 14, fy + 14, 2, 2);
         ctx.fillRect(fx + 11, fy + 16, 2, 2);
-        ctx.fillStyle = '#22c55e'; ctx.fillRect(fx + 11, fy + 2, 4, 4);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(fx + 11, fy + 2, 5, 4);
+        ctx.fillStyle = '#86efac';
+        ctx.fillRect(fx + 12, fy + 3, 2, 2);
       } else if (t === 'grape') {
-        ctx.fillStyle = '#4ade80'; ctx.fillRect(fx + 11, fy + 2, 3, 4); ctx.fillRect(fx + 14, fy + 3, 4, 2);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(fx + 11, fy + 2, 3, 4);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(fx + 14, fy + 2, 4, 3);
+        ctx.fillStyle = '#1c092b';
+        ctx.fillRect(fx + 5, fy + 6, 15, 7);
+        ctx.fillRect(fx + 6, fy + 12, 13, 6);
+        ctx.fillRect(fx + 8, fy + 17, 9, 4);
         ctx.fillStyle = '#7e22ce';
-        ctx.fillRect(fx + 6, fy + 6, 13, 6);
+        ctx.fillRect(fx + 6, fy + 7, 13, 5);
         ctx.fillRect(fx + 7, fy + 12, 11, 5);
-        ctx.fillRect(fx + 9, fy + 17, 7, 4);
+        ctx.fillRect(fx + 9, fy + 17, 7, 3);
         ctx.fillStyle = '#c084fc';
-        ctx.fillRect(fx + 7, fy + 7, 3, 3);
-        ctx.fillRect(fx + 13, fy + 7, 3, 3);
+        ctx.fillRect(fx + 7, fy + 8, 3, 3);
+        ctx.fillRect(fx + 13, fy + 8, 3, 3);
         ctx.fillRect(fx + 10, fy + 12, 3, 3);
         ctx.fillRect(fx + 11, fy + 17, 3, 2);
+        ctx.fillStyle = '#f3e8ff';
+        ctx.fillRect(fx + 7, fy + 8, 1, 1);
+        ctx.fillRect(fx + 13, fy + 8, 1, 1);
+        ctx.fillRect(fx + 10, fy + 12, 1, 1);
       }
     }
 
@@ -1284,106 +1537,278 @@
       if (!snakeObj || !snakeObj.alive || snakeObj.body.length === 0) return;
 
       const t = running && !paused && !gameOver ? Math.min(1, stepTimerMs / currentStepMs) : 1;
+      const len = snakeObj.body.length;
       const positions = [];
 
-      for (let i = 0; i < snakeObj.body.length; i++) {
+      for (let i = 0; i < len; i++) {
         const cur = snakeObj.body[i];
         const prev = snakeObj.prev[Math.min(i, snakeObj.prev.length - 1)] || cur;
         positions.push({
-          x: (prev.x + (cur.x - prev.x) * t) * TILE,
-          y: (prev.y + (cur.y - prev.y) * t) * TILE
+          x: OFFSET_X + Math.round((prev.x + (cur.x - prev.x) * t) * TILE),
+          y: OFFSET_Y + Math.round((prev.y + (cur.y - prev.y) * t) * TILE)
         });
       }
 
-      // Dessiner de la queue vers la tête
-      for (let i = positions.length - 1; i >= 0; i--) {
-        const x = Math.round(positions[i].x);
-        const y = Math.round(positions[i].y);
-        const isHead = i === 0;
-        const isTail = i === positions.length - 1 && positions.length > 2;
-        const pad = isTail ? 4 : 2;
-        const innerPad = isTail ? 6 : 4;
+      // Direction de la queue (pointe vers l'arrière)
+      let tailDx = -snakeObj.dir.x;
+      let tailDy = -snakeObj.dir.y;
+      if (len >= 2) {
+        const tailSeg = snakeObj.body[len - 1];
+        const beforeTail = snakeObj.body[len - 2];
+        const ddx = tailSeg.x - beforeTail.x;
+        const ddy = tailSeg.y - beforeTail.y;
+        if (ddx !== 0 || ddy !== 0) {
+          tailDx = Math.sign(ddx);
+          tailDy = Math.sign(ddy);
+        }
+      }
 
-        // Pont entre segments pour un rendu fluide sans trous
+      // PASS 0 : Ombre portée douce au sol
+      ctx.fillStyle = '#091812';
+      for (let i = len - 1; i >= 0; i--) {
+        const p = positions[i];
+        const isTail = i === len - 1 && len > 2;
+        const pad = isTail ? 6 : (i === 0 ? 2 : 3);
+        ctx.fillRect(p.x + pad + 2, p.y + pad + 3, TILE - pad * 2, TILE - pad * 2);
+      }
+
+      // PASS 1 : Contour sombre pixelisé continu (1-2 px) sur tout le corps + ponts
+      ctx.fillStyle = skin.outline;
+      for (let i = len - 1; i >= 0; i--) {
+        const x = positions[i].x;
+        const y = positions[i].y;
+
         if (i > 0) {
-          const nx = Math.round(positions[i - 1].x);
-          const ny = Math.round(positions[i - 1].y);
+          const nx = positions[i - 1].x;
+          const ny = positions[i - 1].y;
           const mx = Math.round((x + nx) / 2);
           const my = Math.round((y + ny) / 2);
-          ctx.fillStyle = skin.dark;
-          ctx.fillRect(mx + 3, my + 3, TILE - 6, TILE - 6);
-          ctx.fillStyle = i % 2 === 0 ? skin.body1 : skin.body2;
-          ctx.fillRect(mx + 5, my + 5, TILE - 10, TILE - 10);
+          const bp = (i === len - 1 && len > 2) ? 4 : 2;
+          ctx.fillRect(mx + bp, my + bp, TILE - bp * 2, TILE - bp * 2);
         }
 
-        ctx.fillStyle = skin.dark;
-        ctx.fillRect(x + pad, y + pad, TILE - pad * 2, TILE - pad * 2);
-
-        ctx.fillStyle = isHead ? skin.head : (i % 2 === 0 ? skin.body1 : skin.body2);
-        ctx.fillRect(x + innerPad, y + innerPad, TILE - innerPad * 2, TILE - innerPad * 2);
-
-        ctx.fillStyle = isHead ? skin.hi : 'rgba(255, 255, 255, 0.22)';
-        ctx.fillRect(x + innerPad + 1, y + innerPad + 1, Math.max(4, TILE - innerPad * 2 - 4), 3);
-
-        if (isHead) {
-          const d = snakeObj.dir;
-          // Petite marque distinctive sur la tête du rival IA
-          if (isRivalStyle) {
-            ctx.fillStyle = '#090b1c';
-            ctx.fillRect(x + 9, y + 9, 7, 7);
-            ctx.fillStyle = '#facc15';
-            ctx.fillRect(x + 11, y + 11, 3, 3);
-          }
-
-          // Yeux + pupilles + langue animée
-          const eyeColor = isRivalStyle ? '#fef08a' : '#ffffff';
-          const pupilColor = isRivalStyle ? '#dc2626' : '#070917';
-          if (d.x !== 0) {
-            const ex = d.x > 0 ? x + TILE - 10 : x + 5;
-            const px = d.x > 0 ? ex + 2 : ex;
-            ctx.fillStyle = eyeColor;
-            ctx.fillRect(ex, y + 5, 5, 5);
-            ctx.fillRect(ex, y + TILE - 10, 5, 5);
-            ctx.fillStyle = pupilColor;
-            ctx.fillRect(px, y + 6, 3, 3);
-            ctx.fillRect(px, y + TILE - 9, 3, 3);
-
-            if (Math.floor(animTime * 6) % 2 === 0) {
-              ctx.fillStyle = '#ff1b7c';
-              ctx.fillRect(d.x > 0 ? x + TILE - 1 : x - 5, y + 11, 6, 3);
-            }
+        if (i === 0) {
+          // Tête légèrement plus large avec coins coupés pixel art
+          ctx.fillRect(x + 2, y + 1, TILE - 4, TILE - 2);
+          ctx.fillRect(x + 1, y + 2, TILE - 2, TILE - 4);
+        } else if (i === len - 1 && len > 2) {
+          // Queue effilée en marches de pixels
+          ctx.fillRect(x + 5, y + 5, TILE - 10, TILE - 10);
+          if (tailDx !== 0) {
+            const tipX = tailDx > 0 ? x + 17 : x + 3;
+            ctx.fillRect(tipX, y + 8, 5, 9);
           } else {
-            const ey = d.y > 0 ? y + TILE - 10 : y + 5;
-            const py = d.y > 0 ? ey + 2 : ey;
-            ctx.fillStyle = eyeColor;
-            ctx.fillRect(x + 5, ey, 5, 5);
-            ctx.fillRect(x + TILE - 10, ey, 5, 5);
-            ctx.fillStyle = pupilColor;
-            ctx.fillRect(x + 6, py, 3, 3);
-            ctx.fillRect(x + TILE - 9, py, 3, 3);
+            const tipY = tailDy > 0 ? y + 17 : y + 3;
+            ctx.fillRect(x + 8, tipY, 9, 5);
+          }
+        } else {
+          ctx.fillRect(x + 3, y + 2, TILE - 6, TILE - 4);
+          ctx.fillRect(x + 2, y + 3, TILE - 4, TILE - 6);
+        }
+      }
 
-            if (Math.floor(animTime * 6) % 2 === 0) {
-              ctx.fillStyle = '#ff1b7c';
-              ctx.fillRect(x + 11, d.y > 0 ? y + TILE - 1 : y - 5, 3, 6);
-            }
+      // PASS 2 : Remplissage en 2 nuances alternées d'écailles + ombre + reflet supérieur
+      for (let i = len - 1; i >= 1; i--) {
+        const x = positions[i].x;
+        const y = positions[i].y;
+        const isTail = i === len - 1 && len > 2;
+        const segColor = (i % 2 === 0) ? skin.body1 : skin.body2;
+
+        // Pont entre segments
+        const nx = positions[i - 1].x;
+        const ny = positions[i - 1].y;
+        const mx = Math.round((x + nx) / 2);
+        const my = Math.round((y + ny) / 2);
+        const innerBp = isTail ? 6 : 4;
+        ctx.fillStyle = segColor;
+        ctx.fillRect(mx + innerBp, my + innerBp, TILE - innerBp * 2, TILE - innerBp * 2);
+
+        if (isTail) {
+          // Queue effilée remplie
+          ctx.fillStyle = segColor;
+          ctx.fillRect(x + 7, y + 7, TILE - 14, TILE - 14);
+          if (tailDx !== 0) {
+            const tipX = tailDx > 0 ? x + 16 : x + 5;
+            ctx.fillRect(tipX, y + 10, 4, 5);
+          } else {
+            const tipY = tailDy > 0 ? y + 16 : y + 5;
+            ctx.fillRect(x + 10, tipY, 5, 4);
+          }
+          ctx.fillStyle = skin.hi;
+          ctx.fillRect(x + 8, y + 8, 5, 2);
+        } else {
+          // Segment de corps normal
+          ctx.fillStyle = segColor;
+          ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
+
+          // Ombre inférieure / droite
+          ctx.fillStyle = skin.shade;
+          ctx.fillRect(x + 5, y + TILE - 6, TILE - 9, 2);
+          ctx.fillRect(x + TILE - 6, y + 5, 2, TILE - 9);
+
+          // Motif d'écaille pixel art au centre
+          ctx.fillStyle = (i % 2 === 0) ? skin.scale : skin.body1;
+          ctx.fillRect(x + 10, y + 10, 5, 5);
+          ctx.fillStyle = skin.hi;
+          ctx.fillRect(x + 11, y + 11, 2, 2);
+
+          // Reflet supérieur
+          ctx.fillStyle = skin.hi;
+          ctx.fillRect(x + 5, y + 5, TILE - 12, 2);
+        }
+      }
+
+      // PASS 3 : Tête pixel art expressive (yeux orientés, narines, langue fourchue)
+      const hx = positions[0].x;
+      const hy = positions[0].y;
+      const d = snakeObj.dir;
+
+      // Base tête
+      ctx.fillStyle = skin.head;
+      ctx.fillRect(hx + 3, hy + 3, TILE - 6, TILE - 6);
+
+      // Volume ombre + reflet supérieur sur la tête
+      ctx.fillStyle = skin.shade;
+      ctx.fillRect(hx + 4, hy + TILE - 5, TILE - 8, 2);
+      ctx.fillRect(hx + TILE - 5, hy + 4, 2, TILE - 8);
+      ctx.fillStyle = skin.hi;
+      ctx.fillRect(hx + 5, hy + 4, TILE - 11, 2);
+
+      // Emblème frontal discret sur le rival IA
+      if (isRivalStyle) {
+        const cx = d.x > 0 ? hx + 5 : (d.x < 0 ? hx + 15 : hx + 10);
+        const cy = d.y > 0 ? hy + 5 : (d.y < 0 ? hy + 15 : hy + 10);
+        ctx.fillStyle = skin.outline;
+        ctx.fillRect(cx, cy, 5, 5);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(cx + 1, cy + 1, 3, 3);
+      }
+
+      // Langue rouge fourchue qui sort périodiquement
+      const tongueCycle = (animTime + (isRivalStyle ? 0.65 : 0)) % 1.45;
+      if (tongueCycle < 0.38) {
+        const extended = tongueCycle > 0.08 && tongueCycle < 0.3;
+        const stemLen = extended ? 6 : 3;
+        ctx.fillStyle = '#ef4444';
+        if (d.x > 0) {
+          ctx.fillRect(hx + TILE - 1, hy + 11, stemLen, 3);
+          if (extended) {
+            ctx.fillStyle = '#ff6b81';
+            ctx.fillRect(hx + TILE + 5, hy + 9, 3, 2);
+            ctx.fillRect(hx + TILE + 5, hy + 14, 3, 2);
+          }
+        } else if (d.x < 0) {
+          ctx.fillRect(hx + 1 - stemLen, hy + 11, stemLen, 3);
+          if (extended) {
+            ctx.fillStyle = '#ff6b81';
+            ctx.fillRect(hx - 7, hy + 9, 3, 2);
+            ctx.fillRect(hx - 7, hy + 14, 3, 2);
+          }
+        } else if (d.y > 0) {
+          ctx.fillRect(hx + 11, hy + TILE - 1, 3, stemLen);
+          if (extended) {
+            ctx.fillStyle = '#ff6b81';
+            ctx.fillRect(hx + 9, hy + TILE + 5, 2, 3);
+            ctx.fillRect(hx + 14, hy + TILE + 5, 2, 3);
+          }
+        } else {
+          ctx.fillRect(hx + 11, hy + 1 - stemLen, 3, stemLen);
+          if (extended) {
+            ctx.fillStyle = '#ff6b81';
+            ctx.fillRect(hx + 9, hy - 7, 2, 3);
+            ctx.fillRect(hx + 14, hy - 7, 2, 3);
           }
         }
       }
 
-      // Petit label discret au-dessus de la tête au début de la manche (ou pendant l'accueil)
+      // Grands yeux expressifs + pupilles orientées + narines
+      const eyeBg = isRivalStyle ? '#fef08a' : '#ffffff';
+      const pupilCol = isRivalStyle ? '#b91c1c' : '#090d16';
+
+      if (d.x !== 0) {
+        const ex = d.x > 0 ? hx + 11 : hx + 8;
+        const px = d.x > 0 ? ex + 3 : ex;
+        const nxPos = d.x > 0 ? hx + 19 : hx + 4;
+
+        // Bordure yeux + blanc
+        ctx.fillStyle = skin.outline;
+        ctx.fillRect(ex - 1, hy + 3, 8, 8);
+        ctx.fillRect(ex - 1, hy + 14, 8, 8);
+        ctx.fillStyle = eyeBg;
+        ctx.fillRect(ex, hy + 4, 6, 6);
+        ctx.fillRect(ex, hy + 15, 6, 6);
+
+        // Pupilles orientées
+        ctx.fillStyle = pupilCol;
+        ctx.fillRect(px, hy + 5, 3, 4);
+        ctx.fillRect(px, hy + 16, 3, 4);
+
+        // Reflet blanc dans les yeux
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px, hy + 5, 1, 1);
+        ctx.fillRect(px, hy + 16, 1, 1);
+
+        // Sourcils malicieux pour le rival IA
+        if (isRivalStyle) {
+          ctx.fillStyle = skin.outline;
+          ctx.fillRect(d.x > 0 ? ex + 2 : ex, hy + 4, 4, 2);
+          ctx.fillRect(d.x > 0 ? ex + 2 : ex, hy + 19, 4, 2);
+        }
+
+        // Narines
+        ctx.fillStyle = skin.outline;
+        ctx.fillRect(nxPos, hy + 9, 2, 2);
+        ctx.fillRect(nxPos, hy + 14, 2, 2);
+      } else {
+        const ey = d.y > 0 ? hy + 11 : hy + 8;
+        const py = d.y > 0 ? ey + 3 : ey;
+        const nyPos = d.y > 0 ? hy + 19 : hy + 4;
+
+        // Bordure yeux + blanc
+        ctx.fillStyle = skin.outline;
+        ctx.fillRect(hx + 3, ey - 1, 8, 8);
+        ctx.fillRect(hx + 14, ey - 1, 8, 8);
+        ctx.fillStyle = eyeBg;
+        ctx.fillRect(hx + 4, ey, 6, 6);
+        ctx.fillRect(hx + 15, ey, 6, 6);
+
+        // Pupilles orientées
+        ctx.fillStyle = pupilCol;
+        ctx.fillRect(hx + 5, py, 4, 3);
+        ctx.fillRect(hx + 16, py, 4, 3);
+
+        // Reflet blanc dans les yeux
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(hx + 5, py, 1, 1);
+        ctx.fillRect(hx + 16, py, 1, 1);
+
+        // Sourcils malicieux pour le rival IA
+        if (isRivalStyle) {
+          ctx.fillStyle = skin.outline;
+          ctx.fillRect(hx + 4, d.y > 0 ? ey + 2 : ey, 2, 4);
+          ctx.fillRect(hx + 19, d.y > 0 ? ey + 2 : ey, 2, 4);
+        }
+
+        // Narines
+        ctx.fillStyle = skin.outline;
+        ctx.fillRect(hx + 9, nyPos, 2, 2);
+        ctx.fillRect(hx + 14, nyPos, 2, 2);
+      }
+
+      // Petit label discret au-dessus de la tête au début de la manche
       if (labelText && (!running || roundTime < 2.6)) {
         const alpha = !running ? 0.92 : Math.max(0, 1 - Math.max(0, roundTime - 1.6));
         if (alpha > 0.02) {
-          const hx = Math.round(positions[0].x + TILE / 2);
-          const hy = Math.max(16, Math.round(positions[0].y - 8));
+          const lx = Math.round(positions[0].x + 12);
+          const ly = Math.max(OFFSET_Y + 14, Math.round(positions[0].y - 7));
           ctx.save();
           ctx.globalAlpha = alpha;
           ctx.font = 'bold 11px Silkscreen, monospace';
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#050712';
-          ctx.fillText(labelText, hx + 1, hy + 1);
+          ctx.fillStyle = '#091410';
+          ctx.fillText(labelText, lx + 1, ly + 1);
           ctx.fillStyle = skin.hi;
-          ctx.fillText(labelText, hx, hy);
+          ctx.fillText(labelText, lx, ly);
           ctx.restore();
         }
       }
@@ -1392,72 +1817,62 @@
     function drawRespawnIndicator() {
       if (mode !== '1p' || !p2 || p2.alive || !running) return;
 
-      // Halo clignotant à l'endroit exact où le rival va réapparaître (dernière seconde)
+      // Halo pixel clignotant à l'endroit exact où le rival va réapparaître (dernière seconde)
       if (p2.spawnPreview && p2.respawnTimer <= 1.2) {
         const blink = 0.25 + 0.35 * Math.abs(Math.sin(animTime * 14));
         ctx.save();
         for (let i = 0; i < p2.spawnPreview.body.length; i++) {
           const seg = p2.spawnPreview.body[i];
+          const sx = OFFSET_X + seg.x * TILE;
+          const sy = OFFSET_Y + seg.y * TILE;
           ctx.fillStyle = skinP2.head;
           ctx.globalAlpha = blink;
-          ctx.fillRect(seg.x * TILE + 3, seg.y * TILE + 3, TILE - 6, TILE - 6);
+          ctx.fillRect(sx + 4, sy + 4, TILE - 8, TILE - 8);
           ctx.globalAlpha = Math.min(1, blink + 0.25);
-          ctx.strokeStyle = skinP2.hi;
-          ctx.lineWidth = 2;
-          ctx.strokeRect(seg.x * TILE + 2, seg.y * TILE + 2, TILE - 4, TILE - 4);
+          drawPixelBorder(sx + 2, sy + 2, TILE - 4, TILE - 4, 2, skinP2.hi);
         }
         ctx.restore();
       }
 
-      // Badge compte à rebours discret en haut du canvas
+      // Badge compte à rebours pixel art en haut de l'arène
       const secs = Math.max(1, Math.ceil(p2.respawnTimer));
       const text = `RIVAL : ${secs}s`;
       ctx.save();
       ctx.font = 'bold 13px Silkscreen, monospace';
-      const w = ctx.measureText(text).width + 24;
+      const w = Math.round(ctx.measureText(text).width) + 26;
       const bx = Math.round((canvas.width - w) / 2);
-      const by = 10;
-      ctx.fillStyle = 'rgba(7, 9, 23, 0.82)';
+      const by = OFFSET_Y + 8;
+      ctx.fillStyle = '#0c1c16';
       ctx.fillRect(bx, by, w, 26);
-      ctx.strokeStyle = skinP2.head;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx, by, w, 26);
+      drawPixelBorder(bx, by, w, 26, 2, skinP2.head);
       ctx.fillStyle = '#facc15';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, canvas.width / 2, by + 14);
+      ctx.fillText(text, Math.round(canvas.width / 2), by + 14);
       ctx.restore();
     }
 
     function draw() {
       ctx.save();
+      ctx.imageSmoothingEnabled = false;
+
       if (shakeTime > 0) {
         const sx = Math.round((Math.random() - 0.5) * 2 * shakeMag * (shakeTime / 0.2));
         const sy = Math.round((Math.random() - 0.5) * 2 * shakeMag * (shakeTime / 0.2));
         ctx.translate(sx, sy);
       }
 
-      // Damier pixel-art sombre
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#090d20' : '#0c122b';
-          ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
-        }
+      // Arène pixel art (mur de briques + sol damier vert forêt/émeraude)
+      drawArenaBackground();
+
+      // Rochers pixel art
+      for (let i = 0; i < rocks.length; i++) {
+        drawRock(rocks[i]);
       }
 
-      // Cadre intérieur subtil de l'arène
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
-
-      // Blocs de pierre
-      for (const r of rocks) {
-        drawRock(r);
-      }
-
-      // Fruits
-      for (const f of fruits) {
-        drawFruit(f);
+      // Fruits pixel art
+      for (let i = 0; i < fruits.length; i++) {
+        drawFruit(fruits[i]);
       }
 
       // Serpents
@@ -1472,8 +1887,9 @@
       // Indicateur de réapparition du rival IA
       drawRespawnIndicator();
 
-      // Particules
-      for (const p of particles) {
+      // Particules pixel art
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
         ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
@@ -1481,12 +1897,13 @@
       ctx.globalAlpha = 1;
 
       // Popups flottants
-      for (const pop of popups) {
+      for (let i = 0; i < popups.length; i++) {
+        const pop = popups[i];
         ctx.save();
         ctx.globalAlpha = Math.min(1, pop.life / Math.min(0.45, pop.maxLife));
         ctx.font = pop.big ? 'bold 16px Silkscreen, monospace' : 'bold 12px Silkscreen, monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#050712';
+        ctx.fillStyle = '#081410';
         ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
         ctx.fillStyle = pop.color;
         ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));

@@ -60,17 +60,61 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ghost(214, 74, '#ff1b7c');
     ghost(258, 74, '#06b6d4');
   } else if (gameId === 'snake') {
-    for (let y = 0; y < H; y += 20) for (let x = 0; x < W; x += 20) px(x, y, 20, 20, ((x + y) / 20) % 2 ? '#0b1024' : '#0e152e');
-    const segs = [[40,120],[60,120],[80,120],[100,120],[100,100],[100,80],[120,80],[140,80],[160,80]];
+    // Nouvelle jaquette 100 % pixel art rétro : arène bordée de pierre, damier vert foncé, serpent détaillé, rochers & pomme
+    px(0, 0, W, H, '#1e293b');
+    for (let x = 0; x < W; x += 16) {
+      px(x + 1, 1, 14, 10, '#475569'); px(x + 2, 2, 12, 3, '#64748b');
+      px(x + 1, H - 11, 14, 10, '#475569'); px(x + 2, H - 10, 12, 3, '#64748b');
+    }
+    for (let y = 12; y < H - 12; y += 16) {
+      px(1, y + 1, 10, 14, '#475569'); px(2, y + 2, 3, 12, '#64748b');
+      px(W - 11, y + 1, 10, 14, '#475569'); px(W - 10, y + 2, 3, 12, '#64748b');
+    }
+    // Damier pixel art rétro agréable
+    for (let y = 12; y < H - 12; y += 20) {
+      for (let x = 12; x < W - 12; x += 20) {
+        const dark = (((x - 12) / 20) + ((y - 12) / 20)) % 2 === 0;
+        px(x, y, 20, 20, dark ? '#112620' : '#163129');
+      }
+    }
+    // Blocs de pierre pixel art
+    const stone = (bx, by) => {
+      px(bx + 2, by + 2, 16, 16, '#334155');
+      px(bx + 3, by + 3, 14, 14, '#64748b');
+      px(bx + 4, by + 4, 10, 4, '#94a3b8');
+      px(bx + 5, by + 11, 8, 4, '#475569');
+    };
+    stone(72, 32); stone(92, 32); stone(232, 132); stone(52, 132);
+    // Serpent principal pixel art (écailles, queue effilée, tête expressive)
+    const segs = [[32,112],[52,112],[72,112],[92,112],[112,112],[112,92],[112,72],[132,72],[152,72],[172,72]];
     segs.forEach(([sx, sy], i) => {
-      px(sx + 1, sy + 1, 18, 18, i === segs.length - 1 ? '#6ee71b' : '#22c55e');
-      px(sx + 3, sy + 3, 14, 6, i === segs.length - 1 ? '#d9f99d' : '#4ade80');
+      const isHead = i === segs.length - 1;
+      const isTail = i === 0;
+      const pad = isTail ? 4 : 1;
+      const sz = 20 - pad * 2;
+      px(sx + pad, sy + pad, sz, sz, '#14532d');
+      px(sx + pad + 1, sy + pad + 1, sz - 2, sz - 2, isHead ? '#4ade80' : (i % 2 ? '#22c55e' : '#16a34a'));
+      px(sx + pad + 3, sy + pad + 2, sz - 6, 4, isHead ? '#bbf7d0' : '#86efac');
+      if (!isHead && !isTail) px(sx + 8, sy + 9, 4, 4, '#15803d');
     });
-    px(172, 83, 4, 4, '#070917'); px(172, 92, 4, 4, '#070917');
-    px(180, 88, 8, 3, '#ff1b7c');
-    // Pomme brillante
-    px(240, 78, 22, 22, '#be123c'); px(242, 80, 18, 18, '#ff1b7c'); px(246, 83, 6, 6, '#fda4af');
-    px(249, 70, 4, 8, '#6ee71b'); px(253, 72, 6, 4, '#4ade80');
+    // Yeux + langue fourchue du serpent
+    px(180, 74, 5, 5, '#ffffff'); px(183, 76, 2, 2, '#090b1c');
+    px(180, 84, 5, 5, '#ffffff'); px(183, 85, 2, 2, '#090b1c');
+    px(192, 80, 6, 3, '#ef4444'); px(198, 78, 4, 2, '#ef4444'); px(198, 83, 4, 2, '#ef4444');
+    // Petit serpent rival orange en bas à droite
+    [[252,52],[272,52],[272,72]].forEach(([sx, sy], i) => {
+      px(sx + 2, sy + 2, 16, 16, '#9a3412');
+      px(sx + 3, sy + 3, 14, 14, i === 0 ? '#fb923c' : '#f97316');
+      px(sx + 5, sy + 4, 8, 3, '#fed7aa');
+    });
+    px(255, 55, 3, 3, '#090b1c'); px(255, 62, 3, 3, '#090b1c');
+    // Pomme pixel art juteuse
+    px(222, 80, 16, 18, '#991b1b');
+    px(220, 82, 20, 14, '#ef4444');
+    px(222, 80, 16, 14, '#ef4444');
+    px(224, 83, 5, 5, '#fca5a5');
+    px(229, 74, 3, 7, '#78350f');
+    px(232, 74, 6, 4, '#4ade80'); px(234, 72, 4, 3, '#86efac');
   } else if (gameId === 'tetris') {
     px(0, 0, W, H, '#080b1d');
     const blk = (bx, by, c, l, d) => {
@@ -217,15 +261,57 @@ window.renderGameThumbnail = function (canvas, gameId) {
     // Ptérodactyle
     px(170, 44, 34, 10, '#38bdf8'); px(180, 32, 14, 14, '#38bdf8');
   } else if (gameId === 'asteroids') {
-    for (let i = 0; i < 40; i++) px((i * 83) % W, (i * 53) % H, 2, 2, '#94a3c4');
+    // JUPITER 2011 — 100 % pixel art spatial : planète Jupiter, vaisseau, cailloux et clé méchante !
+    px(0, 0, W, H, '#060816');
+    for (let i = 0; i < 55; i++) {
+      const sx = (i * 79 + 13) % W, sy = (i * 47 + 7) % H;
+      px(sx, sy, i % 5 === 0 ? 3 : 2, i % 5 === 0 ? 3 : 2, i % 4 === 0 ? '#fef08a' : (i % 3 === 0 ? '#93c5fd' : '#cbd5e1'));
+    }
+    // Planète Jupiter pixelisée en fond (haut gauche)
+    const jcx = 56, jcy = 56, jr = 44;
+    for (let dy = -jr; dy <= jr; dy += 4) {
+      const hw = Math.floor(Math.sqrt(Math.max(0, jr * jr - dy * dy)) / 4) * 4;
+      if (hw <= 0) continue;
+      const band = Math.floor((dy + jr) / 8) % 5;
+      const col = ['#9a3412', '#d97706', '#f59e0b', '#fde68a', '#b45309'][band];
+      px(jcx - hw, jcy + dy, hw * 2, 4, col);
+    }
+    // Grande Tache Rouge de Jupiter
+    px(jcx + 4, jcy + 10, 20, 10, '#dc2626'); px(jcx + 8, jcy + 12, 12, 6, '#f97316');
+    // Cailloux / Astéroïdes pixel art avec cratères
     const rock = (rx, ry, s) => {
-      px(rx + 6, ry, s - 12, s, '#64748b'); px(rx, ry + 6, s, s - 12, '#64748b');
-      px(rx + 8, ry + 6, s - 16, s - 14, '#94a3c4'); px(rx + 12, ry + 12, 8, 8, '#475569');
+      px(rx + 6, ry, s - 12, s, '#475569'); px(rx, ry + 6, s, s - 12, '#475569');
+      px(rx + 6, ry + 2, s - 14, s - 6, '#64748b'); px(rx + 2, ry + 6, s - 6, s - 14, '#64748b');
+      px(rx + 8, ry + 4, s - 18, 6, '#94a3b8');
+      px(rx + 12, ry + 14, 8, 8, '#334155'); px(rx + s - 18, ry + s - 18, 6, 6, '#334155');
     };
-    rock(40, 28, 46); rock(224, 104, 52); rock(234, 24, 32);
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.moveTo(160, 68); ctx.lineTo(182, 122); ctx.lineTo(160, 110); ctx.lineTo(138, 122); ctx.closePath(); ctx.fill();
-    px(158, 36, 4, 20, '#facc15');
+    rock(24, 120, 44); rock(234, 114, 48);
+    // Clé méchante pixel art en haut à droite (corps doré/rouge, yeux fâchés, dents)
+    const kx = 216, ky = 30;
+    px(kx, ky + 6, 26, 26, '#991b1b'); px(kx + 3, ky + 9, 20, 20, '#ef4444');
+    px(kx + 6, ky + 12, 14, 14, '#facc15');
+    // Yeux méchants froncés sur l'anneau de la clé
+    px(kx + 7, ky + 15, 5, 4, '#090b1c'); px(kx + 14, ky + 15, 5, 4, '#090b1c');
+    px(kx + 9, ky + 16, 2, 2, '#ef4444'); px(kx + 15, ky + 16, 2, 2, '#ef4444');
+    px(kx + 7, ky + 13, 6, 2, '#7f1d1d'); px(kx + 13, ky + 13, 6, 2, '#7f1d1d');
+    // Tige + dents pointues de la clé
+    px(kx + 26, ky + 15, 36, 8, '#ca8a04'); px(kx + 26, ky + 16, 36, 4, '#facc15');
+    px(kx + 42, ky + 23, 6, 10, '#ef4444'); px(kx + 54, ky + 23, 6, 12, '#ef4444');
+    // Vaisseau spatial pixel art au centre (plus de simple flèche !)
+    const sx = 148, sy = 88;
+    // Flamme réacteur pixelisée
+    px(sx + 6, sy + 42, 12, 10, '#f97316'); px(sx + 9, sy + 42, 6, 16, '#facc15'); px(sx + 10, sy + 42, 4, 6, '#ffffff');
+    // Ailes
+    px(sx - 10, sy + 24, 44, 12, '#1d4ed8'); px(sx - 6, sy + 20, 36, 14, '#38bdf8');
+    px(sx - 10, sy + 22, 6, 16, '#ef4444'); px(sx + 28, sy + 22, 6, 16, '#ef4444');
+    // Fuselage + cockpit cyan
+    px(sx + 4, sy + 4, 16, 38, '#cbd5e1'); px(sx + 8, sy - 4, 8, 10, '#f8fafc');
+    px(sx + 8, sy + 12, 8, 12, '#0284c7'); px(sx + 9, sy + 13, 4, 6, '#7dd3fc');
+    // Tir laser
+    px(sx + 10, sy - 26, 4, 16, '#6ee71b'); px(sx + 11, sy - 24, 2, 12, '#ffffff');
+    // Titre arcade discret
+    ctx.font = '700 12px Silkscreen, monospace'; ctx.fillStyle = '#fef08a';
+    ctx.fillText('JUPITER 2011', 98, 178);
   } else if (gameId === 'roboulon') {
     // Sol d'usine pixel art
     for (let x = 20; x < 300; x += 40) px(x, 124, 36, 36, '#1f2859');
@@ -267,58 +353,48 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.fillStyle = '#ef4444'; ctx.fillText('VOID.EXE // CODE?', 160, 144);
     ctx.textAlign = 'left';
   } else if (gameId === 'jetpack-joyride') {
-    // Nouvelle jaquette haute qualité : JETPACK ÉVASION (formes fluides, reflets labo, flammes, laser)
-    const gj2 = ctx.createLinearGradient(0, 0, 0, H);
-    gj2.addColorStop(0, '#0b1026'); gj2.addColorStop(0.55, '#171f47'); gj2.addColorStop(1, '#0d1229');
-    ctx.fillStyle = gj2; ctx.fillRect(0, 0, W, H);
-    // Sol & plafond métalliques avec rivets
-    px(0, 0, W, 20, '#1e293b'); px(0, 18, W, 3, '#38bdf8');
-    px(0, 162, W, 28, '#1e293b'); px(0, 160, W, 3, '#475569');
-    for (let x = 14; x < W; x += 28) { px(x, 8, 4, 4, '#64748b'); px(x, 172, 6, 4, '#facc15'); }
-    // Grande baie vitrée panoramique de labo + cuves en fond
-    ctx.fillStyle = '#071b33'; ctx.fillRect(148, 30, 152, 108);
-    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.strokeRect(148, 30, 152, 108);
-    ctx.fillStyle = 'rgba(56,189,248,0.12)';
-    ctx.beginPath(); ctx.moveTo(156, 34); ctx.lineTo(192, 34); ctx.lineTo(164, 134); ctx.lineTo(152, 134); ctx.closePath(); ctx.fill();
-    // Cuve verte avec silhouette cobaye derrière la vitre
-    ctx.fillStyle = 'rgba(16,185,129,0.28)'; ctx.fillRect(246, 46, 36, 76);
-    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2; ctx.strokeRect(246, 46, 36, 76);
-    ctx.fillStyle = '#6ee7b7'; ctx.beginPath(); ctx.arc(264, 72, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(258, 80, 12, 22);
-    // Rayon laser plasma incliné avec bobines lumineuses
-    ctx.strokeStyle = 'rgba(255,27,124,0.35)'; ctx.lineWidth = 14;
-    ctx.beginPath(); ctx.moveTo(198, 42); ctx.lineTo(226, 130); ctx.stroke();
-    ctx.strokeStyle = '#ff1b7c'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(198, 42); ctx.lineTo(226, 130); ctx.stroke();
-    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(198, 42); ctx.lineTo(226, 130); ctx.stroke();
-    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(198, 42, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(226, 130, 8, 0, Math.PI * 2); ctx.fill();
-    // Flammes dynamiques du jetpack + étincelles
-    const flGrad = ctx.createLinearGradient(68, 92, 54, 152);
-    flGrad.addColorStop(0, '#fef9c3'); flGrad.addColorStop(0.45, '#f97316'); flGrad.addColorStop(1, 'rgba(239,68,68,0)');
-    ctx.fillStyle = flGrad;
-    ctx.beginPath(); ctx.moveTo(56, 94); ctx.lineTo(74, 94); ctx.lineTo(62, 152); ctx.lineTo(44, 138); ctx.closePath(); ctx.fill();
-    // Jetpack métallique arrondi
-    ctx.fillStyle = '#475569'; ctx.fillRect(58, 66, 16, 30);
-    ctx.fillStyle = '#94a3b8'; ctx.fillRect(60, 68, 6, 24);
-    ctx.fillStyle = '#38bdf8'; ctx.fillRect(62, 74, 8, 5);
-    // Cobaye en fuite (formes arrondies et dynamiques)
-    ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.ellipse(86, 84, 14, 16, -0.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.ellipse(88, 82, 9, 11, -0.2, 0, Math.PI * 2); ctx.fill();
-    // Tête + casque/visière cyan
-    ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(92, 60, 12, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(98, 59, 7, -0.8, 0.8); ctx.fill();
-    ctx.fillStyle = '#38bdf8'; ctx.fillRect(93, 56, 11, 5);
-    ctx.fillStyle = '#e0f2fe'; ctx.fillRect(96, 57, 5, 2);
-    // Scientifique paniqué en bas
-    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.ellipse(158, 144, 9, 13, 0.15, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(158, 126, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(142, 124); ctx.moveTo(166, 138); ctx.lineTo(174, 124); ctx.stroke();
-    // Titre stylé
-    ctx.font = '700 13px Silkscreen, monospace'; ctx.fillStyle = '#fef08a';
-    ctx.fillText('JETPACK ÉVASION', 14, 38);
+    // JETPACK ÉVASION — Pixel art simple, propre et reposant pour les yeux
+    px(0, 0, W, H, '#1e293b');
+    // Panneaux de mur labo calmes
+    for (let x = 0; x < W; x += 64) {
+      px(x + 4, 24, 56, 124, '#273549');
+      px(x + 6, 26, 52, 4, '#334155');
+    }
+    // Fenêtre sobre sur le ciel nocturne
+    px(184, 38, 96, 56, '#0f172a');
+    px(184, 38, 96, 4, '#64748b'); px(184, 90, 96, 4, '#64748b');
+    px(184, 38, 4, 56, '#64748b'); px(276, 38, 4, 56, '#64748b');
+    px(200, 50, 3, 3, '#fef08a'); px(246, 58, 3, 3, '#cbd5e1'); px(224, 72, 2, 2, '#93c5fd');
+    // Plafond & sol métal avec bande sécurité
+    px(0, 0, W, 20, '#0f172a'); px(0, 18, W, 4, '#475569');
+    px(0, 152, W, 38, '#0f172a'); px(0, 152, W, 6, '#334155');
+    for (let x = 0; x < W; x += 24) px(x, 158, 12, 4, '#f59e0b');
+    // Zapper pixel art simple & lisible
+    px(222, 62, 14, 10, '#f59e0b'); px(225, 65, 8, 4, '#fef08a');
+    px(222, 128, 14, 10, '#f59e0b'); px(225, 131, 8, 4, '#fef08a');
+    px(226, 72, 6, 56, '#ef4444'); px(228, 72, 2, 56, '#fef9c3');
+    // Pièces d'or pixel art en arc
+    [[128, 64], [148, 56], [168, 64]].forEach(([cx, cy]) => {
+      px(cx + 2, cy, 10, 14, '#ca8a04'); px(cx, cy + 2, 14, 10, '#facc15');
+      px(cx + 4, cy + 3, 4, 6, '#fef9c3');
+    });
+    // Héros pixel art simple et mignon avec jetpack + flamme
+    const hx = 68, hy = 72;
+    // Flamme pixelisée
+    px(hx - 14, hy + 28, 12, 12, '#f97316'); px(hx - 12, hy + 28, 8, 20, '#facc15'); px(hx - 10, hy + 28, 4, 8, '#ffffff');
+    // Jetpack
+    px(hx - 14, hy + 8, 12, 20, '#64748b'); px(hx - 12, hy + 10, 6, 14, '#94a3b8');
+    // Corps & combinaison orange
+    px(hx, hy + 10, 18, 22, '#ea580c'); px(hx + 3, hy + 12, 12, 14, '#fb923c');
+    // Jambes
+    px(hx + 2, hy + 32, 6, 10, '#1e3a8a'); px(hx + 10, hy + 30, 6, 10, '#1d4ed8');
+    // Tête + visière cyan
+    px(hx + 1, hy - 6, 16, 16, '#fed7aa'); px(hx, hy - 8, 18, 6, '#334155');
+    px(hx + 9, hy - 2, 10, 6, '#38bdf8'); px(hx + 12, hy - 1, 5, 2, '#e0f2fe');
+    // Petit scientifique pixel art au sol
+    px(158, 128, 12, 24, '#f8fafc'); px(160, 118, 8, 10, '#fed7aa'); px(162, 121, 5, 3, '#0f172a');
+    ctx.font = '700 12px Silkscreen, monospace'; ctx.fillStyle = '#fef08a';
+    ctx.fillText('JETPACK ÉVASION', 14, 178);
   } else if (gameId === 'rc-racing') {
     // Circuit pixel art + Voiture BLEUE + Voiture ROUGE + COUPE dorée au centre !
     px(0, 0, W, H, '#0f291c');
@@ -504,24 +580,74 @@ window.renderGameThumbnail = function (canvas, gameId) {
     px(208, 116, 54, 48, '#f59e0b'); px(216, 124, 38, 16, '#0ea5e9');
     px(212, 160, 12, 6, '#fef08a'); px(246, 160, 12, 6, '#fef08a');
   } else if (gameId === 'tapper') {
-    // Saloon boiseries chaleureuses + étagère bouteilles
-    px(0, 0, W, H, '#2b150c'); px(18, 10, 284, 34, '#451a03');
-    [34, 52, 70, 96, 114, 140, 160, 190, 212, 240, 264].forEach((bx, i) => px(bx, 18, 10, 22, i % 3 === 0 ? '#22c55e' : (i % 3 === 1 ? '#f59e0b' : '#ef4444')));
-    // 3 comptoirs bois vernis en perspective
-    [64, 112, 160].forEach(y => {
-      px(24, y, 250, 14, '#b45309'); px(24, y, 250, 4, '#fbbf24');
-      px(274, y - 16, 26, 30, '#78350f'); px(282, y - 22, 8, 12, '#facc15');
+    // Nouvelle jaquette TAPPER 100 % pixel art : saloon chaleureux, néon doré, barman détaillé, chopes mousseuses & cowboys
+    px(0, 0, W, H, '#231109');
+    // Lambris bois chauds en fond
+    for (let x = 0; x < W; x += 24) px(x, 0, 22, H, x % 48 === 0 ? '#2f160b' : '#28130a');
+    // Enseigne lumineuse SALOON en haut
+    px(92, 6, 136, 24, '#451a03'); px(94, 8, 132, 20, '#1c0a04');
+    px(92, 6, 136, 2, '#facc15'); px(92, 28, 136, 2, '#facc15');
+    ctx.font = '700 12px Silkscreen, monospace'; ctx.fillStyle = '#fde047'; ctx.textAlign = 'center';
+    ctx.fillText('★ SALOON ★', 160, 23); ctx.textAlign = 'left';
+    // Lampes suspendues chaleureuses
+    [48, 272].forEach((lx) => {
+      px(lx, 0, 2, 14, '#78350f'); px(lx - 8, 14, 18, 6, '#b45309');
+      px(lx - 5, 20, 12, 4, '#fef08a');
+      px(lx - 14, 24, 30, 14, 'rgba(250,204,21,0.12)');
     });
-    // Barman à droite
-    px(250, 82, 18, 28, '#f8fafc'); px(252, 70, 14, 12, '#fed7aa'); px(254, 77, 10, 3, '#451a03');
-    px(254, 86, 10, 4, '#ef4444');
-    // Chopes de bière mousseuses glissant sur les comptoirs
-    [[148, 48], [192, 96], [108, 144]].forEach(([mx, my]) => {
-      px(mx, my, 16, 18, '#f59e0b'); px(mx, my - 4, 16, 6, '#ffffff'); px(mx + 16, my + 4, 4, 10, '#fde68a');
+    // Étagère à bouteilles colorées
+    px(16, 40, 288, 6, '#78350f'); px(16, 40, 288, 2, '#b45309');
+    [28, 44, 60, 82, 100, 118, 198, 216, 236, 256, 274].forEach((bx, i) => {
+      const c = ['#22c55e', '#f59e0b', '#ef4444', '#38bdf8'][i % 4];
+      px(bx + 2, 24, 4, 6, '#e2e8f0'); px(bx, 30, 8, 10, c); px(bx + 1, 32, 2, 6, 'rgba(255,255,255,0.45)');
     });
-    // Clients à gauche
-    px(44, 34, 22, 30, '#38bdf8'); px(48, 22, 14, 12, '#fed7aa');
-    px(56, 82, 22, 30, '#ff1b7c'); px(60, 70, 14, 12, '#fed7aa');
+    // 2 grands comptoirs en bois acajou vernis + tireuses dorées
+    [104, 160].forEach((y) => {
+      px(14, y, 252, 18, '#78350f');
+      px(14, y, 252, 6, '#d97706');
+      px(14, y, 252, 2, '#fde68a');
+      px(14, y + 14, 252, 4, '#451a03');
+      // Fût & tireuse dorée à droite
+      px(266, y - 20, 38, 38, '#5c280a'); px(270, y - 16, 30, 30, '#92400e');
+      px(266, y - 10, 38, 3, '#cbd5e1'); px(266, y + 6, 38, 3, '#cbd5e1');
+      px(278, y - 30, 10, 14, '#facc15'); px(280, y - 34, 6, 4, '#fef08a');
+      px(272, y - 22, 8, 4, '#fbbf24');
+    });
+    // Barman pixel art soigné (moustache, nœud papillon rouge, tablier blanc, bras tendu)
+    const bx = 232, by = 60;
+    px(bx + 4, by, 16, 6, '#1c1917'); // cheveux
+    px(bx + 4, by + 6, 16, 12, '#fed7aa'); // visage
+    px(bx + 6, by + 9, 3, 3, '#090b1c'); px(bx + 13, by + 9, 3, 3, '#090b1c'); // yeux
+    px(bx + 5, by + 14, 14, 3, '#451a03'); // moustache
+    px(bx + 2, by + 18, 20, 26, '#f8fafc'); // chemise blanche
+    px(bx + 8, by + 20, 8, 5, '#ef4444'); // nœud papillon
+    px(bx + 4, by + 26, 16, 18, '#e2e8f0'); // tablier
+    px(bx - 8, by + 22, 12, 6, '#f8fafc'); px(bx - 12, by + 22, 5, 6, '#fed7aa'); // bras qui lance la chope
+    // Chopes de bière mousseuses détaillées qui glissent avec traînée de vitesse
+    const mug = (mx, my) => {
+      px(mx + 22, my + 6, 12, 2, 'rgba(255,255,255,0.45)');
+      px(mx + 24, my + 12, 8, 2, 'rgba(255,255,255,0.35)');
+      px(mx, my + 2, 18, 20, '#b45309');
+      px(mx + 2, my + 4, 14, 16, '#f59e0b');
+      px(mx + 4, my + 5, 4, 12, '#fde047'); // reflet doré
+      px(mx + 18, my + 6, 5, 10, '#f59e0b'); px(mx + 18, my + 8, 3, 6, '#231109'); // anse
+      // Mousse blanche débordante
+      px(mx - 2, my - 3, 22, 7, '#ffffff');
+      px(mx + 2, my - 6, 12, 4, '#ffffff');
+      px(mx + 2, my + 4, 4, 5, '#ffffff');
+    };
+    mug(168, 82);
+    mug(120, 138);
+    // Clients cowboys pixel art à gauche (chapeaux + gilets)
+    const cowboy = (cx, cy, hatCol, shirtCol) => {
+      px(cx - 4, cy + 4, 28, 4, hatCol); px(cx + 2, cy - 4, 16, 8, hatCol); // chapeau
+      px(cx + 4, cy + 8, 12, 12, '#fed7aa'); // tête
+      px(cx + 12, cy + 11, 3, 3, '#090b1c'); // œil
+      px(cx + 1, cy + 20, 18, 24, shirtCol); // veste
+      px(cx + 18, cy + 24, 10, 5, shirtCol); px(cx + 26, cy + 24, 5, 5, '#fed7aa'); // main tendue
+    };
+    cowboy(34, 60, '#78350f', '#0284c7');
+    cowboy(48, 116, '#991b1b', '#db2777');
   } else if (gameId === 'bubble-bobble') {
     // Caverne de cristal & ruines moussues
     const gb = ctx.createLinearGradient(0, 0, 0, H);
