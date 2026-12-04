@@ -315,14 +315,41 @@
       '963': { color: '#c084fc', msg: 'HORLOGE 963 // IL EST 03:33. LE TEMPS S\'EST ARRÊTÉ.' }
     };
 
+    // 3 codes secrets cachés (hors 1–1000 — ambiance mélancolique / souvenir)
+    const SECRET_SCENES = {
+      '112233': {
+        src: 'img/s_112233.png',
+        quote: 'Je voulais simplement être heureux.',
+        msg: 'SOUVENIR #112233 // Je voulais simplement être heureux.',
+        color: '#f5d0fe',
+        moteCol: '#f9a8d4'
+      },
+      '445566': {
+        src: 'img/s_445566.png',
+        quote: 'Je ne la reverrai jamais.',
+        msg: 'SOUVENIR #445566 // Je ne la reverrai jamais.',
+        color: '#cbd5e1',
+        moteCol: '#475569'
+      },
+      '778899': {
+        src: 'img/s_778899.png',
+        quote: 'Tu vas me manquer.',
+        msg: 'SOUVENIR #778899 // Tu vas me manquer.',
+        color: '#e0f2fe',
+        moteCol: '#ffffff'
+      }
+    };
+
     const ALL_VALID_CODES = new Set([...Object.keys(IMAGE_SCENES), ...Object.keys(BUILTIN_MESSAGES)]);
+    const ALL_SECRET_CODES = new Set(Object.keys(SECRET_SCENES));
     const TOTAL_CODES = ALL_VALID_CODES.size;
     const loadedImages = {};
 
     function getSceneImage(code) {
-      if (!loadedImages[code] && IMAGE_SCENES[code]) {
+      const entry = IMAGE_SCENES[code] || SECRET_SCENES[code];
+      if (!loadedImages[code] && entry) {
         const im = new Image();
-        im.src = IMAGE_SCENES[code].src;
+        im.src = entry.src;
         loadedImages[code] = im;
       }
       return loadedImages[code];
@@ -330,17 +357,22 @@
 
     // Progression des codes découverts (localStorage)
     let foundCodes = new Set();
+    let foundSecrets = new Set();
     try {
       const saved = JSON.parse(localStorage.getItem('arcada_void_found') || '[]');
       if (Array.isArray(saved)) {
-        saved.forEach((c) => { if (ALL_VALID_CODES.has(String(c))) foundCodes.add(String(c)); });
+        saved.forEach((c) => {
+          const s = String(c);
+          if (ALL_VALID_CODES.has(s)) foundCodes.add(s);
+          else if (ALL_SECRET_CODES.has(s)) foundSecrets.add(s);
+        });
       }
     } catch (_) {}
 
     function saveAndRenderFound() {
-      try { localStorage.setItem('arcada_void_found', JSON.stringify([...foundCodes])); } catch (_) {}
+      try { localStorage.setItem('arcada_void_found', JSON.stringify([...foundCodes, ...foundSecrets])); } catch (_) {}
       foundCountEl.textContent = `${foundCodes.size} / ${TOTAL_CODES}`;
-      if (foundCodes.size === 0) {
+      if (foundCodes.size === 0 && foundSecrets.size === 0) {
         foundListEl.textContent = 'Aucun code découvert pour l\'instant.';
         return;
       }
@@ -351,6 +383,20 @@
         btn.type = 'button';
         btn.className = 'found-chip';
         btn.textContent = `#${c}`;
+        btn.addEventListener('click', () => {
+          codeInput.value = c;
+          triggerCode(c);
+        });
+        foundListEl.appendChild(btn);
+      });
+      [...foundSecrets].sort((a, b) => Number(a) - Number(b)).forEach((c) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'found-chip';
+        btn.style.borderColor = '#a855f7';
+        btn.style.background = 'rgba(88, 28, 135, 0.35)';
+        btn.style.color = '#f5d0fe';
+        btn.textContent = `★ #${c}`;
         btn.addEventListener('click', () => {
           codeInput.value = c;
           triggerCode(c);
@@ -383,6 +429,17 @@
         activeCodeEl.textContent = 'AUCUN';
         horrorMsg.style.color = '#9ca3af';
         horrorMsg.textContent = 'En attente d\'une séquence entre 1 et 1000...';
+        return;
+      }
+
+      if (SECRET_SCENES[code]) {
+        scene = code;
+        getSceneImage(code);
+        foundSecrets.add(code);
+        saveAndRenderFound();
+        activeCodeEl.textContent = `★ #${code}`;
+        horrorMsg.style.color = SECRET_SCENES[code].color;
+        horrorMsg.textContent = SECRET_SCENES[code].msg;
         return;
       }
 
@@ -457,6 +514,58 @@
       ctx.fillStyle = '#1f2937';
       ctx.font = '700 12px Silkscreen, monospace';
       ctx.fillText('ENTREZ UN NOMBRE ENTRE 1 ET 1000', W / 2, H / 2 + 24);
+      ctx.textAlign = 'left';
+    }
+
+    // === RENDU DES 3 SCÈNES SECRÈTES (AMBIANCE MÉLANCOLIQUE / PIXEL ART CALME) ===
+    function drawSecretScene(code) {
+      const cfg = SECRET_SCENES[code];
+      const img = getSceneImage(code);
+      px(0, 0, W, H, '#020204');
+
+      const fade = Math.min(1, sceneTime * 0.55);
+      const drift = 1.0 + Math.min(0.08, sceneTime * 0.008);
+
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.imageSmoothingEnabled = false;
+        const dw = Math.round(W * drift);
+        const dh = Math.round(H * drift);
+        const dx = Math.round((W - dw) / 2);
+        const dy = Math.round((H - dh) / 2);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        ctx.restore();
+      }
+
+      // Petites poussières / lucioles pixel art flottant doucement
+      ctx.save();
+      ctx.globalAlpha = fade * 0.55;
+      for (let i = 0; i < 18; i++) {
+        const mx = ((i * 97 + sceneTime * (10 + (i % 4) * 4)) % (W + 40)) - 20;
+        const my = ((i * 53 - sceneTime * (8 + (i % 3) * 3)) % H + H) % H;
+        const s = (i % 3 === 0) ? 4 : 3;
+        px(mx, my, s, s, cfg.moteCol);
+      }
+      ctx.restore();
+
+      drawPixelVignette();
+
+      // Apparition lente lettre par lettre du texte centré
+      const chars = Math.min(cfg.quote.length, Math.floor(Math.max(0, sceneTime - 0.5) * 14));
+      const shown = cfg.quote.slice(0, chars);
+      const isDarkVoid = code === '445566';
+      const ty = isDarkVoid ? H / 2 + 8 : H - 52;
+
+      if (!isDarkVoid) {
+        px(W / 2 - 330, ty - 28, 660, 42, 'rgba(3, 3, 8, 0.72)');
+      }
+      ctx.font = '700 22px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#020204';
+      ctx.fillText(shown, W / 2 + 2, ty + 2);
+      ctx.fillStyle = cfg.color;
+      ctx.fillText(shown, W / 2, ty);
       ctx.textAlign = 'left';
     }
 
@@ -1086,6 +1195,7 @@
       sceneTime += dt;
 
       if (scene === 'idle') drawIdle();
+      else if (SECRET_SCENES[scene]) drawSecretScene(scene);
       else if (IMAGE_SCENES[scene]) drawImageScene(scene);
       else if (CUSTOM_RENDERERS[scene]) CUSTOM_RENDERERS[scene]();
       else drawUnknown();
