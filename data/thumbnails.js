@@ -764,48 +764,34 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.fillStyle = '#ff1b7c'; ctx.beginPath(); ctx.arc(234, 84, 14, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(230, 80, 6, 0, Math.PI * 2); ctx.fill();
   } else if (gameId === 'douane-express') {
-    // DOUANE EXPRESS — 100 % pixel art GBA (poste frontière, camion bleu, carte d'identité, boutons ✓/✕)
-    px(0, 0, W, 86, '#52b07d'); // pelouse verte GBA
-    // Grillage métallique haut
-    px(0, 14, W, 3, '#334155'); px(0, 38, W, 3, '#334155');
-    for (let x = 0; x < W; x += 10) {
-      px(x, 18, 4, 2, '#475569'); px(x + 5, 24, 4, 2, '#475569'); px(x, 30, 4, 2, '#475569');
+    // DOUANE EXPRESS — Jaquette 100 % pixel art composée avec les vrais sprites des photos !
+    px(0, 0, W, 86, '#49ca91');
+    px(0, 86, W, 76, '#404858');
+    px(0, 162, W, 28, '#49ca91');
+    const drawTitle = () => {
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#2b1405';
+      ctx.fillText('DOUANE EXPRESS', 20, 176);
+      ctx.fillStyle = '#fff9ec';
+      ctx.fillText('DOUANE EXPRESS', 19, 175);
+    };
+    if (!window._arcDouaneThumbImg) {
+      window._arcDouaneThumbImg = new Image();
+      window._arcDouaneThumbImg.src = 'games/douane-express/sprites/thumb.png?v=12';
     }
-    // Guérite de douane à droite (toit rouge, fenêtre, clim)
-    px(206, 12, 84, 12, '#12101a'); px(208, 14, 80, 8, '#dc2626');
-    px(212, 24, 72, 56, '#12101a'); px(215, 27, 66, 50, '#e2e8f0');
-    px(222, 34, 34, 22, '#12101a'); px(224, 36, 30, 18, '#38bdf8');
-    px(234, 40, 10, 8, '#f7d3b0'); px(232, 37, 14, 4, '#1e3a8a'); px(231, 48, 16, 6, '#1d4ed8');
-    px(284, 48, 16, 16, '#12101a'); px(286, 50, 12, 12, '#94a3b8'); // clim
-    // Route asphaltée + trottoirs + barrière
-    px(0, 82, W, 8, '#cbd5e1');
-    px(0, 90, W, 74, '#334155');
-    px(0, 164, W, 26, '#3d281d'); // rebord bureau bois bas
-    for (let x = 10; x < W; x += 36) px(x, 126, 18, 3, '#94a3b8');
-    // Camion bleu GBA à gauche face à la barrière
-    px(22, 100, 74, 36, '#2d3548');
-    px(25, 103, 68, 30, '#4f86c6'); px(25, 103, 68, 9, '#7db6f0'); px(25, 126, 68, 7, '#36629e');
-    px(96, 108, 36, 28, '#2d3548'); px(99, 111, 30, 22, '#cbd5e1'); px(112, 113, 14, 10, '#334155');
-    px(126, 124, 5, 5, '#fde047');
-    px(34, 134, 12, 8, '#1e293b'); px(50, 134, 12, 8, '#1e293b'); px(108, 134, 12, 8, '#1e293b');
-    // Barrière rouge/blanche + barrière chantier jaune/noire
-    px(178, 86, 10, 14, '#12101a'); px(180, 88, 6, 10, '#f59e0b');
-    for (let i = 0; i < 9; i++) {
-      px(180, 100 + i * 7, 6, 6, i % 2 === 0 ? '#ef4444' : '#ffffff');
+    const im = window._arcDouaneThumbImg;
+    if (im.complete && im.naturalWidth > 0) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(im, 0, 0, W, H);
+      drawTitle();
+    } else {
+      im.addEventListener('load', () => {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(im, 0, 0, W, H);
+        drawTitle();
+      }, { once: true });
+      drawTitle();
     }
-    // Carte d'identité pixel art (haut gauche, DA Image 5)
-    px(16, 20, 94, 52, '#12101a');
-    px(19, 23, 88, 46, '#e2ecf5');
-    px(19, 23, 88, 4, '#0284c7'); px(19, 65, 88, 4, '#1e3a8a');
-    px(25, 31, 24, 28, '#94a3b8'); px(31, 35, 12, 10, '#475569'); px(28, 46, 18, 10, '#334155');
-    px(55, 33, 44, 4, '#334155'); px(55, 42, 36, 4, '#475569'); px(55, 51, 40, 4, '#0284c7');
-    // Gros boutons tactiles ✓ vert & ✕ rouge en bas (DA Image 2)
-    px(196, 152, 52, 30, '#12101a'); px(199, 155, 46, 24, '#22c55e'); px(199, 155, 46, 4, '#86efac');
-    px(254, 152, 52, 30, '#12101a'); px(257, 155, 46, 24, '#dc2626'); px(257, 155, 46, 4, '#f87171');
-    ctx.font = '700 14px Silkscreen, monospace'; ctx.fillStyle = '#052e16'; ctx.fillText('✓', 216, 172);
-    ctx.fillStyle = '#ffffff'; ctx.fillText('✕', 274, 172);
-    ctx.font = '700 11px Silkscreen, monospace'; ctx.fillStyle = '#fde047';
-    ctx.fillText('DOUANE EXPRESS', 14, 181);
   }
 
   // Subtiles scanlines arcade pour l'aspect pixel art soigné
