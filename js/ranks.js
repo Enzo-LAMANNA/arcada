@@ -57,7 +57,8 @@
     'pang':            { asc: false, t: [1000, 3500, 8000, 16000, 30000, 52000, 90000] },
     'snow-bros':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
     'magma-slam':      { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
-    'astro-vac':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] }
+    'astro-vac':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
+    'douane-express':  { asc: false, t: [400, 1000, 2000, 3500, 5500, 8000, 12000] }
   };
 
   function getGlobalTier(globalScore, gamesPlayed) {

@@ -1,0 +1,2182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Douane Express — Arcada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=8">
+  <style>
+    :root {
+      --wood: #d9843b;
+      --wood-hi: #f5bc6f;
+      --wood-lo: #9a4e1e;
+      --cream: #f5ebd6;
+      --cream-dark: #e6d5b5;
+      --ink: #12101a;
+      --px-green: #22c55e;
+      --px-green-lo: #15803d;
+      --px-red: #dc2626;
+      --px-red-lo: #991b1b;
+      --px-blue: #0ea5e9;
+      --px-blue-lo: #0369a1;
+      --px-amber: #f59e0b;
+      --px-amber-lo: #b45309;
+    }
+
+    .douane-stage {
+      width: 100%;
+      max-width: 1120px;
+      background: #1b1614;
+      border: 4px solid #12101a;
+      border-radius: 10px;
+      box-shadow: 0 8px 0 #09080f, 0 18px 40px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .scene-wrap {
+      position: relative;
+      width: 100%;
+      background: #4ea877;
+      border-bottom: 4px solid #12101a;
+    }
+
+    #sceneCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Bureau tactile pixel art (DA bois + cartes crème + pilules colorées) */
+    .desk-root {
+      background: #2b211c;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--ink);
+    }
+
+    .desk-grid {
+      display: grid;
+      grid-template-columns: 270px 1fr 300px;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    @media (max-width: 980px) {
+      .desk-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Cartes de bureau pixel art */
+    .px-panel {
+      background: var(--cream);
+      border: 3px solid var(--ink);
+      box-shadow: 4px 4px 0 var(--ink);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+    }
+
+    .px-panel-dark {
+      background: #222633;
+      color: #f8fafc;
+      border: 3px solid var(--ink);
+      box-shadow: 4px 4px 0 var(--ink);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Barres/onglets colorés façon Image 3 (Messages / Tasks / Alerts) */
+    .px-pill-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      border: 3px solid var(--ink);
+      box-shadow: 0 3px 0 var(--ink);
+      color: #ffffff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
+      letter-spacing: 0.04em;
+    }
+
+    .pill-amber { background: #f59e0b; box-shadow: inset 0 3px 0 #fde047, inset 0 -3px 0 #b45309, 0 3px 0 var(--ink); }
+    .pill-green { background: #16a34a; box-shadow: inset 0 3px 0 #4ade80, inset 0 -3px 0 #14532d, 0 3px 0 var(--ink); }
+    .pill-blue  { background: #0284c7; box-shadow: inset 0 3px 0 #38bdf8, inset 0 -3px 0 #075985, 0 3px 0 var(--ink); }
+    .pill-red   { background: #dc2626; box-shadow: inset 0 3px 0 #f87171, inset 0 -3px 0 #7f1d1d, 0 3px 0 var(--ink); }
+    .pill-slate { background: #334155; box-shadow: inset 0 3px 0 #64748b, inset 0 -3px 0 #0f172a, 0 3px 0 var(--ink); }
+
+    .pill-badge {
+      background: rgba(18, 16, 26, 0.55);
+      border: 2px solid var(--ink);
+      padding: 1px 7px;
+      font-size: 0.68rem;
+      color: #ffffff;
+      min-width: 24px;
+      text-align: center;
+    }
+
+    /* Liste des règles du jour */
+    .rules-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.65rem;
+      line-height: 1.4;
+      color: #1f1a17;
+    }
+
+    .rules-list li {
+      background: #fff9ec;
+      border: 2px solid #8c6d46;
+      padding: 5px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .rules-list li strong {
+      color: #991b1b;
+      font-size: 0.66rem;
+    }
+
+    /* Avis de recherche */
+    .wanted-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #fee2e2;
+      border: 2px solid #991b1b;
+      padding: 6px 8px;
+    }
+
+    .wanted-box canvas {
+      border: 2px solid var(--ink);
+      background: #1e293b;
+      image-rendering: pixelated;
+      flex-shrink: 0;
+    }
+
+    .wanted-meta {
+      font-size: 0.62rem;
+      color: #450a0a;
+      line-height: 1.4;
+    }
+
+    .wanted-meta strong {
+      display: block;
+      font-size: 0.7rem;
+      color: #991b1b;
+    }
+
+    /* Carte d'identité pixel art (DA Image 5 : bleue officielle ou noire/rouge pro) */
+    .id-compare-row {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .driver-live-box {
+      background: #1e293b;
+      border: 3px solid var(--ink);
+      padding: 5px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .driver-live-box span {
+      font-size: 0.56rem;
+      color: #bae6fd;
+      text-align: center;
+    }
+
+    .driver-live-box canvas {
+      width: 76px;
+      height: 76px;
+      border: 2px solid #0f172a;
+      image-rendering: pixelated;
+    }
+
+    .id-card {
+      border: 3px solid var(--ink);
+      padding: 8px;
+      display: grid;
+      grid-template-columns: 70px 1fr;
+      gap: 8px;
+      position: relative;
+    }
+
+    .id-card.card-blue {
+      background: #e2ecf5;
+      box-shadow: inset 0 4px 0 #0284c7, inset 0 -4px 0 #1e3a8a, inset 4px 0 0 #38bdf8, inset -4px 0 0 #38bdf8;
+      color: #0f172a;
+    }
+
+    .id-card.card-red {
+      background: #181a20;
+      box-shadow: inset 0 4px 0 #dc2626, inset 0 -4px 0 #7f1d1d, inset 4px 0 0 #ef4444, inset -4px 0 0 #ef4444;
+      color: #f1f5f9;
+    }
+
+    .id-photo-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .id-photo-col canvas {
+      width: 64px;
+      height: 64px;
+      border: 2px solid var(--ink);
+      background: #cbd5e1;
+      image-rendering: pixelated;
+    }
+
+    .id-seal {
+      font-size: 0.55rem;
+      font-weight: 700;
+      padding: 2px 5px;
+      border: 2px solid var(--ink);
+      text-align: center;
+      width: 100%;
+    }
+
+    .seal-ok { background: #facc15; color: #1c1917; }
+    .seal-fake { background: #ef4444; color: #ffffff; transform: rotate(-4deg); }
+
+    .id-fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 8px;
+      font-size: 0.6rem;
+      align-content: center;
+    }
+
+    .id-field {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .id-field label {
+      font-size: 0.52rem;
+      opacity: 0.72;
+    }
+
+    .id-field strong {
+      font-size: 0.66rem;
+      letter-spacing: 0.02em;
+    }
+
+    .plate-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 2px solid var(--ink);
+      padding: 5px 9px;
+      font-size: 0.62rem;
+    }
+
+    .plate-tag {
+      background: #fef9c3;
+      color: #090b1c;
+      border: 2px solid var(--ink);
+      padding: 2px 8px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      font-size: 0.68rem;
+    }
+
+    /* Bulle de déclaration du conducteur */
+    .speech-box {
+      background: #ffffff;
+      border: 3px solid var(--ink);
+      padding: 8px 10px;
+      font-size: 0.64rem;
+      line-height: 1.48;
+      color: #12101a;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .motive-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .motive-tag {
+      background: #dbeafe;
+      border: 2px solid #1d4ed8;
+      color: #1e3a8a;
+      padding: 2px 7px;
+      font-weight: 700;
+      font-size: 0.62rem;
+    }
+
+    .interrogate-reply {
+      background: #fef3c7;
+      border-left: 4px solid #d97706;
+      padding: 4px 7px;
+      font-size: 0.6rem;
+      color: #78350f;
+      display: none;
+    }
+
+    .bribe-box {
+      background: #fef08a;
+      border: 3px solid #b45309;
+      padding: 6px 8px;
+      font-size: 0.62rem;
+      color: #78350f;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Cargaison & outils */
+    #cargoCanvas {
+      width: 100%;
+      height: auto;
+      background: #1a202c;
+      border: 3px solid var(--ink);
+      image-rendering: pixelated;
+      display: block;
+    }
+
+    .cargo-caption {
+      font-size: 0.6rem;
+      color: #334155;
+      min-height: 28px;
+      background: #fff9ec;
+      border: 2px solid #b08d57;
+      padding: 4px 7px;
+      line-height: 1.4;
+    }
+
+    .tools-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    /* Boutons bois / verts / rouges tactiles (DA Image 2) */
+    .px-btn {
+      font-family: 'Silkscreen', monospace;
+      font-weight: 700;
+      font-size: 0.64rem;
+      padding: 8px 6px;
+      border: 3px solid var(--ink);
+      cursor: pointer;
+      text-align: center;
+      transition: transform 0.08s ease, filter 0.1s ease;
+      position: relative;
+      user-select: none;
+    }
+
+    .px-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+    .px-btn:active:not(:disabled) { transform: translateY(2px); }
+    .px-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .px-btn-wood {
+      background: var(--wood);
+      color: #2b1405;
+      box-shadow: inset 0 3px 0 var(--wood-hi), inset 0 -3px 0 var(--wood-lo), 0 3px 0 var(--ink);
+    }
+
+    .px-btn-blue {
+      background: #0ea5e9;
+      color: #ffffff;
+      text-shadow: 1px 1px 0 #0c4a6e;
+      box-shadow: inset 0 3px 0 #7dd3fc, inset 0 -3px 0 #0369a1, 0 3px 0 var(--ink);
+    }
+
+    .px-btn-accept {
+      background: #22c55e;
+      color: #052e16;
+      font-size: 0.82rem;
+      padding: 12px 14px;
+      box-shadow: inset 0 4px 0 #86efac, inset 0 -4px 0 #15803d, 0 4px 0 var(--ink);
+    }
+
+    .px-btn-refuse {
+      background: #dc2626;
+      color: #ffffff;
+      text-shadow: 2px 2px 0 #7f1d1d;
+      font-size: 0.82rem;
+      padding: 12px 14px;
+      box-shadow: inset 0 4px 0 #f87171, inset 0 -4px 0 #991b1b, 0 4px 0 var(--ink);
+    }
+
+    .px-btn-arrest {
+      background: #f59e0b;
+      color: #1c0f02;
+      font-size: 0.78rem;
+      padding: 12px 14px;
+      box-shadow: inset 0 4px 0 #fde047, inset 0 -4px 0 #b45309, 0 4px 0 var(--ink);
+    }
+
+    /* Barre segmentée bleue (DA Image 2) */
+    .seg-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.6rem;
+      font-weight: 700;
+    }
+
+    .seg-bar {
+      flex: 1;
+      height: 18px;
+      background: #3d2212;
+      border: 3px solid var(--ink);
+      padding: 2px;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 2px;
+    }
+
+    .seg-cell {
+      background: #24140a;
+      height: 100%;
+    }
+
+    .seg-cell.on-blue {
+      background: #0ea5e9;
+      box-shadow: inset 0 3px 0 #7dd3fc, inset 0 -3px 0 #1d4ed8;
+    }
+
+    .seg-cell.on-green {
+      background: #22c55e;
+      box-shadow: inset 0 3px 0 #86efac, inset 0 -3px 0 #15803d;
+    }
+
+    .seg-cell.on-amber {
+      background: #f59e0b;
+      box-shadow: inset 0 3px 0 #fde047, inset 0 -3px 0 #b45309;
+    }
+
+    .seg-cell.on-red {
+      background: #ef4444;
+      box-shadow: inset 0 3px 0 #fca5a5, inset 0 -3px 0 #991b1b;
+    }
+
+    /* Barre d'action inférieure */
+    .action-bar {
+      background: #3b281d;
+      border: 3px solid var(--ink);
+      box-shadow: 4px 4px 0 var(--ink);
+      padding: 10px 12px;
+      display: grid;
+      grid-template-columns: 1fr auto auto auto;
+      gap: 10px;
+      align-items: center;
+    }
+
+    @media (max-width: 820px) {
+      .action-bar { grid-template-columns: 1fr 1fr; }
+    }
+
+    .feedback-log {
+      font-size: 0.62rem;
+      line-height: 1.45;
+      padding: 6px 8px;
+      border: 2px solid var(--ink);
+      background: #0f172a;
+      color: #cbd5e1;
+      min-height: 54px;
+    }
+
+    .feedback-log.ok { background: #052e16; color: #86efac; border-color: #22c55e; }
+    .feedback-log.bad { background: #450a0a; color: #fecaca; border-color: #ef4444; }
+    .feedback-log.arrest { background: #422006; color: #fde047; border-color: #f59e0b; }
+
+    /* Plein écran propre */
+    body.arc-fullscreen .douane-stage {
+      max-width: 1200px !important;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ DOUANE EXPRESS</span></div>
+      <a href="../../index.html" class="topbar-nav">TABLEAU DE JEU</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>DOUANE EXPRESS</h1>
+      <p>Contrôle routier pixel art — Vérifie identité, plaque, motif, poids et cargaison avant d'ouvrir la barrière !</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--cyan);" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">JOUR</span>
+        <span class="hud-value" style="color: var(--yellow);" id="dayEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">FILE</span>
+        <span class="hud-value" style="color: #f8fafc;" id="queueEl">0/5</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">COMBO</span>
+        <span class="hud-value" style="color: var(--green);" id="comboEl">x1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">CRÉDIBILITÉ</span>
+        <span class="hud-value" style="color: #ef4444;" id="livesEl">♥♥♥</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--yellow);" id="bestEl">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage douane-stage" style="padding:0;">
+      <!-- SCÈNE PIXEL ART ANIMÉE (ROUTE, GUÉRITE, BARRIÈRE, VÉHICULES) -->
+      <div class="scene-wrap">
+        <canvas id="sceneCanvas" width="960" height="256"></canvas>
+      </div>
+
+      <!-- BUREAU D'INSPECTION INTERACTIF -->
+      <div class="desk-root">
+        <div class="desk-grid">
+          <!-- COLONNE 1 : RÈGLES, AVIS DE RECHERCHE & RAPPORT -->
+          <div class="px-panel">
+            <div class="px-pill-head pill-amber">
+              <span>RÈGLES DU JOUR</span>
+              <span class="pill-badge" id="rulesCountBadge">3</span>
+            </div>
+            <ul class="rules-list" id="rulesList"></ul>
+
+            <div class="px-pill-head pill-red" id="wantedHead" style="display:none;">
+              <span>AVIS DE RECHERCHE</span>
+              <span class="pill-badge">!</span>
+            </div>
+            <div class="wanted-box" id="wantedBox" style="display:none;">
+              <canvas id="wantedCanvas" width="48" height="48"></canvas>
+              <div class="wanted-meta" id="wantedMeta"></div>
+            </div>
+
+            <div class="px-pill-head pill-blue">
+              <span>RAPPORT AGENT</span>
+              <span class="pill-badge" id="accuracyBadge">100%</span>
+            </div>
+            <div class="feedback-log" id="feedbackLog">En attente du premier véhicule au poste de contrôle...</div>
+          </div>
+
+          <!-- COLONNE 2 : IDENTITÉ, PLAQUE & DÉCLARATION -->
+          <div class="px-panel">
+            <div class="px-pill-head pill-blue">
+              <span>IDENTITÉ &amp; MOTIF</span>
+              <span class="pill-badge" id="todayDateBadge">14/05/2026</span>
+            </div>
+
+            <div class="id-compare-row">
+              <div class="driver-live-box">
+                <canvas id="liveFaceCanvas" width="48" height="48"></canvas>
+                <span>CONDUCTEUR</span>
+              </div>
+
+              <div class="id-card card-blue" id="idCardEl">
+                <div class="id-photo-col">
+                  <canvas id="idFaceCanvas" width="48" height="48"></canvas>
+                  <div class="id-seal seal-ok" id="idSealEl">★ OFFICIEL</div>
+                </div>
+                <div class="id-fields">
+                  <div class="id-field" style="grid-column: span 2;">
+                    <label>NOM COMPLET</label>
+                    <strong id="idNameEl">—</strong>
+                  </div>
+                  <div class="id-field">
+                    <label>EXPIRATION</label>
+                    <strong id="idExpEl">—</strong>
+                  </div>
+                  <div class="id-field">
+                    <label>ORIGINE</label>
+                    <strong id="idCityEl">—</strong>
+                  </div>
+                  <div class="id-field" style="grid-column: span 2;">
+                    <label>PLAQUE SUR CARTE</label>
+                    <strong id="idPlateEl">—</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="plate-strip">
+              <span>PLAQUE LUE AU POSTE :</span>
+              <span class="plate-tag" id="realPlateEl">---</span>
+              <span id="vehTypeLabel" style="color:#7dd3fc;">VÉHICULE</span>
+            </div>
+
+            <div class="speech-box">
+              <div class="motive-row">
+                <span>MOTIF DÉCLARÉ : <span class="motive-tag" id="motiveTagEl">—</span></span>
+                <button type="button" class="px-btn px-btn-wood" id="btnAsk" style="padding:4px 8px;font-size:0.58rem;">❓ INTERROGER</button>
+              </div>
+              <div id="speechTextEl">« ... »</div>
+              <div class="interrogate-reply" id="interrogateReplyEl"></div>
+            </div>
+
+            <div class="bribe-box" id="bribeBox">
+              <span>💰 « Tiens +150 pts si tu me laisses passer... »</span>
+              <strong style="color:#991b1b;">TENTATIVE DE CORRUPTION !</strong>
+            </div>
+          </div>
+
+          <!-- COLONNE 3 : CARGAISON, BALANCE & SCANNER X -->
+          <div class="px-panel">
+            <div class="px-pill-head pill-green">
+              <span>CARGAISON &amp; OUTILS</span>
+              <span class="pill-badge" id="cargoCountBadge">?</span>
+            </div>
+
+            <canvas id="cargoCanvas" width="280" height="132"></canvas>
+            <div class="cargo-caption" id="cargoCaption">Clique sur « OUVRIR » pour inspecter le coffre du véhicule.</div>
+
+            <div class="tools-row">
+              <button type="button" class="px-btn px-btn-wood" id="btnOpenCargo">📦 OUVRIR</button>
+              <button type="button" class="px-btn px-btn-wood" id="btnWeigh">⚖️ PESER</button>
+              <button type="button" class="px-btn px-btn-blue" id="btnXray">⚡ SCAN X</button>
+            </div>
+
+            <div class="seg-bar-wrap" style="color:#1e293b;">
+              <span style="min-width:62px;">POIDS :</span>
+              <div class="seg-bar" id="weightBar"></div>
+              <span id="weightText" style="min-width:64px;text-align:right;">? kg</span>
+            </div>
+
+            <div class="seg-bar-wrap" style="color:#0369a1;">
+              <span style="min-width:62px;">SCAN X :</span>
+              <div class="seg-bar" id="xrayBar"></div>
+              <span id="xrayText" style="min-width:64px;text-align:right;">100%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- BARRE D'ACTION INFÉRIEURE (PATIENCE + ACCEPTER / REFUSER / ARRÊTER) -->
+        <div class="action-bar">
+          <div class="seg-bar-wrap" style="color:#fde68a;">
+            <span style="min-width:74px;">PATIENCE :</span>
+            <div class="seg-bar" id="patienceBar"></div>
+            <span id="patienceText" style="min-width:44px;text-align:right;">100%</span>
+          </div>
+          <button type="button" class="px-btn px-btn-accept" id="btnAccept">✓ ACCEPTER [A]</button>
+          <button type="button" class="px-btn px-btn-refuse" id="btnRefuse">✕ REFUSER [R]</button>
+          <button type="button" class="px-btn px-btn-arrest" id="btnArrest">★ ARRÊTER [E]</button>
+        </div>
+      </div>
+
+      <!-- OVERLAY D'ACCUEIL / FIN DE JOURNÉE / GAME OVER -->
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">DOUANE EXPRESS</h2>
+        <p class="overlay-sub" id="overlaySub">
+          Inspecte chaque véhicule au poste frontière : compare le visage, la date, la plaque, le motif, le poids et la cargaison (utilise le SCAN X pour les objets cachés !).<br>
+          <strong>ACCEPTER</strong> si tout est en règle • <strong>REFUSER</strong> en cas d'infraction • <strong>ARRÊTER</strong> les criminels recherchés, contrebandiers et corrupteurs (+250 pts) !
+        </p>
+        <button type="button" class="btn-start" id="btnStart">PRENDRE SON POSTE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>A :</strong> Accepter</span>
+      <span><strong>R :</strong> Refuser</span>
+      <span><strong>E :</strong> Arrêter (Police)</span>
+      <span><strong>O / W / X / Q :</strong> Coffre / Peser / Scan X / Interroger</span>
+      <span><strong>P :</strong> Pause</span>
+      <span><strong>F :</strong> Plein écran</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=9"></script>
+  <script>
+    // ==================== RÉFÉRENCES DOM & CANVASES ====================
+    const sceneCanvas = document.getElementById('sceneCanvas');
+    const sctx = sceneCanvas.getContext('2d');
+    sctx.imageSmoothingEnabled = false;
+
+    const cargoCanvas = document.getElementById('cargoCanvas');
+    const cctx = cargoCanvas.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+
+    const liveFaceCanvas = document.getElementById('liveFaceCanvas');
+    const lfctx = liveFaceCanvas.getContext('2d');
+    lfctx.imageSmoothingEnabled = false;
+
+    const idFaceCanvas = document.getElementById('idFaceCanvas');
+    const ifctx = idFaceCanvas.getContext('2d');
+    ifctx.imageSmoothingEnabled = false;
+
+    const wantedCanvas = document.getElementById('wantedCanvas');
+    const wfctx = wantedCanvas.getContext('2d');
+    wfctx.imageSmoothingEnabled = false;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const dayEl = document.getElementById('dayEl');
+    const queueEl = document.getElementById('queueEl');
+    const comboEl = document.getElementById('comboEl');
+    const livesEl = document.getElementById('livesEl');
+    const bestEl = document.getElementById('bestEl');
+
+    const rulesList = document.getElementById('rulesList');
+    const rulesCountBadge = document.getElementById('rulesCountBadge');
+    const wantedHead = document.getElementById('wantedHead');
+    const wantedBox = document.getElementById('wantedBox');
+    const wantedMeta = document.getElementById('wantedMeta');
+    const accuracyBadge = document.getElementById('accuracyBadge');
+    const feedbackLog = document.getElementById('feedbackLog');
+
+    const todayDateBadge = document.getElementById('todayDateBadge');
+    const idCardEl = document.getElementById('idCardEl');
+    const idSealEl = document.getElementById('idSealEl');
+    const idNameEl = document.getElementById('idNameEl');
+    const idExpEl = document.getElementById('idExpEl');
+    const idCityEl = document.getElementById('idCityEl');
+    const idPlateEl = document.getElementById('idPlateEl');
+    const realPlateEl = document.getElementById('realPlateEl');
+    const vehTypeLabel = document.getElementById('vehTypeLabel');
+    const motiveTagEl = document.getElementById('motiveTagEl');
+    const speechTextEl = document.getElementById('speechTextEl');
+    const interrogateReplyEl = document.getElementById('interrogateReplyEl');
+    const bribeBox = document.getElementById('bribeBox');
+
+    const cargoCountBadge = document.getElementById('cargoCountBadge');
+    const cargoCaption = document.getElementById('cargoCaption');
+    const weightBar = document.getElementById('weightBar');
+    const weightText = document.getElementById('weightText');
+    const xrayBar = document.getElementById('xrayBar');
+    const xrayText = document.getElementById('xrayText');
+    const patienceBar = document.getElementById('patienceBar');
+    const patienceText = document.getElementById('patienceText');
+
+    const btnOpenCargo = document.getElementById('btnOpenCargo');
+    const btnWeigh = document.getElementById('btnWeigh');
+    const btnXray = document.getElementById('btnXray');
+    const btnAsk = document.getElementById('btnAsk');
+    const btnAccept = document.getElementById('btnAccept');
+    const btnRefuse = document.getElementById('btnRefuse');
+    const btnArrest = document.getElementById('btnArrest');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnStart = document.getElementById('btnStart');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+
+    // Construire les 12 segments des 3 barres segmentées pixel art (DA Image 2)
+    function initSegBar(el) {
+      el.innerHTML = '';
+      for (let i = 0; i < 12; i++) {
+        const d = document.createElement('div');
+        d.className = 'seg-cell';
+        el.appendChild(d);
+      }
+    }
+    initSegBar(weightBar);
+    initSegBar(xrayBar);
+    initSegBar(patienceBar);
+
+    function setSegBar(el, ratio, colorClass) {
+      const filled = Math.max(0, Math.min(12, Math.round(ratio * 12)));
+      const cells = el.children;
+      for (let i = 0; i < cells.length; i++) {
+        cells[i].className = i < filled ? `seg-cell ${colorClass}` : 'seg-cell';
+      }
+    }
+
+    // ==================== DONNÉES DU JEU ====================
+    const SW = sceneCanvas.width;
+    const SH = sceneCanvas.height;
+    let diff = 'hard';
+
+    const VEHICLES = [
+      { id: 'semi',   name: 'Semi-Remorque', maxCap: 5, baseW: 260, w: 174, h: 66 },
+      { id: 'truck',  name: 'Camion Bleu',   maxCap: 4, baseW: 210, w: 118, h: 62 },
+      { id: 'pickup', name: 'Pick-Up',       maxCap: 4, baseW: 165, w: 108, h: 56 },
+      { id: 'van',    name: 'Fourgonnette',  maxCap: 4, baseW: 175, w: 112, h: 58 },
+      { id: 'wagon',  name: 'Break Gris',    maxCap: 3, baseW: 130, w: 96,  h: 52 },
+      { id: 'sedan',  name: 'Berline Grise', maxCap: 3, baseW: 120, w: 94,  h: 50 },
+      { id: 'purple', name: 'Coupé Violet',  maxCap: 3, baseW: 115, w: 92,  h: 48 },
+      { id: 'bike',   name: 'Vélo Livreur',  maxCap: 2, baseW: 40,  w: 58,  h: 40 }
+    ];
+
+    const ITEMS = [
+      { id: 'fridge',   name: 'Frigo',            weight: 120, canHide: false },
+      { id: 'bottles',  name: 'Caisse bouteilles',weight: 45,  canHide: false },
+      { id: 'toolbox',  name: 'Boîte à outils',   weight: 55,  canHide: false },
+      { id: 'trash',    name: 'Sac poubelle',     weight: 30,  canHide: true  },
+      { id: 'hammer',   name: 'Marteau',          weight: 20,  canHide: false },
+      { id: 'keybox',   name: 'Coffret + Clé',    weight: 25,  canHide: true  },
+      { id: 'ball',     name: 'Ballon basket',    weight: 10,  canHide: false },
+      { id: 'pipes',    name: 'Tuyaux métal',     weight: 85,  canHide: false },
+      { id: 'carton',   name: 'Carton fermé',     weight: 35,  canHide: true  }
+    ];
+
+    const CONTRABAND = [
+      { id: 'cash',   name: 'Faux billets' },
+      { id: 'vial',   name: 'Flacon toxique' },
+      { id: 'chip',   name: 'Puce volée' }
+    ];
+
+    const FIRST_NAMES = ['Lucas', 'Nora', 'Marc', 'Chloé', 'Yanis', 'Emma', 'Karim', 'Lina', 'Hugo', 'Sofia', 'Théo', 'Inès', 'Paul', 'Jade', 'Sami', 'Mila', 'Enzo', 'Zoé'];
+    const LAST_NAMES  = ['Moreau', 'Leroy', 'Mercier', 'Roux', 'Fournier', 'Dupont', 'Lambert', 'Bonnet', 'Vidal', 'Garnier', 'Faure', 'Andre', 'Chevalier', 'Gauthier', 'Perrin', 'Meyer'];
+    const CITIES      = ['Val-Clair', 'Port-Nord', 'Mont-Gris', 'Rive-Sud', 'Bourg-Neuf', 'Krakov'];
+    const MOTIVES     = ['LIVRAISON', 'TRAVAUX', 'DÉMÉNAGEMENT', 'TOURISME', 'TRANSIT', 'URGENCE'];
+
+    const SKIN_TONES  = ['#f7d3b0', '#eab686', '#c98d5b', '#8d5524'];
+    const HAIR_COLS   = ['#1e1b18', '#5c3a21', '#d4a24c', '#9a3412', '#94a3b8', '#4c1d95'];
+    const SHIRT_COLS  = ['#2563eb', '#16a34a', '#dc2626', '#d97706', '#7c3aed', '#0d9488', '#475569'];
+
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+    function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+    function makePlate() {
+      const L = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+      const l = () => L[Math.floor(Math.random() * L.length)];
+      const d = () => String(Math.floor(Math.random() * 10));
+      return `${l()}${l()}-${d()}${d()}${d()}-${l()}${l()}`;
+    }
+
+    function px(c, x, y, w, h, col) {
+      c.fillStyle = col;
+      c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    // ==================== RENDU 100 % PIXEL ART DES PORTRAITS ====================
+    function randomFace() {
+      return {
+        skin: pick(SKIN_TONES),
+        hair: pick(HAIR_COLS),
+        hairStyle: randInt(0, 3), // 0 court, 1 long, 2 casquette, 3 chauve/crête
+        shirt: pick(SHIRT_COLS),
+        glasses: Math.random() < 0.34,
+        beard: Math.random() < 0.32,
+        hat: Math.random() < 0.28
+      };
+    }
+
+    function mutateFace(f) {
+      const copy = { ...f };
+      const modes = [
+        () => { copy.hair = HAIR_COLS.find(h => h !== f.hair) || '#d4a24c'; copy.glasses = !f.glasses; },
+        () => { copy.skin = SKIN_TONES.find(s => s !== f.skin) || '#8d5524'; copy.hat = !f.hat; },
+        () => { copy.beard = !f.beard; copy.hairStyle = (f.hairStyle + 2) % 4; copy.hair = HAIR_COLS.find(h => h !== f.hair) || '#9a3412'; }
+      ];
+      pick(modes)();
+      return copy;
+    }
+
+    function drawPixelFace(c, face, bg = '#273549', sweating = false) {
+      const P = 3; // grille 16x16 sur canvas 48x48
+      px(c, 0, 0, 48, 48, bg);
+      // Épaules / veste
+      px(c, 3 * P, 12 * P, 10 * P, 4 * P, '#12101a');
+      px(c, 4 * P, 13 * P, 8 * P, 3 * P, face.shirt);
+      px(c, 6 * P, 12 * P, 4 * P, 2 * P, face.skin); // cou
+      // Tête + contour noir
+      px(c, 4 * P, 3 * P, 8 * P, 9 * P, '#12101a');
+      px(c, 5 * P, 4 * P, 6 * P, 7 * P, face.skin);
+      // Oreilles
+      px(c, 4 * P, 7 * P, 1 * P, 2 * P, face.skin);
+      px(c, 11 * P, 7 * P, 1 * P, 2 * P, face.skin);
+      // Cheveux / Casquette
+      if (face.hat) {
+        px(c, 3 * P, 2 * P, 10 * P, 3 * P, '#12101a');
+        px(c, 4 * P, 2 * P, 8 * P, 2 * P, face.shirt);
+        px(c, 3 * P, 4 * P, 11 * P, 1 * P, '#0f172a');
+      } else if (face.hairStyle === 0) {
+        px(c, 4 * P, 3 * P, 8 * P, 2 * P, face.hair);
+        px(c, 4 * P, 5 * P, 1 * P, 2 * P, face.hair);
+        px(c, 11 * P, 5 * P, 1 * P, 2 * P, face.hair);
+      } else if (face.hairStyle === 1) {
+        px(c, 3 * P, 3 * P, 10 * P, 2 * P, face.hair);
+        px(c, 3 * P, 5 * P, 2 * P, 7 * P, face.hair);
+        px(c, 11 * P, 5 * P, 2 * P, 7 * P, face.hair);
+      } else if (face.hairStyle === 2) {
+        px(c, 4 * P, 2 * P, 8 * P, 3 * P, face.hair);
+      } else {
+        px(c, 6 * P, 2 * P, 4 * P, 2 * P, face.hair);
+      }
+      // Yeux
+      px(c, 6 * P, 7 * P, 1 * P, 1 * P, '#12101a');
+      px(c, 9 * P, 7 * P, 1 * P, 1 * P, '#12101a');
+      // Lunettes
+      if (face.glasses) {
+        px(c, 5 * P, 6 * P, 3 * P, 3 * P, '#12101a');
+        px(c, 8 * P, 6 * P, 3 * P, 3 * P, '#12101a');
+        px(c, 6 * P, 7 * P, 1 * P, 1 * P, '#38bdf8');
+        px(c, 9 * P, 7 * P, 1 * P, 1 * P, '#38bdf8');
+      }
+      // Barbe / bouche
+      if (face.beard) {
+        px(c, 5 * P, 9 * P, 6 * P, 2 * P, face.hair);
+        px(c, 7 * P, 9 * P, 2 * P, 1 * P, '#fca5a5');
+      } else {
+        px(c, 7 * P, 9 * P, 2 * P, 1 * P, '#9a3412');
+      }
+      // Goutte de sueur si stressé lors de l'interrogatoire !
+      if (sweating) {
+        px(c, 11 * P, 5 * P, 1 * P, 2 * P, '#38bdf8');
+        px(c, 11 * P, 7 * P, 1 * P, 1 * P, '#bae6fd');
+      }
+    }
+
+    // ==================== RENDU 100 % PIXEL ART DES 8 VÉHICULES (DA IMAGE 1) ====================
+    function drawVehicle(c, type, x, y, headlightsOn = false, brakeGlow = false) {
+      const ox = Math.round(x), oy = Math.round(y);
+      // Ombre douce au sol (GBA style)
+      const vehMeta = VEHICLES.find(v => v.id === type) || VEHICLES[5];
+      px(c, ox + 4, oy + vehMeta.h - 6, vehMeta.w - 4, 10, 'rgba(15, 23, 42, 0.36)');
+
+      const wheel = (wx, wy) => {
+        px(c, wx, wy, 14, 10, '#1e293b');
+        px(c, wx + 2, wy + 2, 10, 6, '#475569');
+        px(c, wx + 4, wy + 3, 6, 4, '#cbd5e1');
+      };
+
+      if (type === 'semi') {
+        // Remorque bleue rayée + logo circulaire subtil (Image 1 haut)
+        px(c, ox, oy + 4, 116, 48, '#2d3548');
+        px(c, ox + 3, oy + 7, 110, 42, '#4f86c6');
+        px(c, ox + 3, oy + 7, 110, 12, '#7db6f0');
+        px(c, ox + 3, oy + 38, 110, 11, '#36629e');
+        for (let r = 16; r < 40; r += 6) px(c, ox + 3, oy + r, 110, 2, 'rgba(255,255,255,0.14)');
+        // Emblème pixel discret
+        px(c, ox + 64, oy + 20, 22, 22, 'rgba(255,255,255,0.16)');
+        px(c, ox + 70, oy + 26, 10, 10, '#4f86c6');
+        // Cabine blanche/grise à droite (sens conduite gauche -> droite)
+        px(c, ox + 116, oy + 14, 52, 38, '#2d3548');
+        px(c, ox + 119, oy + 17, 46, 32, '#cbd5e1');
+        px(c, ox + 119, oy + 17, 36, 12, '#e2e8f0');
+        px(c, ox + 142, oy + 20, 20, 14, '#334155');
+        px(c, ox + 146, oy + 22, 12, 6, '#94a3b8');
+        px(c, ox + 162, oy + 36, 6, 8, '#fde047'); // phare
+        wheel(ox + 16, oy + 48); wheel(ox + 34, oy + 48); wheel(ox + 92, oy + 48); wheel(ox + 142, oy + 48);
+      } else if (type === 'truck') {
+        // Camion bleu moyen
+        px(c, ox, oy + 4, 68, 44, '#2d3548');
+        px(c, ox + 3, oy + 7, 62, 38, '#4f86c6');
+        px(c, ox + 3, oy + 7, 62, 12, '#7db6f0');
+        px(c, ox + 3, oy + 36, 62, 9, '#36629e');
+        // Cabine avant droite
+        px(c, ox + 68, oy + 14, 46, 34, '#2d3548');
+        px(c, ox + 71, oy + 17, 40, 28, '#cbd5e1');
+        px(c, ox + 71, oy + 17, 28, 10, '#e2e8f0');
+        px(c, ox + 88, oy + 20, 19, 13, '#334155');
+        px(c, ox + 108, oy + 35, 6, 7, '#fde047');
+        wheel(ox + 16, oy + 45); wheel(ox + 86, oy + 45);
+      } else if (type === 'pickup') {
+        // Pick-up benne bois + bande rouge
+        px(c, ox, oy + 16, 56, 28, '#2d3548');
+        px(c, ox + 3, oy + 19, 50, 22, '#94a3b8');
+        px(c, ox + 6, oy + 19, 44, 10, '#b5885e'); // plancher bois
+        px(c, ox + 3, oy + 32, 50, 4, '#dc2626');  // bande rouge
+        px(c, ox + 56, oy + 6, 48, 38, '#2d3548');
+        px(c, ox + 59, oy + 9, 42, 32, '#cbd5e1');
+        px(c, ox + 59, oy + 9, 28, 10, '#e2e8f0');
+        px(c, ox + 76, oy + 14, 21, 13, '#334155');
+        px(c, ox + 98, oy + 31, 6, 6, '#fde047');
+        wheel(ox + 16, oy + 41); wheel(ox + 76, oy + 41);
+      } else if (type === 'van') {
+        // Fourgonnette blanche/grise
+        px(c, ox, oy + 8, 108, 38, '#2d3548');
+        px(c, ox + 3, oy + 11, 102, 32, '#cbd5e1');
+        px(c, ox + 3, oy + 11, 86, 10, '#e2e8f0');
+        px(c, ox + 3, oy + 34, 102, 9, '#94a3b8');
+        px(c, ox + 36, oy + 20, 26, 20, '#94a3b8'); // porte coulissante
+        px(c, ox + 80, oy + 14, 22, 13, '#334155');
+        px(c, ox + 102, oy + 32, 6, 6, '#fde047');
+        wheel(ox + 18, oy + 43); wheel(ox + 78, oy + 43);
+      } else if (type === 'wagon') {
+        // Break gris
+        px(c, ox, oy + 14, 92, 28, '#2d3548');
+        px(c, ox + 10, oy + 4, 58, 16, '#2d3548');
+        px(c, ox + 3, oy + 17, 86, 22, '#cbd5e1');
+        px(c, ox + 13, oy + 7, 52, 12, '#e2e8f0');
+        px(c, ox + 16, oy + 11, 18, 10, '#334155');
+        px(c, ox + 38, oy + 11, 24, 10, '#334155');
+        px(c, ox + 86, oy + 26, 6, 6, '#fde047');
+        wheel(ox + 14, oy + 38); wheel(ox + 64, oy + 38);
+      } else if (type === 'sedan') {
+        // Berline grise
+        px(c, ox, oy + 16, 90, 24, '#2d3548');
+        px(c, ox + 18, oy + 4, 44, 16, '#2d3548');
+        px(c, ox + 3, oy + 19, 84, 18, '#cbd5e1');
+        px(c, ox + 21, oy + 7, 38, 12, '#e2e8f0');
+        px(c, ox + 24, oy + 10, 14, 9, '#334155');
+        px(c, ox + 42, oy + 10, 16, 9, '#334155');
+        px(c, ox + 84, oy + 26, 6, 6, '#fde047');
+        wheel(ox + 14, oy + 36); wheel(ox + 62, oy + 36);
+      } else if (type === 'purple') {
+        // Voiture violette (Image 1!)
+        px(c, ox, oy + 15, 88, 23, '#2d1c3d');
+        px(c, ox + 18, oy + 4, 42, 15, '#2d1c3d');
+        px(c, ox + 3, oy + 18, 82, 17, '#a855f7');
+        px(c, ox + 21, oy + 7, 36, 11, '#d8b4fe');
+        px(c, ox + 3, oy + 29, 82, 6, '#7e22ce');
+        px(c, ox + 24, oy + 10, 14, 8, '#312e81');
+        px(c, ox + 42, oy + 10, 14, 8, '#312e81');
+        px(c, ox + 82, oy + 24, 6, 6, '#fde047');
+        wheel(ox + 14, oy + 34); wheel(ox + 60, oy + 34);
+      } else {
+        // Vélo livreur bleu (Image 1 bas!)
+        px(c, ox + 4, oy + 22, 16, 16, '#1e293b'); px(c, ox + 8, oy + 26, 8, 8, '#cbd5e1');
+        px(c, ox + 36, oy + 22, 16, 16, '#1e293b'); px(c, ox + 40, oy + 26, 8, 8, '#cbd5e1');
+        px(c, ox + 12, oy + 20, 28, 4, '#2563eb');
+        px(c, ox + 24, oy + 12, 4, 18, '#38bdf8');
+        px(c, ox + 38, oy + 10, 4, 18, '#38bdf8');
+        px(c, ox + 36, oy + 8, 10, 4, '#1e293b'); // guidon
+        // Cycliste pixel art
+        px(c, ox + 20, oy + 2, 12, 10, '#f59e0b'); // casque
+        px(c, ox + 18, oy + 12, 14, 12, '#0284c7');
+        // Panier arrière
+        px(c, ox + 4, oy + 12, 14, 10, '#b45309'); px(c, ox + 6, oy + 14, 10, 6, '#d97706');
+      }
+
+      // Feu stop arrière
+      if (brakeGlow && type !== 'bike') {
+        px(c, ox - 2, oy + vehMeta.h - 24, 5, 8, '#ef4444');
+      }
+      // Phares de nuit en pixels
+      if (headlightsOn) {
+        const hx = ox + vehMeta.w;
+        const hy = oy + vehMeta.h - 22;
+        px(c, hx, hy - 2, 34, 12, 'rgba(254, 240, 138, 0.28)');
+        px(c, hx + 34, hy - 8, 46, 24, 'rgba(254, 240, 138, 0.14)');
+      }
+    }
+
+    // ==================== RENDU 100 % PIXEL ART DES OBJETS (DA IMAGE 1) ====================
+    function drawCargoItem(c, id, x, y, xrayMode = false, hiddenContraband = null) {
+      const ox = Math.round(x), oy = Math.round(y);
+      // Ombre
+      px(c, ox + 4, oy + 36, 36, 6, 'rgba(0,0,0,0.35)');
+      const col = (normal, xr) => xrayMode ? xr : normal;
+
+      if (id === 'fridge') {
+        px(c, ox + 8, oy + 2, 28, 38, col('#2d3548', '#0c4a6e'));
+        px(c, ox + 11, oy + 5, 22, 13, col('#e2e8f0', '#38bdf8'));
+        px(c, ox + 11, oy + 20, 22, 17, col('#cbd5e1', '#0284c7'));
+        px(c, ox + 14, oy + 11, 3, 5, col('#475569', '#e0f2fe'));
+        px(c, ox + 14, oy + 23, 3, 7, col('#475569', '#e0f2fe'));
+      } else if (id === 'bottles') {
+        px(c, ox + 5, oy + 14, 34, 24, col('#78350f', '#0c4a6e'));
+        px(c, ox + 8, oy + 17, 28, 18, col('#d97706', '#0284c7'));
+        [10, 19, 28].forEach((bx) => {
+          px(c, ox + bx, oy + 6, 6, 14, col('#22c55e', '#7dd3fc'));
+          px(c, ox + bx + 2, oy + 2, 2, 5, col('#86efac', '#e0f2fe'));
+        });
+      } else if (id === 'toolbox') {
+        px(c, ox + 14, oy + 8, 16, 5, col('#2d3548', '#0c4a6e'));
+        px(c, ox + 4, oy + 13, 36, 24, col('#7f1d1d', '#0c4a6e'));
+        px(c, ox + 7, oy + 16, 30, 18, col('#dc2626', '#0284c7'));
+        px(c, ox + 7, oy + 22, 30, 3, col('#991b1b', '#38bdf8'));
+        px(c, ox + 19, oy + 21, 6, 5, col('#facc15', '#e0f2fe'));
+      } else if (id === 'trash') {
+        px(c, ox + 14, oy + 4, 14, 8, col('#14532d', '#0c4a6e'));
+        px(c, ox + 6, oy + 12, 32, 26, col('#1f2937', '#0c4a6e'));
+        px(c, ox + 9, oy + 15, 26, 20, col('#3f6212', '#0369a1'));
+        px(c, ox + 12, oy + 18, 8, 8, col('#65a30d', '#38bdf8'));
+      } else if (id === 'hammer') {
+        px(c, ox + 18, oy + 14, 8, 24, col('#78350f', '#0c4a6e'));
+        px(c, ox + 20, oy + 15, 4, 22, col('#b45309', '#0284c7'));
+        px(c, ox + 8, oy + 6, 28, 12, col('#1e293b', '#0c4a6e'));
+        px(c, ox + 11, oy + 8, 22, 8, col('#94a3b8', '#7dd3fc'));
+      } else if (id === 'keybox') {
+        px(c, ox + 6, oy + 12, 26, 22, col('#7f1d1d', '#0c4a6e'));
+        px(c, ox + 9, oy + 15, 20, 16, col('#b91c1c', '#0284c7'));
+        px(c, ox + 16, oy + 20, 6, 6, col('#facc15', '#7dd3fc'));
+        // Petite clé à côté
+        px(c, ox + 30, oy + 26, 10, 6, col('#cbd5e1', '#e0f2fe'));
+        px(c, ox + 36, oy + 32, 4, 4, col('#94a3b8', '#7dd3fc'));
+      } else if (id === 'ball') {
+        px(c, ox + 12, oy + 8, 20, 28, col('#7c2d12', '#0c4a6e'));
+        px(c, ox + 8, oy + 12, 28, 20, col('#7c2d12', '#0c4a6e'));
+        px(c, ox + 11, oy + 11, 22, 22, col('#ea580c', '#0284c7'));
+        px(c, ox + 21, oy + 11, 2, 22, col('#431407', '#7dd3fc'));
+        px(c, ox + 11, oy + 21, 22, 2, col('#431407', '#7dd3fc'));
+      } else if (id === 'pipes') {
+        px(c, ox + 6, oy + 10, 32, 8, col('#334155', '#0c4a6e'));
+        px(c, ox + 8, oy + 12, 28, 4, col('#94a3b8', '#7dd3fc'));
+        px(c, ox + 6, oy + 24, 32, 8, col('#334155', '#0c4a6e'));
+        px(c, ox + 8, oy + 26, 28, 4, col('#cbd5e1', '#e0f2fe'));
+      } else {
+        // Carton fermé
+        px(c, ox + 6, oy + 10, 32, 28, col('#78350f', '#0c4a6e'));
+        px(c, ox + 9, oy + 13, 26, 22, col('#c28547', '#0369a1'));
+        px(c, ox + 9, oy + 13, 26, 6, col('#dfaa6b', '#38bdf8'));
+        px(c, ox + 19, oy + 13, 6, 22, col('#92400e', '#0c4a6e'));
+      }
+
+      // Contrebande CACHÉE révélée uniquement au SCAN RAYONS X !
+      if (xrayMode && hiddenContraband) {
+        px(c, ox + 10, oy + 10, 24, 24, 'rgba(255, 27, 124, 0.35)');
+        px(c, ox + 12, oy + 12, 20, 20, '#ff1b7c');
+        px(c, ox + 15, oy + 15, 14, 14, '#fef08a');
+        px(c, ox + 20, oy + 17, 4, 6, '#991b1b');
+        px(c, ox + 20, oy + 25, 4, 3, '#991b1b');
+      }
+    }
+
+    // ==================== ÉTAT DU JEU ====================
+    let running = false;
+    let paused = false;
+    let modeState = 'title'; // 'title' | 'playing' | 'dayEnd' | 'gameover'
+    let score = 0;
+    let bestScore = Number(localStorage.getItem('arcada_douane_best') || 0);
+    let day = 1;
+    let lives = 3;
+    let combo = 1;
+    let totalChecked = 0;
+    let totalCorrect = 0;
+    let dayTotal = 5;
+    let dayDone = 0;
+    let dayMistakes = 0;
+
+    let dayRules = null;
+    let currentCase = null;
+    let xrayEnergy = 1.0;
+
+    // État visuel de la scène animée
+    let animTime = 0;
+    let lastTs = 0;
+    let barrierAngle = 0; // 0 = fermée, 1 = ouverte
+    let barrierTarget = 0;
+    let vehX = -200;
+    let vehPhase = 'idle'; // 'idle' | 'entering' | 'waiting' | 'leaving_ok' | 'leaving_no' | 'arresting'
+    let policeX = SW + 120;
+    let scaleFlash = 0;
+    let stampBanner = { text: '', color: '#22c55e', timer: 0 };
+    let particles = [];
+    const rainDrops = Array.from({ length: 55 }, (_, i) => ({
+      x: (i * 53) % SW,
+      y: (i * 29) % SH,
+      spd: 290 + (i % 4) * 55
+    }));
+
+    bestEl.textContent = bestScore;
+
+    function updateHud() {
+      scoreEl.textContent = score;
+      dayEl.textContent = day;
+      queueEl.textContent = `${Math.min(dayDone + (currentCase ? 1 : 0), dayTotal)}/${dayTotal}`;
+      comboEl.textContent = `x${combo}`;
+      livesEl.textContent = '♥'.repeat(Math.max(0, lives)) + '♡'.repeat(Math.max(0, 3 - lives));
+      bestEl.textContent = bestScore;
+      const acc = totalChecked > 0 ? Math.round((totalCorrect / totalChecked) * 100) : 100;
+      accuracyBadge.textContent = `${acc}%`;
+    }
+
+    // ==================== GÉNÉRATEUR DE RÈGLES DU JOUR ====================
+    function buildDayRules(d) {
+      const todayDay = 10 + d;
+      const todayStr = `${String(todayDay).padStart(2, '0')}/05/2026`;
+      const bannedItems = [pick(ITEMS.filter(it => !it.canHide))];
+      if (d >= 3) {
+        const second = pick(ITEMS.filter(it => !it.canHide && it.id !== bannedItems[0].id));
+        bannedItems.push(second);
+      }
+
+      const maxWeight = d >= 3 ? (380 - Math.min(80, (d - 3) * 20)) : 999;
+      const bannedVehicle = d >= 4 ? pick(VEHICLES.filter(v => v.id !== 'bike')) : null;
+      const bannedCity = d >= 4 ? pick(CITIES) : null;
+      const bannedMotive = d >= 3 ? pick(['TOURISME', 'TRANSIT']) : null;
+
+      let wanted = null;
+      if (d >= 2) {
+        wanted = {
+          name: `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`,
+          face: randomFace(),
+          veh: pick(VEHICLES)
+        };
+      }
+
+      return {
+        todayDay,
+        todayStr,
+        bannedItems,
+        maxWeight,
+        bannedVehicle,
+        bannedCity,
+        bannedMotive,
+        wanted
+      };
+    }
+
+    function renderRulesUI() {
+      const r = dayRules;
+      todayDateBadge.textContent = r.todayStr;
+      const items = [
+        `<strong>DATE DU JOUR :</strong> ${r.todayStr} (refuser les cartes expirées)`,
+        `<strong>OBJETS INTERDITS :</strong> ${r.bannedItems.map(i => i.name).join(', ')}`,
+        `<strong>VÉRIFICATIONS :</strong> Visage, plaque, sceau &amp; cohérence cargaison`
+      ];
+      if (r.maxWeight < 999) items.push(`<strong>POIDS MAXIMUM :</strong> ${r.maxWeight} kg max sur la balance`);
+      if (r.bannedMotive) items.push(`<strong>MOTIF INTERDIT :</strong> ${r.bannedMotive}`);
+      if (r.bannedCity) items.push(`<strong>VILLE EN QUARANTAINE :</strong> ${r.bannedCity}`);
+      if (r.bannedVehicle) items.push(`<strong>VÉHICULE INTERDIT :</strong> ${r.bannedVehicle.name}`);
+      if (day >= 3) items.push(`<strong>CONTREBANDE :</strong> Utilise le SCAN X sur cartons &amp; sacs !`);
+
+      rulesCountBadge.textContent = String(items.length);
+      rulesList.innerHTML = items.map(html => `<li>${html}</li>`).join('');
+
+      if (r.wanted) {
+        wantedHead.style.display = 'flex';
+        wantedBox.style.display = 'flex';
+        drawPixelFace(wfctx, r.wanted.face, '#7f1d1d', false);
+        wantedMeta.innerHTML = `<strong>${r.wanted.name}</strong><span>Conduit souvent : ${r.wanted.veh.name}</span><br><span style="color:#991b1b;">★ ARRÊTER = +250 PTS</span>`;
+      } else {
+        wantedHead.style.display = 'none';
+        wantedBox.style.display = 'none';
+      }
+    }
+
+    // ==================== GÉNÉRATEUR DE CAS / VÉHICULES ====================
+    function generateCase() {
+      const r = dayRules;
+      const isWanted = Boolean(r.wanted && !r.wantedCaught && (dayDone === dayTotal - 2 || Math.random() < 0.22));
+      const veh = isWanted ? r.wanted.veh : pick(VEHICLES.filter(v => !r.bannedVehicle || v.id !== r.bannedVehicle.id));
+      const realFace = isWanted ? { ...r.wanted.face } : randomFace();
+      const idFace = { ...realFace };
+      const name = isWanted ? r.wanted.name : `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`;
+      const realPlate = makePlate();
+      let idPlate = realPlate;
+      let city = pick(CITIES.filter(c => c !== r.bannedCity));
+      let motive = pick(MOTIVES.filter(m => m !== r.bannedMotive));
+      let expDate = `${String(randInt(1, 28)).padStart(2, '0')}/${String(randInt(6, 12)).padStart(2, '0')}/202${randInt(6, 9)}`;
+      let sealValid = true;
+      let cardStyle = Math.random() < 0.72 ? 'card-blue' : 'card-red';
+
+      // Construire une cargaison légale de base
+      const safeItems = ITEMS.filter(it => !r.bannedItems.some(b => b.id === it.id));
+      const count = randInt(1, Math.min(4, veh.maxCap));
+      const cargo = [];
+      let totalW = veh.baseW;
+      for (let i = 0; i < count; i++) {
+        const it = pick(safeItems);
+        if (totalW + it.weight <= r.maxWeight - 15 || i === 0) {
+          cargo.push({ ...it, hidden: null });
+          totalW += it.weight;
+        }
+      }
+      if (cargo.length === 0) {
+        const light = safeItems.find(it => it.weight <= 30) || safeItems[0];
+        cargo.push({ ...light, hidden: null });
+        totalW += light.weight;
+      }
+
+      const declaredNames = cargo.map(c => c.name);
+      const anomalies = [];
+      let isCrime = false;
+      let hasBribe = false;
+
+      if (isWanted) {
+        anomalies.push(`Criminel recherché : ${name} !`);
+        isCrime = true;
+      } else {
+        // ~52 % de fraudeurs / infractions, ~48 % de conducteurs honnêtes !
+        const makeViolation = Math.random() < (0.48 + Math.min(0.18, day * 0.03));
+        if (makeViolation) {
+          const pool = ['expired', 'banned_item', 'cargo_lie'];
+          if (day >= 2) pool.push('plate', 'fake_face', 'fake_seal');
+          if (day >= 3) pool.push('overweight', 'contraband', 'banned_motive');
+          if (day >= 4) pool.push('banned_city', 'banned_veh', 'bribe');
+
+          const kind = pick(pool);
+          if (kind === 'expired') {
+            expDate = `${String(randInt(1, 9)).padStart(2, '0')}/0${randInt(1, 4)}/2025`;
+            anomalies.push(`Carte expirée (${expDate})`);
+          } else if (kind === 'banned_item') {
+            const bad = pick(r.bannedItems);
+            cargo[0] = { ...bad, hidden: null };
+            declaredNames[0] = bad.name;
+            anomalies.push(`Objet interdit : ${bad.name}`);
+          } else if (kind === 'cargo_lie') {
+            const alt = pick(safeItems.filter(it => it.id !== cargo[0].id)) || safeItems[0];
+            declaredNames[0] = alt.name;
+            anomalies.push(`Mensonge sur la cargaison (déclaré ${alt.name}, transporte ${cargo[0].name})`);
+          } else if (kind === 'plate') {
+            idPlate = makePlate();
+            if (idPlate === realPlate) idPlate = 'ZZ-999-XX';
+            anomalies.push(`Plaque différente (${idPlate} vs ${realPlate})`);
+          } else if (kind === 'fake_face') {
+            Object.assign(idFace, mutateFace(realFace));
+            anomalies.push('Usurpation d\'identité (photo différente du conducteur)');
+            isCrime = true;
+          } else if (kind === 'fake_seal') {
+            sealValid = false;
+            cardStyle = 'card-red';
+            anomalies.push('Sceau officiel falsifié');
+            isCrime = true;
+          } else if (kind === 'overweight' && r.maxWeight < 999) {
+            totalW = r.maxWeight + randInt(45, 130);
+            anomalies.push(`Surcharge (${totalW} kg > max ${r.maxWeight} kg)`);
+          } else if (kind === 'contraband') {
+            const hideable = cargo.find(c => c.canHide);
+            const contra = pick(CONTRABAND);
+            if (hideable) {
+              hideable.hidden = contra;
+            } else {
+              const box = ITEMS.find(it => it.id === 'carton');
+              cargo[0] = { ...box, hidden: contra };
+              declaredNames[0] = box.name;
+            }
+            anomalies.push(`Contrebande cachée au Scan X (${contra.name})`);
+            isCrime = true;
+          } else if (kind === 'banned_motive' && r.bannedMotive) {
+            motive = r.bannedMotive;
+            anomalies.push(`Motif interdit aujourd'hui (${motive})`);
+          } else if (kind === 'banned_city' && r.bannedCity) {
+            city = r.bannedCity;
+            anomalies.push(`Ville en quarantaine (${city})`);
+          } else if (kind === 'banned_veh' && r.bannedVehicle) {
+            anomalies.push(`Véhicule interdit (${r.bannedVehicle.name})`);
+          } else if (kind === 'bribe') {
+            hasBribe = true;
+            const bad = pick(r.bannedItems);
+            cargo[0] = { ...bad, hidden: null };
+            declaredNames[0] = bad.name;
+            anomalies.push(`Corruption + objet interdit (${bad.name})`);
+            isCrime = true;
+          } else {
+            expDate = '03/01/2025';
+            anomalies.push(`Carte expirée (${expDate})`);
+          }
+        }
+      }
+
+      const finalVeh = (anomalies.some(a => a.startsWith('Véhicule interdit')) && r.bannedVehicle) ? r.bannedVehicle : veh;
+      const uniqDecl = [...new Set(declaredNames)];
+      const speech = `« Bonjour ! Je passe pour : ${motive.toLowerCase()}. Je transporte : ${uniqDecl.join(', ')}. »`;
+
+      const calmReplies = [
+        '« Tout est en règle agent, vous pouvez vérifier mes papiers tranquillement. »',
+        '« Je fais ce trajet toutes les semaines, aucun souci ! »',
+        '« J\'ai préparé mon coffre avant de partir, vous pouvez ouvrir. »'
+      ];
+      const nervousReplies = [
+        '« Euh... dépêchez-vous un peu s\'il vous plaît, je suis très pressé ! »',
+        '« Pourquoi autant de questions ? Tout est dans les cartons, pas besoin de scanner... »',
+        '« Ma carte ? Euh oui c\'est bien moi, j\'ai juste changé de coupe hier... »'
+      ];
+
+      const maxPatience = Math.max(22, 38 - (day - 1) * 2.5);
+
+      return {
+        veh: finalVeh,
+        name,
+        realFace,
+        idFace,
+        realPlate,
+        idPlate,
+        city,
+        motive,
+        expDate,
+        sealValid,
+        cardStyle,
+        cargo,
+        totalWeight: totalW,
+        speech,
+        interrogateText: anomalies.length > 0 ? pick(nervousReplies) : pick(calmReplies),
+        anomalies,
+        isWanted,
+        isCrime,
+        hasBribe,
+        opened: false,
+        weighed: false,
+        xrated: false,
+        asked: false,
+        patience: maxPatience,
+        maxPatience
+      };
+    }
+
+    // ==================== MISE À JOUR DU BUREAU ====================
+    function drawCargoBay() {
+      const cw = cargoCanvas.width, ch = cargoCanvas.height;
+      px(cctx, 0, 0, cw, ch, '#181e2c');
+      if (!currentCase) return;
+
+      if (!currentCase.opened) {
+        // Coffre fermé pixel art (portes métalliques + cadenas)
+        px(cctx, 10, 10, cw - 20, ch - 20, '#334155');
+        px(cctx, 14, 14, cw - 28, ch - 28, '#475569');
+        px(cctx, cw / 2 - 2, 14, 4, ch - 28, '#1e293b');
+        for (let y = 26; y < ch - 24; y += 22) {
+          px(cctx, 22, y, cw / 2 - 36, 4, '#334155');
+          px(cctx, cw / 2 + 14, y, cw / 2 - 36, 4, '#334155');
+        }
+        // Poignée / verrou
+        px(cctx, cw / 2 - 14, ch / 2 - 14, 28, 28, '#12101a');
+        px(cctx, cw / 2 - 10, ch / 2 - 10, 20, 20, '#f59e0b');
+        px(cctx, cw / 2 - 4, ch / 2 - 4, 8, 8, '#12101a');
+        cctx.font = '700 11px Silkscreen, monospace';
+        cctx.fillStyle = '#fef08a';
+        cctx.textAlign = 'center';
+        cctx.fillText('COFFRE FERMÉ', cw / 2, ch - 18);
+        cctx.textAlign = 'left';
+        return;
+      }
+
+      const xr = currentCase.xrated;
+      px(cctx, 8, 8, cw - 16, ch - 16, xr ? '#041e33' : '#2a241e');
+      // Plancher intérieur du coffre
+      for (let x = 14; x < cw - 14; x += 24) {
+        px(cctx, x, 14, 20, ch - 28, xr ? '#082f49' : '#3a3026');
+      }
+      if (xr) {
+        for (let y = 14; y < ch - 14; y += 8) px(cctx, 10, y, cw - 20, 2, 'rgba(56, 189, 248, 0.22)');
+      }
+
+      // Dessiner les objets de cargaison
+      const list = currentCase.cargo;
+      const spacing = Math.min(62, Math.floor((cw - 32) / Math.max(1, list.length)));
+      const startX = Math.floor((cw - spacing * list.length) / 2) + 8;
+      list.forEach((it, idx) => {
+        drawCargoItem(cctx, it.id, startX + idx * spacing, 40, xr, it.hidden);
+      });
+
+      if (xr) {
+        cctx.font = '700 10px Silkscreen, monospace';
+        cctx.fillStyle = '#38bdf8';
+        cctx.fillText('MODE RAYONS X ACTIF', 14, 24);
+      }
+    }
+
+    function bindCaseToUI(c) {
+      drawPixelFace(lfctx, c.realFace, '#273549', false);
+      drawPixelFace(ifctx, c.idFace, c.cardStyle === 'card-red' ? '#27272a' : '#cbd5e1', false);
+
+      idCardEl.className = `id-card ${c.cardStyle}`;
+      idSealEl.className = `id-seal ${c.sealValid ? 'seal-ok' : 'seal-fake'}`;
+      idSealEl.textContent = c.sealValid ? '★ OFFICIEL' : '✕ FAUX SCEAU';
+
+      idNameEl.textContent = c.name;
+      idExpEl.textContent = c.expDate;
+      idCityEl.textContent = c.city;
+      idPlateEl.textContent = c.idPlate;
+      realPlateEl.textContent = c.realPlate;
+      vehTypeLabel.textContent = c.veh.name.toUpperCase();
+
+      motiveTagEl.textContent = c.motive;
+      speechTextEl.textContent = c.speech;
+      interrogateReplyEl.style.display = 'none';
+      interrogateReplyEl.textContent = '';
+      bribeBox.style.display = c.hasBribe ? 'flex' : 'none';
+
+      cargoCountBadge.textContent = '?';
+      cargoCaption.textContent = 'Clique sur « OUVRIR » pour inspecter le coffre du véhicule.';
+      weightText.textContent = '? kg';
+      setSegBar(weightBar, 0, 'on-blue');
+      updateXrayUI();
+      drawCargoBay();
+      setActionsEnabled(true);
+    }
+
+    function updateXrayUI() {
+      const pct = Math.round(xrayEnergy * 100);
+      xrayText.textContent = `${pct}%`;
+      setSegBar(xrayBar, xrayEnergy, xrayEnergy >= 0.4 ? 'on-blue' : 'on-amber');
+    }
+
+    function setActionsEnabled(on) {
+      btnOpenCargo.disabled = !on;
+      btnWeigh.disabled = !on;
+      btnXray.disabled = !on;
+      btnAsk.disabled = !on;
+      btnAccept.disabled = !on;
+      btnRefuse.disabled = !on;
+      btnArrest.disabled = !on;
+    }
+
+    // ==================== OUTILS D'INSPECTION ====================
+    function doOpenCargo() {
+      if (!running || paused || !currentCase || vehPhase !== 'waiting') return;
+      currentCase.opened = true;
+      cargoCountBadge.textContent = String(currentCase.cargo.length);
+      cargoCaption.textContent = `Contenu : ${currentCase.cargo.map(i => i.name).join(', ')}.`;
+      drawCargoBay();
+    }
+
+    function doWeigh() {
+      if (!running || paused || !currentCase || vehPhase !== 'waiting') return;
+      currentCase.weighed = true;
+      scaleFlash = 0.7;
+      const w = currentCase.totalWeight;
+      const maxW = dayRules.maxWeight;
+      weightText.textContent = `${w} kg`;
+      if (maxW < 999) {
+        const over = w > maxW;
+        setSegBar(weightBar, Math.min(1, w / maxW), over ? 'on-red' : 'on-green');
+        weightText.style.color = over ? '#dc2626' : '#15803d';
+      } else {
+        setSegBar(weightBar, Math.min(1, w / 450), 'on-blue');
+        weightText.style.color = '#1e293b';
+      }
+    }
+
+    function doXray() {
+      if (!running || paused || !currentCase || vehPhase !== 'waiting') return;
+      if (currentCase.xrated) return;
+      if (xrayEnergy < 0.34) {
+        feedbackLog.className = 'feedback-log bad';
+        feedbackLog.textContent = '⚡ Scanner X en recharge ! Attends le prochain véhicule.';
+        return;
+      }
+      if (!currentCase.opened) doOpenCargo();
+      xrayEnergy = Math.max(0, xrayEnergy - 0.34);
+      currentCase.xrated = true;
+      updateXrayUI();
+      drawCargoBay();
+      const hiddenItem = currentCase.cargo.find(it => it.hidden);
+      if (hiddenItem) {
+        cargoCaption.innerHTML = `<strong style="color:#be123c;">⚠ SCAN X : ${hiddenItem.hidden.name.toUpperCase()} CACHÉ DANS ${hiddenItem.name.toUpperCase()} !</strong>`;
+      } else {
+        cargoCaption.textContent = `Scan X terminé : aucun objet caché détecté (${currentCase.cargo.map(i => i.name).join(', ')}).`;
+      }
+    }
+
+    function doAsk() {
+      if (!running || paused || !currentCase || vehPhase !== 'waiting') return;
+      currentCase.asked = true;
+      interrogateReplyEl.style.display = 'block';
+      interrogateReplyEl.textContent = currentCase.interrogateText;
+      if (currentCase.anomalies.length > 0) {
+        drawPixelFace(lfctx, currentCase.realFace, '#273549', true);
+      }
+    }
+
+    // ==================== DÉCISION DU JOUEUR (ACCEPTER / REFUSER / ARRÊTER) ====================
+    function spawnParticles(cx, cy, col, n = 16) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 60 + Math.random() * 140;
+        particles.push({ x: cx, y: cy, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 30, life: 0.45 + Math.random() * 0.25, maxLife: 0.7, col });
+      }
+    }
+
+    function decide(action) {
+      if (!running || paused || !currentCase || vehPhase !== 'waiting') return;
+      setActionsEnabled(false);
+
+      const c = currentCase;
+      const hasFault = c.anomalies.length > 0;
+      totalChecked++;
+
+      let success = false;
+      let pts = 0;
+      let logClass = 'ok';
+      let logMsg = '';
+
+      if (action === 'accept') {
+        barrierTarget = 1;
+        vehPhase = 'leaving_ok';
+        if (!hasFault) {
+          success = true;
+          const spdBonus = Math.round((c.patience / c.maxPatience) * 40);
+          pts = (100 + spdBonus) * combo;
+          logMsg = `✓ PARFAIT ! Véhicule en règle accepté (+${pts} pts).`;
+          stampBanner = { text: `✓ ACCEPTÉ +${pts}`, color: '#22c55e', timer: 1.2 };
+          spawnParticles(560, 150, '#4ade80', 16);
+        } else {
+          logClass = 'bad';
+          logMsg = `✕ ERREUR ! Tu as laissé passer une infraction : ${c.anomalies.join(' • ')}`;
+          stampBanner = { text: '✕ INFRACTION MANQUÉE !', color: '#ef4444', timer: 1.4 };
+          spawnParticles(560, 150, '#ef4444', 18);
+        }
+      } else if (action === 'refuse') {
+        barrierTarget = 0;
+        vehPhase = 'leaving_no';
+        if (hasFault) {
+          if (c.isWanted) {
+            // Il fallait l'arrêter, mais on évite d'être trop punitif : demi-points + rappel !
+            success = true;
+            pts = 60;
+            logClass = 'arrest';
+            logMsg = `⚠ Refusé (+60 pts), mais ${c.name} était RECHERCHÉ : utilise ★ ARRÊTER pour +250 pts !`;
+            stampBanner = { text: '⚠ RECHERCHÉ ÉCHAPPÉ !', color: '#f59e0b', timer: 1.3 };
+          } else {
+            success = true;
+            const spdBonus = Math.round((c.patience / c.maxPatience) * 40);
+            pts = (120 + spdBonus) * combo;
+            logMsg = `✓ BIEN VU ! Refus justifié : ${c.anomalies.join(' • ')} (+${pts} pts).`;
+            stampBanner = { text: `✓ REFUSÉ +${pts}`, color: '#22c55e', timer: 1.2 };
+            spawnParticles(520, 150, '#38bdf8', 16);
+          }
+        } else {
+          logClass = 'bad';
+          logMsg = `✕ ERREUR ! ${c.name} était 100 % en règle (aucune infraction).`;
+          stampBanner = { text: '✕ CONDUCTEUR INNOCENT !', color: '#ef4444', timer: 1.4 };
+          spawnParticles(520, 150, '#ef4444', 18);
+        }
+      } else if (action === 'arrest') {
+        barrierTarget = 0;
+        vehPhase = 'arresting';
+        policeX = SW + 90;
+        if (c.isCrime || c.isWanted) {
+          success = true;
+          if (c.isWanted && dayRules.wanted) dayRules.wantedCaught = true;
+          pts = (c.isWanted ? 250 : 200) * combo;
+          logClass = 'arrest';
+          logMsg = `★ ARRESTATION RÉUSSIE ! ${c.anomalies.join(' • ')} (+${pts} pts) !`;
+          stampBanner = { text: `★ ARRÊTÉ ! +${pts}`, color: '#facc15', timer: 1.5 };
+          spawnParticles(520, 140, '#facc15', 24);
+        } else if (hasFault) {
+          // Petite infraction administrative (ex. date expirée) : arrestation abusive mais sans perdre la vie -> petit avertissement
+          success = true;
+          pts = 40;
+          logClass = 'arrest';
+          logMsg = `⚠ Arrestation excessive pour simple infraction (${c.anomalies[0]}). Utilise REFUSER (+40 pts).`;
+          stampBanner = { text: '⚠ EXCÈS DE ZÈLE +40', color: '#f59e0b', timer: 1.3 };
+        } else {
+          logClass = 'bad';
+          logMsg = `✕ FAUTE GRAVE ! Tu as fait arrêter un conducteur totalement innocent !`;
+          stampBanner = { text: '✕ ARRESTATION ABUSIVE !', color: '#ef4444', timer: 1.4 };
+          spawnParticles(520, 140, '#ef4444', 22);
+        }
+      }
+
+      if (success) {
+        totalCorrect++;
+        score += pts;
+        combo = Math.min(5, combo + 1);
+        if (score > bestScore) {
+          bestScore = score;
+          localStorage.setItem('arcada_douane_best', String(bestScore));
+        }
+      } else {
+        lives--;
+        dayMistakes++;
+        combo = 1;
+      }
+
+      xrayEnergy = Math.min(1, xrayEnergy + 0.28);
+      updateXrayUI();
+      feedbackLog.className = `feedback-log ${logClass}`;
+      feedbackLog.textContent = logMsg;
+      dayDone++;
+      updateHud();
+
+      if (lives <= 0) {
+        setTimeout(triggerGameOver, 1100);
+      }
+    }
+
+    function spawnNextVehicle() {
+      if (!running || lives <= 0) return;
+      if (dayDone >= dayTotal) {
+        finishDay();
+        return;
+      }
+      currentCase = generateCase();
+      vehX = -currentCase.veh.w - 30;
+      vehPhase = 'entering';
+      barrierTarget = 0;
+      bindCaseToUI(currentCase);
+      setActionsEnabled(false); // Attend qu'il soit garé devant la barrière
+      updateHud();
+    }
+
+    function finishDay() {
+      running = false;
+      modeState = 'dayEnd';
+      const perfect = dayMistakes === 0;
+      const dayBonus = perfect ? 300 : 100;
+      score += dayBonus;
+      if (perfect && lives < 3) lives++;
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('arcada_douane_best', String(bestScore));
+      }
+      updateHud();
+
+      overlayTitle.textContent = `FIN DU JOUR ${day} !`;
+      overlaySub.innerHTML =
+        `Véhicules contrôlés : <strong>${dayTotal}</strong> • Erreurs : <strong>${dayMistakes}</strong><br>` +
+        (perfect
+          ? `<span style="color:#4ade80;">★ JOURNÉE PARFAITE ! Bonus +${dayBonus} pts &amp; +1 cœur (max 3) !</span>`
+          : `Prime de fin de service : <strong>+${dayBonus} pts</strong>`) +
+        `<br>Prêt pour le <strong>JOUR ${day + 1}</strong> avec de nouvelles règles ?`;
+      btnStart.textContent = `LANCER LE JOUR ${day + 1}`;
+      overlay.classList.remove('hidden');
+    }
+
+    function triggerGameOver() {
+      running = false;
+      modeState = 'gameover';
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('arcada_douane_best', String(bestScore));
+      }
+      updateHud();
+      overlayTitle.textContent = 'POSTE FERMÉ — GAME OVER';
+      const acc = totalChecked > 0 ? Math.round((totalCorrect / totalChecked) * 100) : 0;
+      overlaySub.innerHTML =
+        `Tu as tenu jusqu'au <strong>JOUR ${day}</strong> !<br>` +
+        `Score final : <strong style="color:#facc15;">${score}</strong> • Record : <strong>${bestScore}</strong> • Précision : <strong>${acc}%</strong>`;
+      btnStart.textContent = 'REJOUER';
+      overlay.classList.remove('hidden');
+    }
+
+    function startNewDay(nextDayNum) {
+      day = nextDayNum;
+      dayTotal = Math.min(10, 4 + day);
+      dayDone = 0;
+      dayMistakes = 0;
+      xrayEnergy = 1.0;
+      dayRules = buildDayRules(day);
+      renderRulesUI();
+      modeState = 'playing';
+      running = true;
+      paused = false;
+      btnPause.textContent = 'PAUSE';
+      overlay.classList.add('hidden');
+      spawnNextVehicle();
+    }
+
+    function resetGame(startNow = false) {
+      score = 0;
+      day = 1;
+      lives = 3;
+      combo = 1;
+      totalChecked = 0;
+      totalCorrect = 0;
+      dayDone = 0;
+      dayMistakes = 0;
+      currentCase = null;
+      vehPhase = 'idle';
+      barrierAngle = 0;
+      barrierTarget = 0;
+      particles = [];
+      xrayEnergy = 1.0;
+      dayRules = buildDayRules(1);
+      renderRulesUI();
+      updateXrayUI();
+      setSegBar(patienceBar, 1, 'on-blue');
+      patienceText.textContent = '100%';
+      feedbackLog.className = 'feedback-log';
+      feedbackLog.textContent = 'En attente du premier véhicule au poste de contrôle...';
+      updateHud();
+
+      if (startNow) {
+        startNewDay(1);
+      } else {
+        running = false;
+        modeState = 'title';
+        overlayTitle.textContent = 'DOUANE EXPRESS';
+        overlaySub.innerHTML =
+          'Inspecte chaque véhicule au poste frontière : compare le visage, la date, la plaque, le motif, le poids et la cargaison (utilise le SCAN X pour les objets cachés !).<br>' +
+          '<strong>ACCEPTER</strong> si tout est en règle • <strong>REFUSER</strong> en cas d\'infraction • <strong>ARRÊTER</strong> les criminels recherchés, contrebandiers et corrupteurs (+250 pts) !';
+        btnStart.textContent = 'PRENDRE SON POSTE';
+        overlay.classList.remove('hidden');
+        setActionsEnabled(false);
+        drawCargoBay();
+      }
+    }
+
+    // ==================== RENDU SCÈNE PIXEL ART DU POSTE DE DOUANE (DA IMAGES 1 & 6) ====================
+    function drawScene() {
+      const isDusk = day === 3;
+      const isNight = day >= 4;
+      const isRain = day >= 5;
+
+      // 1. Fond pelouse / ciel haut (palettes calmes GBA)
+      const grassCol = isNight ? '#1b3b2f' : (isDusk ? '#3c6e57' : '#52b07d');
+      const grassDark = isNight ? '#152e25' : (isDusk ? '#315c48' : '#439668');
+      px(sctx, 0, 0, SW, 118, grassCol);
+      for (let gx = 0; gx < SW; gx += 48) {
+        px(sctx, gx, 14, 16, 4, grassDark);
+        px(sctx, gx + 24, 48, 12, 4, grassDark);
+        px(sctx, gx + 8, 86, 18, 4, grassDark);
+      }
+
+      // 2. Grillage métallique en haut (DA Image 6 !)
+      px(sctx, 0, 22, SW, 4, '#334155');
+      px(sctx, 0, 62, SW, 4, '#334155');
+      for (let fx = 0; fx < SW; fx += 12) {
+        if (fx % 96 === 0) {
+          px(sctx, fx, 16, 6, 52, '#1e293b');
+          px(sctx, fx + 2, 18, 2, 48, '#64748b');
+        }
+        // Losanges grillage en pixels
+        for (let fy = 26; fy < 60; fy += 8) {
+          px(sctx, fx, fy, 4, 2, '#475569');
+          px(sctx, fx + 6, fy + 4, 4, 2, '#475569');
+        }
+      }
+
+      // 3. Props urbains pixel art (DA Image 6 : poubelles, cartons, sacs, panneau, lampadaire !)
+      // Poubelles métal à gauche
+      const drawTrashCan = (tx, ty) => {
+        px(sctx, tx, ty, 24, 28, '#12101a');
+        px(sctx, tx + 3, ty + 3, 18, 22, '#64748b');
+        px(sctx, tx + 2, ty + 2, 20, 5, '#94a3b8');
+        px(sctx, tx + 7, ty + 10, 3, 12, '#334155');
+        px(sctx, tx + 14, ty + 10, 3, 12, '#334155');
+      };
+      drawTrashCan(48, 72);
+      drawTrashCan(80, 74);
+      // Sac poubelle noir + carton à côté
+      px(sctx, 114, 84, 20, 18, '#12101a'); px(sctx, 117, 87, 14, 12, '#1e293b'); px(sctx, 120, 80, 8, 5, '#334155');
+      px(sctx, 144, 78, 26, 22, '#451a03'); px(sctx, 147, 81, 20, 16, '#b45309'); px(sctx, 147, 81, 20, 5, '#d97706');
+
+      // Panneau sens interdit / contrôle (Image 6!)
+      px(sctx, 272, 60, 6, 44, '#12101a'); px(sctx, 274, 62, 2, 40, '#94a3b8');
+      px(sctx, 262, 34, 26, 26, '#12101a'); px(sctx, 265, 37, 20, 20, '#dc2626');
+      px(sctx, 268, 44, 14, 6, '#38bdf8');
+
+      // Lampadaire (Image 6!)
+      px(sctx, 788, 24, 8, 84, '#12101a'); px(sctx, 790, 26, 4, 80, '#64748b');
+      px(sctx, 770, 24, 24, 6, '#12101a'); px(sctx, 772, 26, 20, 2, '#94a3b8');
+      px(sctx, 766, 30, 12, 6, isNight || isDusk ? '#fef08a' : '#cbd5e1');
+
+      // 4. Guérite de Douane pixel art (avec climatiseur mural Image 6 + affiches!)
+      const bx = 560, by = 18;
+      // Toit
+      px(sctx, bx - 10, by, 144, 18, '#12101a');
+      px(sctx, bx - 6, by + 3, 136, 12, '#dc2626');
+      px(sctx, bx - 6, by + 3, 136, 4, '#f87171');
+      // Corps béton/crème de la guérite
+      px(sctx, bx, by + 18, 124, 84, '#12101a');
+      px(sctx, bx + 4, by + 22, 116, 76, '#e2e8f0');
+      px(sctx, bx + 4, by + 74, 116, 24, '#94a3b8');
+      // Fenêtre avec agent de douane pixelisé à l'intérieur
+      px(sctx, bx + 16, by + 30, 62, 36, '#12101a');
+      px(sctx, bx + 19, by + 33, 56, 30, isNight ? '#fef08a' : '#38bdf8');
+      px(sctx, bx + 38, by + 40, 14, 12, '#f7d3b0'); // tête agent
+      px(sctx, bx + 36, by + 36, 18, 6, '#1e3a8a');  // képi
+      px(sctx, bx + 34, by + 52, 22, 11, '#1d4ed8'); // uniforme
+      // Petites affiches sur le mur (Image 6!)
+      px(sctx, bx + 86, by + 32, 22, 26, '#12101a');
+      px(sctx, bx + 88, by + 34, 18, 22, '#fef9c3');
+      px(sctx, bx + 92, by + 38, 10, 8, '#ef4444');
+      px(sctx, bx + 90, by + 49, 14, 3, '#334155');
+      // Bloc de climatisation fixé au côté droit de la guérite (DA Image 6 !)
+      px(sctx, bx + 124, by + 50, 26, 24, '#12101a');
+      px(sctx, bx + 126, by + 52, 22, 20, '#94a3b8');
+      px(sctx, bx + 129, by + 55, 12, 14, '#1e293b');
+      const fanTick = Math.floor(animTime * 8) % 2;
+      px(sctx, bx + 131 + fanTick * 2, by + 58, 8 - fanTick * 2, 8, '#cbd5e1');
+      // Enseigne DOUANE
+      sctx.font = '700 10px Silkscreen, monospace';
+      sctx.fillStyle = '#ffffff';
+      sctx.fillText('DOUANE', bx + 34, by + 13);
+
+      // 5. Route asphaltée + plaques d'égout (Image 6) + balance routière
+      px(sctx, 0, 108, SW, 12, '#cbd5e1'); // trottoir haut
+      px(sctx, 0, 118, SW, 116, '#334155'); // asphalte
+      px(sctx, 0, 118, SW, 4, '#1e293b');
+      px(sctx, 0, 230, SW, 26, '#cbd5e1'); // trottoir bas
+      px(sctx, 0, 234, SW, 22, grassDark);
+
+      // Ligne pointillée centrale
+      for (let rx = 12; rx < SW; rx += 54) {
+        px(sctx, rx, 174, 28, 4, '#94a3b8');
+      }
+
+      // Plaques d'égout pixel art (Image 6!)
+      const manhole = (mx, my) => {
+        px(sctx, mx, my, 30, 14, '#1e293b');
+        px(sctx, mx + 3, my + 2, 24, 10, '#475569');
+        px(sctx, mx + 8, my + 5, 14, 4, '#334155');
+      };
+      manhole(188, 128);
+      manhole(846, 204);
+
+      // Balance routière au point d'arrêt
+      const scaleCol = scaleFlash > 0 ? '#38bdf8' : '#475569';
+      px(sctx, 360, 144, 196, 68, '#1e293b');
+      px(sctx, 364, 148, 188, 60, scaleCol);
+      px(sctx, 368, 152, 180, 52, '#3b485e');
+      for (let sx = 376; sx < 540; sx += 18) px(sctx, sx, 154, 4, 48, 'rgba(15,23,42,0.35)');
+      // Ligne STOP blanche
+      px(sctx, 578, 122, 8, 106, '#f8fafc');
+
+      // 6. Barrière chantier bois rayée jaune/noir (Image 6!) en bas à droite + feu tricolore
+      const drawBarricade = (kx, ky) => {
+        px(sctx, kx, ky + 6, 48, 10, '#12101a');
+        px(sctx, kx + 2, ky + 8, 44, 6, '#facc15');
+        for (let i = 0; i < 4; i++) px(sctx, kx + 6 + i * 11, ky + 8, 5, 6, '#12101a');
+        px(sctx, kx + 6, ky + 16, 6, 12, '#475569');
+        px(sctx, kx + 36, ky + 16, 6, 12, '#475569');
+        px(sctx, kx + 6, ky, 8, 6, Math.floor(animTime * 3) % 2 ? '#f97316' : '#fbbf24');
+        px(sctx, kx + 34, ky, 8, 6, Math.floor(animTime * 3) % 2 ? '#fbbf24' : '#f97316');
+      };
+      drawBarricade(630, 214);
+      drawBarricade(700, 214);
+
+      // 7. File d'attente (aperçu véhicule suivant tout à gauche)
+      if (running && dayDone + 1 < dayTotal && vehPhase === 'waiting') {
+        drawVehicle(sctx, VEHICLES[(dayDone + day) % VEHICLES.length].id, 28, 148, isNight, true);
+      }
+
+      // 8. Véhicule actif
+      if (currentCase) {
+        const stopY = 176 - Math.floor(currentCase.veh.h / 2);
+        const bob = (vehPhase === 'entering' || vehPhase === 'leaving_ok' || vehPhase === 'leaving_no')
+          ? (Math.floor(animTime * 14) % 2) : 0;
+        drawVehicle(sctx, currentCase.veh.id, vehX, stopY + bob, isNight, vehPhase === 'waiting');
+
+        // Bulle d'impatience si patience < 30 %
+        if (vehPhase === 'waiting' && currentCase.patience / currentCase.maxPatience < 0.32 && Math.floor(animTime * 4) % 2 === 0) {
+          const hx = Math.round(vehX + currentCase.veh.w - 18);
+          px(sctx, hx, stopY - 26, 46, 20, '#12101a');
+          px(sctx, hx + 2, stopY - 24, 42, 16, '#fef08a');
+          sctx.font = '700 10px Silkscreen, monospace';
+          sctx.fillStyle = '#dc2626';
+          sctx.fillText('BIP!', hx + 8, stopY - 12);
+        }
+      }
+
+      // 9. Fourgon de POLICE lors d'une arrestation !
+      if (vehPhase === 'arresting') {
+        const py = 148;
+        px(sctx, policeX, py + 6, 108, 42, '#12101a');
+        px(sctx, policeX + 3, py + 9, 102, 36, '#1e3a8a');
+        px(sctx, policeX + 3, py + 24, 102, 10, '#f8fafc');
+        px(sctx, policeX + 10, py + 12, 22, 12, '#38bdf8');
+        // Gyrophare bleu / rouge alterné
+        const fl = Math.floor(animTime * 10) % 2 === 0;
+        px(sctx, policeX + 42, py, 12, 7, fl ? '#ef4444' : '#38bdf8');
+        px(sctx, policeX + 54, py, 12, 7, fl ? '#38bdf8' : '#ef4444');
+        sctx.font = '700 9px Silkscreen, monospace';
+        sctx.fillStyle = '#1e3a8a';
+        sctx.fillText('POLICE', policeX + 38, py + 32);
+        px(sctx, policeX + 16, py + 44, 14, 10, '#0f172a');
+        px(sctx, policeX + 76, py + 44, 14, 10, '#0f172a');
+      }
+
+      // 10. Barrière mécanique mobile (poteau + bras rayé rouge/blanc)
+      const poleX = 602, poleY = 104;
+      px(sctx, poleX, poleY, 16, 22, '#12101a');
+      px(sctx, poleX + 3, poleY + 3, 10, 16, '#f59e0b');
+      // Feu vert/rouge sur le poteau
+      px(sctx, poleX + 5, poleY + 5, 6, 6, barrierAngle > 0.6 ? '#22c55e' : '#ef4444');
+
+      // Bras de barrière dessiné en segments pixelisés (0 ctx.rotate flou!)
+      const len = 104;
+      const openFrac = barrierAngle; // 0 = vertical bas (bloque route), 1 = replié en haut à droite
+      for (let i = 0; i < 13; i++) {
+        const t = i / 12;
+        const bxPos = poleX + 6 + Math.round(t * len * openFrac * 0.72);
+        const byPos = poleY + 12 + Math.round(t * len * (1 - openFrac * 0.85));
+        px(sctx, bxPos - 3, byPos - 3, 8, 8, '#12101a');
+        px(sctx, bxPos - 2, byPos - 2, 6, 6, i % 2 === 0 ? '#ef4444' : '#ffffff');
+      }
+
+      // 11. Halo de lampadaire la nuit & pluie pixelisée au jour 5+
+      if (isNight || isDusk) {
+        px(sctx, 734, 36, 76, 94, 'rgba(254, 240, 138, 0.10)');
+        px(sctx, 748, 36, 48, 60, 'rgba(254, 240, 138, 0.12)');
+      }
+      if (isRain) {
+        for (const r of rainDrops) {
+          const ry = (r.y + animTime * r.spd) % SH;
+          const rx = (r.x - animTime * 60 % SW + SW) % SW;
+          px(sctx, rx, ry, 2, 8, 'rgba(147, 197, 253, 0.45)');
+        }
+      }
+
+      // 12. Particules & Tampon flottant
+      for (const p of particles) {
+        sctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        px(sctx, p.x, p.y, 5, 5, p.col);
+      }
+      sctx.globalAlpha = 1;
+
+      if (stampBanner.timer > 0) {
+        px(sctx, SW / 2 - 190, 18, 380, 38, '#12101a');
+        px(sctx, SW / 2 - 186, 22, 372, 30, stampBanner.color);
+        sctx.font = '700 16px Silkscreen, monospace';
+        sctx.textAlign = 'center';
+        sctx.fillStyle = '#12101a';
+        sctx.fillText(stampBanner.text, SW / 2 + 2, 43);
+        sctx.fillStyle = '#ffffff';
+        sctx.fillText(stampBanner.text, SW / 2, 41);
+        sctx.textAlign = 'left';
+      }
+
+      // Badge Jour / Ambiance en haut à gauche du canvas
+      px(sctx, 12, 10, 178, 26, 'rgba(18, 16, 26, 0.82)');
+      sctx.font = '700 11px Silkscreen, monospace';
+      sctx.fillStyle = '#fde047';
+      const weatherTxt = isRain ? 'PLUIE' : (isNight ? 'NUIT' : (isDusk ? 'SOIR' : 'MATIN'));
+      sctx.fillText(`JOUR ${day} • ${weatherTxt}`, 22, 27);
+    }
+
+    // ==================== BOUCLE PRINCIPALE ====================
+    function update(dt) {
+      animTime += dt;
+      if (scaleFlash > 0) scaleFlash = Math.max(0, scaleFlash - dt);
+      if (stampBanner.timer > 0) stampBanner.timer = Math.max(0, stampBanner.timer - dt);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 220 * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      if (!running || paused) return;
+
+      barrierAngle += (barrierTarget - barrierAngle) * Math.min(1, dt * 8);
+
+      if (currentCase) {
+        const stopX = 564 - currentCase.veh.w;
+
+        if (vehPhase === 'entering') {
+          vehX += 340 * dt;
+          if (vehX >= stopX) {
+            vehX = stopX;
+            vehPhase = 'waiting';
+            setActionsEnabled(true);
+          }
+        } else if (vehPhase === 'waiting') {
+          currentCase.patience = Math.max(0, currentCase.patience - dt);
+          const ratio = currentCase.patience / currentCase.maxPatience;
+          patienceText.textContent = `${Math.round(ratio * 100)}%`;
+          setSegBar(patienceBar, ratio, ratio > 0.5 ? 'on-blue' : (ratio > 0.25 ? 'on-amber' : 'on-red'));
+
+          if (currentCase.patience <= 0) {
+            // Conducteur parti de colère -> perte d'une vie
+            setActionsEnabled(false);
+            lives--;
+            dayMistakes++;
+            combo = 1;
+            totalChecked++;
+            dayDone++;
+            vehPhase = 'leaving_no';
+            feedbackLog.className = 'feedback-log bad';
+            feedbackLog.textContent = `✕ TROP LENT ! ${currentCase.name} a fait demi-tour (patience épuisée).`;
+            stampBanner = { text: '✕ TROP LENT !', color: '#ef4444', timer: 1.3 };
+            updateHud();
+            if (lives <= 0) setTimeout(triggerGameOver, 1000);
+          }
+        } else if (vehPhase === 'leaving_ok') {
+          vehX += 420 * dt;
+          if (vehX > SW + 40) {
+            currentCase = null;
+            vehPhase = 'idle';
+            if (lives > 0) spawnNextVehicle();
+          }
+        } else if (vehPhase === 'leaving_no') {
+          vehX -= 360 * dt;
+          if (vehX < -220) {
+            currentCase = null;
+            vehPhase = 'idle';
+            if (lives > 0) spawnNextVehicle();
+          }
+        } else if (vehPhase === 'arresting') {
+          const targetPolice = Math.min(SW - 140, vehX + currentCase.veh.w + 20);
+          if (policeX > targetPolice) {
+            policeX -= 460 * dt;
+          } else {
+            vehX -= 320 * dt;
+            policeX -= 320 * dt;
+            if (vehX < -240) {
+              currentCase = null;
+              vehPhase = 'idle';
+              if (lives > 0) spawnNextVehicle();
+            }
+          }
+        }
+      }
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+      lastTs = ts;
+      update(dt);
+      drawScene();
+      requestAnimationFrame(loop);
+    }
+
+    // ==================== CONTRÔLES ====================
+    function togglePause() {
+      if (!running) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+    }
+
+    btnOpenCargo.addEventListener('click', doOpenCargo);
+    btnWeigh.addEventListener('click', doWeigh);
+    btnXray.addEventListener('click', doXray);
+    btnAsk.addEventListener('click', doAsk);
+    btnAccept.addEventListener('click', () => decide('accept'));
+    btnRefuse.addEventListener('click', () => decide('refuse'));
+    btnArrest.addEventListener('click', () => decide('arrest'));
+
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(true));
+    btnStart.addEventListener('click', () => {
+      if (modeState === 'dayEnd') startNewDay(day + 1);
+      else resetGame(true);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = String(e.key || '').toLowerCase();
+      if (k === 'p') { togglePause(); return; }
+      if (!running || paused || vehPhase !== 'waiting') return;
+      if (k === 'a') decide('accept');
+      else if (k === 'r') decide('refuse');
+      else if (k === 'e') decide('arrest');
+      else if (k === 'o') doOpenCargo();
+      else if (k === 'w') doWeigh();
+      else if (k === 'x') doXray();
+      else if (k === 'q') doAsk();
+    });
+
+    resetGame(false);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

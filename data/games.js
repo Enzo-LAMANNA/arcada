@@ -116,6 +116,16 @@ window.ARCADA_GAMES = [
 
   // AVENTURE
   {
+    id: 'douane-express',
+    name: 'Douane Express',
+    genre: 'aventure',
+    genreLabel: 'AVENTURE',
+    accent: 'green',
+    url: 'games/douane-express/index.html',
+    defaultRating: 4.9,
+    description: 'Contrôle routier pixel art : vérifie identité, plaque, motif, poids et cargaison au Scan X.'
+  },
+  {
     id: 'dig-dug',
     name: 'Dig Dug',
     genre: 'aventure',

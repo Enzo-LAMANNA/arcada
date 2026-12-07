@@ -92,7 +92,8 @@ INSERT INTO public.games_meta (game_id, is_ranked, sort_order, score_unit, min_p
   ('pong',            true,  'desc', 'pts',   1,    1000),
   ('breakout',        true,  'desc', 'pts',   1,    5000000),
   ('paperboy',        true,  'desc', 'pts',   1,    5000000),
-  ('turbo-dash',      true,  'desc', 'pts',   1,    1000000)
+  ('turbo-dash',      true,  'desc', 'pts',   1,    1000000),
+  ('douane-express',  true,  'desc', 'pts',   1,    500000)
 ON CONFLICT (game_id) DO UPDATE SET
   is_ranked = EXCLUDED.is_ranked,
   sort_order = EXCLUDED.sort_order,
