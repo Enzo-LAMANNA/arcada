@@ -594,7 +594,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=11';
+  authScript.src = '../../js/arcada-auth.js?v=12';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 

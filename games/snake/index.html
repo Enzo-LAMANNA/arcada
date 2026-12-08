@@ -307,13 +307,13 @@
     }
 
     function computeStepIntervalMs() {
-      // Vitesse agréable et précise : ~130 ms de base, descendant doucement jusqu'à ~98 ms
+      // Vitesse légèrement ralentie, fluide et précise (~154 ms de base, descendant doucement jusqu'à ~118 ms)
       const maxLen = Math.max(
         p1 ? p1.body.length : 3,
         (mode === '2p' && p2 && p2.alive) ? p2.body.length : 3
       );
-      const progress = Math.max(0, maxLen - 3) * 0.85 + foodsEaten * 0.3 + aiKills * 1.4;
-      return Math.max(98, 130 - Math.min(32, progress));
+      const progress = Math.max(0, maxLen - 3) * 0.7 + foodsEaten * 0.25 + aiKills * 1.1;
+      return Math.max(118, 154 - Math.min(36, progress));
     }
 
     function createSnake(startX, startY, dx, dy, isAI) {
@@ -624,9 +624,7 @@
       return true;
     }
 
-    // IA gourmande et imparfaite : aucun flood-fill, aucune anticipation multi-cases !
-    // Elle vise simplement le fruit le plus proche en ne regardant qu'à 1 seule case devant elle.
-    // Si le joueur lui coupe brusquement la route devant le nez, elle garde son élan ~18 % du temps.
+    // IA fluide, naturelle (lignes droites propres sans zigzag bizarre) et réellement piégeable !
     function chooseAIDirection(aiSnake, playerSnake) {
       const head = aiSnake.body[0];
       const d = aiSnake.dir;
@@ -636,17 +634,17 @@
         { x: d.y, y: -d.x }        // Gauche
       ];
 
-      // Temps de réaction imparfait : si le corps du joueur bloque juste devant, ~18 % de chance de percuter
+      // Temps de réaction humain : si le joueur coupe devant son nez, 52 % de chance que l'IA s'y écrase !
       const straightX = head.x + d.x;
       const straightY = head.y + d.y;
       if (playerSnake && playerSnake.alive) {
         const playerDirectlyAhead = playerSnake.body.some(s => s.x === straightX && s.y === straightY);
-        if (playerDirectlyAhead && Math.random() < 0.18) {
+        if (playerDirectlyAhead && Math.random() < 0.52) {
           return d;
         }
       }
 
-      // Obstacles immédiats uniquement (1 seule case devant)
+      // Obstacles immédiats (murs, rochers, son propre corps, et corps du joueur)
       const blocked = new Set(rockSet);
       for (let i = 0; i < aiSnake.body.length - 1; i++) {
         blocked.add(keyOf(aiSnake.body[i].x, aiSnake.body[i].y));
@@ -657,7 +655,7 @@
         }
       }
 
-      // Fruit le plus proche uniquement (comportement gourmand)
+      // Fruit le plus proche
       let targetFruit = null;
       let minDist = Infinity;
       for (const f of fruits) {
@@ -668,17 +666,30 @@
         }
       }
 
+      const isSafe = (dirObj) => {
+        const nx = head.x + dirObj.x;
+        const ny = head.y + dirObj.y;
+        return nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !blocked.has(keyOf(nx, ny));
+      };
+
+      // Préférence forte pour continuer en ligne droite propre si ça rapproche du fruit (évite les zigzags bizarres !)
+      if (targetFruit && isSafe(d)) {
+        const curDist = Math.abs(targetFruit.x - head.x) + Math.abs(targetFruit.y - head.y);
+        const nxtDist = Math.abs(targetFruit.x - straightX) + Math.abs(targetFruit.y - straightY);
+        if (nxtDist < curDist) {
+          return d;
+        }
+      }
+
       let bestDir = d;
       let bestScore = -Infinity;
       let hasSafeMove = false;
 
       for (const cand of possibleDirs) {
+        if (!isSafe(cand)) continue;
+        hasSafeMove = true;
         const nx = head.x + cand.x;
         const ny = head.y + cand.y;
-        if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
-        if (blocked.has(keyOf(nx, ny))) continue;
-
-        hasSafeMove = true;
         let moveScore = 0;
 
         if (targetFruit) {
@@ -686,11 +697,10 @@
           moveScore -= dist * 4.0;
         }
 
-        // Légère inertie naturelle vers l'avant + petite imprécision
+        // Inertie naturelle vers l'avant (trajectoire fluide, zéro changement erratique)
         if (cand.x === d.x && cand.y === d.y) {
-          moveScore += 0.8;
+          moveScore += 2.6;
         }
-        moveScore += (Math.random() - 0.5) * 1.4;
 
         if (moveScore > bestScore) {
           bestScore = moveScore;
@@ -870,15 +880,11 @@
       let p2Moves = false;
       if (p2.alive) {
         p2.prev = p2.body.map(s => ({ ...s }));
+        p2Moves = true;
         if (mode === '1p') {
           aiTickCount++;
-          // L'IA saute 1 tick sur 5 pour rester légèrement plus lente et piégeable
-          if (aiTickCount % 5 !== 0) {
-            p2Moves = true;
-            p2.dir = chooseAIDirection(p2, p1);
-          }
+          p2.dir = chooseAIDirection(p2, p1);
         } else {
-          p2Moves = true;
           if (p2.queue.length > 0) p2.dir = p2.queue.shift();
         }
       }

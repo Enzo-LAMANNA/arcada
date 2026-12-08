@@ -213,9 +213,9 @@
     const GIANT_PADDLE_H = 176;
     const BALL_SIZE = 14;
 
-    // Difficulté native MAX (aucun sélecteur visible)
+    // Difficulté équilibrée : IA forte et réactive, mais humaine et battable (ne prédit plus chaque rebond)
     const DIFFS = {
-      hard: { aiMax: 515, react: 11.2, ballBase: 470, ballStep: 28, ballCap: 830 }
+      hard: { aiMax: 395, react: 6.8, ballBase: 465, ballStep: 26, ballCap: 810 }
     };
     let diff = 'hard';
 
@@ -454,9 +454,9 @@
     }
 
     function rerollAiPlan() {
-      // Variation d'angle naturelle + petite imprécision humaine pour que l'IA reste battable
-      aiState.aimOffset = (Math.random() * 2 - 1) * 0.62;
-      aiState.errorBias = (Math.random() * 2 - 1) * 16;
+      // Variation d'angle naturelle + imprécision humaine réaliste
+      aiState.aimOffset = (Math.random() * 2 - 1) * 0.58;
+      aiState.errorBias = (Math.random() * 2 - 1) * 28;
     }
 
     function findSafeCenterY(halfHeight) {
@@ -697,37 +697,31 @@
       }
     }
 
-    // ==================== IA SOLIDE (NIVEAU HARD NATIF) ====================
-    function predictBallYAtX(targetX) {
-      if (ball.vx <= 10) return H / 2;
-      const t = (targetX - (ball.x + BALL_SIZE)) / ball.vx;
-      if (t <= 0 || t > 3.2) return ball.y + BALL_SIZE / 2;
-      const minY = WALL_T + BALL_SIZE / 2;
-      const maxY = H - WALL_T - BALL_SIZE / 2;
-      const span = maxY - minY;
-      let raw = (ball.y + BALL_SIZE / 2) + ball.vy * t - minY;
-      const period = span * 2;
-      raw = ((raw % period) + period) % period;
-      const reflected = raw > span ? (period - raw) : raw;
-      return minY + reflected;
-    }
-
+    // ==================== IA FORTE MAIS HUMAINE (NE PRÉDIT PLUS CHAQUE REBOND) ====================
     function updateAI(dt) {
       const cfg = DIFFS[diff];
-      let targetCenter = H / 2;
+      if (aiState.reactDelay > 0) {
+        aiState.reactDelay = Math.max(0, aiState.reactDelay - dt);
+        return;
+      }
 
-      if (ball.vx > 0 && serveTimer <= 0) {
-        const predicted = predictBallYAtX(p2.x);
-        // Légère difficulté supplémentaire sur une Frappe Turbo pour récompenser le joueur
-        const turboMistake = ball.turbo ? (aiState.errorBias * 1.9) : aiState.errorBias;
-        targetCenter = predicted + aiState.aimOffset * (p2.h * 0.42) + turboMistake;
+      let targetCenter = H / 2;
+      const ballCenterY = ball.y + BALL_SIZE / 2;
+
+      // L'IA ne commence à vraiment suivre la balle qu'une fois passée le premier tiers du terrain
+      // et suit sa position réelle (+ courte anticipation de 0.13s, sans calculer les rebonds d'avance)
+      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * 0.36) {
+        const shortLead = Math.max(WALL_T + 18, Math.min(H - WALL_T - 18, ballCenterY + ball.vy * 0.13));
+        const mistake = ball.turbo ? (aiState.errorBias * 1.85) : aiState.errorBias;
+        targetCenter = shortLead + aiState.aimOffset * (p2.h * 0.34) + mistake;
       } else {
-        targetCenter = H / 2 + Math.sin(animClock * 1.9) * 28;
+        targetCenter = H / 2 + Math.sin(animClock * 1.6) * 34;
       }
 
       const desiredY = targetCenter - p2.h / 2;
       const deltaY = desiredY - p2.y;
-      const aiCap = ball.turbo ? cfg.aiMax * 0.90 : cfg.aiMax;
+      if (Math.abs(deltaY) < 6) return;
+      const aiCap = ball.turbo ? cfg.aiMax * 0.84 : cfg.aiMax;
       const step = Math.max(-aiCap * dt, Math.min(aiCap * dt, deltaY * cfg.react * dt));
       p2.y += step;
     }
@@ -993,14 +987,16 @@
         ball.x += ball.vx * subDt;
         ball.y += ball.vy * subDt;
 
-        // Rebonds haut / bas
+        // Rebonds haut / bas (léger délai de réaction humain de l'IA sur les rebonds muraux)
         if (ball.y <= WALL_T) {
           ball.y = WALL_T;
           ball.vy = Math.abs(ball.vy);
+          if (ball.vx > 0) aiState.reactDelay = 0.085;
           spawnSparks(ball.x + BALL_SIZE / 2, WALL_T + 2, ball.turbo ? '#facc15' : '#7dd3fc', 7, 0.85);
         } else if (ball.y + BALL_SIZE >= H - WALL_T) {
           ball.y = H - WALL_T - BALL_SIZE;
           ball.vy = -Math.abs(ball.vy);
+          if (ball.vx > 0) aiState.reactDelay = 0.085;
           spawnSparks(ball.x + BALL_SIZE / 2, H - WALL_T - 2, ball.turbo ? '#facc15' : '#7dd3fc', 7, 0.85);
         }
 

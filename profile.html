@@ -74,8 +74,8 @@
   <script src="data/games.js?v=11"></script>
   <script src="config/supabase-config.js?v=5"></script>
   <script src="js/countries.js?v=5"></script>
-  <script src="js/ranks.js?v=11"></script>
-  <script src="js/arcada-auth.js?v=11"></script>
+  <script src="js/ranks.js?v=12"></script>
+  <script src="js/arcada-auth.js?v=12"></script>
   <script>
     const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
     const profileRoot = document.getElementById('profileRoot');
@@ -384,6 +384,7 @@
       grid.append(leftCol, rightCol);
       profileRoot.appendChild(grid);
 
+      const totalRankedGames = (window.ARCADA_GAMES || []).filter((g) => g.id !== 'horror-terminal').length || 36;
       const cardData = await window.ArcadaAuth.getPlayerPublicCard(prof.id);
       if (cardData && cardData.global) {
         const rNum = cardData.global.rank;
@@ -395,14 +396,14 @@
             window.ArcadaRanks.getGlobalTier(cardData.global.global_score, cardData.global.games_played)
           )
         );
-        cardAvg.val.textContent = `${cardData.global.global_score} / 1000`;
-        cardCount.val.textContent = `${cardData.global.games_played} / 35`;
+        cardAvg.val.textContent = `${Number(cardData.global.global_score).toLocaleString('fr-FR')} PTS`;
+        cardCount.val.textContent = `${cardData.global.games_played} / ${totalRankedGames}`;
       } else {
         cardRank.val.textContent = '—';
         cardTier.val.innerHTML = '';
         cardTier.val.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.TIERS[0]));
-        cardAvg.val.textContent = '0 / 1000';
-        cardCount.val.textContent = '0 / 35';
+        cardAvg.val.textContent = '0 PTS';
+        cardCount.val.textContent = `0 / ${totalRankedGames}`;
       }
 
       const scores = (cardData && cardData.scores) || [];
@@ -412,11 +413,12 @@
         empty.textContent = 'Aucun score enregistré pour le moment. Lance un mini-jeu en Solo pour débloquer tes premiers rangs !';
         scBody.appendChild(empty);
       } else {
+        const perPts = (cardData && cardData.global && cardData.global.per_game_pts) || {};
         const wrap = document.createElement('div');
         wrap.className = 'lb-table-wrap';
         const tbl = document.createElement('table');
         tbl.className = 'lb-table';
-        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>RECORD</th><th>DATE</th><th>ACTION</th></tr></thead>';
+        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>RECORD</th><th>PTS</th><th>DATE DU RECORD</th><th>ACTION</th></tr></thead>';
         const tbody = document.createElement('tbody');
         scores.forEach((s) => {
           const g = gamesById.get(s.game_id);
@@ -429,6 +431,13 @@
           tdScore.style.color = '#facc15';
           tdScore.style.fontWeight = '700';
           tdScore.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
+          const tdPts = document.createElement('td');
+          const infoPts = perPts[s.game_id];
+          tdPts.style.color = '#4ade80';
+          tdPts.style.whiteSpace = 'nowrap';
+          tdPts.textContent = infoPts
+            ? `+${infoPts.pts} pts${infoPts.podiumBonus ? (infoPts.pos === 1 ? ' 🥇' : infoPts.pos === 2 ? ' 🥈' : ' 🥉') : ''}`
+            : `+${window.ArcadaRanks.computeGamePoints(s.game_id, s.best_score)} pts`;
           const tdDate = document.createElement('td');
           tdDate.style.color = '#94a3c4';
           tdDate.textContent = window.ArcadaAuth.formatDateOnly(s.updated_at);
@@ -440,7 +449,7 @@
             a.textContent = 'JOUER';
             tdAct.appendChild(a);
           }
-          tr.append(tdName, tdTier, tdScore, tdDate, tdAct);
+          tr.append(tdName, tdTier, tdScore, tdPts, tdDate, tdAct);
           tbody.appendChild(tr);
         });
         tbl.appendChild(tbody);

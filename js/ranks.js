@@ -12,8 +12,9 @@
   ];
 
   // Seuils [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien]
-  // Par défaut (tri DESC) : score >= seuil. Pour rc-racing (tri ASC en centièmes) : temps <= seuil.
-  const GLOBAL_THRESHOLDS = [1, 200, 350, 500, 650, 800, 920];
+  // Classement mondial cumulatif en PTS Arcada (jouer à plus de jeux ne fait JAMAIS baisser le score !)
+  const GLOBAL_THRESHOLDS = [100, 500, 1200, 2500, 4500, 7500, 12000];
+  const TIER_POINTS = [100, 200, 350, 500, 700, 900, 1200];
 
   const GAME_THRESHOLDS = {
     // Chronos RC Racing en centièmes (plus petit = meilleur !) — paliers adaptés aux 6 circuits
@@ -65,7 +66,7 @@
     const sc = Number(globalScore || 0);
     const gp = Number(gamesPlayed || 0);
     if (gp <= 0 || sc <= 0) return TIERS[0];
-    let idx = 1;
+    let idx = 0;
     for (let i = 0; i < GLOBAL_THRESHOLDS.length; i++) {
       if (sc >= GLOBAL_THRESHOLDS[i]) idx = i + 1;
     }
@@ -137,13 +138,51 @@
     return vals[0];
   }
 
+  // Points Arcada gagnés sur un jeu selon ton rang (25 à 1 200 pts, interpolation fluide entre les paliers)
+  function computeGamePoints(gameId, score) {
+    const sc = Number(score);
+    if (!Number.isFinite(sc) || sc <= 0) return 0;
+    const cfg = GAME_THRESHOLDS[gameId] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
+    const t = cfg.t;
+    const pts = TIER_POINTS; // [100, 200, 350, 500, 700, 900, 1200]
+
+    if (cfg.asc) {
+      if (sc <= t[6]) return pts[6];
+      if (sc >= t[0]) {
+        const ratio = Math.max(0.25, Math.min(1, t[0] / sc));
+        return Math.round(pts[0] * ratio);
+      }
+      for (let i = 0; i < 6; i++) {
+        if (sc <= t[i] && sc >= t[i + 1]) {
+          const frac = (t[i] - sc) / Math.max(1, t[i] - t[i + 1]);
+          return Math.round(pts[i] + frac * (pts[i + 1] - pts[i]));
+        }
+      }
+      return pts[0];
+    }
+
+    if (sc >= t[6]) return pts[6];
+    if (sc < t[0]) {
+      return Math.max(25, Math.round((sc / Math.max(1, t[0])) * (pts[0] - 5)));
+    }
+    for (let i = 0; i < 6; i++) {
+      if (sc >= t[i] && sc < t[i + 1]) {
+        const frac = (sc - t[i]) / Math.max(1, t[i + 1] - t[i]);
+        return Math.round(pts[i] + frac * (pts[i + 1] - pts[i]));
+      }
+    }
+    return pts[0];
+  }
+
   window.ArcadaRanks = {
     TIERS,
+    TIER_POINTS,
     GAME_THRESHOLDS,
     GLOBAL_THRESHOLDS,
     getGlobalTier,
     getGameTier,
     computeGamePerfScore,
+    computeGamePoints,
     createBadgeEl
   };
 })();

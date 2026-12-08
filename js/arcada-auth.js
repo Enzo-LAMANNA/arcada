@@ -109,7 +109,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=11`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=12`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -511,12 +511,11 @@
     return data || [];
   }
 
-  // Classement général hybride amélioré :
-  // - 60 % performance réelle du score (selon les paliers du jeu) + 40 % classement face aux autres joueurs
-  // - Si 1 seul joueur sur un jeu : 100 % performance réelle (évite 1000 gratuit sur un petit score)
-  // - Bonus progressif de polyvalence (jusqu'à 5 jeux, puis +5 pts par jeu supplémentaire, max 1000)
-  // - Place mondiale séquentielle exacte (1, 2, 3...)
-  async function getGlobalLeaderboard(limit = 100) {
+  // Classement mondial clair, juste et cumulatif en PTS Arcada :
+  // - Chaque mini-jeu rapporte des points selon ton RANG (25 à 1 200 pts : Bronze 100 -> Arcadien 1 200)
+  // - Si au moins 2 joueurs ont un score sur ce jeu, le podium rapporte un bonus (+150 / +75 / +30 pts)
+  // - Total Mondial = SOMME de tous tes jeux : jouer à un nouveau jeu ne fait JAMAIS baisser ton score !
+  async function getGlobalLeaderboard(limit = 200) {
     await init();
     if (!state.configured || !client) return [];
 
@@ -532,7 +531,6 @@
     const metaMap = new Map((metaRes.data || []).map((m) => [m.game_id, m]));
     const profMap = new Map(profiles.map((p) => [p.id, p]));
 
-    // Regrouper les scores par jeu classé
     const byGame = new Map();
     for (const s of scores) {
       const m = metaMap.get(s.game_id);
@@ -555,34 +553,37 @@
       });
 
       const n = list.length;
-      const topScore = Number(list[0].best_score);
 
       list.forEach((s, idx) => {
         const bestVal = Number(s.best_score);
-        const perfScore = window.ArcadaRanks
-          ? window.ArcadaRanks.computeGamePerfScore(gameId, bestVal)
-          : 500;
+        const rankPts = (window.ArcadaRanks && window.ArcadaRanks.computeGamePoints)
+          ? window.ArcadaRanks.computeGamePoints(gameId, bestVal)
+          : 100;
 
-        let combined = perfScore;
+        let podiumBonus = 0;
         if (n >= 2) {
-          const rankPct = 1000 * ((n - idx) / n);
-          const ratioToTop = isAsc
-            ? 1000 * Math.min(1, topScore / Math.max(1, bestVal))
-            : 1000 * Math.min(1, bestVal / Math.max(1, topScore));
-          const compScore = 0.5 * rankPct + 0.5 * ratioToTop;
-          combined = Math.round(0.60 * perfScore + 0.40 * compScore);
+          if (idx === 0) podiumBonus = 150;
+          else if (idx === 1) podiumBonus = 75;
+          else if (idx === 2) podiumBonus = 30;
         }
+        const gameTotalPts = rankPts + podiumBonus;
 
         if (!userAgg.has(s.user_id)) {
           userAgg.set(s.user_id, {
-            sumPoints: 0,
+            totalPoints: 0,
             gamesPlayed: 0,
-            latestDate: s.updated_at
+            firstPlaces: 0,
+            podiums: 0,
+            latestDate: s.updated_at,
+            perGamePts: {}
           });
         }
         const entry = userAgg.get(s.user_id);
-        entry.sumPoints += combined;
+        entry.totalPoints += gameTotalPts;
         entry.gamesPlayed += 1;
+        if (n >= 2 && idx === 0) entry.firstPlaces += 1;
+        if (n >= 2 && idx <= 2) entry.podiums += 1;
+        entry.perGamePts[gameId] = { pts: gameTotalPts, rankPts, podiumBonus, pos: idx + 1, players: n };
         if (!entry.latestDate || new Date(s.updated_at) > new Date(entry.latestDate)) {
           entry.latestDate = s.updated_at;
         }
@@ -593,10 +594,6 @@
     for (const p of profiles) {
       const agg = userAgg.get(p.id);
       if (agg && agg.gamesPlayed > 0) {
-        const rawAvg = Math.round(agg.sumPoints / Math.max(1, agg.gamesPlayed));
-        const varietyFactor = 0.80 + 0.20 * (Math.min(agg.gamesPlayed, 5) / 5);
-        const extraBonus = Math.max(0, agg.gamesPlayed - 5) * 5;
-        const globalScore = Math.min(1000, Math.round(rawAvg * varietyFactor + extraBonus));
         ranked.push({
           user_id: p.id,
           username: p.username,
@@ -605,8 +602,11 @@
           bio: p.bio,
           created_at: p.created_at,
           games_played: agg.gamesPlayed,
-          raw_avg: rawAvg,
-          global_score: globalScore,
+          first_places: agg.firstPlaces,
+          podiums: agg.podiums,
+          raw_avg: Math.round(agg.totalPoints / agg.gamesPlayed),
+          global_score: agg.totalPoints,
+          per_game_pts: agg.perGamePts,
           last_record_date: agg.latestDate
         });
       } else {
@@ -618,8 +618,11 @@
           bio: p.bio,
           created_at: p.created_at,
           games_played: 0,
+          first_places: 0,
+          podiums: 0,
           raw_avg: 0,
           global_score: 0,
+          per_game_pts: {},
           last_record_date: null
         });
       }
@@ -630,8 +633,8 @@
       const bHas = b.games_played > 0 ? 1 : 0;
       if (bHas !== aHas) return bHas - aHas;
       if (b.global_score !== a.global_score) return b.global_score - a.global_score;
+      if (b.first_places !== a.first_places) return b.first_places - a.first_places;
       if (b.games_played !== a.games_played) return b.games_played - a.games_played;
-      if (b.raw_avg !== a.raw_avg) return b.raw_avg - a.raw_avg;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
 
