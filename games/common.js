@@ -64,7 +64,16 @@
   let pendingTrackGameId = null;
   const trackCloudBest = new Map();     // gameId -> meilleur score cloud par carte (ex: rc-racing-desert)
   const pendingByGameId = new Map();    // file d'envoi par carte indépendante
+  const sessionByGameId = new Map();    // gameId -> session_id anti-triche côté serveur
   let activeRcTrackName = 'GRAND STADE (EN 8)';
+
+  async function ensureServerSession(gid) {
+    if (!gid || UNRANKED_GAMES.has(gid) || !window.ArcadaAuth || !window.ArcadaAuth.startGameSession) return null;
+    if (sessionByGameId.has(gid)) return sessionByGameId.get(gid);
+    const sid = await window.ArcadaAuth.startGameSession(gid);
+    if (sid) sessionByGameId.set(gid, sid);
+    return sid;
+  }
   let lastSubmitTimestamp = 0;
   let isSubmittingNow = false;
   let liveBestDisplayScore = 0;
@@ -110,7 +119,8 @@
       lastSubmitTimestamp = Date.now();
       if (gameSlug === 'rc-racing' && pendingByGameId.size > 0) {
         const [targetGid, targetScore] = pendingByGameId.entries().next().value;
-        const res = await window.ArcadaAuth.submitScore(targetGid, targetScore);
+        const sid = sessionByGameId.get(targetGid) || null;
+        const res = await window.ArcadaAuth.submitScore(targetGid, targetScore, sid);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
           scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
@@ -137,7 +147,8 @@
         }
       } else {
         const targetScore = pendingCloudScore;
-        const res = await window.ArcadaAuth.submitScore(gameSlug, targetScore);
+        const sid = sessionByGameId.get(gameSlug) || null;
+        const res = await window.ArcadaAuth.submitScore(gameSlug, targetScore, sid);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
           scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
@@ -289,7 +300,9 @@
 
   // ==================== MODE DUO : COULEURS ALÉATOIRES HARMONIEUSES & ROUTAGE CLAVIER ====================
   if (isDuoChild) {
-    const duoCol = params.get('col') || (duoTheme === 'red' ? '#ff1b7c' : '#06b6d4');
+    const rawCol = params.get('col') || '';
+    const duoCol = /^#[0-9a-f]{6}$/i.test(rawCol) ? rawCol : (duoTheme === 'red' ? '#ff1b7c' : '#06b6d4');
+    const DUO_ORIGIN = window.location.origin === 'null' ? '*' : window.location.origin;
     document.body.classList.add('duo-child', 'duo-dynamic');
     document.documentElement.style.setProperty('--duo-accent', duoCol);
 
@@ -313,7 +326,7 @@
           code: e.code,
           key: e.key,
           repeat: e.repeat
-        }, '*');
+        }, DUO_ORIGIN);
       }
     }
 
@@ -321,6 +334,7 @@
     window.addEventListener('keyup', interceptForDuo, true);
 
     window.addEventListener('message', (e) => {
+      if (DUO_ORIGIN !== '*' && e.origin !== DUO_ORIGIN) return;
       if (!e.data) return;
       if (e.data.type === 'arcada-duo-restart') {
         const restartBtn = document.getElementById('btnRestart');
@@ -735,7 +749,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=16';
+  authScript.src = '../../js/arcada-auth.js?v=17';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -762,6 +776,7 @@
         pendingCloudScore = null;
         trackCloudBest.clear();
         pendingByGameId.clear();
+        sessionByGameId.clear();
       }
       isLoggedInSync = Boolean(nextUid);
       if (!banner) return;
@@ -778,6 +793,8 @@
       if (snap.user && snap.profile) {
         banner.classList.add('connected');
         const targetGid = gameSlug === 'rc-racing' ? (activeRankGameId || 'rc-racing-stade8') : gameSlug;
+        ensureServerSession(targetGid);
+        if (gameSlug === 'rc-racing') ensureServerSession('rc-racing');
         const txt = document.createElement('span');
         txt.id = 'arcCloudBestText';
         txt.textContent = `MODE SOLO CLASSÉ (${snap.profile.username}) — Tes meilleurs scores sont sauvegardés.`;

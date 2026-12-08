@@ -65,7 +65,8 @@
   const MAP = new Map(LIST.map((c) => [c.code, c]));
 
   function get(code) {
-    const k = String(code || 'FR').toUpperCase();
+    const raw = String(code || 'FR').trim().toUpperCase();
+    const k = /^[A-Z]{2}$/.test(raw) ? raw : 'FR';
     const entry = MAP.get(k) || { code: k, name: k };
     return {
       code: entry.code,
@@ -85,6 +86,7 @@
     img.className = size === 'lg' ? 'arc-flag arc-flag-lg' : 'arc-flag';
     img.loading = 'lazy';
     img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
     img.onerror = () => {
       const fb = document.createElement('span');
       fb.className = 'arc-flag-fallback';

@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     avatar_url IS NULL
     OR (
       char_length(avatar_url) <= 500
-      AND avatar_url ~ '^https://[a-z0-9.-]+/storage/v1/object/public/avatars/[0-9a-f-]+/avatar\.(png|jpeg|jpg)(\?t=[0-9]+)?$'
+      AND avatar_url ~ '^https://gdbbytcliagphquojiyl\.supabase\.co/storage/v1/object/public/avatars/[0-9a-f-]{36}/avatar\.(png|jpeg|jpg)(\?t=[0-9]{1,16})?$'
     )
   )
 );
@@ -160,10 +160,15 @@ BEGIN
   IF NEW.id <> OLD.id OR NEW.username <> OLD.username OR NEW.created_at <> OLD.created_at THEN
     RAISE EXCEPTION 'Les champs id, username et created_at ne sont pas modifiables';
   END IF;
-  -- Vérifie que l'avatar appartient bien au dossier de cet utilisateur
-  IF NEW.avatar_url IS NOT NULL AND position('/avatars/' || OLD.id::text || '/' IN NEW.avatar_url) = 0 THEN
+  -- Vérifie que l'avatar appartient strictement au bucket Supabase du projet et au dossier de cet utilisateur
+  IF NEW.avatar_url IS NOT NULL AND NEW.avatar_url !~ (
+    '^https://gdbbytcliagphquojiyl\.supabase\.co/storage/v1/object/public/avatars/'
+    || OLD.id::text
+    || '/avatar\.(png|jpeg|jpg)(\?t=[0-9]{1,16})?$'
+  ) THEN
     RAISE EXCEPTION 'URL d''avatar non autorisée pour ce compte';
   END IF;
+  NEW.bio := left(trim(regexp_replace(coalesce(NEW.bio, ''), '[<>\x00-\x1F\x7F]', '', 'g')), 160);
   NEW.updated_at := now();
   RETURN NEW;
 END;

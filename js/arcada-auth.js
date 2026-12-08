@@ -113,13 +113,15 @@
       if (presenceChannel !== ch) return;
       try {
         const st = ch.presenceState() || {};
-        const keys = Object.keys(st);
+        const validKeys = Object.keys(st).filter((k) =>
+          /^u_[0-9a-f-]{36}$/i.test(k) || /^g_[a-z0-9]{6,24}$/i.test(k)
+        );
         onlineUserIds.clear();
-        keys.forEach((k) => {
+        validKeys.forEach((k) => {
           if (k.startsWith('u_')) onlineUserIds.add(k.slice(2));
         });
         if (state.user && state.user.id) onlineUserIds.add(String(state.user.id));
-        onlineCount = Math.max(1, keys.length);
+        onlineCount = Math.max(1, validKeys.length);
         notifyOnline();
       } catch (_) {}
     });
@@ -237,7 +239,7 @@
         try { await loadScriptOnce(`${root}config/supabase-config.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaCountries) {
-        try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
         try { await loadScriptOnce(`${root}js/ranks.js?v=16`); } catch (_) {}
@@ -465,7 +467,10 @@
     requireConfigured();
     if (!state.user) throw new Error('Connexion requise.');
 
-    const cleanBio = String(bio || '').trim().slice(0, 160);
+    const cleanBio = String(bio || '')
+      .replace(/[\u0000-\u001F\u007F<>]/g, '')
+      .trim()
+      .slice(0, 160);
     const cleanCountry = String(country_code || 'FR').toUpperCase();
     if (!/^[A-Z]{2}$/.test(cleanCountry)) throw new Error('Code pays invalide.');
 
@@ -614,7 +619,21 @@
     return prof;
   }
 
-  async function submitScore(gameId, score) {
+  async function startGameSession(gameId) {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    const cleanGid = String(gameId || '').trim();
+    if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return null;
+    try {
+      const { data, error } = await client.rpc('start_game_session', { p_game_id: cleanGid });
+      if (error || !data) return null;
+      return typeof data === 'string' ? data : (data.session_id || null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function submitScore(gameId, score, sessionId = null) {
     await init();
     if (!state.configured || !client || !state.user) {
       return { saved: false, reason: 'guest' };
@@ -623,10 +642,19 @@
     if (!Number.isFinite(cleanScore) || cleanScore <= 0) {
       return { saved: false, reason: 'invalid' };
     }
-    const { data, error } = await client.rpc('submit_score', {
+    const payload = {
       p_game_id: String(gameId),
       p_score: cleanScore
-    });
+    };
+    if (sessionId && /^[0-9a-f-]{36}$/i.test(String(sessionId))) {
+      payload.p_session_id = String(sessionId);
+    }
+    let { data, error } = await client.rpc('submit_score', payload);
+    // Rétrocompatibilité douce si la base utilise encore la signature 2 paramètres
+    if (error && payload.p_session_id && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
+      delete payload.p_session_id;
+      ({ data, error } = await client.rpc('submit_score', payload));
+    }
     if (error) return { saved: false, reason: error.message };
     return data || { saved: false };
   }
@@ -1011,16 +1039,27 @@
     return `${formatted} pts`;
   }
 
-  // Rendu sûr d'un avatar (zéro innerHTML non contrôlé)
+  // Vérification stricte de l'origine de l'avatar : bloque tout serveur externe (anti IP-logger)
+  function isSafeAvatarUrl(url) {
+    if (typeof url !== 'string' || url.length > 500) return false;
+    const cfg = window.ARCADA_SUPABASE_CONFIG || {};
+    const base = typeof cfg.url === 'string' ? cfg.url.replace(/\/$/, '') : 'https://gdbbytcliagphquojiyl.supabase.co';
+    const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`^${escapedBase}/storage/v1/object/public/avatars/[0-9a-f-]{36}/avatar\\.(png|jpeg|jpg)(\\?t=[0-9]{1,16})?$`, 'i');
+    return re.test(url);
+  }
+
+  // Rendu sûr d'un avatar (zéro innerHTML non contrôlé + domaine Supabase strict)
   function createAvatarEl(profile, sizeClass = '') {
     const wrap = document.createElement('span');
     wrap.className = `arc-avatar ${sizeClass}`.trim();
-    if (profile && profile.avatar_url && /^https:\/\//.test(profile.avatar_url)) {
+    if (profile && isSafeAvatarUrl(profile.avatar_url)) {
       const img = document.createElement('img');
       img.src = profile.avatar_url;
       img.alt = profile.username || 'Avatar';
       img.className = wrap.className;
       img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
       img.onerror = () => {
         img.replaceWith(createAvatarEl({ username: profile.username }, sizeClass));
       };
@@ -1400,6 +1439,7 @@
     updateProfile,
     uploadAvatar,
     removeAvatar,
+    startGameSession,
     submitScore,
     getMyBestScore,
     getMyAllScores,

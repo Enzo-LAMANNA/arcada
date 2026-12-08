@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
   <title>Mode Duo — Arcada</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -224,9 +225,19 @@
   </main>
 
   <script>
+    const ALLOWED_DUO_GAMES = new Set([
+      '2048', 'asteroids', 'astro-vac', 'breakout', 'bubble-bobble', 'burgertime',
+      'checkers', 'chess', 'crossy-chicken', 'dig-dug', 'dino-runner', 'douane-express',
+      'dungeon-rpg', 'flappy-bird', 'hangman', 'jetpack-joyride', 'joust', 'magma-slam',
+      'missile-command', 'pacman', 'pang', 'paperboy', 'piano-tiles', 'platformer',
+      'pong', 'qbert', 'rc-racing', 'roboulon', 'snake', 'snow-bros', 'space-invaders',
+      'sudoku', 'tapper', 'tempest', 'tetris', 'turbo-dash'
+    ]);
     const params = new URLSearchParams(window.location.search);
-    const gameSlug = (params.get('game') || 'snake').replace(/[^a-z0-9-]/gi, '');
+    const rawSlug = (params.get('game') || 'snake').replace(/[^a-z0-9-]/gi, '').toLowerCase();
+    const gameSlug = ALLOWED_DUO_GAMES.has(rawSlug) ? rawSlug : 'snake';
     const gamePath = `${gameSlug}/index.html`;
+    const SAME_ORIGIN = window.location.origin === 'null' ? '*' : window.location.origin;
 
     document.getElementById('gameNameEl').textContent = gameSlug.toUpperCase();
     document.getElementById('btnSoloLink').href = gamePath;
@@ -262,14 +273,14 @@
 
     function sendTo(frame, eventType, code, key) {
       if (frame && frame.contentWindow) {
-        frame.contentWindow.postMessage({ type: 'arcada-duo-key', eventType, code, key }, '*');
+        frame.contentWindow.postMessage({ type: 'arcada-duo-key', eventType, code, key }, SAME_ORIGIN);
       }
     }
 
     function restartPlayer(player) {
       const target = player === 1 ? frameP1 : frameP2;
       if (target && target.contentWindow) {
-        target.contentWindow.postMessage({ type: 'arcada-duo-restart' }, '*');
+        target.contentWindow.postMessage({ type: 'arcada-duo-restart' }, SAME_ORIGIN);
       }
     }
 
@@ -321,8 +332,9 @@
       routeKey('keyup', e.code, e.key, false);
     });
 
-    // Réception des touches interceptées quand le focus est dans une des deux iframes
+    // Réception des touches interceptées quand le focus est dans une des deux iframes (origine stricte)
     window.addEventListener('message', (e) => {
+      if (SAME_ORIGIN !== '*' && e.origin !== SAME_ORIGIN) return;
       if (!e.data || e.data.type !== 'arcada-duo-relay') return;
       routeKey(e.data.eventType, e.data.code, e.data.key, Boolean(e.data.repeat));
     });

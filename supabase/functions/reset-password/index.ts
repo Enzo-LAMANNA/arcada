@@ -1,23 +1,47 @@
-// Supabase Edge Function : Réinitialisation de mot de passe par code de secours
+// Supabase Edge Function : Réinitialisation de mot de passe par code de secours (version durcie)
 // Déploiement : supabase functions deploy reset-password --no-verify-jwt
 // La clé SUPABASE_SERVICE_ROLE_KEY est fournie automatiquement côté serveur Supabase (JAMAIS dans GitHub).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const ALLOWED_ORIGINS = [
+const ALLOWED_ORIGINS = new Set([
   'https://enzo-lamanna.github.io',
   'http://localhost:5500',
   'http://127.0.0.1:5500',
   'http://localhost:8080',
-];
+]);
+
+// Rate-limit par IP en mémoire d'isolat (bloque le spam / DoS rapide depuis une IP)
+const IP_WINDOW_MS = 15 * 60 * 1000;
+const IP_MAX_ATTEMPTS = 8;
+const ipHits = new Map<string, number[]>();
+
+function isIpRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const list = (ipHits.get(ip) || []).filter((ts) => now - ts < IP_WINDOW_MS);
+  if (list.length >= IP_MAX_ATTEMPTS) {
+    ipHits.set(ip, list);
+    return true;
+  }
+  list.push(now);
+  ipHits.set(ip, list);
+  if (ipHits.size > 2000) {
+    for (const [k, arr] of ipHits.entries()) {
+      if (!arr.some((ts) => now - ts < IP_WINDOW_MS)) ipHits.delete(k);
+    }
+  }
+  return false;
+}
 
 function corsHeaders(origin: string | null) {
-  const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : 'https://enzo-lamanna.github.io';
+  const allow = origin && ALLOWED_ORIGINS.has(origin) ? origin : 'https://enzo-lamanna.github.io';
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
   };
 }
 
@@ -32,22 +56,55 @@ function generateRecoveryCode(): string {
   return `ARC-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
 }
 
+async function sleep(ms: number) {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
 Deno.serve(async (req: Request) => {
-  const headers = corsHeaders(req.headers.get('origin'));
+  const origin = req.headers.get('origin');
+  const headers = corsHeaders(origin);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers });
   }
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return new Response(JSON.stringify({ ok: false, error: 'Origine non autorisée.' }), { status: 403, headers });
+  }
   if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ ok: false, error: 'Méthode non autorisée' }), { status: 405, headers });
+    return new Response(JSON.stringify({ ok: false, error: 'Méthode non autorisée.' }), { status: 405, headers });
+  }
+
+  const clientIp =
+    req.headers.get('cf-connecting-ip') ||
+    (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
+    'unknown';
+
+  if (isIpRateLimited(clientIp)) {
+    await sleep(350);
+    return new Response(
+      JSON.stringify({ ok: false, error: 'Trop de tentatives depuis ton réseau. Réessaie dans 15 minutes.' }),
+      { status: 429, headers }
+    );
   }
 
   try {
-    const { username, recoveryCode, newPassword } = await req.json();
+    const rawBody = await req.text();
+    if (!rawBody || rawBody.length > 1024) {
+      return new Response(JSON.stringify({ ok: false, error: 'Requête invalide.' }), { status: 400, headers });
+    }
+
+    const { username, recoveryCode, newPassword } = JSON.parse(rawBody);
     const cleanUser = String(username || '').trim();
     const cleanCode = String(recoveryCode || '').trim().toUpperCase();
     const cleanPass = String(newPassword || '');
 
-    if (!/^[a-zA-Z0-9_-]{3,20}$/.test(cleanUser) || cleanCode.length < 16 || cleanPass.length < 8) {
+    if (
+      !/^[a-zA-Z0-9_-]{3,20}$/.test(cleanUser) ||
+      !/^ARC-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(cleanCode) ||
+      cleanPass.length < 8 ||
+      cleanPass.length > 128
+    ) {
+      await sleep(350);
       return new Response(
         JSON.stringify({ ok: false, error: 'Pseudo, code de secours ou nouveau mot de passe invalide (min. 8 caractères).' }),
         { status: 400, headers }
@@ -69,6 +126,7 @@ Deno.serve(async (req: Request) => {
     });
 
     if (error || !data || !data.ok) {
+      await sleep(350);
       const locked = data?.reason === 'locked';
       return new Response(
         JSON.stringify({
@@ -97,6 +155,7 @@ Deno.serve(async (req: Request) => {
       { status: 200, headers }
     );
   } catch {
+    await sleep(350);
     return new Response(
       JSON.stringify({ ok: false, error: 'Requête invalide.' }),
       { status: 400, headers }
