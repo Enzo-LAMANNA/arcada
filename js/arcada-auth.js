@@ -11,6 +11,11 @@
 
   let client = null;
   let initPromise = null;
+  let presenceChannel = null;
+  let presenceKey = null;
+  let onlineCount = null;
+  let totalPlayersCache = null;
+  let totalPlayersPromise = null;
   let state = {
     configured: false,
     user: null,
@@ -18,6 +23,79 @@
     isGuest: true
   };
   const listeners = new Set();
+  const onlineListeners = new Set();
+
+  function getGuestPresenceId() {
+    try {
+      let gid = window.sessionStorage.getItem('arcada_presence_gid');
+      if (!gid) {
+        gid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        window.sessionStorage.setItem('arcada_presence_gid', gid);
+      }
+      return gid;
+    } catch (_) {
+      return Math.random().toString(36).slice(2, 10);
+    }
+  }
+
+  function notifyOnline() {
+    onlineListeners.forEach((cb) => {
+      try { cb(onlineCount); } catch (_) {}
+    });
+  }
+
+  function startPresence() {
+    if (!client || !state.configured || typeof client.channel !== 'function') return;
+    const desiredKey = (state.user && state.user.id)
+      ? `u_${state.user.id}`
+      : `g_${getGuestPresenceId()}`;
+    if (presenceChannel && presenceKey === desiredKey) return;
+
+    if (presenceChannel) {
+      try { client.removeChannel(presenceChannel); } catch (_) {}
+      presenceChannel = null;
+    }
+
+    presenceKey = desiredKey;
+    const ch = client.channel('arcada-online', {
+      config: { presence: { key: desiredKey } }
+    });
+    presenceChannel = ch;
+
+    ch.on('presence', { event: 'sync' }, () => {
+      if (presenceChannel !== ch) return;
+      try {
+        const st = ch.presenceState() || {};
+        const count = Object.keys(st).length;
+        onlineCount = Math.max(1, count);
+        notifyOnline();
+      } catch (_) {}
+    });
+
+    ch.subscribe(async (status) => {
+      if (presenceChannel !== ch) return;
+      if (status === 'SUBSCRIBED') {
+        try {
+          await ch.track({
+            online_at: new Date().toISOString(),
+            user: state.profile ? state.profile.username : 'guest'
+          });
+        } catch (_) {}
+        if (onlineCount === null) {
+          onlineCount = 1;
+          notifyOnline();
+        }
+      }
+    });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => {
+      if (presenceChannel) {
+        try { presenceChannel.untrack(); } catch (_) {}
+      }
+    });
+  }
 
   function getRootPrefix() {
     const p = window.location.pathname.replace(/\\/g, '/');
@@ -109,7 +187,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=12`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=13`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -144,9 +222,11 @@
         state.user = u;
         state.profile = u ? await fetchOwnProfile(u.id) : null;
         state.isGuest = !u;
+        startPresence();
         notify();
       });
 
+      startPresence();
       notify();
       return getState();
     })();
@@ -492,12 +572,80 @@
     return data;
   }
 
-  async function getTotalPlayers() {
+  async function getTotalPlayers(force = false) {
     await init();
     if (!state.configured || !client) return null;
-    const { data, error } = await client.rpc('get_total_players');
-    if (error) return null;
-    return Number(data || 0);
+    if (!force && totalPlayersCache !== null) return totalPlayersCache;
+    if (!force && totalPlayersPromise) return totalPlayersPromise;
+    totalPlayersPromise = (async () => {
+      const { data, error } = await client.rpc('get_total_players');
+      totalPlayersPromise = null;
+      if (error) return totalPlayersCache;
+      totalPlayersCache = Number(data || 0);
+      return totalPlayersCache;
+    })();
+    return totalPlayersPromise;
+  }
+
+  function getOnlineCount() {
+    return onlineCount;
+  }
+
+  function onOnlineCount(cb) {
+    if (typeof cb !== 'function') return () => {};
+    onlineListeners.add(cb);
+    if (onlineCount !== null) {
+      try { cb(onlineCount); } catch (_) {}
+    } else {
+      init().then(() => {
+        if (onlineCount !== null) {
+          try { cb(onlineCount); } catch (_) {}
+        }
+      });
+    }
+    return () => onlineListeners.delete(cb);
+  }
+
+  function renderStatusPills(container, options = {}) {
+    if (!container) return;
+    const root = options.rootPrefix ?? getRootPrefix();
+    container.innerHTML = '';
+    container.classList.add('arc-status-group');
+
+    const onlinePill = document.createElement('span');
+    onlinePill.className = 'arc-stat-pill arc-pill-online';
+    onlinePill.title = 'Joueurs actuellement en ligne sur Arcada';
+    const dot = document.createElement('span');
+    dot.className = 'arc-online-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const onlineLbl = document.createElement('span');
+    onlineLbl.className = 'arc-pill-lbl';
+    onlineLbl.textContent = 'EN LIGNE';
+    const onlineVal = document.createElement('strong');
+    onlineVal.className = 'arc-pill-val';
+    onlineVal.textContent = onlineCount !== null ? onlineCount.toLocaleString('fr-FR') : '1';
+    onlinePill.append(dot, onlineLbl, onlineVal);
+
+    const regPill = document.createElement('a');
+    regPill.href = `${root}leaderboard.html?tab=players`;
+    regPill.className = 'arc-stat-pill arc-pill-registered';
+    regPill.title = 'Voir tous les joueurs inscrits sur Arcada';
+    const regLbl = document.createElement('span');
+    regLbl.className = 'arc-pill-lbl';
+    regLbl.textContent = options.compact ? 'INSCRITS' : 'JOUEURS INSCRITS';
+    const regVal = document.createElement('strong');
+    regVal.className = 'arc-pill-val';
+    regVal.textContent = totalPlayersCache !== null ? totalPlayersCache.toLocaleString('fr-FR') : '—';
+    regPill.append(regLbl, regVal);
+
+    container.append(onlinePill, regPill);
+
+    onOnlineCount((cnt) => {
+      if (cnt !== null) onlineVal.textContent = Number(cnt).toLocaleString('fr-FR');
+    });
+    getTotalPlayers().then((tot) => {
+      if (tot !== null) regVal.textContent = Number(tot).toLocaleString('fr-FR');
+    });
   }
 
   async function getGameLeaderboard(gameId, limit = 50) {
@@ -1106,6 +1254,9 @@
     getMyBestScore,
     getMyAllScores,
     getTotalPlayers,
+    getOnlineCount,
+    onOnlineCount,
+    renderStatusPills,
     getGameLeaderboard,
     getGlobalLeaderboard,
     getPlayerPublicCard,

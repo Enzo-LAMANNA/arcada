@@ -463,11 +463,56 @@
     syncFullscreenUI();
   }
 
-  // ---- CHARGEMENT COMPTE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
+  // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=7';
+  accCss.href = '../../css/account.css?v=8';
   document.head.appendChild(accCss);
+
+  // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
+  let topbarStatusSlot = null;
+  let topbarAccSlot = null;
+  const topbarInner = document.querySelector('.topbar-inner');
+  const existingNav = topbarInner && topbarInner.querySelector('.topbar-nav');
+  if (topbarInner && existingNav) {
+    const navWrap = document.createElement('div');
+    navWrap.className = 'nav-right';
+
+    const navBar = document.createElement('nav');
+    navBar.className = 'nav-links';
+    navBar.setAttribute('aria-label', 'Navigation principale');
+
+    const homeLink = document.createElement('a');
+    homeLink.href = homeUrl;
+    homeLink.className = 'nav-link';
+    homeLink.textContent = 'TABLEAU DE JEU';
+
+    const lbLink = document.createElement('a');
+    lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
+    lbLink.className = 'nav-link';
+    lbLink.textContent = 'CLASSEMENT';
+
+    const playersLink = document.createElement('a');
+    playersLink.href = '../../leaderboard.html?tab=players';
+    playersLink.className = 'nav-link';
+    playersLink.textContent = 'JOUEURS';
+
+    const profileLink = document.createElement('a');
+    profileLink.href = '../../profile.html';
+    profileLink.className = 'nav-link';
+    profileLink.textContent = 'PROFIL';
+
+    navBar.append(homeLink, lbLink, playersLink, profileLink);
+
+    topbarStatusSlot = document.createElement('div');
+    topbarStatusSlot.className = 'arc-status-group';
+
+    topbarAccSlot = document.createElement('div');
+    topbarAccSlot.className = 'nav-account-slot';
+
+    navWrap.append(navBar, topbarStatusSlot, topbarAccSlot);
+    existingNav.replaceWith(navWrap);
+  }
 
   // Rappel clair : en Mode Duo, les scores ne sont pas comptabilisés
   if (controlsBar && !UNRANKED_GAMES.has(gameSlug)) {
@@ -515,15 +560,23 @@
     grid.className = 'rank-targets-grid';
 
     const tiers = window.ArcadaRanks.TIERS.slice(1); // Bronze .. Arcadien
+    const tierPts = window.ArcadaRanks.TIER_POINTS || [100, 200, 350, 500, 700, 900, 1200];
     const cardRefs = tiers.map((t, idx) => {
       const thr = cfg.t[idx];
       const card = document.createElement('div');
-      card.className = 'rank-target-card';
+      card.className = `rank-target-card tier-${t.id}`;
+
+      const iconEl = document.createElement('span');
+      iconEl.className = 'rank-target-icon';
+      iconEl.textContent = t.icon;
 
       const nameEl = document.createElement('span');
       nameEl.className = 'rank-target-name';
       nameEl.style.color = t.color;
-      nameEl.textContent = `${t.icon} ${t.name}`;
+      nameEl.textContent = t.name;
+
+      const divEl = document.createElement('span');
+      divEl.className = 'rank-target-divider';
 
       const scEl = document.createElement('span');
       scEl.className = 'rank-target-score';
@@ -531,9 +584,13 @@
         ? `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`
         : `${Number(thr).toLocaleString('fr-FR')}+`;
 
+      const ptsEl = document.createElement('span');
+      ptsEl.className = 'rank-target-pts';
+      ptsEl.textContent = `+${Number(tierPts[idx]).toLocaleString('fr-FR')} PTS`;
+
       const chkEl = document.createElement('span');
       chkEl.className = 'rank-target-check';
-      card.append(nameEl, scEl, chkEl);
+      card.append(iconEl, nameEl, divEl, scEl, ptsEl, chkEl);
       grid.appendChild(card);
       return { tier: t, thr, card, chkEl };
     });
@@ -594,24 +651,15 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=12';
+  authScript.src = '../../js/arcada-auth.js?v=13';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
-    const topbarInner = document.querySelector('.topbar-inner');
-    const existingNav = topbarInner && topbarInner.querySelector('.topbar-nav');
-    if (topbarInner && existingNav) {
-      const navWrap = document.createElement('div');
-      navWrap.className = 'nav-right';
-      const lbLink = document.createElement('a');
-      lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
-      lbLink.className = 'topbar-nav';
-      lbLink.textContent = 'CLASSEMENT';
-      const accSlot = document.createElement('div');
-      accSlot.className = 'nav-account-slot';
-      existingNav.parentNode.insertBefore(navWrap, existingNav);
-      navWrap.append(existingNav, lbLink, accSlot);
-      window.ArcadaAuth.renderNavbarAccount(accSlot, { rootPrefix: '../../' });
+    if (topbarStatusSlot && window.ArcadaAuth.renderStatusPills) {
+      window.ArcadaAuth.renderStatusPills(topbarStatusSlot, { rootPrefix: '../../', compact: true });
+    }
+    if (topbarAccSlot) {
+      window.ArcadaAuth.renderNavbarAccount(topbarAccSlot, { rootPrefix: '../../' });
     }
 
     const gameHeader = document.querySelector('.game-header');
