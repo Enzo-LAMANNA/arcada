@@ -1,4 +1,4 @@
-// Système des 8 rangs Arcada (Classement Général + paliers adaptés à chaque mini-jeu)
+// Système des rangs Arcada (7 rangs par jeu + rang mondial ultime « Légende puante » à 1 000 000 PTS)
 (function () {
   const TIERS = [
     { id: 'unranked', name: 'Non classé', icon: '—',  color: '#94a3c4', bg: 'rgba(148,163,196,0.14)', border: '#475569' },
@@ -11,66 +11,71 @@
     { id: 'arcadien', name: 'Arcadien',   icon: '👑', color: '#fef08a', bg: 'linear-gradient(90deg, rgba(255,27,124,0.35), rgba(250,204,21,0.35), rgba(6,182,212,0.35))', border: '#facc15' }
   ];
 
-  // Seuils [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien]
-  // Classement mondial cumulatif en PTS Arcada (paliers exigeants et prestigieux jusqu'à Arcadien !)
-  const GLOBAL_THRESHOLDS = [400, 1500, 3500, 7000, 12000, 20000, 32000];
+  // Rang exclusif au Classement Mondial : Légende puante (1 000 000 PTS)
+  const GLOBAL_TIERS = [
+    ...TIERS,
+    { id: 'legende-puante', name: 'Légende puante', icon: '☣️', color: '#bef264', bg: 'linear-gradient(90deg, rgba(132,204,22,0.42), rgba(168,85,247,0.4), rgba(250,204,21,0.42))', border: '#a3e635' }
+  ];
+
+  // Seuils Mondiaux [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien, Légende puante]
+  const GLOBAL_THRESHOLDS = [600, 2500, 6000, 12000, 22000, 35000, 50000, 1000000];
   const TIER_POINTS = [100, 200, 350, 500, 700, 900, 1200];
 
   const GAME_THRESHOLDS = {
-    // Chronos RC Racing en centièmes (plus petit = meilleur !) — paliers adaptés aux 6 circuits
-    'rc-racing':          { asc: true,  t: [12500, 10000,  8200,  6800,  5600,  4600,  3700] },
-    'rc-racing-stade8':   { asc: true,  t: [11500,  9200,  7500,  6100,  5000,  4100,  3400] },
-    'rc-racing-desert':   { asc: true,  t: [13000, 10600,  8800,  7200,  6000,  5000,  4200] },
-    'rc-racing-neoncity': { asc: true,  t: [14500, 12000, 10000,  8400,  7000,  5900,  5000] },
-    'rc-racing-forest':   { asc: true,  t: [15200, 12600, 10500,  8800,  7400,  6200,  5300] },
-    'rc-racing-clover':   { asc: true,  t: [15500, 12900, 10800,  9000,  7600,  6400,  5500] },
-    'rc-racing-rainbow':  { asc: true,  t: [18000, 15000, 12500, 10500,  8800,  7400,  6300] },
-    'flappy-bird':     { asc: false, t: [1, 5, 12, 22, 35, 55, 80] },
-    'snake':           { asc: false, t: [5, 15, 30, 50, 80, 120, 180] },
-    'crossy-chicken':  { asc: false, t: [10, 25, 45, 75, 110, 160, 230] },
-    'roboulon':        { asc: false, t: [1, 3, 6, 10, 15, 22, 30] },
-    'platformer':      { asc: false, t: [1, 3, 5, 8, 12, 18, 25] },
-    'hangman':         { asc: false, t: [1, 3, 6, 10, 15, 25, 40] },
-    'pong':            { asc: false, t: [1, 3, 5, 7, 10, 15, 21] },
-    'chess':           { asc: false, t: [1, 2, 4, 7, 12, 20, 35] },
-    'checkers':        { asc: false, t: [1, 2, 4, 7, 12, 20, 35] },
-    'sudoku':          { asc: false, t: [100, 300, 600, 1000, 1600, 2500, 4000] },
-    '2048':            { asc: false, t: [500, 1500, 3500, 7000, 12000, 20000, 35000] },
-    'dino-runner':     { asc: false, t: [150, 400, 750, 1200, 2000, 3200, 5000] },
-    'jetpack-joyride': { asc: false, t: [250, 600, 1200, 2200, 3500, 5500, 8000] },
-    'turbo-dash':      { asc: false, t: [300, 800, 1600, 3000, 5000, 8000, 12000] },
-    'piano-tiles':     { asc: false, t: [100, 350, 800, 1500, 2600, 4200, 6500] },
-    'dungeon-rpg':     { asc: false, t: [100, 300, 700, 1400, 2500, 4500, 8000] },
-    'space-invaders':  { asc: false, t: [300, 1000, 2500, 5000, 9000, 15000, 25000] },
-    'asteroids':       { asc: false, t: [500, 1500, 3500, 7000, 12000, 22000, 40000] },
-    'pacman':          { asc: false, t: [500, 1800, 4000, 8000, 14000, 24000, 40000] },
-    'tetris':          { asc: false, t: [400, 1500, 3500, 7500, 14000, 25000, 45000] },
-    'breakout':        { asc: false, t: [300, 1000, 2500, 5500, 10000, 18000, 30000] },
-    'dig-dug':         { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 60000] },
-    'qbert':           { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
-    'burgertime':      { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
-    'joust':           { asc: false, t: [1000, 3000, 7500, 15000, 28000, 48000, 80000] },
-    'missile-command': { asc: false, t: [1000, 3000, 7500, 15000, 28000, 50000, 85000] },
-    'tempest':         { asc: false, t: [1500, 4500, 10000, 20000, 38000, 65000, 110000] },
-    'paperboy':        { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
-    'tapper':          { asc: false, t: [800, 2500, 6000, 12000, 22000, 38000, 65000] },
-    'bubble-bobble':   { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
-    'pang':            { asc: false, t: [1000, 3500, 8000, 16000, 30000, 52000, 90000] },
-    'snow-bros':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
-    'magma-slam':      { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
-    'astro-vac':       { asc: false, t: [1500, 5000, 12000, 25000, 45000, 80000, 140000] },
-    'douane-express':  { asc: false, t: [400, 1000, 2000, 3500, 5500, 8000, 12000] }
+    // Chronos RC Racing en centièmes (plus petit = meilleur !) — paliers exigeants sur Émeraude / Champion / Arcadien
+    'rc-racing':          { asc: true,  t: [12500, 10000,  8200,  6600,  5100,  4100,  3300] },
+    'rc-racing-stade8':   { asc: true,  t: [11500,  9200,  7500,  6000,  4700,  3800,  3100] },
+    'rc-racing-desert':   { asc: true,  t: [13000, 10600,  8800,  7000,  5600,  4500,  3700] },
+    'rc-racing-neoncity': { asc: true,  t: [14500, 12000, 10000,  8200,  6500,  5300,  4400] },
+    'rc-racing-forest':   { asc: true,  t: [15200, 12600, 10500,  8600,  6900,  5600,  4700] },
+    'rc-racing-clover':   { asc: true,  t: [15500, 12900, 10800,  8800,  7100,  5800,  4900] },
+    'rc-racing-rainbow':  { asc: true,  t: [18000, 15000, 12500, 10200,  8200,  6700,  5600] },
+    'flappy-bird':     { asc: false, t: [1, 5, 14, 28, 60, 120, 220] },
+    'snake':           { asc: false, t: [5, 15, 35, 65, 130, 240, 420] },
+    'crossy-chicken':  { asc: false, t: [10, 25, 50, 90, 180, 340, 600] },
+    'roboulon':        { asc: false, t: [1, 3, 6, 12, 24, 42, 70] },
+    'platformer':      { asc: false, t: [1, 3, 6, 10, 20, 35, 60] },
+    'hangman':         { asc: false, t: [1, 3, 6, 12, 25, 50, 90] },
+    'pong':            { asc: false, t: [1, 3, 5, 8, 16, 30, 55] },
+    'chess':           { asc: false, t: [1, 2, 4, 8, 18, 35, 70] },
+    'checkers':        { asc: false, t: [1, 2, 4, 8, 18, 35, 70] },
+    'sudoku':          { asc: false, t: [100, 300, 700, 1400, 3000, 6000, 12000] },
+    '2048':            { asc: false, t: [500, 1500, 4000, 9000, 22000, 50000, 110000] },
+    'dino-runner':     { asc: false, t: [150, 400, 800, 1500, 3500, 7500, 15000] },
+    'jetpack-joyride': { asc: false, t: [250, 650, 1400, 2800, 6500, 14000, 28000] },
+    'turbo-dash':      { asc: false, t: [300, 850, 1800, 3600, 8500, 18000, 35000] },
+    'piano-tiles':     { asc: false, t: [100, 350, 900, 1800, 4500, 9500, 18000] },
+    'dungeon-rpg':     { asc: false, t: [100, 350, 800, 1800, 4500, 10000, 22000] },
+    'space-invaders':  { asc: false, t: [300, 1000, 2800, 6500, 16000, 35000, 75000] },
+    'asteroids':       { asc: false, t: [500, 1600, 4000, 9000, 24000, 55000, 120000] },
+    'pacman':          { asc: false, t: [500, 1800, 4500, 10000, 25000, 60000, 125000] },
+    'tetris':          { asc: false, t: [400, 1500, 4000, 9500, 26000, 60000, 140000] },
+    'breakout':        { asc: false, t: [300, 1000, 2800, 6500, 18000, 42000, 90000] },
+    'dig-dug':         { asc: false, t: [800, 2500, 6500, 15000, 38000, 85000, 180000] },
+    'qbert':           { asc: false, t: [800, 2500, 6500, 15000, 38000, 85000, 180000] },
+    'burgertime':      { asc: false, t: [800, 2500, 6500, 15000, 38000, 85000, 180000] },
+    'joust':           { asc: false, t: [1000, 3000, 8000, 18000, 48000, 110000, 240000] },
+    'missile-command': { asc: false, t: [1000, 3000, 8000, 18000, 48000, 115000, 250000] },
+    'tempest':         { asc: false, t: [1500, 4500, 11000, 25000, 65000, 150000, 320000] },
+    'paperboy':        { asc: false, t: [800, 2500, 6500, 15000, 38000, 85000, 180000] },
+    'tapper':          { asc: false, t: [800, 2500, 6500, 15000, 38000, 85000, 180000] },
+    'bubble-bobble':   { asc: false, t: [1500, 5000, 14000, 32000, 85000, 200000, 450000] },
+    'pang':            { asc: false, t: [1000, 3500, 9000, 20000, 55000, 130000, 280000] },
+    'snow-bros':       { asc: false, t: [1500, 5000, 14000, 32000, 85000, 200000, 450000] },
+    'magma-slam':      { asc: false, t: [1500, 5000, 14000, 32000, 85000, 200000, 450000] },
+    'astro-vac':       { asc: false, t: [1500, 5000, 14000, 32000, 85000, 200000, 450000] },
+    'douane-express':  { asc: false, t: [400, 1000, 2200, 4500, 10000, 22000, 45000] }
   };
 
   function getGlobalTier(globalScore, gamesPlayed) {
     const sc = Number(globalScore || 0);
     const gp = Number(gamesPlayed || 0);
-    if (gp <= 0 || sc <= 0) return TIERS[0];
+    if (gp <= 0 || sc <= 0) return GLOBAL_TIERS[0];
     let idx = 0;
     for (let i = 0; i < GLOBAL_THRESHOLDS.length; i++) {
       if (sc >= GLOBAL_THRESHOLDS[i]) idx = i + 1;
     }
-    return TIERS[Math.min(idx, TIERS.length - 1)];
+    return GLOBAL_TIERS[Math.min(idx, GLOBAL_TIERS.length - 1)];
   }
 
   function getGameTier(gameId, score) {
@@ -176,6 +181,7 @@
 
   window.ArcadaRanks = {
     TIERS,
+    GLOBAL_TIERS,
     TIER_POINTS,
     GAME_THRESHOLDS,
     GLOBAL_THRESHOLDS,

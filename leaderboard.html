@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=9">
-  <link rel="stylesheet" href="css/account.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="css/account.css?v=10">
 </head>
 <body>
   <header class="navbar">
@@ -101,6 +101,7 @@
             <button type="button" id="btnTabGlobal" class="arc-btn arc-btn-cyan">CLASSEMENT MONDIAL</button>
             <button type="button" id="btnTabGame" class="arc-btn">CLASSEMENT PAR JEU</button>
             <button type="button" id="btnTabPlayers" class="arc-btn">JOUEURS</button>
+            <button type="button" id="btnTabPioneers" class="arc-btn">⚜ PIONNIERS</button>
           </div>
         </div>
 
@@ -149,7 +150,8 @@
             </div>
           </section>
 
-          <div class="tier-legend" id="globalTierLegend" style="margin:8px 0 12px;"></div>
+          <div class="tier-legend tier-legend-global" id="globalTierLegend" style="margin:8px 0 10px;"></div>
+          <p class="lb-click-hint">ℹ Clique sur un joueur pour ouvrir son profil et voir tous ses scores &amp; classements par jeu.</p>
 
           <div class="lb-table-wrap">
             <table class="lb-table">
@@ -198,7 +200,7 @@
             </div>
           </div>
 
-          <div class="tier-legend" id="gameTierLegend" style="margin:10px 0 12px;"></div>
+          <div class="tier-legend tier-legend-game" id="gameTierLegend" style="margin:10px 0 12px;"></div>
 
           <div class="lb-table-wrap">
             <table class="lb-table">
@@ -257,6 +259,20 @@
             </table>
           </div>
         </div>
+
+        <!-- ONGLET HALL DES 10 PIONNIERS -->
+        <div id="panelPioneers" style="display:none;">
+          <div class="pioneers-banner">
+            <div>
+              <h2>⚜ LES 10 PIONNIERS D'ARCADA</h2>
+              <p>Voici les 10 premiers joueurs à avoir rejoint l'aventure Arcada dès ses débuts — les membres fondateurs de la plateforme !</p>
+            </div>
+            <span class="pioneers-counter-pill" id="pioneersCountPill">0 / 10 PLACES PRISES</span>
+          </div>
+          <div class="pioneers-grid" id="pioneersGrid">
+            <div style="color:#94a3c4;font-size:0.7rem;">Chargement des pionniers...</div>
+          </div>
+        </div>
       </section>
     </div>
   </main>
@@ -276,8 +292,8 @@
   <script src="data/thumbnails.js?v=12"></script>
   <script src="config/supabase-config.js?v=7"></script>
   <script src="js/countries.js?v=7"></script>
-  <script src="js/ranks.js?v=14"></script>
-  <script src="js/arcada-auth.js?v=14"></script>
+  <script src="js/ranks.js?v=15"></script>
+  <script src="js/arcada-auth.js?v=15"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -306,9 +322,13 @@
     const btnTabGlobal = document.getElementById('btnTabGlobal');
     const btnTabGame = document.getElementById('btnTabGame');
     const btnTabPlayers = document.getElementById('btnTabPlayers');
+    const btnTabPioneers = document.getElementById('btnTabPioneers');
     const panelGlobal = document.getElementById('panelGlobal');
     const panelGame = document.getElementById('panelGame');
     const panelPlayers = document.getElementById('panelPlayers');
+    const panelPioneers = document.getElementById('panelPioneers');
+    const pioneersGrid = document.getElementById('pioneersGrid');
+    const pioneersCountPill = document.getElementById('pioneersCountPill');
     const navLbLink = document.getElementById('navLbLink');
     const navPlayersLink = document.getElementById('navPlayersLink');
     const gameSelect = document.getElementById('gameSelect');
@@ -344,9 +364,9 @@
       gameSelect.appendChild(opt);
     });
 
-    function renderLegend(container, thresholds, asc, unit, showTierPts = false) {
+    function renderLegend(container, thresholds, asc, unit, showTierPts = false, tiersList = null) {
       container.innerHTML = '';
-      const tiers = window.ArcadaRanks.TIERS.slice(1); // Bronze -> Arcadien
+      const tiers = tiersList || window.ArcadaRanks.TIERS.slice(1); // Bronze -> Arcadien (ou + Légende puante au mondial)
       const tierPts = window.ArcadaRanks.TIER_POINTS || [100, 200, 350, 500, 700, 900, 1200];
       tiers.forEach((t, i) => {
         const card = document.createElement('div');
@@ -373,7 +393,7 @@
         }
 
         card.append(icon, name, div, val);
-        if (showTierPts) {
+        if (showTierPts && tierPts[i] !== undefined) {
           const sub = document.createElement('span');
           sub.className = 'tier-card-sub';
           sub.textContent = `+${Number(tierPts[i]).toLocaleString('fr-FR')} PTS`;
@@ -383,7 +403,8 @@
       });
     }
 
-    renderLegend(globalTierLegend, window.ArcadaRanks.GLOBAL_THRESHOLDS, false, 'PTS', false);
+    const globalTiersOnly = (window.ArcadaRanks.GLOBAL_TIERS || window.ArcadaRanks.TIERS).slice(1);
+    renderLegend(globalTierLegend, window.ArcadaRanks.GLOBAL_THRESHOLDS, false, 'PTS', false, globalTiersOnly);
 
     function makeRankPosition(rank) {
       const span = document.createElement('span');
@@ -423,33 +444,8 @@
         meta.appendChild(bioEl);
       }
 
-      if (Array.isArray(row.top_scores) && row.top_scores.length > 0) {
-        const scWrap = document.createElement('div');
-        scWrap.className = 'lb-scores-preview';
-        row.top_scores.slice(0, 3).forEach((sc) => {
-          const g = gamesById.get(sc.game_id);
-          const chip = document.createElement('span');
-          chip.className = 'lb-score-chip';
-          const gName = document.createElement('span');
-          gName.textContent = (g ? g.name : sc.game_id) + ' :';
-          const gVal = document.createElement('strong');
-          gVal.textContent = window.ArcadaAuth.formatScore(sc.best_score, sc.score_unit, sc.sort_order);
-          chip.append(gName, gVal);
-          scWrap.appendChild(chip);
-        });
-        const allBtn = document.createElement('button');
-        allBtn.type = 'button';
-        allBtn.className = 'lb-view-scores-btn';
-        allBtn.textContent = `VOIR SCORES (${row.top_scores.length})`;
-        allBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openPlayerCard(row.user_id);
-        });
-        scWrap.appendChild(allBtn);
-        meta.appendChild(scWrap);
-      }
-
       cell.appendChild(meta);
+      cell.title = `Voir le profil, les scores et les classements de ${row.username}`;
       cell.addEventListener('click', () => openPlayerCard(row.user_id));
       return cell;
     }
@@ -529,13 +525,19 @@
         });
         const tbl = document.createElement('table');
         tbl.className = 'lb-table';
-        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>SCORE</th><th>PTS</th><th>DATE</th></tr></thead>';
+        tbl.innerHTML = '<thead><tr><th>JEU</th><th>PLACE</th><th>RANG</th><th>SCORE</th><th>PTS</th><th>DATE</th></tr></thead>';
         const tb = document.createElement('tbody');
         scores.forEach((s) => {
           const g = gamesById.get(s.game_id);
           const tr = document.createElement('tr');
           const td1 = document.createElement('td');
           td1.textContent = g ? g.name : s.game_id;
+          const infoPts = perPts[s.game_id];
+          const tdPos = document.createElement('td');
+          tdPos.style.whiteSpace = 'nowrap';
+          tdPos.style.color = infoPts && infoPts.pos === 1 ? '#facc15' : '#38bdf8';
+          tdPos.style.fontWeight = '700';
+          tdPos.textContent = infoPts ? `#${infoPts.pos}/${infoPts.players}` : '—';
           const tdTier = document.createElement('td');
           tdTier.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(s.game_id, s.best_score)));
           const td2 = document.createElement('td');
@@ -544,7 +546,6 @@
           td2.style.whiteSpace = 'nowrap';
           td2.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
           const td3 = document.createElement('td');
-          const infoPts = perPts[s.game_id];
           td3.style.color = '#4ade80';
           td3.style.whiteSpace = 'nowrap';
           td3.textContent = infoPts
@@ -554,7 +555,7 @@
           td4.style.color = '#94a3c4';
           td4.style.whiteSpace = 'nowrap';
           td4.textContent = window.ArcadaAuth.formatDateOnly(s.updated_at);
-          tr.append(td1, tdTier, td2, td3, td4);
+          tr.append(td1, tdPos, tdTier, td2, td3, td4);
           tb.appendChild(tr);
         });
         tbl.appendChild(tb);
@@ -730,6 +731,105 @@
       renderPlayersDirectory();
     }
 
+    async function loadPioneersHall() {
+      pioneersGrid.innerHTML = '<div style="color:#94a3c4;font-size:0.7rem;">Chargement des pionniers...</div>';
+      const all = await window.ArcadaAuth.getGlobalLeaderboard(500);
+      const snap = window.ArcadaAuth.getState();
+      const myId = snap.user ? snap.user.id : null;
+
+      const pioneers = [...all]
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+        .slice(0, 10);
+
+      pioneersCountPill.textContent = `${pioneers.length} / 10 PLACES PRISES`;
+      pioneersGrid.innerHTML = '';
+
+      const frag = document.createDocumentFragment();
+      for (let slot = 0; slot < 10; slot++) {
+        const r = pioneers[slot];
+        if (r) {
+          const card = document.createElement('div');
+          card.className = 'pioneer-card' + (myId && r.user_id === myId ? ' is-me' : '');
+          card.title = `Voir le profil et les scores de ${r.username}`;
+          card.addEventListener('click', () => openPlayerCard(r.user_id));
+
+          const left = document.createElement('div');
+          left.className = 'pioneer-left';
+
+          const num = document.createElement('span');
+          num.className = 'pioneer-slot-num';
+          num.textContent = `#${slot + 1}`;
+
+          left.append(num, window.ArcadaAuth.createAvatarEl(r, 'arc-avatar-md'));
+
+          const info = document.createElement('div');
+          info.className = 'pioneer-info';
+
+          const top = document.createElement('div');
+          top.className = 'lb-player-top';
+          top.appendChild(window.ArcadaAuth.createFlagEl(r.country_code, 'sm'));
+          const nm = document.createElement('span');
+          nm.style.fontWeight = '700';
+          nm.style.fontSize = '0.82rem';
+          nm.style.color = '#fef08a';
+          nm.textContent = r.username;
+          top.appendChild(nm);
+          const adm = window.ArcadaAuth.createAdminBadge(r.username);
+          if (adm) top.appendChild(adm);
+          const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(r.user_id);
+          if (fnd) top.appendChild(fnd);
+
+          const dtLine = document.createElement('span');
+          dtLine.style.fontSize = '0.58rem';
+          dtLine.style.color = '#94a3c4';
+          dtLine.textContent = `Inscrit le ${window.ArcadaAuth.formatDateOnly(r.created_at)}`;
+
+          info.append(top, dtLine);
+          if (r.bio && String(r.bio).trim()) {
+            const b = document.createElement('span');
+            b.className = 'lb-bio-preview';
+            b.textContent = String(r.bio).trim();
+            info.appendChild(b);
+          }
+          left.appendChild(info);
+
+          const right = document.createElement('div');
+          right.className = 'pioneer-right';
+          const tier = window.ArcadaRanks.getGlobalTier(r.global_score, r.games_played);
+          right.appendChild(window.ArcadaRanks.createBadgeEl(tier));
+          const ptsTxt = document.createElement('span');
+          ptsTxt.style.fontSize = '0.64rem';
+          ptsTxt.style.color = '#38bdf8';
+          ptsTxt.textContent = `${Number(r.global_score).toLocaleString('fr-FR')} PTS`;
+          right.appendChild(ptsTxt);
+
+          card.append(left, right);
+          frag.appendChild(card);
+        } else {
+          const empty = document.createElement('div');
+          empty.className = 'pioneer-card-empty';
+          const num = document.createElement('span');
+          num.className = 'pioneer-slot-num';
+          num.textContent = `#${slot + 1}`;
+          const txt = document.createElement('div');
+          txt.style.display = 'flex';
+          txt.style.flexDirection = 'column';
+          txt.style.gap = '3px';
+          const t1 = document.createElement('strong');
+          t1.style.fontSize = '0.7rem';
+          t1.style.color = '#94a3c4';
+          t1.textContent = `PLACE PIONNIER #${slot + 1} DISPONIBLE`;
+          const t2 = document.createElement('span');
+          t2.style.fontSize = '0.56rem';
+          t2.textContent = 'Crée un compte pour recevoir le badge exclusif Pionnier !';
+          txt.append(t1, t2);
+          empty.append(num, txt);
+          frag.appendChild(empty);
+        }
+      }
+      pioneersGrid.appendChild(frag);
+    }
+
     function renderGameRows() {
       const snap = window.ArcadaAuth.getState();
       const myId = snap.user ? snap.user.id : null;
@@ -827,12 +927,15 @@
       const isGlobal = mode === 'global';
       const isGame = mode === 'game';
       const isPlayers = mode === 'players';
+      const isPioneers = mode === 'pioneers';
       panelGlobal.style.display = isGlobal ? '' : 'none';
       panelGame.style.display = isGame ? '' : 'none';
       panelPlayers.style.display = isPlayers ? '' : 'none';
+      panelPioneers.style.display = isPioneers ? '' : 'none';
       btnTabGlobal.className = isGlobal ? 'arc-btn arc-btn-cyan' : 'arc-btn';
       btnTabGame.className = isGame ? 'arc-btn arc-btn-cyan' : 'arc-btn';
       btnTabPlayers.className = isPlayers ? 'arc-btn arc-btn-cyan' : 'arc-btn';
+      btnTabPioneers.className = isPioneers ? 'arc-btn arc-btn-cyan' : 'arc-btn';
       if (navLbLink) navLbLink.classList.toggle('active', !isPlayers);
       if (navPlayersLink) navPlayersLink.classList.toggle('active', isPlayers);
     }
@@ -840,6 +943,7 @@
     btnTabGlobal.addEventListener('click', () => { showTab('global'); loadGlobal(); });
     btnTabGame.addEventListener('click', () => { showTab('game'); loadGameLeaderboard(gameSelect.value); });
     btnTabPlayers.addEventListener('click', () => { showTab('players'); loadPlayersDirectory(); });
+    btnTabPioneers.addEventListener('click', () => { showTab('pioneers'); loadPioneersHall(); });
     gameSelect.addEventListener('change', () => loadGameLeaderboard(gameSelect.value));
     globalSearchInput.addEventListener('input', renderGlobalRows);
     gameSearchInput.addEventListener('input', renderGameRows);
@@ -860,6 +964,9 @@
       if (qTab === 'players') {
         showTab('players');
         await loadPlayersDirectory();
+      } else if (qTab === 'pioneers') {
+        showTab('pioneers');
+        await loadPioneersHall();
       } else if (qGame && gamesById.has(qGame)) {
         showTab('game');
         await loadGameLeaderboard(qGame);
@@ -870,7 +977,8 @@
     }
 
     window.ArcadaAuth.onChange(() => {
-      if (panelPlayers.style.display !== 'none') loadPlayersDirectory();
+      if (panelPioneers.style.display !== 'none') loadPioneersHall();
+      else if (panelPlayers.style.display !== 'none') loadPlayersDirectory();
       else if (panelGlobal.style.display !== 'none') loadGlobal();
       else loadGameLeaderboard(gameSelect.value);
     });

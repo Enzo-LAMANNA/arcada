@@ -207,7 +207,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=13`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=15`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -925,13 +925,13 @@
     if (!rank || rank > 10) return null;
     const badge = document.createElement('span');
     badge.className = 'founder-badge' + (options.compact ? ' founder-badge-compact' : '');
-    badge.title = `Pionnier #${rank}/10 — Fait partie des 10 premiers joueurs créés sur Arcada`;
+    badge.title = `Pionnier #${rank}/10 — Fait partie des 10 premiers joueurs à avoir rejoint Arcada`;
     if (options.compact) {
-      badge.textContent = `✦ #${rank}`;
+      badge.textContent = `⚜ #${rank}`;
     } else if (options.detailed) {
-      badge.textContent = `✦ PIONNIER #${rank}/10`;
+      badge.textContent = `⚜ PIONNIER #${rank}/10`;
     } else {
-      badge.textContent = `✦ PIONNIER #${rank}`;
+      badge.textContent = `⚜ PIONNIER #${rank}`;
     }
     return badge;
   }

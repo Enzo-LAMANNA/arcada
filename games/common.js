@@ -62,6 +62,9 @@
   let confirmedCloudScore = null;
   let pendingCloudScore = null;
   let pendingTrackGameId = null;
+  const trackCloudBest = new Map();     // gameId -> meilleur score cloud par carte (ex: rc-racing-desert)
+  const pendingByGameId = new Map();    // file d'envoi par carte indépendante
+  let activeRcTrackName = 'GRAND STADE (EN 8)';
   let lastSubmitTimestamp = 0;
   let isSubmittingNow = false;
   let liveBestDisplayScore = 0;
@@ -86,15 +89,14 @@
 
   async function flushCloudScoreSubmit() {
     if (isSubmittingNow || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
-    if (pendingCloudScore === null || !Number.isFinite(pendingCloudScore) || pendingCloudScore <= 0) return;
     if (!window.ArcadaAuth) return;
+
+    const hasTrackQueue = gameSlug === 'rc-racing' && pendingByGameId.size > 0;
+    if (!hasTrackQueue && (pendingCloudScore === null || !Number.isFinite(pendingCloudScore) || pendingCloudScore <= 0)) return;
 
     const snap = await window.ArcadaAuth.ready();
     if (!snap || snap.isGuest || !snap.user) return;
     if (isTwoPlayerActive()) return;
-
-    const targetScore = pendingCloudScore;
-    const targetTrack = pendingTrackGameId;
 
     const elapsed = Date.now() - lastSubmitTimestamp;
     if (elapsed < 1150) {
@@ -106,25 +108,32 @@
     isSubmittingNow = true;
     try {
       lastSubmitTimestamp = Date.now();
-      if (gameSlug === 'rc-racing') {
-        if (targetTrack && targetTrack !== 'rc-racing') {
-          window.ArcadaAuth.submitScore(targetTrack, targetScore).catch(() => {});
-        }
-        const res = await window.ArcadaAuth.submitScore('rc-racing', targetScore);
+      if (gameSlug === 'rc-racing' && pendingByGameId.size > 0) {
+        const [targetGid, targetScore] = pendingByGameId.entries().next().value;
+        const res = await window.ArcadaAuth.submitScore(targetGid, targetScore);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
           scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
           return;
         }
+        if (pendingByGameId.get(targetGid) === targetScore) {
+          pendingByGameId.delete(targetGid);
+        }
         if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score <= targetScore))) {
-          confirmedCloudScore = typeof res.best_score === 'number' ? res.best_score : targetScore;
-          if (pendingCloudScore === targetScore) pendingCloudScore = null;
+          const savedBest = typeof res.best_score === 'number' ? res.best_score : targetScore;
+          trackCloudBest.set(targetGid, savedBest);
+          if (targetGid === 'rc-racing') confirmedCloudScore = savedBest;
           if (res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
-            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
+            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ SUR CETTE CARTE !';
           }
         }
+        if (pendingByGameId.size > 0) {
+          clearTimeout(scoreSubmitTimer);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+        }
       } else {
+        const targetScore = pendingCloudScore;
         const res = await window.ArcadaAuth.submitScore(gameSlug, targetScore);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
@@ -143,9 +152,9 @@
     } catch (_) {
     } finally {
       isSubmittingNow = false;
-      if (pendingCloudScore !== null && pendingCloudScore !== targetScore) {
+      if (pendingByGameId.size > 0 || (pendingCloudScore !== null && confirmedCloudScore !== null && gameSlug !== 'rc-racing' && pendingCloudScore > confirmedCloudScore)) {
         clearTimeout(scoreSubmitTimer);
-        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1200);
+        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
       }
     }
   }
@@ -161,11 +170,22 @@
       if (numeric < 500) return;
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
+
+      // Enregistrement INDÉPENDANT pour cette carte précise (sans être bloqué par une carte plus courte !)
       const trackMatch = String(keyHint || '').match(/^arcada_rc_best_([a-z0-9]+)_/i);
-      pendingTrackGameId = trackMatch ? `rc-racing-${trackMatch[1]}` : 'rc-racing';
-      if (confirmedCloudScore !== null && numeric >= confirmedCloudScore) return;
-      if (pendingCloudScore === null || numeric < pendingCloudScore) {
-        pendingCloudScore = numeric;
+      const trackGid = trackMatch ? `rc-racing-${trackMatch[1]}` : null;
+      if (trackGid) {
+        const prevTrackCloud = trackCloudBest.get(trackGid);
+        const prevTrackPend = pendingByGameId.get(trackGid);
+        if ((prevTrackCloud === undefined || numeric < prevTrackCloud) && (prevTrackPend === undefined || numeric < prevTrackPend)) {
+          pendingByGameId.set(trackGid, numeric);
+        }
+      }
+      // Met aussi à jour le chrono global rc-racing si c'est le meilleur chrono toutes cartes confondues
+      const prevGlobalCloud = trackCloudBest.get('rc-racing');
+      const prevGlobalPend = pendingByGameId.get('rc-racing');
+      if ((prevGlobalCloud === undefined || numeric < prevGlobalCloud) && (prevGlobalPend === undefined || numeric < prevGlobalPend)) {
+        pendingByGameId.set('rc-racing', numeric);
       }
     } else {
       numeric = Math.round(numeric);
@@ -461,12 +481,65 @@
     fsStageBtn.addEventListener('click', toggleFullscreen);
     stage.appendChild(fsStageBtn);
     syncFullscreenUI();
+
+    // Masquage automatique de la souris en jeu (fenêtré ET plein écran) pour ne pas gêner au milieu
+    let cursorHideTimer = null;
+    let lastMouseX = -1;
+    let lastMouseY = -1;
+    const GAME_KEYS_HIDE_CURSOR = new Set([
+      'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+      'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyZ', 'KeyQ', 'Space'
+    ]);
+
+    function isOverlayOpen() {
+      const ov = stage.querySelector('.overlay:not(.hidden)');
+      return Boolean(ov);
+    }
+
+    function hideCursorNow() {
+      if (isOverlayOpen()) return;
+      stage.classList.add('arc-hide-cursor');
+      if (isFullscreenActive()) document.body.classList.add('arc-hide-cursor');
+    }
+
+    function showCursorAndArmTimer() {
+      stage.classList.remove('arc-hide-cursor');
+      document.body.classList.remove('arc-hide-cursor');
+      clearTimeout(cursorHideTimer);
+      cursorHideTimer = setTimeout(hideCursorNow, 1500);
+    }
+
+    window.addEventListener('mousemove', (ev) => {
+      if (lastMouseX >= 0 && Math.abs(ev.clientX - lastMouseX) < 3 && Math.abs(ev.clientY - lastMouseY) < 3) {
+        return;
+      }
+      lastMouseX = ev.clientX;
+      lastMouseY = ev.clientY;
+      showCursorAndArmTimer();
+    }, { passive: true });
+
+    window.addEventListener('mousedown', showCursorAndArmTimer, { passive: true });
+    window.addEventListener('keydown', (ev) => {
+      if (GAME_KEYS_HIDE_CURSOR.has(ev.code) && !isOverlayOpen()) {
+        clearTimeout(cursorHideTimer);
+        hideCursorNow();
+      }
+    }, { passive: true });
+
+    const startBtnEl = document.getElementById('btnStart');
+    if (startBtnEl) {
+      startBtnEl.addEventListener('click', () => {
+        clearTimeout(cursorHideTimer);
+        cursorHideTimer = setTimeout(hideCursorNow, 650);
+      });
+    }
+    showCursorAndArmTimer();
   }
 
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=9';
+  accCss.href = '../../css/account.css?v=10';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -656,7 +729,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=14';
+  authScript.src = '../../js/arcada-auth.js?v=15';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -681,6 +754,8 @@
         activeUserId = nextUid;
         confirmedCloudScore = null;
         pendingCloudScore = null;
+        trackCloudBest.clear();
+        pendingByGameId.clear();
       }
       isLoggedInSync = Boolean(nextUid);
       if (!banner) return;
@@ -696,24 +771,36 @@
 
       if (snap.user && snap.profile) {
         banner.classList.add('connected');
+        const targetGid = gameSlug === 'rc-racing' ? (activeRankGameId || 'rc-racing-stade8') : gameSlug;
         const txt = document.createElement('span');
         txt.id = 'arcCloudBestText';
         txt.textContent = `MODE SOLO CLASSÉ (${snap.profile.username}) — Tes meilleurs scores sont sauvegardés.`;
         const lbBtn = document.createElement('a');
-        lbBtn.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
+        lbBtn.href = `../../leaderboard.html?game=${encodeURIComponent(targetGid)}`;
         lbBtn.className = 'arc-btn';
         lbBtn.textContent = 'VOIR LE TOP';
         banner.append(txt, lbBtn);
 
-        window.ArcadaAuth.getMyBestScore(gameSlug).then((cloudBest) => {
-          if (cloudBest !== null) {
-            confirmedCloudScore = cloudBest;
-            updateLiveRankScore(cloudBest);
+        const fetches = gameSlug === 'rc-racing'
+          ? Promise.all([window.ArcadaAuth.getMyBestScore(targetGid), window.ArcadaAuth.getMyBestScore('rc-racing')])
+          : window.ArcadaAuth.getMyBestScore(gameSlug).then((v) => [v, v]);
+
+        fetches.then(([trackBest, globalBest]) => {
+          if (globalBest !== null) {
+            confirmedCloudScore = globalBest;
+            trackCloudBest.set('rc-racing', globalBest);
+          }
+          if (trackBest !== null) {
+            trackCloudBest.set(targetGid, trackBest);
+            updateLiveRankScore(trackBest);
             const unit = gameSlug === 'rc-racing' ? 'cs' : 'pts';
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
-            txt.textContent = `RECORD MONDIAL PERSO (${snap.profile.username}) : ${window.ArcadaAuth.formatScore(cloudBest, unit, sort)}`;
+            const labelScope = gameSlug === 'rc-racing' ? `CARTE (${activeRcTrackName})` : 'RECORD MONDIAL PERSO';
+            txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(trackBest, unit, sort)}`;
+          } else if (gameSlug === 'rc-racing') {
+            txt.textContent = `CARTE (${activeRcTrackName}) — Aucun chrono mondial enregistré sur ce circuit.`;
           }
-          if (pendingCloudScore !== null) flushCloudScoreSubmit();
+          if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
         });
       } else {
         banner.classList.remove('connected');
@@ -732,22 +819,31 @@
     window.ArcadaAuth.ready().then((snap) => {
       buildGameRanksPanel(gameSlug === 'rc-racing' ? 'rc-racing-stade8' : gameSlug);
       updateBanner(snap);
-      if (pendingCloudScore !== null) flushCloudScoreSubmit();
+      if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && pendingCloudScore !== null) {
+      if (document.visibilityState === 'hidden' && (pendingCloudScore !== null || pendingByGameId.size > 0)) {
         flushCloudScoreSubmit();
       }
     });
     window.addEventListener('pagehide', () => {
-      if (pendingCloudScore !== null) flushCloudScoreSubmit();
+      if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
     });
 
     if (gameSlug === 'rc-racing') {
+      const RC_TRACK_LABELS = {
+        stade8: 'GRAND STADE (EN 8)',
+        desert: 'DÉSERT CANYON',
+        neoncity: 'NÉON CITY',
+        forest: 'FORÊT RALLYE',
+        clover: 'ARÈNE TRÈFLE',
+        rainbow: 'ROUTE ARC-EN-CIEL'
+      };
       window.addEventListener('arcada-rc-track-change', (ev) => {
         const d = ev.detail || {};
         if (!d.trackId) return;
+        activeRcTrackName = RC_TRACK_LABELS[d.trackId] || d.trackId.toUpperCase();
         liveBestDisplayScore = Number(d.bestCs || 0);
         buildGameRanksPanel(`rc-racing-${d.trackId}`);
         if (d.training && banner) {
