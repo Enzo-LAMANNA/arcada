@@ -1,13 +1,77 @@
-// Arcada — Authentification sans e-mail, Profil, Avatars sécurisés & Classements (Supabase)
+// Arcada — Authentification sans e-mail, Profil, Avatars sécurisés, Modération Admin & Classements (Supabase)
 (function () {
   if (window.ArcadaAuth) return;
+
+  // Capture immédiate du jeton de pont privé (fourni uniquement par games/common.js)
+  let bridgeToken = null;
+  try {
+    const cs = document.currentScript;
+    if (cs && cs.src) {
+      const u = new URL(cs.src, window.location.href);
+      bridgeToken = u.searchParams.get('bt');
+    }
+  } catch (_) {}
 
   const EMAIL_DOMAIN = 'users.arcada.local';
   const USERNAME_RE = /^[a-zA-Z0-9_-]{3,20}$/;
   const ADMIN_USERNAMES = new Set(['intakk_ii']);
+  const DELETE_CONFIRM_PHRASE = 'Je suis en train de supprimer mon profil et je suis ok.';
+  const SIGNUP_COOLDOWN_MS = 60 * 1000;
   const MAX_AVATAR_BYTES = 524288; // 512 Ko (également imposé côté serveur Supabase Storage)
   const MAX_RAW_UPLOAD_BYTES = 6 * 1024 * 1024; // 6 Mo brut avant redimensionnement canvas
   const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+
+  // Filtre anti-gros-mots / insultes (FR + EN + leetspeak, miroir exact du serveur PostgreSQL)
+  const PROFANE_WORDS = [
+    'connard', 'connasse', 'salope', 'salopard', 'putain', 'pute', 'encule', 'enculer',
+    'fdp', 'filsdepute', 'ntm', 'niquetamere', 'nique', 'niker', 'batard', 'batar',
+    'merde', 'merdeux', 'couille', 'couillon', 'bite', 'bites', 'chatte', 'chier',
+    'chiant', 'branleur', 'branleuse', 'branlette', 'pd', 'pede', 'pedale', 'tapette',
+    'gouine', 'negre', 'negro', 'bougnoule', 'bicot', 'youpin', 'feuj', 'chintok',
+    'bamboula', 'raton', 'salejuif', 'salearabe', 'salenoir', 'hitler', 'nazi', 'nazie',
+    'shoah', 'gestapo', 'kuklux', 'kkk', 'viol', 'violeur', 'pedophile', 'pedo',
+    'suceur', 'suceuse', 'sodomie', 'sodomite', 'tarlouze', 'fiotte', 'bouffon',
+    'trouduc', 'trouducul', 'cul', 'bordel', 'foutre', 'fouteur', 'grossepute',
+    'petasse', 'pouffiasse', 'garce', 'clochard', 'mongolien', 'triso', 'attarde',
+    'debile', 'cretin', 'imbe', 'enfoire', 'ordure', 'fumier', 'crevard', 'raclure',
+    'zob', 'zobi', 'zebi', 'zizi', 'teub', 'teube', 'chibre', 'quequette', 'nichon',
+    'seins', 'porn', 'porno', 'xnxx', 'xvideos', 'onlyfans', 'sex', 'sexe',
+    'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'bitch', 'asshole',
+    'bastard', 'dick', 'cock', 'pussy', 'cunt', 'whore', 'slut', 'faggot', 'fag',
+    'nigger', 'nigga', 'retard', 'retarded', 'rape', 'rapist', 'penis', 'vagina',
+    'boobs', 'tits', 'blowjob', 'handjob', 'cum', 'jizz', 'wanker', 'twat', 'prick',
+    'kys', 'killurself', 'suicide'
+  ];
+
+  function isUsernameProfane(username) {
+    if (!username) return false;
+    const norm = String(username)
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/0/g, 'o')
+      .replace(/1/g, 'i')
+      .replace(/3/g, 'e')
+      .replace(/4/g, 'a')
+      .replace(/5/g, 's')
+      .replace(/7/g, 't')
+      .replace(/8/g, 'b')
+      .replace(/@/g, 'a')
+      .replace(/\$/g, 's');
+    const compact = norm.replace(/[^a-z]/g, '').replace(/(.)\1{2,}/g, '$1');
+
+    for (const w of PROFANE_WORDS) {
+      if (w.length <= 3) {
+        if (compact === w || new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(norm)) {
+          return true;
+        }
+      } else if (compact.includes(w)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   let client = null;
   let initPromise = null;
@@ -231,6 +295,99 @@
     return data;
   }
 
+  let currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+
+  async function fetchMyBanStatus() {
+    if (!client || !state.user) {
+      currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+      syncBanOverlay();
+      return currentBanStatus;
+    }
+    try {
+      const { data, error } = await client.rpc('get_my_ban_status');
+      if (!error && data && typeof data === 'object') {
+        currentBanStatus = {
+          banned: Boolean(data.banned),
+          ban_type: data.ban_type || 'none',
+          ban_until: data.ban_until || null,
+          ban_reason: data.ban_reason || ''
+        };
+      } else {
+        currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+      }
+    } catch (_) {
+      currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+    }
+    syncBanOverlay();
+    return currentBanStatus;
+  }
+
+  function formatBanRemaining(untilIso) {
+    if (!untilIso) return '';
+    const d = new Date(untilIso);
+    if (Number.isNaN(d.getTime())) return '';
+    const ms = d.getTime() - Date.now();
+    if (ms <= 0) return 'Expiration imminente';
+    const hrs = Math.ceil(ms / 3600000);
+    const dateStr = d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (hrs >= 48) {
+      const days = Math.ceil(hrs / 24);
+      return `Fin du ban : ${dateStr} (environ ${days} jour${days > 1 ? 's' : ''})`;
+    }
+    return `Fin du ban : ${dateStr} (environ ${hrs} heure${hrs > 1 ? 's' : ''})`;
+  }
+
+  function syncBanOverlay() {
+    if (typeof document === 'undefined' || !document.body) return;
+    let ov = document.getElementById('arcBanOverlay');
+    if (!currentBanStatus || !currentBanStatus.banned) {
+      if (ov) ov.remove();
+      return;
+    }
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'arcBanOverlay';
+      ov.className = 'arc-ban-overlay';
+      document.body.appendChild(ov);
+    }
+    ov.innerHTML = '';
+
+    const box = document.createElement('div');
+    box.className = 'arc-ban-box';
+
+    const icon = document.createElement('div');
+    icon.className = 'arc-ban-icon';
+    icon.textContent = '⛔';
+
+    const title = document.createElement('h1');
+    title.className = 'arc-ban-title';
+    title.textContent = 'VOUS AVEZ ÉTÉ BANNI DU JEU';
+
+    const sub = document.createElement('p');
+    sub.className = 'arc-ban-sub';
+    sub.textContent = currentBanStatus.ban_type === 'temporary' && currentBanStatus.ban_until
+      ? `Votre compte est suspendu temporairement. ${formatBanRemaining(currentBanStatus.ban_until)}.`
+      : 'Votre compte a été banni définitivement par un administrateur Arcada.';
+
+    box.append(icon, title, sub);
+
+    if (currentBanStatus.ban_reason) {
+      const reasonBox = document.createElement('div');
+      reasonBox.className = 'arc-ban-reason';
+      reasonBox.textContent = `Motif : ${currentBanStatus.ban_reason}`;
+      box.appendChild(reasonBox);
+    }
+
+    const outBtn = document.createElement('button');
+    outBtn.type = 'button';
+    outBtn.className = 'arc-btn arc-ban-logout-btn';
+    outBtn.textContent = 'SE DÉCONNECTER';
+    outBtn.addEventListener('click', () => signOut());
+
+    box.appendChild(outBtn);
+    ov.appendChild(box);
+  }
+
   async function init() {
     if (initPromise) return initPromise;
     initPromise = (async () => {
@@ -277,12 +434,14 @@
       state.user = user;
       state.profile = user ? await fetchOwnProfile(user.id) : null;
       state.isGuest = !user;
+      if (user) await fetchMyBanStatus();
 
       client.auth.onAuthStateChange(async (_event, session) => {
         const u = session ? session.user : null;
         state.user = u;
         state.profile = u ? await fetchOwnProfile(u.id) : null;
         state.isGuest = !u;
+        await fetchMyBanStatus();
         startPresence();
         notify();
       });
@@ -314,15 +473,28 @@
     if (!USERNAME_RE.test(cleanUser)) {
       throw new Error('Pseudo invalide : 3 à 20 caractères (lettres, chiffres, _ ou -).');
     }
+    if (isUsernameProfane(cleanUser)) {
+      throw new Error('Ce pseudo est interdit : les gros mots et insultes sont bloqués sur Arcada.');
+    }
     if (cleanPass.length < 8) {
       throw new Error('Le mot de passe doit contenir au moins 8 caractères.');
+    }
+
+    try {
+      const lastTs = Number(window.localStorage.getItem('arcada_last_signup_at') || 0);
+      if (lastTs > 0 && Date.now() - lastTs < SIGNUP_COOLDOWN_MS) {
+        const waitSec = Math.ceil((SIGNUP_COOLDOWN_MS - (Date.now() - lastTs)) / 1000);
+        throw new Error(`Patiente encore ${waitSec} s avant de créer un autre compte.`);
+      }
+    } catch (coolErr) {
+      if (coolErr && /Patiente encore/.test(coolErr.message)) throw coolErr;
     }
 
     const { data: available, error: availErr } = await client.rpc('check_username_available', {
       p_username: cleanUser
     });
     if (availErr) throw new Error('Erreur lors de la vérification du pseudo.');
-    if (!available) throw new Error('Ce pseudo est déjà pris. Choisis-en un autre.');
+    if (!available) throw new Error('Ce pseudo est déjà pris ou non autorisé. Choisis-en un autre.');
 
     const { data, error } = await client.auth.signUp({
       email: toInternalEmail(cleanUser),
@@ -351,6 +523,8 @@
     if (recErr) {
       throw new Error('Compte créé mais impossible d\'enregistrer le code de secours.');
     }
+
+    try { window.localStorage.setItem('arcada_last_signup_at', String(Date.now())); } catch (_) {}
 
     state.user = data.user;
     state.profile = await fetchOwnProfile(data.user.id);
@@ -385,9 +559,10 @@
     state.user = data.user;
     state.profile = await fetchOwnProfile(data.user.id);
     state.isGuest = false;
+    const ban = await fetchMyBanStatus();
     notify();
 
-    return { ok: true, profile: state.profile };
+    return { ok: true, profile: state.profile, ban };
   }
 
   async function signOut() {
@@ -398,7 +573,93 @@
     state.user = null;
     state.profile = null;
     state.isGuest = true;
+    currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+    syncBanOverlay();
     notify();
+  }
+
+  function isCurrentUserAdmin() {
+    return Boolean(state.user && state.profile && isAdmin(state.profile.username));
+  }
+
+  async function adminSetBan(targetUserId, banType, durationHours = null, reason = '') {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const payload = {
+      p_target_user_id: String(targetUserId),
+      p_ban_type: String(banType || 'none'),
+      p_duration_hours: durationHours !== null && durationHours !== '' ? Number(durationHours) : null,
+      p_reason: String(reason || '').trim().slice(0, 200)
+    };
+    const { data, error } = await client.rpc('admin_set_ban', payload);
+    if (error) throw new Error(error.message || 'Impossible de modifier le statut du joueur.');
+    return data;
+  }
+
+  async function adminDeleteScore(targetUserId, gameId) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const { error } = await client.rpc('admin_delete_score', {
+      p_target_user_id: String(targetUserId),
+      p_game_id: String(gameId)
+    });
+    if (error) throw new Error(error.message || 'Impossible de supprimer ce score.');
+    return true;
+  }
+
+  async function adminResetUserScores(targetUserId) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const { data, error } = await client.rpc('admin_reset_user_scores', {
+      p_target_user_id: String(targetUserId)
+    });
+    if (error) throw new Error(error.message || 'Impossible de réinitialiser les scores.');
+    return Number(data || 0);
+  }
+
+  async function deleteOwnAccount(currentPassword, confirmPhrase) {
+    await init();
+    requireConfigured();
+    if (!state.user || !state.profile) throw new Error('Tu dois être connecté.');
+
+    const cleanPass = String(currentPassword || '');
+    const cleanPhrase = String(confirmPhrase || '').trim();
+    if (!cleanPass) throw new Error('Saisis ton mot de passe actuel.');
+    if (cleanPhrase !== DELETE_CONFIRM_PHRASE) {
+      throw new Error(`Tu dois recopier exactement : "${DELETE_CONFIRM_PHRASE}"`);
+    }
+
+    // Re-vérification stricte du mot de passe avant toute suppression
+    const { error: authErr } = await client.auth.signInWithPassword({
+      email: toInternalEmail(state.profile.username),
+      password: cleanPass
+    });
+    if (authErr) {
+      throw new Error('Mot de passe incorrect. Suppression annulée.');
+    }
+
+    const uid = state.user.id;
+    // Supprime d'abord les avatars éventuels dans le bucket Storage
+    await client.storage.from('avatars').remove([`${uid}/avatar.png`, `${uid}/avatar.jpeg`]).catch(() => {});
+
+    const { error: delErr } = await client.rpc('delete_own_account', {
+      p_confirm_phrase: cleanPhrase
+    });
+    if (delErr) {
+      throw new Error(delErr.message || 'Impossible de supprimer le profil (exécute d\'abord security_hardening_v2.sql dans Supabase).');
+    }
+
+    try { await client.auth.signOut(); } catch (_) {}
+    state.user = null;
+    state.profile = null;
+    state.isGuest = true;
+    currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+    syncBanOverlay();
+    notify();
+    return { ok: true };
   }
 
   async function resetPasswordWithCode(username, recoveryCode, newPassword) {
@@ -779,15 +1040,23 @@
     await init();
     if (!state.configured || !client) return [];
 
-    const [profRes, scoreRes, metaRes] = await Promise.all([
+    const reqs = [
       client.from('profiles').select('id, username, avatar_url, country_code, bio, created_at'),
       client.from('scores').select('user_id, game_id, best_score, updated_at'),
-      client.from('games_meta').select('game_id, is_ranked, sort_order, score_unit')
-    ]);
+      client.from('games_meta').select('game_id, is_ranked, sort_order, score_unit'),
+      client.rpc('get_visible_user_ids_excluded').then((r) => r, () => ({ data: [] })),
+      isCurrentUserAdmin()
+        ? client.rpc('admin_list_bans').then((r) => r, () => ({ data: [] }))
+        : Promise.resolve({ data: [] })
+    ];
+    const [profRes, scoreRes, metaRes, exclRes, bansRes] = await Promise.all(reqs);
 
     if (profRes.error || scoreRes.error) return [];
-    const profiles = profRes.data || [];
-    const scores = scoreRes.data || [];
+    const excludedIds = new Set((exclRes && Array.isArray(exclRes.data) ? exclRes.data : []).map((x) => x.user_id));
+    const adminBanMap = new Map((bansRes && Array.isArray(bansRes.data) ? bansRes.data : []).map((b) => [b.user_id, b]));
+
+    const profiles = (profRes.data || []).filter((p) => !excludedIds.has(p.id));
+    const scores = (scoreRes.data || []).filter((s) => !excludedIds.has(s.user_id));
     const metaMap = new Map((metaRes.data || []).map((m) => [m.game_id, m]));
     const profMap = new Map(profiles.map((p) => [p.id, p]));
 
@@ -876,6 +1145,7 @@
     for (const p of profiles) {
       const agg = userAgg.get(p.id);
       const fRank = founderMap.get(p.id) || null;
+      const banInfo = adminBanMap.get(p.id) || null;
       if (agg && agg.gamesPlayed > 0) {
         agg.scoresList.sort((a, b) => b.pts - a.pts || b.best_score - a.best_score);
         ranked.push({
@@ -886,6 +1156,7 @@
           bio: p.bio,
           created_at: p.created_at,
           founder_rank: fRank,
+          ban_info: banInfo,
           games_played: agg.gamesPlayed,
           first_places: agg.firstPlaces,
           podiums: agg.podiums,
@@ -904,6 +1175,7 @@
           bio: p.bio,
           created_at: p.created_at,
           founder_rank: fRank,
+          ban_info: banInfo,
           games_played: 0,
           first_places: 0,
           podiums: 0,
@@ -1265,8 +1537,17 @@
         const submit = document.createElement('button');
         submit.type = 'submit'; submit.className = 'arc-btn arc-btn-green'; submit.textContent = 'CRÉER MON COMPTE';
 
+        // Champ pot de miel invisible anti-bots (les humains ne le remplissent jamais)
+        const hpInput = document.createElement('input');
+        hpInput.type = 'text';
+        hpInput.tabIndex = -1;
+        hpInput.autocomplete = 'off';
+        hpInput.setAttribute('aria-hidden', 'true');
+        hpInput.style.cssText = 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+
         form.append(
           info,
+          hpInput,
           makeField('PSEUDO UNIQUE (sans espace)', uIn),
           makeField('MOT DE PASSE (min. 8 car.)', pIn),
           makeField('CONFIRMER LE MOT DE PASSE', p2In),
@@ -1278,6 +1559,13 @@
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           msgBox.innerHTML = '';
+          if (hpInput.value) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = 'Création bloquée (activité automatisée détectée).';
+            msgBox.appendChild(al);
+            return;
+          }
           if (pIn.value !== p2In.value) {
             const al = document.createElement('div');
             al.className = 'arc-alert arc-alert-error';
@@ -1421,7 +1709,14 @@
     init().then(draw);
   }
 
-  window.ArcadaAuth = {
+  // Remise sécurisée du pont de score UNIQUEMENT à games/common.js (non exposé sur window.ArcadaAuth !)
+  if (bridgeToken && typeof window[bridgeToken] === 'function') {
+    try {
+      window[bridgeToken](Object.freeze({ startGameSession, submitScore }));
+    } catch (_) {}
+  }
+
+  window.ArcadaAuth = Object.freeze({
     init,
     ready: init,
     isConfigured,
@@ -1439,8 +1734,13 @@
     updateProfile,
     uploadAvatar,
     removeAvatar,
-    startGameSession,
-    submitScore,
+    deleteOwnAccount,
+    DELETE_CONFIRM_PHRASE,
+    isUsernameProfane,
+    isCurrentUserAdmin,
+    adminSetBan,
+    adminDeleteScore,
+    adminResetUserScores,
     getMyBestScore,
     getMyAllScores,
     getTotalPlayers,
@@ -1464,5 +1764,5 @@
     openAuthModal,
     closeAuthModal,
     renderNavbarAccount
-  };
+  });
 })();

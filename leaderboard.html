@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=11">
-  <link rel="stylesheet" href="css/account.css?v=11">
+  <link rel="stylesheet" href="css/account.css?v=12">
 </head>
 <body>
   <header class="navbar">
@@ -296,7 +296,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=16"></script>
   <script src="js/achievements.js?v=1"></script>
-  <script src="js/arcada-auth.js?v=17"></script>
+  <script src="js/arcada-auth.js?v=18"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -441,6 +441,14 @@
       if (adm) top.appendChild(adm);
       const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(row.user_id);
       if (fnd) top.appendChild(fnd);
+      if (window.ArcadaAuth.isCurrentUserAdmin && window.ArcadaAuth.isCurrentUserAdmin() && row.ban_info && row.ban_info.ban_type && row.ban_info.ban_type !== 'none') {
+        const bTag = document.createElement('span');
+        bTag.className = 'ban-status-badge ban-' + row.ban_info.ban_type;
+        bTag.textContent = row.ban_info.ban_type === 'shadow'
+          ? '👻 SHADOW BAN'
+          : (row.ban_info.ban_type === 'temporary' ? '⏳ BAN TEMP' : '⛔ BANNI');
+        top.appendChild(bTag);
+      }
       meta.appendChild(top);
 
       if (row.bio && String(row.bio).trim()) {
@@ -569,6 +577,199 @@
         if (listBox) pcBody.appendChild(listBox);
       }
 
+      // ==================== PANEL MODÉRATION ADMIN (UNIQUEMENT POUR Intakk_II) ====================
+      const mySnap = window.ArcadaAuth.getState();
+      const canModerate = Boolean(
+        window.ArcadaAuth.isCurrentUserAdmin &&
+        window.ArcadaAuth.isCurrentUserAdmin() &&
+        mySnap.user &&
+        p.id !== mySnap.user.id &&
+        !window.ArcadaAuth.isAdmin(p.username)
+      );
+
+      if (canModerate) {
+        const modBox = document.createElement('section');
+        modBox.className = 'admin-mod-panel';
+
+        const modHead = document.createElement('div');
+        modHead.className = 'admin-mod-head';
+        const modTitle = document.createElement('span');
+        modTitle.textContent = '🛡️ MODÉRATION ADMIN';
+        modHead.appendChild(modTitle);
+
+        const curBan = (p.ban_type && p.ban_type !== 'none') ? p.ban_type : 'none';
+        if (curBan !== 'none') {
+          const stBadge = document.createElement('span');
+          stBadge.className = 'ban-status-badge ban-' + curBan;
+          const untilTxt = p.ban_until
+            ? ` jusqu'au ${new Date(p.ban_until).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+            : ' (définitif)';
+          stBadge.textContent = curBan === 'shadow'
+            ? `👻 SHADOW BAN${untilTxt}`
+            : (curBan === 'temporary' ? `⏳ BAN TEMP${untilTxt}` : '⛔ BANNI DÉFINITIF');
+          modHead.appendChild(stBadge);
+        }
+        modBox.appendChild(modHead);
+
+        const modMsg = document.createElement('div');
+
+        if (curBan !== 'none') {
+          if (p.ban_reason) {
+            const rLine = document.createElement('p');
+            rLine.style.fontSize = '0.58rem';
+            rLine.style.color = '#fda4af';
+            rLine.textContent = `Motif actuel : ${p.ban_reason}`;
+            modBox.appendChild(rLine);
+          }
+          const unbanBtn = document.createElement('button');
+          unbanBtn.type = 'button';
+          unbanBtn.className = 'arc-btn arc-btn-green';
+          unbanBtn.textContent = '✓ DÉBLOQUER / DÉBANNIR CE PROFIL';
+          unbanBtn.addEventListener('click', async () => {
+            modMsg.innerHTML = '';
+            unbanBtn.disabled = true;
+            try {
+              await window.ArcadaAuth.adminSetBan(p.id, 'none', null, '');
+              await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+              openPlayerCard(p.id);
+            } catch (err) {
+              const al = document.createElement('div');
+              al.className = 'arc-alert arc-alert-error';
+              al.textContent = err.message;
+              modMsg.appendChild(al);
+              unbanBtn.disabled = false;
+            }
+          });
+          modBox.appendChild(unbanBtn);
+        }
+
+        const modControls = document.createElement('div');
+        modControls.className = 'admin-mod-grid';
+
+        const typeSel = document.createElement('select');
+        typeSel.className = 'arc-select';
+        [
+          { v: 'permanent', l: '⛔ Ban définitif (écran rouge)' },
+          { v: 'temporary', l: '⏳ Ban temporaire (écran rouge)' },
+          { v: 'shadow_perm', l: '👻 Shadow ban définitif (invisible)' },
+          { v: 'shadow_temp', l: '👻 Shadow ban temporaire (invisible)' }
+        ].forEach((o) => {
+          const opt = document.createElement('option');
+          opt.value = o.v;
+          opt.textContent = o.l;
+          typeSel.appendChild(opt);
+        });
+
+        const durWrap = document.createElement('div');
+        durWrap.className = 'admin-dur-row';
+        durWrap.style.display = 'none';
+        const durPreset = document.createElement('select');
+        durPreset.className = 'arc-select';
+        [
+          { h: 1, l: '1 heure' },
+          { h: 6, l: '6 heures' },
+          { h: 24, l: '24 heures (1 jour)' },
+          { h: 72, l: '3 jours' },
+          { h: 168, l: '7 jours' },
+          { h: 720, l: '30 jours' },
+          { h: 0, l: 'Durée personnalisée (heures)' }
+        ].forEach((o) => {
+          const opt = document.createElement('option');
+          opt.value = String(o.h);
+          opt.textContent = o.l;
+          if (o.h === 24) opt.selected = true;
+          durPreset.appendChild(opt);
+        });
+        const customHrs = document.createElement('input');
+        customHrs.type = 'number';
+        customHrs.min = '1';
+        customHrs.max = '87600';
+        customHrs.value = '48';
+        customHrs.placeholder = 'Heures';
+        customHrs.className = 'arc-input';
+        customHrs.style.display = 'none';
+        durPreset.addEventListener('change', () => {
+          customHrs.style.display = durPreset.value === '0' ? '' : 'none';
+        });
+        durWrap.append(durPreset, customHrs);
+
+        typeSel.addEventListener('change', () => {
+          const needDur = typeSel.value === 'temporary' || typeSel.value === 'shadow_temp';
+          durWrap.style.display = needDur ? 'flex' : 'none';
+        });
+
+        const reasonIn = document.createElement('input');
+        reasonIn.type = 'text';
+        reasonIn.className = 'arc-input';
+        reasonIn.maxLength = 200;
+        reasonIn.placeholder = 'Motif du ban (optionnel, ex: Triche / Injection de score)';
+
+        const btnRow = document.createElement('div');
+        btnRow.className = 'arc-row-actions';
+
+        const banBtn = document.createElement('button');
+        banBtn.type = 'button';
+        banBtn.className = 'arc-btn arc-btn-danger';
+        banBtn.textContent = '🔨 BANNIR L\'UTILISATEUR';
+        banBtn.addEventListener('click', async () => {
+          modMsg.innerHTML = '';
+          const modeVal = typeSel.value;
+          const dbType = modeVal.startsWith('shadow') ? 'shadow' : modeVal;
+          let hours = null;
+          if (modeVal === 'temporary' || modeVal === 'shadow_temp') {
+            hours = durPreset.value === '0' ? parseInt(customHrs.value, 10) : parseInt(durPreset.value, 10);
+            if (!Number.isFinite(hours) || hours < 1) {
+              const al = document.createElement('div');
+              al.className = 'arc-alert arc-alert-error';
+              al.textContent = 'Indique une durée valide (au moins 1 heure).';
+              modMsg.appendChild(al);
+              return;
+            }
+          }
+          if (!window.confirm(`Confirmer l'application du ban (${typeSel.options[typeSel.selectedIndex].text}) sur ${p.username} ?`)) return;
+          banBtn.disabled = true;
+          try {
+            await window.ArcadaAuth.adminSetBan(p.id, dbType, hours, reasonIn.value);
+            await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+            openPlayerCard(p.id);
+          } catch (err) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = err.message;
+            modMsg.appendChild(al);
+            banBtn.disabled = false;
+          }
+        });
+
+        const wipeBtn = document.createElement('button');
+        wipeBtn.type = 'button';
+        wipeBtn.className = 'arc-btn';
+        wipeBtn.style.borderColor = '#f43f5e';
+        wipeBtn.style.color = '#fda4af';
+        wipeBtn.textContent = '🗑 EFFACER TOUS SES SCORES';
+        wipeBtn.addEventListener('click', async () => {
+          if (!window.confirm(`Effacer TOUS les scores enregistrés de ${p.username} ?`)) return;
+          modMsg.innerHTML = '';
+          wipeBtn.disabled = true;
+          try {
+            await window.ArcadaAuth.adminResetUserScores(p.id);
+            await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+            openPlayerCard(p.id);
+          } catch (err) {
+            const al = document.createElement('div');
+            al.className = 'arc-alert arc-alert-error';
+            al.textContent = err.message;
+            modMsg.appendChild(al);
+            wipeBtn.disabled = false;
+          }
+        });
+
+        btnRow.append(banBtn, wipeBtn);
+        modControls.append(typeSel, durWrap, reasonIn, btnRow);
+        modBox.append(modControls, modMsg);
+        pcBody.appendChild(modBox);
+      }
+
       const scores = [...(data.scores || [])];
       if (scores.length) {
         const perPts = (data.global && data.global.per_game_pts) || {};
@@ -579,7 +780,9 @@
         });
         const tbl = document.createElement('table');
         tbl.className = 'lb-table';
-        tbl.innerHTML = '<thead><tr><th>JEU</th><th>PLACE</th><th>RANG</th><th>SCORE</th><th>PTS</th><th>DATE</th></tr></thead>';
+        tbl.innerHTML = canModerate
+          ? '<thead><tr><th>JEU</th><th>PLACE</th><th>RANG</th><th>SCORE</th><th>PTS</th><th>DATE</th><th>ADMIN</th></tr></thead>'
+          : '<thead><tr><th>JEU</th><th>PLACE</th><th>RANG</th><th>SCORE</th><th>PTS</th><th>DATE</th></tr></thead>';
         const tb = document.createElement('tbody');
         scores.forEach((s) => {
           const g = gamesById.get(s.game_id);
@@ -610,6 +813,28 @@
           td4.style.whiteSpace = 'nowrap';
           td4.textContent = window.ArcadaAuth.formatDateOnly(s.updated_at);
           tr.append(td1, tdPos, tdTier, td2, td3, td4);
+          if (canModerate) {
+            const tdAdm = document.createElement('td');
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'score-del-btn';
+            delBtn.title = `Supprimer ce score (${g ? g.name : s.game_id})`;
+            delBtn.textContent = '✕';
+            delBtn.addEventListener('click', async () => {
+              if (!window.confirm(`Supprimer le score de ${p.username} sur ${g ? g.name : s.game_id} ?`)) return;
+              delBtn.disabled = true;
+              try {
+                await window.ArcadaAuth.adminDeleteScore(p.id, s.game_id);
+                await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+                openPlayerCard(p.id);
+              } catch (err) {
+                alert(err.message);
+                delBtn.disabled = false;
+              }
+            });
+            tdAdm.appendChild(delBtn);
+            tr.appendChild(tdAdm);
+          }
           tb.appendChild(tr);
         });
         tbl.appendChild(tb);

@@ -198,7 +198,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=15"></script>
+  <script src="../common.js?v=16"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -993,28 +993,28 @@
       const absSpd = Math.abs(car.speed);
 
       if (car.human) {
-        // Direction réaliste et progressive : braquage progressif, rappel du volant, inertie de châssis & adhérence pneus
-        const isCounterSteer = steer !== 0 && Math.sign(steer) !== Math.sign(car.steerSmooth) && Math.abs(car.steerSmooth) > 0.08;
-        const steerRate = steer === 0 ? 5.8 : (isCounterSteer ? 6.5 : 4.4);
+        // Direction réaliste et réactive : braquage fluide sans à-coup à 90°, rappel dynamique & adhérence
+        const isCounterSteer = steer !== 0 && Math.sign(steer) !== Math.sign(car.steerSmooth) && Math.abs(car.steerSmooth) > 0.06;
+        const steerRate = steer === 0 ? 8.2 : (isCounterSteer ? 10.5 : 7.4);
         car.steerSmooth += (steer - car.steerSmooth) * Math.min(1, steerRate * dt);
         if (steer === 0 && Math.abs(car.steerSmooth) < 0.01) car.steerSmooth = 0;
 
-        // Une vraie voiture ne tourne pas sur place à l'arrêt et gagne en stabilité à haute vitesse
-        const lowSpdFactor = absSpd < 10 ? 0 : Math.min(1, (absSpd - 10) / 140);
-        const highSpdStability = 1 - 0.30 * Math.min(1, Math.max(0, absSpd - 230) / 380);
-        const targetAngVel = car.steerSmooth * 2.75 * lowSpdFactor * highSpdStability * (car.speed >= 0 ? 1 : -1);
-        car.angVel += (targetAngVel - car.angVel) * Math.min(1, 8.8 * dt);
+        // Tourne franchement dès qu'on roule, tout en restant progressif à haute vitesse
+        const lowSpdFactor = absSpd < 6 ? 0 : Math.min(1, (absSpd - 6) / 85);
+        const highSpdStability = 1 - 0.18 * Math.min(1, Math.max(0, absSpd - 260) / 360);
+        const targetAngVel = car.steerSmooth * 3.35 * lowSpdFactor * highSpdStability * (car.speed >= 0 ? 1 : -1);
+        car.angVel += (targetAngVel - car.angVel) * Math.min(1, 13.0 * dt);
         car.angle += car.angVel * dt;
 
         // Adhérence latérale & léger dérapage naturel dans les virages serrés
         const fx = Math.cos(car.angle), fy = Math.sin(car.angle);
         const rx = -fy, ry = fx;
         let latSpd = car.vx * rx + car.vy * ry;
-        const latGrip = offTrack ? 3.4 : (Math.abs(car.steerSmooth) > 0.72 && absSpd > 270 ? 5.2 : 7.6);
+        const latGrip = offTrack ? 3.8 : (Math.abs(car.steerSmooth) > 0.72 && absSpd > 270 ? 5.8 : 8.4);
         latSpd *= Math.exp(-latGrip * dt);
         // Légère perte de vitesse en glisse prononcée
-        if (Math.abs(latSpd) > 35 && absSpd > 120) {
-          car.speed *= Math.max(0.85, 1 - Math.min(0.24, Math.abs(latSpd) * 0.0006) * dt);
+        if (Math.abs(latSpd) > 38 && absSpd > 120) {
+          car.speed *= Math.max(0.87, 1 - Math.min(0.20, Math.abs(latSpd) * 0.0005) * dt);
         }
         car.vx = fx * car.speed + rx * latSpd;
         car.vy = fy * car.speed + ry * latSpd;

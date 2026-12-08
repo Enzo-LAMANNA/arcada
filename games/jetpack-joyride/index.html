@@ -79,7 +79,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=15"></script>
+  <script src="../common.js?v=16"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -156,6 +156,80 @@
     let bonusTimer = 10.0;
     let coinTimer = 0.7;
     let npcTimer = 0.8;
+
+    // ==================== 5 DÉCORS / SECTEURS PIXEL ART VARIÉS ====================
+    const BIOME_STEP_M = 300;
+    const BIOMES = [
+      {
+        id: 'lab',
+        name: 'LABO CYBER',
+        short: 'LABO',
+        accent: '#38bdf8',
+        wall: '#1b2538', trim: '#172031', trimLine: '#26344d',
+        sepDark: '#161e2e', sepLight: '#24324a',
+        panel: '#222f47', panelTop: '#2a3a57', panelBot: '#172031', rivet: '#2f4160',
+        frameDark: '#161e2e', frameLight: '#2b3b57', glass: '#111a2b',
+        ceil: '#0f172a', ceilMid: '#162033', ceilEdge: '#334155', ceilHi: '#475569',
+        stripeA: '#a3842c', stripeB: '#1e293b', tile: '#141e30', tileHi: '#1c2940'
+      },
+      {
+        id: 'neon',
+        name: 'NÉON SYNTH',
+        short: 'NÉON',
+        accent: '#e879f9',
+        wall: '#1f1438', trim: '#170e2b', trimLine: '#4c1d95',
+        sepDark: '#120a24', sepLight: '#3b1d6b',
+        panel: '#271a47', panelTop: '#4c2685', panelBot: '#160d2b', rivet: '#c084fc',
+        frameDark: '#120a24', frameLight: '#6d28d9', glass: '#0c0820',
+        ceil: '#120924', ceilMid: '#1d1038', ceilEdge: '#5b21b6', ceilHi: '#a855f7',
+        stripeA: '#db2777', stripeB: '#1e1038', tile: '#190f30', tileHi: '#2e1957'
+      },
+      {
+        id: 'forge',
+        name: 'FONDERIE LAVE',
+        short: 'LAVE',
+        accent: '#fb923c',
+        wall: '#2b1614', trim: '#1f0f0d', trimLine: '#7c2d12',
+        sepDark: '#170a09', sepLight: '#4a231c',
+        panel: '#381e1a', panelTop: '#6b3224', panelBot: '#1c0d0b', rivet: '#ea580c',
+        frameDark: '#170a09', frameLight: '#9a3412', glass: '#260a06',
+        ceil: '#1a0c0a', ceilMid: '#291310', ceilEdge: '#7c2d12', ceilHi: '#f97316',
+        stripeA: '#ea580c', stripeB: '#26100d', tile: '#24110f', tileHi: '#3d1d18'
+      },
+      {
+        id: 'cryo',
+        name: 'VOÛTE CRYO',
+        short: 'CRYO',
+        accent: '#67e8f9',
+        wall: '#122a3a', trim: '#0d202d', trimLine: '#0e7490',
+        sepDark: '#0a1822', sepLight: '#1d4d66',
+        panel: '#18374a', panelTop: '#2a6280', panelBot: '#0d202d', rivet: '#67e8f9',
+        frameDark: '#0a1822', frameLight: '#0891b2', glass: '#091f2e',
+        ceil: '#0a1c28', ceilMid: '#102b3d', ceilEdge: '#0e7490', ceilHi: '#38bdf8',
+        stripeA: '#06b6d4', stripeB: '#0f2738', tile: '#0e2433', tileHi: '#1a3f57'
+      },
+      {
+        id: 'space',
+        name: 'BAIE SPATIALE',
+        short: 'ESPACE',
+        accent: '#facc15',
+        wall: '#121526', trim: '#0b0d1a', trimLine: '#312e81',
+        sepDark: '#080914', sepLight: '#282c4f',
+        panel: '#181c33', panelTop: '#323866', panelBot: '#0b0d1a', rivet: '#eab308',
+        frameDark: '#080914', frameLight: '#4338ca', glass: '#050712',
+        ceil: '#090b17', ceilMid: '#121529', ceilEdge: '#3730a3', ceilHi: '#818cf8',
+        stripeA: '#eab308', stripeB: '#14172b', tile: '#0f1224', tileHi: '#1f2445'
+      }
+    ];
+    let biomeStartIdx = 0;
+    let lastBiomeIdx = 0;
+    let lastDisplayedScore = -1;
+    let lastDisplayedDist = -1;
+
+    function getBiomeForDist(d) {
+      const idx = (biomeStartIdx + Math.floor(Math.max(0, d) / BIOME_STEP_M)) % BIOMES.length;
+      return { idx, biome: BIOMES[idx] };
+    }
 
     // Étoiles calmes et discrètes dans les fenêtres
     const WINDOW_STARS = [
@@ -727,6 +801,10 @@
       dist = 0;
       bonusPts = 0;
       score = 0;
+      biomeStartIdx = Math.floor(Math.random() * BIOMES.length);
+      lastBiomeIdx = biomeStartIdx;
+      lastDisplayedScore = 0;
+      lastDisplayedDist = 0;
       speed = getTargetSpeed(0);
       turboTimer = 0;
       introTimer = 0.72;
@@ -943,9 +1021,21 @@
       if (wallX > -60) wallX -= movePx;
 
       dist += movePx / 20;
-      score = Math.floor(dist) + bonusPts;
-      scoreEl.textContent = score;
-      zoneEl.textContent = `${Math.floor(dist)} m`;
+      const distInt = Math.floor(dist);
+      score = distInt + bonusPts;
+      const curB = getBiomeForDist(dist);
+      if (curB.idx !== lastBiomeIdx) {
+        lastBiomeIdx = curB.idx;
+        addNotice(`SECTEUR : ${curB.biome.name} !`, curB.biome.accent);
+      }
+      if (score !== lastDisplayedScore) {
+        lastDisplayedScore = score;
+        scoreEl.textContent = score;
+      }
+      if (distInt !== lastDisplayedDist) {
+        lastDisplayedDist = distInt;
+        zoneEl.textContent = `${distInt} m • ${curB.biome.short}`;
+      }
 
       // Physique du joueur
       if (player.power === 'jetpack') {
@@ -1250,14 +1340,16 @@
     // ==================== RENDU PIXEL ART SIMPLE, PROPRE ET REPOSANT ====================
 
     function drawBackground() {
-      // Mur de laboratoire gris-bleu doux et mat
-      px(0, CEIL_Y, W, ROOM_H, '#1b2538');
+      const b = getBiomeForDist(dist).biome;
+
+      // Mur principal du secteur actuel
+      px(0, CEIL_Y, W, ROOM_H, b.wall);
 
       // Bandeau discret de plinthe haute et basse
-      px(0, CEIL_Y, W, 15, '#172031');
-      px(0, FLOOR_Y - 18, W, 18, '#172031');
-      px(0, CEIL_Y + 15, W, 3, '#26344d');
-      px(0, FLOOR_Y - 21, W, 3, '#26344d');
+      px(0, CEIL_Y, W, 15, b.trim);
+      px(0, FLOOR_Y - 18, W, 18, b.trim);
+      px(0, CEIL_Y + 15, W, 3, b.trimLine);
+      px(0, FLOOR_Y - 21, W, 3, b.trimLine);
 
       // Panneaux rectangulaires simples et espacés (240 px de pas)
       const tileW = 240;
@@ -1269,53 +1361,105 @@
         const sx = snap(i * tileW - offset, P);
 
         // Séparateur vertical subtil entre panneaux
-        px(sx, CEIL_Y + 18, 3, ROOM_H - 39, '#161e2e');
-        px(sx + 3, CEIL_Y + 18, 3, ROOM_H - 39, '#24324a');
+        px(sx, CEIL_Y + 18, 3, ROOM_H - 39, b.sepDark);
+        px(sx + 3, CEIL_Y + 18, 3, ROOM_H - 39, b.sepLight);
 
-        // Grand panneau mat central
-        px(sx + 18, CEIL_Y + 33, tileW - 36, ROOM_H - 69, '#222f47');
-        px(sx + 18, CEIL_Y + 33, tileW - 36, 3, '#2a3a57');
-        px(sx + 18, FLOOR_Y - 39, tileW - 36, 3, '#172031');
+        // Grand panneau central
+        px(sx + 18, CEIL_Y + 33, tileW - 36, ROOM_H - 69, b.panel);
+        px(sx + 18, CEIL_Y + 33, tileW - 36, 3, b.panelTop);
+        px(sx + 18, FLOOR_Y - 39, tileW - 36, 3, b.panelBot);
 
-        // 4 petits rivets calmes aux coins
-        px(sx + 24, CEIL_Y + 42, 3, 3, '#2f4160');
-        px(sx + tileW - 27, CEIL_Y + 42, 3, 3, '#2f4160');
-        px(sx + 24, FLOOR_Y - 48, 3, 3, '#2f4160');
-        px(sx + tileW - 27, FLOOR_Y - 48, 3, 3, '#2f4160');
+        // 4 petits rivets aux coins
+        px(sx + 24, CEIL_Y + 42, 3, 3, b.rivet);
+        px(sx + tileW - 27, CEIL_Y + 42, 3, 3, b.rivet);
+        px(sx + 24, FLOOR_Y - 48, 3, 3, b.rivet);
+        px(sx + tileW - 27, FLOOR_Y - 48, 3, 3, b.rivet);
 
-        // Un panneau sur deux : fenêtre sombre et paisible sur le ciel étoilé
+        // Un panneau sur deux : décor spécifique au biome
         if ((panelIdx & 1) === 0) {
           const wx = sx + 54;
           const wy = CEIL_Y + 66;
           const ww = 132;
           const wh = 84;
-          // Cadre de fenêtre sobre
-          px(wx - 6, wy - 6, ww + 12, wh + 12, '#161e2e');
-          px(wx - 3, wy - 3, ww + 6, wh + 6, '#2b3b57');
-          // Vitre nuit calme
-          px(wx, wy, ww, wh, '#111a2b');
-          // Étoiles douces (zéro clignotement agressif)
-          for (let s = 0; s < WINDOW_STARS.length; s++) {
-            const st = WINDOW_STARS[s];
-            const col = st.bright ? '#94a3b8' : '#475569';
-            px(wx + st.rx, wy + st.ry, st.s, st.s, col);
+          px(wx - 6, wy - 6, ww + 12, wh + 12, b.frameDark);
+          px(wx - 3, wy - 3, ww + 6, wh + 6, b.frameLight);
+          px(wx, wy, ww, wh, b.glass);
+
+          if (b.id === 'lab') {
+            for (let s = 0; s < WINDOW_STARS.length; s++) {
+              const st = WINDOW_STARS[s];
+              px(wx + st.rx, wy + st.ry, st.s, st.s, st.bright ? '#94a3b8' : '#475569');
+            }
+            if ((panelIdx & 3) === 0) {
+              px(wx + 102, wy + 15, 9, 9, '#cbd5e1');
+              px(wx + 105, wy + 15, 6, 6, b.glass);
+            }
+            px(wx + 63, wy, 6, wh, b.sepLight);
+            px(wx, wy + 57, ww, 3, b.trimLine);
+          } else if (b.id === 'neon') {
+            // Skyline rétro-néon pixel-art
+            px(wx, wy + 54, ww, 30, '#1a0c38');
+            px(wx + 9, wy + 30, 21, 54, '#24114a');
+            px(wx + 36, wy + 18, 27, 66, '#2d145c');
+            px(wx + 72, wy + 27, 24, 57, '#221045');
+            px(wx + 102, wy + 39, 21, 45, '#2b1357');
+            // Fenêtres néon cyan/magenta
+            px(wx + 15, wy + 39, 6, 3, '#38bdf8');
+            px(wx + 15, wy + 51, 6, 3, '#f472b6');
+            px(wx + 42, wy + 27, 6, 3, '#f472b6');
+            px(wx + 51, wy + 39, 6, 3, '#38bdf8');
+            px(wx + 42, wy + 51, 15, 3, '#c084fc');
+            px(wx + 78, wy + 36, 9, 3, '#38bdf8');
+            px(wx + 78, wy + 48, 9, 3, '#f472b6');
+            px(wx + 108, wy + 48, 6, 3, '#facc15');
+            px(wx, wy + 78, ww, 3, '#db2777');
+          } else if (b.id === 'forge') {
+            // Cuve de lave incandescente derrière barreaux d'acier
+            px(wx, wy + 48, ww, 36, '#9a3412');
+            px(wx, wy + 57, ww, 27, '#ea580c');
+            px(wx, wy + 69, ww, 15, '#facc15');
+            const bub = (Math.floor(animTime * 3 + panelIdx) & 1) ? 0 : 6;
+            px(wx + 24 + bub, wy + 60, 12, 6, '#fde047');
+            px(wx + 84 - bub, wy + 63, 15, 6, '#fde047');
+            for (let gx = wx + 18; gx < wx + ww - 6; gx += 24) {
+              px(gx, wy, 6, wh, '#381e1a');
+            }
+          } else if (b.id === 'cryo') {
+            // Cristaux de glace & flocons calmes
+            px(wx, wy + 63, ww, 21, '#164e63');
+            px(wx + 18, wy + 39, 12, 45, '#0891b2');
+            px(wx + 21, wy + 33, 6, 6, '#67e8f9');
+            px(wx + 54, wy + 24, 15, 60, '#0e7490');
+            px(wx + 57, wy + 18, 9, 6, '#a5f3fc');
+            px(wx + 93, wy + 42, 12, 42, '#0891b2');
+            px(wx + 96, wy + 36, 6, 6, '#67e8f9');
+            for (let s = 0; s < WINDOW_STARS.length; s++) {
+              const st = WINDOW_STARS[s];
+              px(wx + st.rx, wy + ((st.ry + Math.floor(animTime * 12)) % 60), 3, 3, '#cffafe');
+            }
+          } else {
+            // Baie spatiale : nébuleuse + planète à anneaux pixel-art
+            px(wx + 12, wy + 18, 42, 24, '#1e1b4b');
+            px(wx + 24, wy + 24, 24, 15, '#312e81');
+            for (let s = 0; s < WINDOW_STARS.length; s++) {
+              const st = WINDOW_STARS[s];
+              px(wx + st.rx, wy + st.ry, st.s, st.s, st.bright ? '#fef08a' : '#94a3b8');
+            }
+            if ((panelIdx & 3) === 0) {
+              // Planète pixel art + anneau doré
+              px(wx + 78, wy + 27, 24, 24, '#6366f1');
+              px(wx + 81, wy + 30, 12, 9, '#818cf8');
+              px(wx + 66, wy + 36, 48, 6, '#facc15');
+            }
+            px(wx + 63, wy, 3, wh, '#312e81');
           }
-          // Petit croissant de lune discret tous les 4 panneaux
-          if ((panelIdx & 3) === 0) {
-            px(wx + 102, wy + 15, 9, 9, '#cbd5e1');
-            px(wx + 105, wy + 15, 6, 6, '#111a2b');
-          }
-          // Montant central discret de la vitre
-          px(wx + 63, wy, 6, wh, '#24324a');
-          // Légère traverse horizontale
-          px(wx, wy + 57, ww, 3, '#1d293d');
         } else {
-          // Autre panneau : plaque de secteur sobre sans flash ni bruit
-          px(sx + 66, CEIL_Y + 93, 108, 42, '#1c273b');
-          px(sx + 66, CEIL_Y + 93, 108, 3, '#2a3a57');
-          px(sx + 78, CEIL_Y + 108, 30, 6, '#334563');
-          px(sx + 78, CEIL_Y + 120, 60, 6, '#293852');
-          px(sx + 153, CEIL_Y + 108, 9, 9, '#2e4a62');
+          // Autre panneau : plaque/tuyauterie sobre assortie au secteur
+          px(sx + 66, CEIL_Y + 93, 108, 42, b.trim);
+          px(sx + 66, CEIL_Y + 93, 108, 3, b.panelTop);
+          px(sx + 78, CEIL_Y + 108, 30, 6, b.sepLight);
+          px(sx + 78, CEIL_Y + 120, 60, 6, b.trimLine);
+          px(sx + 153, CEIL_Y + 108, 9, 9, b.accent);
         }
       }
 
@@ -1332,32 +1476,34 @@
     }
 
     function drawCeilingAndFloor() {
-      // Plafond métal sombre sobre
-      px(0, 0, W, CEIL_Y, '#0f172a');
-      px(0, CEIL_Y - 12, W, 6, '#162033');
-      px(0, CEIL_Y - 6, W, 3, '#334155');
-      px(0, CEIL_Y - 3, W, 3, '#475569');
+      const b = getBiomeForDist(dist).biome;
 
-      // Sol métal sombre sobre
-      px(0, FLOOR_Y, W, H - FLOOR_Y, '#0f172a');
-      px(0, FLOOR_Y, W, 3, '#475569');
+      // Plafond assorti au secteur
+      px(0, 0, W, CEIL_Y, b.ceil);
+      px(0, CEIL_Y - 12, W, 6, b.ceilMid);
+      px(0, CEIL_Y - 6, W, 3, b.ceilEdge);
+      px(0, CEIL_Y - 3, W, 3, b.ceilHi);
 
-      // Fine bande jaune/noire discrète au sol (tons doux, pas fluo)
+      // Sol assorti au secteur
+      px(0, FLOOR_Y, W, H - FLOOR_Y, b.ceil);
+      px(0, FLOOR_Y, W, 3, b.ceilHi);
+
+      // Fine bande signalétique assortie au sol
       const stripeW = 24;
       const off = Math.floor(floorScroll) % (stripeW * 2);
       for (let x = -stripeW * 2; x < W + stripeW * 2; x += stripeW) {
         const sx = snap(x - off, P);
-        const isYellow = (Math.floor((x + stripeW * 2) / stripeW) & 1) === 0;
-        px(sx, FLOOR_Y + 3, stripeW, 6, isYellow ? '#a3842c' : '#1e293b');
+        const isA = (Math.floor((x + stripeW * 2) / stripeW) & 1) === 0;
+        px(sx, FLOOR_Y + 3, stripeW, 6, isA ? b.stripeA : b.stripeB);
       }
-      px(0, FLOOR_Y + 9, W, 3, '#1e293b');
+      px(0, FLOOR_Y + 9, W, 3, b.stripeB);
 
-      // Dalles métalliques calmes sous la bordure
+      // Dalles métalliques sous la bordure
       const tileOff = Math.floor(floorScroll) % 48;
       for (let x = -48; x < W + 48; x += 48) {
         const sx = snap(x - tileOff, P);
-        px(sx, FLOOR_Y + 15, 45, 24, '#141e30');
-        px(sx, FLOOR_Y + 15, 45, 3, '#1c2940');
+        px(sx, FLOOR_Y + 15, 45, 24, b.tile);
+        px(sx, FLOOR_Y + 15, 45, 3, b.tileHi);
       }
     }
 

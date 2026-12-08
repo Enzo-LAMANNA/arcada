@@ -53,8 +53,8 @@
       </div>
     </div>
 
-    <div class="game-stage" style="max-width: 780px;">
-      <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div class="game-stage" style="max-width: 860px;">
+      <canvas id="gameCanvas" width="680" height="560"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">TETRIS NEON</h2>
         <p class="overlay-sub" id="overlaySub">← / → déplacer • ↑ tourner • ↓ accélérer • ESPACE chute directe • C garder en réserve (HOLD).</p>
@@ -76,7 +76,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=15"></script>
+  <script src="../common.js?v=16"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -93,9 +93,9 @@
     const btnPause = document.getElementById('btnPause');
     const btnRestart = document.getElementById('btnRestart');
 
-    const COLS = 10;
+    const COLS = 14;
     const ROWS = 20;
-    const BLOCK = 28;
+    const BLOCK = 26;
     const BOARD_W = COLS * BLOCK;
     const BOARD_H = ROWS * BLOCK;
     const BOARD_X = Math.floor((canvas.width - BOARD_W) / 2);
@@ -112,7 +112,7 @@
     ];
 
     const DIFFS = { easy: 0.82, medium: 0.58, hard: 0.34 };
-    const bgStars = Array.from({ length: 40 }, () => ({ x: Math.random() * 600, y: Math.random() * 600, s: Math.random() < 0.7 ? 2 : 3 }));
+    const bgStars = Array.from({ length: 48 }, () => ({ x: Math.floor(Math.random() * 680), y: Math.floor(Math.random() * 560), s: Math.random() < 0.7 ? 2 : 3 }));
 
     let diff = 'hard';
     let board = [];
@@ -139,8 +139,31 @@
     let moveDelay = 0;
     let downDelay = 0;
 
+    let pieceBag = [];
+    let lastShapeId = -1;
     function cloneShape(s) { return { ...s, m: s.m.map(r => [...r]) }; }
-    function randomShape() { return cloneShape(SHAPES[Math.floor(Math.random() * SHAPES.length)]); }
+    function refillBag() {
+      const indices = SHAPES.map((_, idx) => idx);
+      for (let i = indices.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = indices[i];
+        indices[i] = indices[j];
+        indices[j] = tmp;
+      }
+      // Évite de retomber deux fois de suite sur la même pièce entre deux sacs
+      if (indices.length > 1 && indices[indices.length - 1] === lastShapeId) {
+        const swap = indices[0];
+        indices[0] = indices[indices.length - 1];
+        indices[indices.length - 1] = swap;
+      }
+      pieceBag = indices;
+    }
+    function randomShape() {
+      if (pieceBag.length === 0) refillBag();
+      const id = pieceBag.pop();
+      lastShapeId = id;
+      return cloneShape(SHAPES[id]);
+    }
 
     function spawnPiece(forced = null) {
       const src = forced ? cloneShape(forced) : (nextPiece || randomShape());
@@ -208,7 +231,7 @@
             const cell = board[r][c];
             for (let k = 0; k < 3; k++) {
               particles.push({
-                x: BOARD_X + c * BLOCK + 14, y: BOARD_Y + r * BLOCK + 14,
+                x: BOARD_X + c * BLOCK + Math.floor(BLOCK / 2), y: BOARD_Y + r * BLOCK + Math.floor(BLOCK / 2),
                 vx: (Math.random() - 0.5) * 240, vy: (Math.random() - 0.8) * 190,
                 life: 0.45, maxLife: 0.45, color: cell.c
               });
@@ -267,6 +290,8 @@
       bannerTimer = 0;
       holdPiece = null;
       canHold = true;
+      pieceBag = [];
+      lastShapeId = -1;
       score = 0; lines = 0; level = 1; combo = 0;
       gameOver = false; paused = false;
       nextPiece = randomShape();
@@ -313,7 +338,7 @@
         if (moveDelay <= 0) {
           const dir = held.left ? -1 : 1;
           if (!collides(piece.m, piece.x + dir, piece.y)) piece.x += dir;
-          moveDelay = 0.06;
+          moveDelay = 0.045;
         }
       }
       if (held.down) {
@@ -367,18 +392,20 @@
     }
 
     function draw() {
-      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0, '#07091b');
-      grad.addColorStop(1, '#120e2e');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Fond nuit étoilée 100 % pixel art par bandes horizontales nettes
+      const bgBands = ['#07091b', '#090b20', '#0c0d26', '#0f0e2b', '#120e2e'];
+      const bandH = Math.ceil(canvas.height / bgBands.length);
+      for (let i = 0; i < bgBands.length; i++) {
+        ctx.fillStyle = bgBands[i];
+        ctx.fillRect(0, i * bandH, canvas.width, bandH);
+      }
 
       ctx.fillStyle = 'rgba(148, 163, 224, 0.28)';
       for (const s of bgStars) ctx.fillRect(s.x, s.y, s.s, s.s);
 
       // Panneau gauche HOLD + Panneau droit SUIVANT
-      drawSideBox(18, BOARD_Y, 'HOLD [C]', holdPiece);
-      drawSideBox(BOARD_X + BOARD_W + 18, BOARD_Y, 'SUIVANT', nextPiece);
+      drawSideBox(16, BOARD_Y, 'HOLD [C]', holdPiece);
+      drawSideBox(BOARD_X + BOARD_W + 16, BOARD_Y, 'SUIVANT', nextPiece);
 
       // Cadre néon lumineux du plateau
       ctx.fillStyle = '#060918';
@@ -456,18 +483,21 @@
       if (e.code === 'KeyP') { togglePause(); return; }
       if (!running || paused || gameOver || flashTimer > 0) return;
       if ((e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') && !held.left) {
-        held.left = true; if (!collides(piece.m, piece.x - 1, piece.y)) piece.x--; moveDelay = 0.15;
+        held.left = true; if (!collides(piece.m, piece.x - 1, piece.y)) piece.x--; moveDelay = 0.11;
       } else if ((e.code === 'ArrowRight' || e.code === 'KeyD') && !held.right) {
-        held.right = true; if (!collides(piece.m, piece.x + 1, piece.y)) piece.x++; moveDelay = 0.15;
+        held.right = true; if (!collides(piece.m, piece.x + 1, piece.y)) piece.x++; moveDelay = 0.11;
       } else if (e.code === 'ArrowDown' || e.code === 'KeyS') held.down = true;
-      else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') tryRotate();
-      else if (e.code === 'Space') hardDrop();
-      else if (e.code === 'KeyC') doHold();
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { if (!e.repeat) tryRotate(); }
+      else if (e.code === 'Space') { if (!e.repeat) hardDrop(); }
+      else if (e.code === 'KeyC') { if (!e.repeat) doHold(); }
     });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') held.left = false;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') held.right = false;
       if (e.code === 'ArrowDown' || e.code === 'KeyS') held.down = false;
+    });
+    window.addEventListener('blur', () => {
+      held.left = false; held.right = false; held.down = false;
     });
 
     document.querySelectorAll('[data-diff]').forEach(btn => {

@@ -61,44 +61,129 @@
   let isLoggedInSync = Boolean(activeUserId);
   let confirmedCloudScore = null;
   let pendingCloudScore = null;
-  let pendingTrackGameId = null;
   const trackCloudBest = new Map();     // gameId -> meilleur score cloud par carte (ex: rc-racing-desert)
   const pendingByGameId = new Map();    // file d'envoi par carte indépendante
   const sessionByGameId = new Map();    // gameId -> session_id anti-triche côté serveur
   let activeRcTrackName = 'GRAND STADE (EN 8)';
 
+  // ==================== PONT SÉCURISÉ PRIVÉ (INVISIBLE AUX EXTENSIONS / CONSOLE) ====================
+  // Empêche un mod menu externe d'appeler directement window.ArcadaAuth.submitScore(...)
+  let privateScoreBridge = null;
+  const BRIDGE_TOKEN = '__arc_b_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try {
+    Object.defineProperty(window, BRIDGE_TOKEN, {
+      configurable: true,
+      enumerable: false,
+      value: function (bridge) {
+        if (!privateScoreBridge && bridge && typeof bridge.submitScore === 'function') {
+          privateScoreBridge = bridge;
+        }
+        try { delete window[BRIDGE_TOKEN]; } catch (_) {}
+      }
+    });
+  } catch (_) {}
+
+  // ==================== ANTI-INJECTION DOM & VALIDATION D'ENTRÉE HUMAINE ====================
+  let lastTrustedInputAt = 0;
+  let trustedInputCount = 0;
+  let lastObservedScore = 0;
+  let domTamperLocked = false;
+
+  const MAX_SINGLE_JUMP = {
+    'crossy-chicken': 25,
+    'snake': 25,
+    'flappy-bird': 4,
+    'pong': 3,
+    'hangman': 3,
+    'chess': 2,
+    'checkers': 2,
+    'platformer': 3,
+    'roboulon': 3,
+    'piano-tiles': 360,
+    'dino-runner': 350,
+    'jetpack-joyride': 600,
+    'turbo-dash': 550,
+    'sudoku': 60000,
+    'space-invaders': 2000,
+    'asteroids': 2500,
+    'breakout': 2000,
+    'pacman': 3500,
+    'tetris': 12000,
+    'dungeon-rpg': 1200,
+    'douane-express': 1600,
+    'tapper': 3500,
+    'paperboy': 3500,
+    'qbert': 3500,
+    'dig-dug': 3500,
+    'burgertime': 3500,
+    'joust': 4000,
+    'missile-command': 4500,
+    'pang': 4500,
+    'tempest': 6000,
+    'bubble-bobble': 8000,
+    'snow-bros': 8000,
+    'magma-slam': 8000,
+    'astro-vac': 8000,
+    '2048': 32768
+  };
+
+  function markTrustedInput(ev) {
+    if (ev && ev.isTrusted === true) {
+      lastTrustedInputAt = Date.now();
+      trustedInputCount++;
+    }
+  }
+  window.addEventListener('keydown', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('pointerdown', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('mousedown', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('touchstart', markTrustedInput, { capture: true, passive: true });
+
+  function hasRecentHumanInput() {
+    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 8500;
+  }
+
   async function ensureServerSession(gid) {
-    if (!gid || UNRANKED_GAMES.has(gid) || !window.ArcadaAuth || !window.ArcadaAuth.startGameSession) return null;
+    if (!gid || UNRANKED_GAMES.has(gid) || !privateScoreBridge || !privateScoreBridge.startGameSession) return null;
     if (sessionByGameId.has(gid)) return sessionByGameId.get(gid);
-    const sid = await window.ArcadaAuth.startGameSession(gid);
+    const sid = await privateScoreBridge.startGameSession(gid);
     if (sid) sessionByGameId.set(gid, sid);
     return sid;
   }
   let lastSubmitTimestamp = 0;
+  let lastCheckpointTimestamp = 0;
+  let lastCheckpointValue = 0;
   let isSubmittingNow = false;
   let liveBestDisplayScore = 0;
   let activeRankGameId = gameSlug;
   let scoreSubmitTimer = null;
   let rankPanelUpdater = null;
+  let rankRafPending = false;
   const UNRANKED_GAMES = new Set(['horror-terminal']);
 
   function updateLiveRankScore(numericVal) {
     if (!Number.isFinite(numericVal) || numericVal <= 0) return;
+    let changed = false;
     if (gameSlug === 'rc-racing') {
       if (liveBestDisplayScore <= 0 || numericVal < liveBestDisplayScore) {
         liveBestDisplayScore = numericVal;
+        changed = true;
       }
     } else if (numericVal > liveBestDisplayScore) {
       liveBestDisplayScore = numericVal;
+      changed = true;
     }
-    if (typeof rankPanelUpdater === 'function') {
-      rankPanelUpdater(liveBestDisplayScore);
+    if (changed && typeof rankPanelUpdater === 'function' && !rankRafPending) {
+      rankRafPending = true;
+      requestAnimationFrame(() => {
+        rankRafPending = false;
+        if (typeof rankPanelUpdater === 'function') rankPanelUpdater(liveBestDisplayScore);
+      });
     }
   }
 
   async function flushCloudScoreSubmit() {
-    if (isSubmittingNow || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
-    if (!window.ArcadaAuth) return;
+    if (domTamperLocked || isSubmittingNow || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
+    if (!window.ArcadaAuth || !privateScoreBridge) return;
 
     const hasTrackQueue = gameSlug === 'rc-racing' && pendingByGameId.size > 0;
     if (!hasTrackQueue && (pendingCloudScore === null || !Number.isFinite(pendingCloudScore) || pendingCloudScore <= 0)) return;
@@ -108,9 +193,9 @@
     if (isTwoPlayerActive()) return;
 
     const elapsed = Date.now() - lastSubmitTimestamp;
-    if (elapsed < 1150) {
+    if (elapsed < 1550) {
       clearTimeout(scoreSubmitTimer);
-      scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1200 - elapsed);
+      scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1600 - elapsed);
       return;
     }
 
@@ -119,11 +204,11 @@
       lastSubmitTimestamp = Date.now();
       if (gameSlug === 'rc-racing' && pendingByGameId.size > 0) {
         const [targetGid, targetScore] = pendingByGameId.entries().next().value;
-        const sid = sessionByGameId.get(targetGid) || null;
-        const res = await window.ArcadaAuth.submitScore(targetGid, targetScore, sid);
+        const sid = await ensureServerSession(targetGid);
+        const res = await privateScoreBridge.submitScore(targetGid, targetScore, sid);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
-          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
           return;
         }
         if (pendingByGameId.get(targetGid) === targetScore) {
@@ -143,15 +228,15 @@
         }
         if (pendingByGameId.size > 0) {
           clearTimeout(scoreSubmitTimer);
-          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
         }
       } else {
         const targetScore = pendingCloudScore;
-        const sid = sessionByGameId.get(gameSlug) || null;
-        const res = await window.ArcadaAuth.submitScore(gameSlug, targetScore, sid);
+        const sid = await ensureServerSession(gameSlug);
+        const res = await privateScoreBridge.submitScore(gameSlug, targetScore, sid);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
-          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
           return;
         }
         if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score >= targetScore))) {
@@ -171,24 +256,26 @@
       isSubmittingNow = false;
       if (pendingByGameId.size > 0 || (pendingCloudScore !== null && confirmedCloudScore !== null && gameSlug !== 'rc-racing' && pendingCloudScore > confirmedCloudScore)) {
         clearTimeout(scoreSubmitTimer);
-        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1250);
+        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
       }
     }
   }
 
-  function queueCloudScoreSubmit(rawVal, keyHint) {
-    if (isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
+  function queueCloudScoreSubmit(rawVal, keyHint, fromDomObserver = false) {
+    if (domTamperLocked || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
     let numeric = Number(rawVal);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
+
+    // Empêche l'injection de score via console / mod menu sans vraie action clavier/souris humaine
+    if (!hasRecentHumanInput()) return;
 
     if (gameSlug === 'rc-racing') {
       if (keyHint && !String(keyHint).includes('arcada_rc_best_')) return;
       numeric = Math.round(numeric * 100);
-      if (numeric < 500) return;
+      if (numeric < 1500) return;
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
 
-      // Enregistrement INDÉPENDANT pour cette carte précise (sans être bloqué par une carte plus courte !)
       const trackMatch = String(keyHint || '').match(/^arcada_rc_best_([a-z0-9]+)_/i);
       const trackGid = trackMatch ? `rc-racing-${trackMatch[1]}` : null;
       if (trackGid) {
@@ -198,7 +285,6 @@
           pendingByGameId.set(trackGid, numeric);
         }
       }
-      // Met aussi à jour le chrono global rc-racing si c'est le meilleur chrono toutes cartes confondues
       const prevGlobalCloud = trackCloudBest.get('rc-racing');
       const prevGlobalPend = pendingByGameId.get('rc-racing');
       if ((prevGlobalCloud === undefined || numeric < prevGlobalCloud) && (prevGlobalPend === undefined || numeric < prevGlobalPend)) {
@@ -206,16 +292,41 @@
       }
     } else {
       numeric = Math.round(numeric);
+      const maxJump = MAX_SINGLE_JUMP[gameSlug] || 5000;
+      if (fromDomObserver) {
+        const delta = numeric - lastObservedScore;
+        if (delta > maxJump) {
+          // Saut de score DOM impossible en une seule étape (ex: 0 -> 3000 via extension/DOM edit)
+          domTamperLocked = true;
+          pendingCloudScore = null;
+          return;
+        }
+        lastObservedScore = numeric;
+      } else if (numeric > lastObservedScore + maxJump && lastObservedScore === 0) {
+        // Blocage d'une écriture localStorage directe falsifiée sans progression HUD correspondante
+        return;
+      }
+
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
-      if (confirmedCloudScore !== null && numeric <= confirmedCloudScore) return;
-      if (pendingCloudScore === null || numeric > pendingCloudScore) {
+      // Envoie aussi un point de passage toutes les ~7s pour prouver la progression continue côté serveur
+      const needCheckpoint = (Date.now() - lastCheckpointTimestamp >= 7000) && (numeric > lastCheckpointValue);
+      if (!needCheckpoint && confirmedCloudScore !== null && numeric <= confirmedCloudScore && (pendingCloudScore === null || numeric <= pendingCloudScore)) {
+        return;
+      }
+      if (needCheckpoint) {
+        lastCheckpointTimestamp = Date.now();
+        lastCheckpointValue = numeric;
+        if (pendingCloudScore === null || numeric > pendingCloudScore) {
+          pendingCloudScore = numeric;
+        }
+      } else if (pendingCloudScore === null || numeric > pendingCloudScore) {
         pendingCloudScore = numeric;
       }
     }
 
     clearTimeout(scoreSubmitTimer);
-    scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 700);
+    scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 850);
   }
 
   Storage.prototype.getItem = function (key) {
@@ -317,6 +428,13 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') return;
 
+      // Touche directe appartenant à CETTE iframe (sans alias spécial) : 0 ms de latence !
+      const isOwnDirectP1 = duoPlayer === 'p1' && P1_CODES.has(e.code) && e.code !== 'KeyE';
+      const isOwnDirectP2 = duoPlayer === 'p2' && P2_CODES.has(e.code) && !['ShiftRight', 'Numpad0', 'KeyM', 'ControlRight'].includes(e.code);
+      if (isOwnDirectP1 || isOwnDirectP2) {
+        return;
+      }
+
       if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || DUO_RESTART_CODES.has(e.code) || (!disableH && (e.key === 'h' || e.key === 'H'))) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -347,6 +465,7 @@
           const ev = new KeyboardEvent(e.data.eventType, {
             code: e.data.code,
             key: e.data.key,
+            repeat: Boolean(e.data.repeat),
             bubbles: true,
             cancelable: true
           });
@@ -502,29 +621,34 @@
     stage.appendChild(fsStageBtn);
     syncFullscreenUI();
 
-    // Masquage automatique de la souris en jeu (fenêtré ET plein écran) pour ne pas gêner au milieu
+    // Masquage automatique de la souris en jeu (sans aucun reflow DOM sur chaque frappe clavier)
     let cursorHideTimer = null;
+    let cursorHidden = false;
     let lastMouseX = -1;
     let lastMouseY = -1;
+    const cachedOverlay = stage.querySelector('.overlay');
     const GAME_KEYS_HIDE_CURSOR = new Set([
       'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
       'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyZ', 'KeyQ', 'Space'
     ]);
 
     function isOverlayOpen() {
-      const ov = stage.querySelector('.overlay:not(.hidden)');
-      return Boolean(ov);
+      return Boolean(cachedOverlay && !cachedOverlay.classList.contains('hidden'));
     }
 
     function hideCursorNow() {
-      if (isOverlayOpen()) return;
+      if (cursorHidden || isOverlayOpen()) return;
+      cursorHidden = true;
       stage.classList.add('arc-hide-cursor');
       if (isFullscreenActive()) document.body.classList.add('arc-hide-cursor');
     }
 
     function showCursorAndArmTimer() {
-      stage.classList.remove('arc-hide-cursor');
-      document.body.classList.remove('arc-hide-cursor');
+      if (cursorHidden) {
+        cursorHidden = false;
+        stage.classList.remove('arc-hide-cursor');
+        document.body.classList.remove('arc-hide-cursor');
+      }
       clearTimeout(cursorHideTimer);
       cursorHideTimer = setTimeout(hideCursorNow, 1500);
     }
@@ -540,7 +664,7 @@
 
     window.addEventListener('mousedown', showCursorAndArmTimer, { passive: true });
     window.addEventListener('keydown', (ev) => {
-      if (GAME_KEYS_HIDE_CURSOR.has(ev.code) && !isOverlayOpen()) {
+      if (!cursorHidden && GAME_KEYS_HIDE_CURSOR.has(ev.code) && !isOverlayOpen()) {
         clearTimeout(cursorHideTimer);
         hideCursorNow();
       }
@@ -559,7 +683,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=11';
+  accCss.href = '../../css/account.css?v=12';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -696,10 +820,11 @@
     panel.append(head, track, grid);
     stage.insertAdjacentElement('afterend', panel);
 
+    let lastRenderedTierId = null;
+    let lastRenderedPct = -1;
+    let lastRenderedUnlocked = -1;
     rankPanelUpdater = function (scoreVal) {
       const tier = window.ArcadaRanks.getGameTier(activeRankGameId, scoreVal);
-      currentBadgeSlot.innerHTML = '';
-      currentBadgeSlot.appendChild(window.ArcadaRanks.createBadgeEl(tier));
 
       let unlockedCount = 0;
       let nextTarget = null;
@@ -707,20 +832,11 @@
         const achieved = scoreVal > 0 && (cfg.asc ? scoreVal <= ref.thr : scoreVal >= ref.thr);
         if (achieved) unlockedCount++;
         else if (!nextTarget) nextTarget = ref;
-        ref.card.classList.toggle('unlocked', achieved);
-        ref.card.classList.toggle('current', tier.id === ref.tier.id);
-        ref.chkEl.textContent = achieved ? '✓ ATTEINT' : '';
       });
 
-      // Calcul progression vers le palier suivant
       let pct = 0;
       if (unlockedCount >= cardRefs.length) {
         pct = 100;
-        nextSlot.innerHTML = '';
-        const doneTxt = document.createElement('span');
-        doneTxt.style.color = '#facc15';
-        doneTxt.textContent = '👑 RANG MAXIMUM ARCADIEN ATTEINT !';
-        nextSlot.appendChild(doneTxt);
       } else {
         const prevThr = unlockedCount > 0 ? cardRefs[unlockedCount - 1].thr : (cfg.asc ? cfg.t[0] * 1.4 : 0);
         const nxtThr = nextTarget.thr;
@@ -731,25 +847,53 @@
             : Math.max(0, Math.min(1, (scoreVal - prevThr) / Math.max(1, nxtThr - prevThr)));
         }
         pct = Math.round(((unlockedCount + stepFrac) / cardRefs.length) * 100);
+      }
+
+      if (tier.id === lastRenderedTierId && unlockedCount === lastRenderedUnlocked && pct === lastRenderedPct) {
+        return;
+      }
+
+      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      lastRenderedPct = pct;
+
+      if (tier.id !== lastRenderedTierId || unlockedCount !== lastRenderedUnlocked) {
+        lastRenderedTierId = tier.id;
+        lastRenderedUnlocked = unlockedCount;
+        currentBadgeSlot.innerHTML = '';
+        currentBadgeSlot.appendChild(window.ArcadaRanks.createBadgeEl(tier));
+
+        cardRefs.forEach((ref) => {
+          const achieved = scoreVal > 0 && (cfg.asc ? scoreVal <= ref.thr : scoreVal >= ref.thr);
+          ref.card.classList.toggle('unlocked', achieved);
+          ref.card.classList.toggle('current', tier.id === ref.tier.id);
+          ref.chkEl.textContent = achieved ? '✓ ATTEINT' : '';
+        });
 
         nextSlot.innerHTML = '';
-        const lbl = document.createElement('span');
-        lbl.textContent = 'PROCHAIN :';
-        const val = document.createElement('span');
-        val.style.color = '#facc15';
-        val.textContent = cfg.asc
-          ? `≤ ${window.ArcadaAuth.formatScore(nxtThr, 'cs', 'asc')}`
-          : `${Number(nxtThr).toLocaleString('fr-FR')}`;
-        nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
+        if (unlockedCount >= cardRefs.length) {
+          const doneTxt = document.createElement('span');
+          doneTxt.style.color = '#facc15';
+          doneTxt.textContent = '👑 RANG MAXIMUM ARCADIEN ATTEINT !';
+          nextSlot.appendChild(doneTxt);
+        } else {
+          const nxtThr = nextTarget.thr;
+          const lbl = document.createElement('span');
+          lbl.textContent = 'PROCHAIN :';
+          const val = document.createElement('span');
+          val.style.color = '#facc15';
+          val.textContent = cfg.asc
+            ? `≤ ${window.ArcadaAuth.formatScore(nxtThr, 'cs', 'asc')}`
+            : `${Number(nxtThr).toLocaleString('fr-FR')}`;
+          nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
+        }
       }
-      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
     };
 
     rankPanelUpdater(liveBestDisplayScore);
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=17';
+  authScript.src = `../../js/arcada-auth.js?v=18&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -896,23 +1040,37 @@
         gameSlug === 'pong' ? ['scoreP1'] :
         ['scoreEl'];
 
+      let obsDebounce = null;
       const readAndSubmit = () => {
-        if (isTwoPlayerActive()) return;
+        if (isTwoPlayerActive() || domTamperLocked) return;
         for (const id of watchedIds) {
           const el = document.getElementById(id);
           if (!el) continue;
           const raw = String(el.textContent || '').replace(/[^0-9]/g, '');
           const val = parseInt(raw, 10);
-          if (Number.isFinite(val) && val > 0) {
-            queueCloudScoreSubmit(val, id);
+          if (!Number.isFinite(val)) continue;
+          if (val === 0) {
+            lastObservedScore = 0;
+            continue;
+          }
+          if (val > 0) {
+            queueCloudScoreSubmit(val, id, true);
           }
         }
+      };
+
+      const scheduleRead = () => {
+        if (obsDebounce) return;
+        obsDebounce = setTimeout(() => {
+          obsDebounce = null;
+          readAndSubmit();
+        }, 80);
       };
 
       watchedIds.forEach((id) => {
         const el = document.getElementById(id);
         if (el) {
-          new MutationObserver(readAndSubmit).observe(el, { childList: true, characterData: true, subtree: true });
+          new MutationObserver(scheduleRead).observe(el, { childList: true, characterData: true, subtree: true });
         }
       });
     }
@@ -962,10 +1120,15 @@
     }
   });
 
-  // Empêcher la barre Espace d'activer le dernier bouton cliqué
+  // Empêcher un bouton cliqué de capturer Espace / Entrée (zéro perte de touche après LANCER / REJOUER)
   document.addEventListener('click', (e) => {
     if (e.target && e.target.tagName === 'BUTTON') {
       e.target.blur();
     }
   });
+  document.addEventListener('mouseup', (e) => {
+    if (e.target && e.target.tagName === 'BUTTON') {
+      e.target.blur();
+    }
+  }, { passive: true });
 })();

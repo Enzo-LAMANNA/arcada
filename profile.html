@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=11">
-  <link rel="stylesheet" href="css/account.css?v=11">
+  <link rel="stylesheet" href="css/account.css?v=12">
 </head>
 <body>
   <header class="navbar">
@@ -80,7 +80,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=16"></script>
   <script src="js/achievements.js?v=1"></script>
-  <script src="js/arcada-auth.js?v=17"></script>
+  <script src="js/arcada-auth.js?v=18"></script>
   <script>
     const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
     const profileRoot = document.getElementById('profileRoot');
@@ -428,7 +428,140 @@
       secBtns.append(regenBtn, outBtn);
       secCard.append(secH, secP, secBtns, secOut, pwdForm);
 
-      leftCol.append(idCard, secCard);
+      // Carte Zone Danger : Suppression définitive du profil (mot de passe + phrase exacte + confirmation)
+      const dangerCard = document.createElement('section');
+      dangerCard.className = 'panel-card danger-zone-card';
+
+      const dHead = document.createElement('h2');
+      dHead.style.color = '#fb7185';
+      dHead.textContent = 'ZONE DANGER — SUPPRIMER MON PROFIL';
+
+      const dDesc = document.createElement('p');
+      dDesc.style.fontSize = '0.6rem';
+      dDesc.style.color = '#fca5a5';
+      dDesc.style.lineHeight = '1.55';
+      dDesc.textContent = 'Cette action supprime définitivement ton compte, ton avatar, tes trophées et tous tes scores mondiaux. Impossible de revenir en arrière.';
+
+      const openDelBtn = document.createElement('button');
+      openDelBtn.type = 'button';
+      openDelBtn.className = 'arc-btn arc-btn-danger';
+      openDelBtn.textContent = 'SUPPRIMER MON PROFIL';
+
+      const delForm = document.createElement('form');
+      delForm.className = 'arc-form hidden';
+      delForm.style.marginTop = '8px';
+
+      const REQUIRED_PHRASE = window.ArcadaAuth.DELETE_CONFIRM_PHRASE || 'Je suis en train de supprimer mon profil et je suis ok.';
+
+      const dpField = document.createElement('div');
+      dpField.className = 'arc-field';
+      const dpLbl = document.createElement('label');
+      dpLbl.textContent = '1. TON MOT DE PASSE ACTUEL';
+      const dpIn = document.createElement('input');
+      dpIn.type = 'password';
+      dpIn.className = 'arc-input';
+      dpIn.required = true;
+      dpIn.placeholder = 'Entre ton mot de passe...';
+      dpIn.autocomplete = 'current-password';
+      dpField.append(dpLbl, dpIn);
+
+      const phraseQuote = document.createElement('div');
+      phraseQuote.className = 'delete-phrase-box';
+      phraseQuote.textContent = REQUIRED_PHRASE;
+
+      const phField = document.createElement('div');
+      phField.className = 'arc-field';
+      const phLbl = document.createElement('label');
+      phLbl.textContent = '2. RECOPIE EXACTEMENT LA PHRASE CI-DESSUS :';
+      const phIn = document.createElement('input');
+      phIn.type = 'text';
+      phIn.className = 'arc-input';
+      phIn.required = true;
+      phIn.autocomplete = 'off';
+      phIn.placeholder = REQUIRED_PHRASE;
+      const phStatus = document.createElement('span');
+      phStatus.style.fontSize = '0.54rem';
+      phStatus.style.color = '#94a3c4';
+      phStatus.textContent = 'Respecte la majuscule, les accents et le point final.';
+      phField.append(phLbl, phraseQuote, phIn, phStatus);
+
+      const delMsg = document.createElement('div');
+      const delActRow = document.createElement('div');
+      delActRow.className = 'arc-row-actions';
+
+      const confirmDelBtn = document.createElement('button');
+      confirmDelBtn.type = 'submit';
+      confirmDelBtn.className = 'arc-btn arc-btn-danger';
+      confirmDelBtn.disabled = true;
+      confirmDelBtn.textContent = 'CONFIRMER LA SUPPRESSION DÉFINITIVE';
+
+      const cancelDelBtn = document.createElement('button');
+      cancelDelBtn.type = 'button';
+      cancelDelBtn.className = 'arc-btn';
+      cancelDelBtn.textContent = 'ANNULER';
+      cancelDelBtn.addEventListener('click', () => {
+        delForm.classList.add('hidden');
+        openDelBtn.classList.remove('hidden');
+        dpIn.value = '';
+        phIn.value = '';
+        delMsg.innerHTML = '';
+        confirmDelBtn.disabled = true;
+      });
+
+      function updateDelState() {
+        const match = phIn.value.trim() === REQUIRED_PHRASE;
+        const hasPwd = dpIn.value.length > 0;
+        confirmDelBtn.disabled = !(match && hasPwd);
+        if (match) {
+          phStatus.style.color = '#4ade80';
+          phStatus.textContent = '✓ Phrase exacte vérifiée.';
+        } else {
+          phStatus.style.color = '#fca5a5';
+          phStatus.textContent = 'La phrase ne correspond pas encore exactement.';
+        }
+      }
+      phIn.addEventListener('input', updateDelState);
+      dpIn.addEventListener('input', updateDelState);
+
+      delActRow.append(confirmDelBtn, cancelDelBtn);
+      delForm.append(dpField, phField, delMsg, delActRow);
+
+      openDelBtn.addEventListener('click', () => {
+        openDelBtn.classList.add('hidden');
+        delForm.classList.remove('hidden');
+      });
+
+      delForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        delMsg.innerHTML = '';
+        if (phIn.value.trim() !== REQUIRED_PHRASE) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = `Tu dois recopier exactement : "${REQUIRED_PHRASE}"`;
+          delMsg.appendChild(al);
+          return;
+        }
+        if (!window.confirm('C\'est bien OK ? Ton profil, ton avatar et TOUS tes scores vont être définitivement supprimés d\'Arcada.')) {
+          return;
+        }
+        confirmDelBtn.disabled = true;
+        confirmDelBtn.textContent = 'SUPPRESSION EN COURS...';
+        try {
+          await window.ArcadaAuth.deleteOwnAccount(dpIn.value, phIn.value.trim());
+          alert('Ton profil et toutes tes données ont bien été définitivement supprimés d\'Arcada.');
+          window.location.href = 'index.html';
+        } catch (err) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = err.message;
+          delMsg.appendChild(al);
+          confirmDelBtn.disabled = false;
+          confirmDelBtn.textContent = 'CONFIRMER LA SUPPRESSION DÉFINITIVE';
+        }
+      });
+
+      dangerCard.append(dHead, dDesc, openDelBtn, delForm);
+      leftCol.append(idCard, secCard, dangerCard);
 
       // ==================== COLONNE DROITE : RANG GLOBAL, STATS & MES SCORES ====================
       const rightCol = document.createElement('div');
