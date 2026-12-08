@@ -12,8 +12,8 @@
   ];
 
   // Seuils [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien]
-  // Classement mondial cumulatif en PTS Arcada (jouer à plus de jeux ne fait JAMAIS baisser le score !)
-  const GLOBAL_THRESHOLDS = [100, 500, 1200, 2500, 4500, 7500, 12000];
+  // Classement mondial cumulatif en PTS Arcada (paliers exigeants et prestigieux jusqu'à Arcadien !)
+  const GLOBAL_THRESHOLDS = [400, 1500, 3500, 7000, 12000, 20000, 32000];
   const TIER_POINTS = [100, 200, 350, 500, 700, 900, 1200];
 
   const GAME_THRESHOLDS = {

@@ -466,7 +466,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=8';
+  accCss.href = '../../css/account.css?v=9';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -484,7 +484,7 @@
 
     const homeLink = document.createElement('a');
     homeLink.href = homeUrl;
-    homeLink.className = 'nav-link';
+    homeLink.className = 'nav-link active';
     homeLink.textContent = 'TABLEAU DE JEU';
 
     const lbLink = document.createElement('a');
@@ -497,12 +497,17 @@
     playersLink.className = 'nav-link';
     playersLink.textContent = 'JOUEURS';
 
+    const succesLink = document.createElement('a');
+    succesLink.href = '../../succes.html';
+    succesLink.className = 'nav-link';
+    succesLink.textContent = 'SUCCÈS';
+
     const profileLink = document.createElement('a');
     profileLink.href = '../../profile.html';
     profileLink.className = 'nav-link';
     profileLink.textContent = 'PROFIL';
 
-    navBar.append(homeLink, lbLink, playersLink, profileLink);
+    navBar.append(homeLink, lbLink, playersLink, succesLink, profileLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
@@ -651,12 +656,12 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=13';
+  authScript.src = '../../js/arcada-auth.js?v=14';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
     if (topbarStatusSlot && window.ArcadaAuth.renderStatusPills) {
-      window.ArcadaAuth.renderStatusPills(topbarStatusSlot, { rootPrefix: '../../', compact: true });
+      window.ArcadaAuth.renderStatusPills(topbarStatusSlot, { rootPrefix: '../../' });
     }
     if (topbarAccSlot) {
       window.ArcadaAuth.renderNavbarAccount(topbarAccSlot, { rootPrefix: '../../' });

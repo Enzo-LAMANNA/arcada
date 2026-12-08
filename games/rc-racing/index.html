@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=10">
+  <link rel="stylesheet" href="../common.css?v=11">
   <style>
     .circuit-picker {
       display: flex;
@@ -198,7 +198,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=11"></script>
+  <script src="../common.js?v=12"></script>
   <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -779,7 +779,10 @@
           pal: carPal,
           x: p.x + p.nx * side,
           y: p.y + p.ny * side,
+          vx: 0,
+          vy: 0,
           angle: ang,
+          angVel: 0,
           speed: 0,
           smoothKmh: 0,
           steerSmooth: 0,
@@ -987,12 +990,47 @@
       car.speed = Math.max(-140, Math.min(maxSpd, car.speed));
       car.smoothKmh += (toKmh(car.speed) - car.smoothKmh) * Math.min(1, 10 * dt);
 
-      car.steerSmooth += (steer - car.steerSmooth) * Math.min(1, (car.human ? 12.5 : 15) * dt);
-      const turnRate = (car.human ? 3.85 : DIFFS[diff].aiTurn * 0.86) * (Math.abs(car.speed) > 16 ? 1 : 0.3);
-      car.angle += car.steerSmooth * turnRate * (car.speed >= 0 ? 1 : -1) * dt;
+      const absSpd = Math.abs(car.speed);
 
-      car.x = Math.max(50, Math.min(WORLD_W - 50, car.x + Math.cos(car.angle) * car.speed * dt));
-      car.y = Math.max(50, Math.min(WORLD_H - 50, car.y + Math.sin(car.angle) * car.speed * dt));
+      if (car.human) {
+        // Direction réaliste et progressive : braquage progressif, rappel du volant, inertie de châssis & adhérence pneus
+        const isCounterSteer = steer !== 0 && Math.sign(steer) !== Math.sign(car.steerSmooth) && Math.abs(car.steerSmooth) > 0.08;
+        const steerRate = steer === 0 ? 5.8 : (isCounterSteer ? 6.5 : 4.4);
+        car.steerSmooth += (steer - car.steerSmooth) * Math.min(1, steerRate * dt);
+        if (steer === 0 && Math.abs(car.steerSmooth) < 0.01) car.steerSmooth = 0;
+
+        // Une vraie voiture ne tourne pas sur place à l'arrêt et gagne en stabilité à haute vitesse
+        const lowSpdFactor = absSpd < 10 ? 0 : Math.min(1, (absSpd - 10) / 140);
+        const highSpdStability = 1 - 0.30 * Math.min(1, Math.max(0, absSpd - 230) / 380);
+        const targetAngVel = car.steerSmooth * 2.75 * lowSpdFactor * highSpdStability * (car.speed >= 0 ? 1 : -1);
+        car.angVel += (targetAngVel - car.angVel) * Math.min(1, 8.8 * dt);
+        car.angle += car.angVel * dt;
+
+        // Adhérence latérale & léger dérapage naturel dans les virages serrés
+        const fx = Math.cos(car.angle), fy = Math.sin(car.angle);
+        const rx = -fy, ry = fx;
+        let latSpd = car.vx * rx + car.vy * ry;
+        const latGrip = offTrack ? 3.4 : (Math.abs(car.steerSmooth) > 0.72 && absSpd > 270 ? 5.2 : 7.6);
+        latSpd *= Math.exp(-latGrip * dt);
+        // Légère perte de vitesse en glisse prononcée
+        if (Math.abs(latSpd) > 35 && absSpd > 120) {
+          car.speed *= Math.max(0.85, 1 - Math.min(0.24, Math.abs(latSpd) * 0.0006) * dt);
+        }
+        car.vx = fx * car.speed + rx * latSpd;
+        car.vy = fy * car.speed + ry * latSpd;
+        car.x = Math.max(50, Math.min(WORLD_W - 50, car.x + car.vx * dt));
+        car.y = Math.max(50, Math.min(WORLD_H - 50, car.y + car.vy * dt));
+        car.slipMag = Math.abs(latSpd);
+      } else {
+        car.steerSmooth += (steer - car.steerSmooth) * Math.min(1, 11 * dt);
+        const turnRate = (DIFFS[diff].aiTurn * 0.86) * (absSpd > 16 ? 1 : 0.2);
+        car.angle += car.steerSmooth * turnRate * (car.speed >= 0 ? 1 : -1) * dt;
+        car.vx = Math.cos(car.angle) * car.speed;
+        car.vy = Math.sin(car.angle) * car.speed;
+        car.x = Math.max(50, Math.min(WORLD_W - 50, car.x + car.vx * dt));
+        car.y = Math.max(50, Math.min(WORLD_H - 50, car.y + car.vy * dt));
+        car.slipMag = 0;
+      }
 
       // Traînée lumineuse continue derrière la voiture pendant l'accélération turbo !
       for (let i = car.boostTrail.length - 1; i >= 0; i--) {
@@ -1017,7 +1055,7 @@
             life: 0.30, maxLife: 0.30, color: tr.theme === 'rainbow' ? `hsl(${hue}, 96%, 65%)` : '#fef08a'
           });
         }
-      } else if (Math.abs(steer) > 0.65 && car.speed > 260 && !offTrack && Math.random() < 0.30) {
+      } else if (((car.human && car.slipMag > 44) || (!car.human && Math.abs(steer) > 0.65 && car.speed > 260)) && !offTrack && Math.random() < 0.38) {
         skidMarks.push({ x: car.x - Math.cos(car.angle) * 12, y: car.y - Math.sin(car.angle) * 12, rainbow: tr.theme === 'rainbow' });
         if (skidMarks.length > 260) skidMarks.shift();
       } else if (offTrack && Math.abs(car.speed) > 55 && Math.random() < 0.45) {

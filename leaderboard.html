@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8">
-  <link rel="stylesheet" href="css/account.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="css/account.css?v=9">
 </head>
 <body>
   <header class="navbar">
@@ -45,6 +45,7 @@
           <a href="index.html" class="nav-link">TABLEAU DE JEU</a>
           <a href="leaderboard.html" class="nav-link active" id="navLbLink">CLASSEMENT</a>
           <a href="leaderboard.html?tab=players" class="nav-link" id="navPlayersLink">JOUEURS</a>
+          <a href="succes.html" class="nav-link">SUCCÈS</a>
           <a href="profile.html" class="nav-link">PROFIL</a>
         </nav>
         <div class="arc-status-group" id="navStatusSlot"></div>
@@ -262,7 +263,7 @@
 
   <!-- Modale fiche publique complète d'un joueur -->
   <div class="arc-modal-backdrop hidden" id="playerCardModal">
-    <div class="arc-modal" style="max-width:580px;">
+    <div class="arc-modal" style="max-width:680px;">
       <div class="arc-modal-head">
         <h2 class="arc-modal-title" id="pcTitle">PROFIL JOUEUR</h2>
         <button type="button" class="arc-modal-close" id="pcClose">✕</button>
@@ -275,8 +276,8 @@
   <script src="data/thumbnails.js?v=12"></script>
   <script src="config/supabase-config.js?v=7"></script>
   <script src="js/countries.js?v=7"></script>
-  <script src="js/ranks.js?v=13"></script>
-  <script src="js/arcada-auth.js?v=13"></script>
+  <script src="js/ranks.js?v=14"></script>
+  <script src="js/arcada-auth.js?v=14"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -411,6 +412,8 @@
 
       const adm = window.ArcadaAuth.createAdminBadge(row.username);
       if (adm) top.appendChild(adm);
+      const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(row.user_id);
+      if (fnd) top.appendChild(fnd);
       meta.appendChild(top);
 
       if (row.bio && String(row.bio).trim()) {
@@ -418,6 +421,32 @@
         bioEl.className = 'lb-bio-preview';
         bioEl.textContent = String(row.bio).trim();
         meta.appendChild(bioEl);
+      }
+
+      if (Array.isArray(row.top_scores) && row.top_scores.length > 0) {
+        const scWrap = document.createElement('div');
+        scWrap.className = 'lb-scores-preview';
+        row.top_scores.slice(0, 3).forEach((sc) => {
+          const g = gamesById.get(sc.game_id);
+          const chip = document.createElement('span');
+          chip.className = 'lb-score-chip';
+          const gName = document.createElement('span');
+          gName.textContent = (g ? g.name : sc.game_id) + ' :';
+          const gVal = document.createElement('strong');
+          gVal.textContent = window.ArcadaAuth.formatScore(sc.best_score, sc.score_unit, sc.sort_order);
+          chip.append(gName, gVal);
+          scWrap.appendChild(chip);
+        });
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'lb-view-scores-btn';
+        allBtn.textContent = `VOIR SCORES (${row.top_scores.length})`;
+        allBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openPlayerCard(row.user_id);
+        });
+        scWrap.appendChild(allBtn);
+        meta.appendChild(scWrap);
       }
 
       cell.appendChild(meta);
@@ -443,6 +472,8 @@
       pcTitle.appendChild(nm);
       const adm = window.ArcadaAuth.createAdminBadge(p.username);
       if (adm) pcTitle.appendChild(adm);
+      const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(p.id, { detailed: true });
+      if (fnd) pcTitle.appendChild(fnd);
 
       const top = document.createElement('div');
       top.style.display = 'flex';
@@ -488,14 +519,19 @@
       top.appendChild(info);
       pcBody.appendChild(top);
 
-      const scores = data.scores || [];
+      const scores = [...(data.scores || [])];
       if (scores.length) {
         const perPts = (data.global && data.global.per_game_pts) || {};
+        scores.sort((a, b) => {
+          const pa = perPts[a.game_id] ? perPts[a.game_id].pts : window.ArcadaRanks.computeGamePoints(a.game_id, a.best_score);
+          const pb = perPts[b.game_id] ? perPts[b.game_id].pts : window.ArcadaRanks.computeGamePoints(b.game_id, b.best_score);
+          return pb - pa;
+        });
         const tbl = document.createElement('table');
         tbl.className = 'lb-table';
-        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>RECORD</th><th>PTS</th></tr></thead>';
+        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>SCORE</th><th>PTS</th><th>DATE</th></tr></thead>';
         const tb = document.createElement('tbody');
-        scores.slice(0, 25).forEach((s) => {
+        scores.forEach((s) => {
           const g = gamesById.get(s.game_id);
           const tr = document.createElement('tr');
           const td1 = document.createElement('td');
@@ -504,6 +540,8 @@
           tdTier.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(s.game_id, s.best_score)));
           const td2 = document.createElement('td');
           td2.style.color = '#facc15';
+          td2.style.fontWeight = '700';
+          td2.style.whiteSpace = 'nowrap';
           td2.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
           const td3 = document.createElement('td');
           const infoPts = perPts[s.game_id];
@@ -512,11 +550,21 @@
           td3.textContent = infoPts
             ? `+${infoPts.pts} pts${infoPts.podiumBonus ? (infoPts.pos === 1 ? ' 🥇' : infoPts.pos === 2 ? ' 🥈' : ' 🥉') : ''}`
             : `+${window.ArcadaRanks.computeGamePoints(s.game_id, s.best_score)} pts`;
-          tr.append(td1, tdTier, td2, td3);
+          const td4 = document.createElement('td');
+          td4.style.color = '#94a3c4';
+          td4.style.whiteSpace = 'nowrap';
+          td4.textContent = window.ArcadaAuth.formatDateOnly(s.updated_at);
+          tr.append(td1, tdTier, td2, td3, td4);
           tb.appendChild(tr);
         });
         tbl.appendChild(tb);
         pcBody.appendChild(tbl);
+      } else {
+        const empty = document.createElement('p');
+        empty.style.fontSize = '0.7rem';
+        empty.style.color = '#94a3c4';
+        empty.textContent = 'Aucun score classé enregistré pour ce joueur pour le moment.';
+        pcBody.appendChild(empty);
       }
     }
 
@@ -722,10 +770,20 @@
         tdTier.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(g.id, r.best_score)));
 
         const tdS = document.createElement('td');
-        tdS.className = 'row-accent';
-        tdS.style.fontWeight = '700';
         tdS.style.whiteSpace = 'nowrap';
-        tdS.textContent = window.ArcadaAuth.formatScore(r.best_score, r.score_unit, r.sort_order);
+        const recMain = document.createElement('div');
+        recMain.className = 'row-accent';
+        recMain.style.fontWeight = '700';
+        recMain.textContent = window.ArcadaAuth.formatScore(r.best_score, r.score_unit, r.sort_order);
+        const rankPts = window.ArcadaRanks.computeGamePoints(g.id, r.best_score);
+        const totalInGame = gameRowsCache.length;
+        const posNum = Number(r.rank);
+        const podBonus = totalInGame >= 2 ? (posNum === 1 ? 150 : posNum === 2 ? 75 : posNum === 3 ? 30 : 0) : 0;
+        const recPtsSub = document.createElement('div');
+        recPtsSub.style.fontSize = '0.58rem';
+        recPtsSub.style.color = '#4ade80';
+        recPtsSub.textContent = `+${rankPts + podBonus} pts${podBonus ? (posNum === 1 ? ' 🥇' : posNum === 2 ? ' 🥈' : ' 🥉') : ''}`;
+        tdS.append(recMain, recPtsSub);
 
         const tdD = document.createElement('td');
         tdD.style.color = '#cbd5e1';

@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8">
-  <link rel="stylesheet" href="css/account.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="css/account.css?v=9">
 </head>
 <body>
   <header class="navbar">
@@ -45,6 +45,7 @@
           <a href="index.html" class="nav-link">TABLEAU DE JEU</a>
           <a href="leaderboard.html" class="nav-link">CLASSEMENT</a>
           <a href="leaderboard.html?tab=players" class="nav-link">JOUEURS</a>
+          <a href="succes.html" class="nav-link">SUCCÈS</a>
           <a href="profile.html" class="nav-link active">PROFIL</a>
         </nav>
         <div class="arc-status-group" id="navStatusSlot"></div>
@@ -75,8 +76,8 @@
   <script src="data/games.js?v=11"></script>
   <script src="config/supabase-config.js?v=5"></script>
   <script src="js/countries.js?v=5"></script>
-  <script src="js/ranks.js?v=13"></script>
-  <script src="js/arcada-auth.js?v=13"></script>
+  <script src="js/ranks.js?v=14"></script>
+  <script src="js/arcada-auth.js?v=14"></script>
   <script>
     const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
     const profileRoot = document.getElementById('profileRoot');
@@ -160,6 +161,8 @@
       uTitle.append(headerFlagSlot, uNameText);
       const adm = window.ArcadaAuth.createAdminBadge(prof.username);
       if (adm) uTitle.appendChild(adm);
+      const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(prof.id, { detailed: true });
+      if (fnd) uTitle.appendChild(fnd);
 
       const joined = document.createElement('p');
       joined.style.fontSize = '0.62rem';
@@ -308,7 +311,7 @@
 
       idCard.append(headRow, avFile, avBtns, avHint, avMsg, form);
 
-      // Carte Sécurité : Régénération du code de secours
+      // Carte Sécurité : Changer son code de secours (sert uniquement si mdp perdu) + Changer son mot de passe
       const secCard = document.createElement('section');
       secCard.className = 'panel-card';
       const secH = document.createElement('h2');
@@ -316,27 +319,47 @@
       const secP = document.createElement('p');
       secP.style.fontSize = '0.62rem';
       secP.style.color = '#94a3c4';
-      secP.style.lineHeight = '1.5';
-      secP.textContent = 'Si tu as perdu ton code de secours, génère-en un nouveau ici (l\'ancien sera immédiatement invalidé).';
+      secP.style.lineHeight = '1.55';
+      secP.textContent = 'Ton code de secours sert uniquement si tu oublies ou perds ton mot de passe. Comme tu es connecté, tu peux en générer un nouveau ici (l\'ancien sera aussitôt désactivé) ou modifier ton mot de passe.';
 
       const secOut = document.createElement('div');
       const regenBtn = document.createElement('button');
-      regenBtn.type = 'button'; regenBtn.className = 'arc-btn'; regenBtn.textContent = 'NOUVEAU CODE DE SECOURS';
+      regenBtn.type = 'button'; regenBtn.className = 'arc-btn arc-btn-cyan'; regenBtn.textContent = 'CHANGER MON CODE DE SECOURS';
       regenBtn.addEventListener('click', async () => {
         secOut.innerHTML = '';
         regenBtn.disabled = true;
         try {
           const code = await window.ArcadaAuth.regenerateRecoveryCode();
+          const info = document.createElement('div');
+          info.className = 'arc-alert arc-alert-warn';
+          info.style.marginBottom = '8px';
+          info.textContent = 'Nouveau code de secours généré ! Note-le en lieu sûr : il ne servira que si tu perds ton mot de passe.';
           const box = document.createElement('div');
           box.className = 'recovery-code-box';
           box.textContent = code;
+          const actRow = document.createElement('div');
+          actRow.className = 'arc-row-actions';
+          actRow.style.marginTop = '8px';
           const cp = document.createElement('button');
-          cp.type = 'button'; cp.className = 'arc-btn arc-btn-cyan'; cp.style.marginTop = '8px'; cp.textContent = 'COPIER CE CODE';
+          cp.type = 'button'; cp.className = 'arc-btn arc-btn-cyan'; cp.textContent = 'COPIER CE CODE';
           cp.addEventListener('click', () => {
             navigator.clipboard?.writeText(code).catch(() => {});
             cp.textContent = 'COPIÉ ✓';
           });
-          secOut.append(box, cp);
+          const dl = document.createElement('button');
+          dl.type = 'button'; dl.className = 'arc-btn'; dl.textContent = 'TÉLÉCHARGER (.TXT)';
+          dl.addEventListener('click', () => {
+            const blob = new Blob([
+              `Code de secours Arcada (à utiliser uniquement si tu perds ton mot de passe)\nCode : ${code}\nDate : ${new Date().toLocaleString('fr-FR')}\n`
+            ], { type: 'text/plain;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'arcada-code-secours.txt';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          });
+          actRow.append(cp, dl);
+          secOut.append(info, box, actRow);
         } catch (err) {
           const al = document.createElement('div');
           al.className = 'arc-alert arc-alert-error';
@@ -347,14 +370,57 @@
         }
       });
 
+      // Changement direct de mot de passe quand connecté
+      const pwdForm = document.createElement('form');
+      pwdForm.className = 'arc-form';
+      pwdForm.style.borderTop = '1px solid #22274f';
+      pwdForm.style.paddingTop = '12px';
+      const pwdField = document.createElement('div');
+      pwdField.className = 'arc-field';
+      const pwdLbl = document.createElement('label');
+      pwdLbl.textContent = 'CHANGER MON MOT DE PASSE (MIN. 8 CAR.)';
+      const pwdIn = document.createElement('input');
+      pwdIn.type = 'password';
+      pwdIn.className = 'arc-input';
+      pwdIn.minLength = 8;
+      pwdIn.required = true;
+      pwdIn.placeholder = 'Nouveau mot de passe...';
+      pwdField.append(pwdLbl, pwdIn);
+      const pwdMsg = document.createElement('div');
+      const pwdBtn = document.createElement('button');
+      pwdBtn.type = 'submit';
+      pwdBtn.className = 'arc-btn';
+      pwdBtn.textContent = 'METTRE À JOUR LE MOT DE PASSE';
+      pwdForm.append(pwdField, pwdMsg, pwdBtn);
+      pwdForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        pwdMsg.innerHTML = '';
+        pwdBtn.disabled = true;
+        try {
+          await window.ArcadaAuth.updatePassword(pwdIn.value);
+          pwdIn.value = '';
+          const ok = document.createElement('div');
+          ok.className = 'arc-alert arc-alert-success';
+          ok.textContent = 'Mot de passe mis à jour avec succès !';
+          pwdMsg.appendChild(ok);
+        } catch (err) {
+          const al = document.createElement('div');
+          al.className = 'arc-alert arc-alert-error';
+          al.textContent = err.message;
+          pwdMsg.appendChild(al);
+        } finally {
+          pwdBtn.disabled = false;
+        }
+      });
+
       const outBtn = document.createElement('button');
-      outBtn.type = 'button'; outBtn.className = 'arc-btn arc-btn-danger'; outBtn.textContent = 'SE DÉCONNECTER';
+      outBtn.type = 'button'; outBtn.className = 'arc-btn arc-btn-danger'; outBtn.textContent = 'DÉCONNEXION';
       outBtn.addEventListener('click', () => window.ArcadaAuth.signOut());
 
       const secBtns = document.createElement('div');
       secBtns.className = 'arc-row-actions';
       secBtns.append(regenBtn, outBtn);
-      secCard.append(secH, secP, secBtns, secOut);
+      secCard.append(secH, secP, secBtns, secOut, pwdForm);
 
       leftCol.append(idCard, secCard);
 

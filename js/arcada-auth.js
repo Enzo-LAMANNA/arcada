@@ -16,6 +16,26 @@
   let onlineCount = null;
   let totalPlayersCache = null;
   let totalPlayersPromise = null;
+  const founderMap = new Map(); // user_id -> 1..10 (10 premiers inscrits sur Arcada)
+  let foundersLoaded = false;
+
+  async function loadFounders() {
+    if (!client || !state.configured || foundersLoaded) return founderMap;
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('id, created_at')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(10);
+      if (!error && Array.isArray(data)) {
+        founderMap.clear();
+        data.forEach((p, idx) => founderMap.set(p.id, idx + 1));
+        foundersLoaded = true;
+      }
+    } catch (_) {}
+    return founderMap;
+  }
   let state = {
     configured: false,
     user: null,
@@ -211,7 +231,10 @@
 
       state.configured = true;
 
-      const { data: sessData } = await client.auth.getSession();
+      const [{ data: sessData }] = await Promise.all([
+        client.auth.getSession(),
+        loadFounders()
+      ]);
       const user = sessData && sessData.session ? sessData.session.user : null;
       state.user = user;
       state.profile = user ? await fetchOwnProfile(user.id) : null;
@@ -380,6 +403,19 @@
     const { error } = await client.rpc('set_recovery_code', { p_code: newCode });
     if (error) throw new Error('Impossible de régénérer le code de secours.');
     return newCode;
+  }
+
+  async function updatePassword(newPassword) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Tu dois être connecté.');
+    const cleanPass = String(newPassword || '');
+    if (cleanPass.length < 8) {
+      throw new Error('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+    }
+    const { error } = await client.auth.updateUser({ password: cleanPass });
+    if (error) throw new Error(error.message || 'Impossible de modifier le mot de passe.');
+    return { ok: true };
   }
 
   async function updateProfile({ bio, country_code }) {
@@ -632,7 +668,7 @@
     regPill.title = 'Voir tous les joueurs inscrits sur Arcada';
     const regLbl = document.createElement('span');
     regLbl.className = 'arc-pill-lbl';
-    regLbl.textContent = options.compact ? 'INSCRITS' : 'JOUEURS INSCRITS';
+    regLbl.textContent = 'JOUEURS INSCRITS';
     const regVal = document.createElement('strong');
     regVal.className = 'arc-pill-val';
     regVal.textContent = totalPlayersCache !== null ? totalPlayersCache.toLocaleString('fr-FR') : '—';
@@ -679,6 +715,15 @@
     const metaMap = new Map((metaRes.data || []).map((m) => [m.game_id, m]));
     const profMap = new Map(profiles.map((p) => [p.id, p]));
 
+    // Mise à jour exacte des 10 premiers joueurs créés (ordre chronologique immuable)
+    const oldestFirst = [...profiles].sort((a, b) => {
+      const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return diff !== 0 ? diff : String(a.id).localeCompare(String(b.id));
+    });
+    founderMap.clear();
+    oldestFirst.slice(0, 10).forEach((p, idx) => founderMap.set(p.id, idx + 1));
+    foundersLoaded = true;
+
     const byGame = new Map();
     for (const s of scores) {
       const m = metaMap.get(s.game_id);
@@ -723,7 +768,8 @@
             firstPlaces: 0,
             podiums: 0,
             latestDate: s.updated_at,
-            perGamePts: {}
+            perGamePts: {},
+            scoresList: []
           });
         }
         const entry = userAgg.get(s.user_id);
@@ -732,6 +778,18 @@
         if (n >= 2 && idx === 0) entry.firstPlaces += 1;
         if (n >= 2 && idx <= 2) entry.podiums += 1;
         entry.perGamePts[gameId] = { pts: gameTotalPts, rankPts, podiumBonus, pos: idx + 1, players: n };
+        entry.scoresList.push({
+          game_id: gameId,
+          best_score: bestVal,
+          score_unit: m.score_unit || 'pts',
+          sort_order: m.sort_order || 'desc',
+          pts: gameTotalPts,
+          rankPts,
+          podiumBonus,
+          pos: idx + 1,
+          players: n,
+          updated_at: s.updated_at
+        });
         if (!entry.latestDate || new Date(s.updated_at) > new Date(entry.latestDate)) {
           entry.latestDate = s.updated_at;
         }
@@ -741,7 +799,9 @@
     const ranked = [];
     for (const p of profiles) {
       const agg = userAgg.get(p.id);
+      const fRank = founderMap.get(p.id) || null;
       if (agg && agg.gamesPlayed > 0) {
+        agg.scoresList.sort((a, b) => b.pts - a.pts || b.best_score - a.best_score);
         ranked.push({
           user_id: p.id,
           username: p.username,
@@ -749,12 +809,14 @@
           country_code: p.country_code,
           bio: p.bio,
           created_at: p.created_at,
+          founder_rank: fRank,
           games_played: agg.gamesPlayed,
           first_places: agg.firstPlaces,
           podiums: agg.podiums,
           raw_avg: Math.round(agg.totalPoints / agg.gamesPlayed),
           global_score: agg.totalPoints,
           per_game_pts: agg.perGamePts,
+          top_scores: agg.scoresList,
           last_record_date: agg.latestDate
         });
       } else {
@@ -765,12 +827,14 @@
           country_code: p.country_code,
           bio: p.bio,
           created_at: p.created_at,
+          founder_rank: fRank,
           games_played: 0,
           first_places: 0,
           podiums: 0,
           raw_avg: 0,
           global_score: 0,
           per_game_pts: {},
+          top_scores: [],
           last_record_date: null
         });
       }
@@ -851,6 +915,27 @@
     return badge;
   }
 
+  function getFounderRank(userId) {
+    if (!userId) return null;
+    return founderMap.get(userId) || null;
+  }
+
+  function createFounderBadge(userId, options = {}) {
+    const rank = getFounderRank(userId);
+    if (!rank || rank > 10) return null;
+    const badge = document.createElement('span');
+    badge.className = 'founder-badge' + (options.compact ? ' founder-badge-compact' : '');
+    badge.title = `Pionnier #${rank}/10 — Fait partie des 10 premiers joueurs créés sur Arcada`;
+    if (options.compact) {
+      badge.textContent = `✦ #${rank}`;
+    } else if (options.detailed) {
+      badge.textContent = `✦ PIONNIER #${rank}/10`;
+    } else {
+      badge.textContent = `✦ PIONNIER #${rank}`;
+    }
+    return badge;
+  }
+
   function createFlagEl(countryCode, size = 'sm') {
     if (window.ArcadaCountries && typeof window.ArcadaCountries.createFlagEl === 'function') {
       return window.ArcadaCountries.createFlagEl(countryCode, size);
@@ -926,11 +1011,10 @@
     head.append(title, closeBtn);
 
     const tabs = document.createElement('div');
-    tabs.className = 'arc-tabs';
+    tabs.className = 'arc-tabs arc-tabs-2';
     const tabDefs = [
       { id: 'login', label: 'CONNEXION' },
-      { id: 'signup', label: 'INSCRIPTION' },
-      { id: 'reset', label: 'CODE SECOURS' }
+      { id: 'signup', label: 'INSCRIPTION' }
     ];
     const tabBtns = {};
     tabDefs.forEach((t) => {
@@ -1020,7 +1104,7 @@
     }
 
     function renderTab(tabId) {
-      tabs.style.display = '';
+      tabs.style.display = tabId === 'reset' ? 'none' : '';
       Object.entries(tabBtns).forEach(([id, btn]) => {
         btn.classList.toggle('active', id === tabId);
       });
@@ -1046,7 +1130,13 @@
         const submit = document.createElement('button');
         submit.type = 'submit'; submit.className = 'arc-btn arc-btn-primary'; submit.textContent = 'SE CONNECTER';
 
-        form.append(makeField('PSEUDO', uIn), makeField('MOT DE PASSE', pIn), msgBox, submit);
+        const forgotBtn = document.createElement('button');
+        forgotBtn.type = 'button';
+        forgotBtn.className = 'arc-link-btn';
+        forgotBtn.textContent = 'Mot de passe oublié ? Utiliser mon code de secours';
+        forgotBtn.addEventListener('click', () => renderTab('reset'));
+
+        form.append(makeField('PSEUDO', uIn), makeField('MOT DE PASSE', pIn), msgBox, submit, forgotBtn);
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           msgBox.innerHTML = '';
@@ -1125,9 +1215,16 @@
           }
         });
       } else {
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'arc-link-btn';
+        backBtn.style.alignSelf = 'flex-start';
+        backBtn.textContent = '← Retour à la connexion';
+        backBtn.addEventListener('click', () => renderTab('login'));
+
         const info = document.createElement('div');
         info.className = 'arc-alert arc-alert-warn';
-        info.textContent = 'Mot de passe oublié ? Utilise ton pseudo et ton code de secours unique pour définir un nouveau mot de passe.';
+        info.textContent = 'Mot de passe perdu ou oublié ? Saisis ton pseudo et ton code de secours pour créer un nouveau mot de passe.';
 
         const uIn = document.createElement('input');
         uIn.className = 'arc-input'; uIn.placeholder = 'Ton pseudo'; uIn.required = true;
@@ -1137,12 +1234,13 @@
         pIn.type = 'password'; pIn.className = 'arc-input'; pIn.placeholder = 'Nouveau mot de passe (min. 8 car.)'; pIn.required = true; pIn.minLength = 8;
 
         const submit = document.createElement('button');
-        submit.type = 'submit'; submit.className = 'arc-btn arc-btn-cyan'; submit.textContent = 'RÉINITIALISER';
+        submit.type = 'submit'; submit.className = 'arc-btn arc-btn-cyan'; submit.textContent = 'RÉINITIALISER MON MOT DE PASSE';
 
         form.append(
+          backBtn,
           info,
           makeField('PSEUDO', uIn),
-          makeField('CODE DE SECOURS', cIn),
+          makeField('CODE DE SECOURS (en cas d\'oubli uniquement)', cIn),
           makeField('NOUVEAU MOT DE PASSE', pIn),
           msgBox,
           submit
@@ -1205,11 +1303,14 @@
         pill.appendChild(nameSpan);
         const adm = createAdminBadge(snap.profile.username);
         if (adm) pill.appendChild(adm);
+        const fnd = createFounderBadge(snap.profile.id, { compact: true });
+        if (fnd) pill.appendChild(fnd);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
-        logoutBtn.className = 'arc-btn';
-        logoutBtn.textContent = 'SORTIR';
+        logoutBtn.className = 'arc-btn arc-btn-logout';
+        logoutBtn.textContent = 'DÉCONNEXION';
+        logoutBtn.title = 'Se déconnecter de ton compte';
         logoutBtn.addEventListener('click', () => signOut());
 
         container.append(pill, logoutBtn);
@@ -1247,6 +1348,7 @@
     signOut,
     resetPasswordWithCode,
     regenerateRecoveryCode,
+    updatePassword,
     updateProfile,
     uploadAvatar,
     removeAvatar,
@@ -1265,6 +1367,8 @@
     formatDateOnly,
     isAdmin,
     createAdminBadge,
+    getFounderRank,
+    createFounderBadge,
     createFlagEl,
     createAvatarEl,
     openAuthModal,
