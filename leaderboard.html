@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=10">
-  <link rel="stylesheet" href="css/account.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="css/account.css?v=11">
 </head>
 <body>
   <header class="navbar">
@@ -292,8 +292,9 @@
   <script src="data/thumbnails.js?v=12"></script>
   <script src="config/supabase-config.js?v=7"></script>
   <script src="js/countries.js?v=7"></script>
-  <script src="js/ranks.js?v=15"></script>
-  <script src="js/arcada-auth.js?v=15"></script>
+  <script src="js/ranks.js?v=16"></script>
+  <script src="js/achievements.js?v=1"></script>
+  <script src="js/arcada-auth.js?v=16"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -423,6 +424,9 @@
 
       const top = document.createElement('div');
       top.className = 'lb-player-top';
+      if (window.ArcadaAuth.createPresenceDot) {
+        top.appendChild(window.ArcadaAuth.createPresenceDot(row.user_id));
+      }
       top.appendChild(window.ArcadaAuth.createFlagEl(row.country_code, 'sm'));
 
       const name = document.createElement('span');
@@ -462,6 +466,9 @@
       }
       const p = data.profile;
       pcTitle.innerHTML = '';
+      if (window.ArcadaAuth.createPresenceDot) {
+        pcTitle.appendChild(window.ArcadaAuth.createPresenceDot(p.id));
+      }
       pcTitle.appendChild(window.ArcadaAuth.createFlagEl(p.country_code, 'lg'));
       const nm = document.createElement('span');
       nm.textContent = p.username;
@@ -514,6 +521,51 @@
       info.append(bio, gRow, joinedEl);
       top.appendChild(info);
       pcBody.appendChild(top);
+
+      // Nombre de trophées du joueur sur le total + liste pliable
+      if (window.ArcadaAchievements && typeof window.ArcadaAchievements.evaluatePlayer === 'function') {
+        const ach = window.ArcadaAchievements.evaluatePlayer(data);
+        const strip = document.createElement('div');
+        strip.className = 'player-trophies-strip';
+
+        const cntEl = document.createElement('span');
+        cntEl.className = 'player-trophies-count';
+        cntEl.textContent = `🏆 TROPHÉES : ${ach.unlockedCount} / ${ach.total}`;
+
+        const mini = document.createElement('div');
+        mini.className = 'player-trophies-mini';
+        mini.textContent = `👑 ${ach.byTier.arcadien.unlocked} • 🥇 ${ach.byTier.or.unlocked} • 🥈 ${ach.byTier.argent.unlocked} • 🥉 ${ach.byTier.bronze.unlocked}`;
+
+        strip.append(cntEl, mini);
+
+        const unlockedList = ach.items.filter((t) => t.unlocked);
+        let listBox = null;
+        if (unlockedList.length > 0) {
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'lb-view-scores-btn';
+          toggleBtn.textContent = 'VOIR SES TROPHÉES';
+          listBox = document.createElement('div');
+          listBox.className = 'player-trophies-list hidden';
+          const tierOrder = { arcadien: 0, or: 1, argent: 2, bronze: 3 };
+          unlockedList.sort((a, b) => (tierOrder[a.tier] ?? 9) - (tierOrder[b.tier] ?? 9));
+          unlockedList.forEach((t) => {
+            const pill = document.createElement('span');
+            pill.className = `player-trophy-pill tier-${t.tier}`;
+            pill.title = t.desc;
+            pill.textContent = `${t.icon} ${t.title}`;
+            listBox.appendChild(pill);
+          });
+          toggleBtn.addEventListener('click', () => {
+            const hidden = listBox.classList.toggle('hidden');
+            toggleBtn.textContent = hidden ? 'VOIR SES TROPHÉES' : 'MASQUER TROPHÉES';
+          });
+          strip.appendChild(toggleBtn);
+        }
+
+        pcBody.appendChild(strip);
+        if (listBox) pcBody.appendChild(listBox);
+      }
 
       const scores = [...(data.scores || [])];
       if (scores.length) {
@@ -767,6 +819,9 @@
 
           const top = document.createElement('div');
           top.className = 'lb-player-top';
+          if (window.ArcadaAuth.createPresenceDot) {
+            top.appendChild(window.ArcadaAuth.createPresenceDot(r.user_id));
+          }
           top.appendChild(window.ArcadaAuth.createFlagEl(r.country_code, 'sm'));
           const nm = document.createElement('span');
           nm.style.fontWeight = '700';

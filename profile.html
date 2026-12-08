@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=10">
-  <link rel="stylesheet" href="css/account.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="css/account.css?v=11">
 </head>
 <body>
   <header class="navbar">
@@ -76,8 +76,9 @@
   <script src="data/games.js?v=11"></script>
   <script src="config/supabase-config.js?v=5"></script>
   <script src="js/countries.js?v=5"></script>
-  <script src="js/ranks.js?v=15"></script>
-  <script src="js/arcada-auth.js?v=15"></script>
+  <script src="js/ranks.js?v=16"></script>
+  <script src="js/achievements.js?v=1"></script>
+  <script src="js/arcada-auth.js?v=16"></script>
   <script>
     const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
     const profileRoot = document.getElementById('profileRoot');
@@ -154,6 +155,9 @@
       uTitle.style.gap = '8px';
       uTitle.style.flexWrap = 'wrap';
 
+      if (window.ArcadaAuth.createPresenceDot) {
+        uTitle.appendChild(window.ArcadaAuth.createPresenceDot(prof.id));
+      }
       const headerFlagSlot = document.createElement('span');
       headerFlagSlot.appendChild(window.ArcadaAuth.createFlagEl(prof.country_code, 'lg'));
       const uNameText = document.createElement('span');
@@ -436,7 +440,11 @@
       const cardTier = makeStatCard('MON RANG GLOBAL', '...');
       const cardAvg = makeStatCard('SCORE GÉNÉRAL', '...');
       const cardCount = makeStatCard('JEUX CLASSÉS', '...');
-      statsRow.append(cardRank.el, cardTier.el, cardAvg.el, cardCount.el);
+      const cardTrophies = makeStatCard('MES TROPHÉES', '...');
+      cardTrophies.el.style.cursor = 'pointer';
+      cardTrophies.el.title = 'Ouvrir la page Succès & Trophées';
+      cardTrophies.el.addEventListener('click', () => { window.location.href = 'succes.html'; });
+      statsRow.append(cardRank.el, cardTier.el, cardAvg.el, cardCount.el, cardTrophies.el);
 
       const scoresPanel = document.createElement('section');
       scoresPanel.className = 'panel-card';
@@ -472,6 +480,14 @@
         cardTier.val.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.TIERS[0]));
         cardAvg.val.textContent = '0 PTS';
         cardCount.val.textContent = `0 / ${totalRankedGames}`;
+      }
+
+      if (window.ArcadaAchievements && typeof window.ArcadaAchievements.evaluatePlayer === 'function') {
+        const ach = window.ArcadaAchievements.evaluatePlayer(cardData || { profile: prof, scores: [] });
+        cardTrophies.val.style.color = '#facc15';
+        cardTrophies.val.textContent = `🏆 ${ach.unlockedCount} / ${ach.total}`;
+      } else {
+        cardTrophies.val.textContent = '—';
       }
 
       const scores = (cardData && cardData.scores) || [];

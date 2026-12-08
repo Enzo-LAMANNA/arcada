@@ -1,0 +1,688 @@
+// Arcada — Système complet de Succès & Trophées (Bronze, Argent, Or, Arcadien + Pop-up Toast)
+(function () {
+  if (window.ArcadaAchievements) return;
+
+  const TIERS = [
+    { id: 'bronze',   name: 'Bronze',   icon: '🥉', color: '#f0a875' },
+    { id: 'argent',   name: 'Argent',   icon: '🥈', color: '#f1f5f9' },
+    { id: 'or',       name: 'Or',       icon: '🥇', color: '#facc15' },
+    { id: 'arcadien', name: 'Arcadien', icon: '👑', color: '#fef08a' }
+  ];
+  const TIER_MAP = new Map(TIERS.map((t) => [t.id, t]));
+
+  const RANKED_BASE_GAMES = [
+    'rc-racing', 'space-invaders', 'crossy-chicken', 'asteroids', 'piano-tiles',
+    'jetpack-joyride', 'joust', 'missile-command', 'tempest', 'tapper',
+    'pang', 'dig-dug', 'pacman', 'snake', 'qbert',
+    'roboulon', 'tetris', 'sudoku', 'hangman', 'chess',
+    'checkers', '2048', 'burgertime', 'bubble-bobble', 'snow-bros',
+    'magma-slam', 'astro-vac', 'flappy-bird', 'platformer', 'dino-runner',
+    'dungeon-rpg', 'pong', 'breakout', 'paperboy', 'turbo-dash',
+    'douane-express'
+  ];
+
+  const GENRE_GROUPS = {
+    action:     ['space-invaders', 'asteroids', 'joust', 'missile-command', 'tempest', 'pang', 'dig-dug', 'dungeon-rpg', 'breakout'],
+    classique:  ['pacman', 'snake', 'qbert', 'burgertime', 'paperboy', 'tapper'],
+    reflexion:  ['tetris', 'sudoku', 'hangman', 'chess', 'checkers', '2048', 'roboulon', 'douane-express'],
+    plateforme: ['bubble-bobble', 'snow-bros', 'magma-slam', 'astro-vac', 'platformer'],
+    adresse:    ['flappy-bird', 'crossy-chicken', 'dino-runner', 'jetpack-joyride', 'piano-tiles'],
+    course:     ['rc-racing', 'turbo-dash'],
+    sport:      ['pong']
+  };
+
+  const TIER_ORDER = { unranked: 0, bronze: 1, argent: 2, or: 3, diamant: 4, emeraude: 5, champion: 6, arcadien: 7, 'legende-puante': 8 };
+
+  function normalizeBaseGameId(gid) {
+    if (!gid) return '';
+    if (gid.startsWith('rc-racing-')) return 'rc-racing';
+    return gid;
+  }
+
+  function buildContext(playerData) {
+    const profile = (playerData && playerData.profile) || null;
+    const globalRow = (playerData && playerData.global) || null;
+    const rawScores = (playerData && playerData.scores) || [];
+    const totalRankedPlayers = Number((playerData && playerData.total_ranked) || (globalRow && globalRow.total_ranked) || 0);
+    const founderRank = Number(
+      (playerData && playerData.founder_rank) ||
+      (globalRow && globalRow.founder_rank) ||
+      (profile && window.ArcadaAuth && window.ArcadaAuth.getFounderRank ? window.ArcadaAuth.getFounderRank(profile.id) : 0) ||
+      0
+    );
+
+    const scoreMap = new Map();
+    const baseGamesSet = new Set();
+    let maxDescScore = 0;
+    let hasUnrankedScore = false;
+    const gameTierCounts = { bronze: 0, argent: 0, or: 0, diamant: 0, emeraude: 0, champion: 0, arcadien: 0 };
+
+    rawScores.forEach((s) => {
+      if (!s || !s.game_id || s.game_id === 'horror-terminal') return;
+      const val = Number(s.best_score || 0);
+      if (!Number.isFinite(val) || val <= 0) return;
+      scoreMap.set(s.game_id, val);
+      const base = normalizeBaseGameId(s.game_id);
+      if (RANKED_BASE_GAMES.includes(base)) {
+        baseGamesSet.add(base);
+        if (base === 'rc-racing') {
+          const prev = scoreMap.get('rc-racing');
+          if (prev === undefined || val < prev) scoreMap.set('rc-racing', val);
+        }
+      }
+      if (s.sort_order !== 'asc' && s.score_unit !== 'cs' && val > maxDescScore) {
+        maxDescScore = val;
+      }
+      if (window.ArcadaRanks && window.ArcadaRanks.getGameTier) {
+        const tier = window.ArcadaRanks.getGameTier(s.game_id, val);
+        const ord = TIER_ORDER[tier.id] || 0;
+        if (ord === 0) hasUnrankedScore = true;
+        if (ord >= 1) gameTierCounts.bronze++;
+        if (ord >= 2) gameTierCounts.argent++;
+        if (ord >= 3) gameTierCounts.or++;
+        if (ord >= 4) gameTierCounts.diamant++;
+        if (ord >= 5) gameTierCounts.emeraude++;
+        if (ord >= 6) gameTierCounts.champion++;
+        if (ord >= 7) gameTierCounts.arcadien++;
+      }
+    });
+
+    const perGamePts = (globalRow && globalRow.per_game_pts) || {};
+    let firstPlaces = Number((globalRow && globalRow.first_places) || 0);
+    let podiums = Number((globalRow && globalRow.podiums) || 0);
+    if (!firstPlaces && !podiums && Object.keys(perGamePts).length) {
+      Object.values(perGamePts).forEach((info) => {
+        if (info && info.players >= 2) {
+          if (info.pos === 1) firstPlaces++;
+          if (info.pos <= 3) podiums++;
+        }
+      });
+    }
+
+    const globalScore = Number((globalRow && globalRow.global_score) || 0);
+    const globalRank = Number((globalRow && globalRow.rank) || 0);
+    const bio = profile && profile.bio ? String(profile.bio).trim() : '';
+    const hasAvatar = Boolean(profile && profile.avatar_url && /^https:\/\//.test(profile.avatar_url));
+    const country = profile && profile.country_code ? String(profile.country_code).toUpperCase() : 'FR';
+
+    let genresPlayedCount = 0;
+    Object.values(GENRE_GROUPS).forEach((arr) => {
+      if (arr.some((gid) => baseGamesSet.has(gid))) genresPlayedCount++;
+    });
+
+    return {
+      hasProfile: Boolean(profile && profile.id),
+      bio,
+      hasAvatar,
+      country,
+      founderRank,
+      scoreMap,
+      baseGamesCount: baseGamesSet.size,
+      maxDescScore,
+      hasUnrankedScore,
+      gameTierCounts,
+      firstPlaces,
+      podiums,
+      globalScore,
+      globalRank,
+      totalRankedPlayers,
+      genresPlayedCount
+    };
+  }
+
+  // ==================== DÉFINITION DES 72 TROPHÉES ====================
+  const GENERAL_TROPHIES = [
+    // ---- 👑 ARCADIEN (Ultimes & Mythiques) ----
+    {
+      id: 'arc_all_games',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '🌍',
+      title: 'Tour du Monde Arcade',
+      desc: 'Vous avez joué à tous les jeux au moins une fois (score sur les 36 jeux classés).',
+      check: (c) => c.baseGamesCount >= RANKED_BASE_GAMES.length
+    },
+    {
+      id: 'arc_top1_game',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '👑',
+      title: 'Numéro Un Mondial',
+      desc: 'Vous avez été Top 1 dans un jeu sur le classement mondial (au moins 2 joueurs classés).',
+      check: (c) => c.firstPlaces >= 1
+    },
+    {
+      id: 'arc_first_arcadien',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '🌟',
+      title: 'L\'Élu d\'Arcada',
+      desc: 'Atteindre le rang ultime Arcadien sur au moins 1 mini-jeu.',
+      check: (c) => c.gameTierCounts.arcadien >= 1
+    },
+    {
+      id: 'arc_global_top1',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '🏛️',
+      title: 'Empereur du Classement',
+      desc: 'Occuper la 1ère place du Classement Mondial (au moins 2 joueurs classés).',
+      check: (c) => c.globalRank === 1 && c.globalScore > 0 && c.totalRankedPlayers >= 2
+    },
+    {
+      id: 'arc_five_top1',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '⚔️',
+      title: 'Hégémonie Totale',
+      desc: 'Être Top 1 mondial sur 5 mini-jeux différents (≥ 2 joueurs).',
+      check: (c) => c.firstPlaces >= 5
+    },
+    {
+      id: 'arc_three_champion',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '🔥',
+      title: 'Cœur de Champion',
+      desc: 'Atteindre le rang Champion (ou plus) sur 3 mini-jeux différents.',
+      check: (c) => c.gameTierCounts.champion >= 3
+    },
+    {
+      id: 'arc_global_champion',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '🏆',
+      title: 'Légende Vivante',
+      desc: 'Atteindre 35 000 PTS au Classement Mondial (rang Champion).',
+      check: (c) => c.globalScore >= 35000
+    },
+    {
+      id: 'arc_global_arcadien',
+      tier: 'arcadien',
+      category: 'general',
+      icon: '⚡',
+      title: 'Dieu de la Borne',
+      desc: 'Atteindre 50 000 PTS au Classement Mondial (rang Arcadien).',
+      check: (c) => c.globalScore >= 50000
+    },
+
+    // ---- 🥇 OR (Gros exploits) ----
+    {
+      id: 'or_twenty_games',
+      tier: 'or',
+      category: 'general',
+      icon: '🕹️',
+      title: 'Vétéran de la Borne',
+      desc: 'Enregistrer un score sur au moins 20 mini-jeux différents.',
+      check: (c) => c.baseGamesCount >= 20
+    },
+    {
+      id: 'or_three_top1',
+      tier: 'or',
+      category: 'general',
+      icon: '🏅',
+      title: 'Roi des Records',
+      desc: 'Être Top 1 mondial sur 3 mini-jeux différents (≥ 2 joueurs).',
+      check: (c) => c.firstPlaces >= 3
+    },
+    {
+      id: 'or_first_diamond',
+      tier: 'or',
+      category: 'general',
+      icon: '💎',
+      title: 'Éclat de Diamant',
+      desc: 'Atteindre le rang Diamant (ou plus) sur au moins 1 mini-jeu.',
+      check: (c) => c.gameTierCounts.diamant >= 1
+    },
+    {
+      id: 'or_first_emerald',
+      tier: 'or',
+      category: 'general',
+      icon: '❇️',
+      title: 'Maître Émeraude',
+      desc: 'Atteindre le rang Émeraude (ou plus) sur au moins 1 mini-jeu.',
+      check: (c) => c.gameTierCounts.emeraude >= 1
+    },
+    {
+      id: 'or_five_gold',
+      tier: 'or',
+      category: 'general',
+      icon: '💰',
+      title: 'Chasseur d\'Or',
+      desc: 'Atteindre le rang Or (ou plus) sur 5 mini-jeux différents.',
+      check: (c) => c.gameTierCounts.or >= 5
+    },
+    {
+      id: 'or_global_diamant',
+      tier: 'or',
+      category: 'general',
+      icon: '🔷',
+      title: 'Élite Diamant',
+      desc: 'Atteindre 12 000 PTS au Classement Mondial.',
+      check: (c) => c.globalScore >= 12000
+    },
+    {
+      id: 'or_fifty_k',
+      tier: 'or',
+      category: 'general',
+      icon: '💥',
+      title: 'Machine à Points',
+      desc: 'Dépasser 50 000 points sur un seul mini-jeu.',
+      check: (c) => c.maxDescScore >= 50000
+    },
+    {
+      id: 'or_all_genres',
+      tier: 'or',
+      category: 'general',
+      icon: '🎭',
+      title: 'Polyvalent Absolu',
+      desc: 'Enregistrer un score dans chacune des 7 catégories de jeux.',
+      check: (c) => c.genresPlayedCount >= 7
+    },
+
+    // ---- 🥈 ARGENT (Progression solide) ----
+    {
+      id: 'arg_ten_games',
+      tier: 'argent',
+      category: 'general',
+      icon: '🎲',
+      title: 'Touche-à-Tout',
+      desc: 'Enregistrer un score sur au moins 10 mini-jeux différents.',
+      check: (c) => c.baseGamesCount >= 10
+    },
+    {
+      id: 'arg_five_silver',
+      tier: 'argent',
+      category: 'general',
+      icon: '🪙',
+      title: 'Collectionneur d\'Argent',
+      desc: 'Atteindre le rang Argent (ou plus) sur 5 mini-jeux différents.',
+      check: (c) => c.gameTierCounts.argent >= 5
+    },
+    {
+      id: 'arg_first_gold',
+      tier: 'argent',
+      category: 'general',
+      icon: '✨',
+      title: 'Premier Lingot',
+      desc: 'Atteindre le rang Or (ou plus) sur au moins 1 mini-jeu.',
+      check: (c) => c.gameTierCounts.or >= 1
+    },
+    {
+      id: 'arg_first_podium',
+      tier: 'argent',
+      category: 'general',
+      icon: '🥉',
+      title: 'Sur la Boîte',
+      desc: 'Finir sur le podium (Top 3) d\'un jeu avec au moins 2 joueurs classés.',
+      check: (c) => c.podiums >= 1
+    },
+    {
+      id: 'arg_three_podiums',
+      tier: 'argent',
+      category: 'general',
+      icon: '🎯',
+      title: 'Habitué du Podium',
+      desc: 'Cumuler au moins 3 podiums (Top 3) sur des mini-jeux différents.',
+      check: (c) => c.podiums >= 3
+    },
+    {
+      id: 'arg_global_argent',
+      tier: 'argent',
+      category: 'general',
+      icon: '📈',
+      title: 'Joueur Confirmé',
+      desc: 'Atteindre 2 500 PTS au Classement Mondial (rang Argent).',
+      check: (c) => c.globalScore >= 2500
+    },
+    {
+      id: 'arg_global_or',
+      tier: 'argent',
+      category: 'general',
+      icon: '🏅',
+      title: 'Pilier d\'Arcada',
+      desc: 'Atteindre 6 000 PTS au Classement Mondial (rang Or).',
+      check: (c) => c.globalScore >= 6000
+    },
+    {
+      id: 'arg_ten_k',
+      tier: 'argent',
+      category: 'general',
+      icon: '⚡',
+      title: 'Club des 10 000',
+      desc: 'Réaliser au moins 10 000 points sur n\'importe quel mini-jeu.',
+      check: (c) => c.maxDescScore >= 10000
+    },
+
+    // ---- 🥉 BRONZE (Découvertes & Trucs Bêtes / Fun !) ----
+    {
+      id: 'brz_welcome',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '🎫',
+      title: 'Bienvenue dans l\'Arcade',
+      desc: 'Créer un compte joueur sur Arcada. Facile, non ?',
+      check: (c) => c.hasProfile
+    },
+    {
+      id: 'brz_bio',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '✍️',
+      title: 'Poète du Dimanche',
+      desc: 'Ajouter une biographie sur son profil (même trois petits mots !).',
+      check: (c) => c.bio.length >= 1
+    },
+    {
+      id: 'brz_bio_long',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '📖',
+      title: 'Raconte ta Vie',
+      desc: 'Écrire une biographie d\'au moins 40 caractères sur son profil.',
+      check: (c) => c.bio.length >= 40
+    },
+    {
+      id: 'brz_avatar',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '🖼️',
+      title: 'Tête d\'Affiche',
+      desc: 'Ajouter sa propre photo de profil (.PNG ou .JPEG).',
+      check: (c) => c.hasAvatar
+    },
+    {
+      id: 'brz_full_profile',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '⭐',
+      title: 'Profil 5 Étoiles',
+      desc: 'Avoir à la fois une photo de profil ET une biographie remplie.',
+      check: (c) => c.hasAvatar && c.bio.length >= 1
+    },
+    {
+      id: 'brz_flag',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '✈️',
+      title: 'Passeport Exotique',
+      desc: 'Choisir un autre drapeau que la France sur son profil.',
+      check: (c) => c.hasProfile && c.country !== 'FR'
+    },
+    {
+      id: 'brz_pioneer',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '⚜️',
+      title: 'Membre Fondateur',
+      desc: 'Faire partie des 10 premiers joueurs à avoir créé un compte sur Arcada.',
+      check: (c) => c.founderRank >= 1 && c.founderRank <= 10
+    },
+    {
+      id: 'brz_first_score',
+      tier: 'bronze',
+      category: 'general',
+      icon: '🪙',
+      title: 'Premier Crédit',
+      desc: 'Enregistrer son tout premier score classé en Mode Solo.',
+      check: (c) => c.baseGamesCount >= 1
+    },
+    {
+      id: 'brz_three_games',
+      tier: 'bronze',
+      category: 'general',
+      icon: '🎮',
+      title: 'Petit Curieux',
+      desc: 'Enregistrer un score sur au moins 3 mini-jeux différents.',
+      check: (c) => c.baseGamesCount >= 3
+    },
+    {
+      id: 'brz_first_medal',
+      tier: 'bronze',
+      category: 'general',
+      icon: '🥉',
+      title: 'Première Médaille',
+      desc: 'Atteindre au moins le rang Bronze sur 1 mini-jeu.',
+      check: (c) => c.gameTierCounts.bronze >= 1
+    },
+    {
+      id: 'brz_tiny_score',
+      tier: 'bronze',
+      category: 'fun',
+      icon: '😅',
+      title: 'L\'Important c\'est de Participer',
+      desc: 'Enregistrer un tout petit score (sous le seuil Bronze) sur un mini-jeu.',
+      check: (c) => c.hasUnrankedScore
+    },
+    {
+      id: 'brz_global_bronze',
+      tier: 'bronze',
+      category: 'general',
+      icon: '🛡️',
+      title: 'Entrée au Panthéon',
+      desc: 'Atteindre 600 PTS au Classement Mondial (rang Bronze).',
+      check: (c) => c.globalScore >= 600
+    }
+  ];
+
+  // ---- 1 TROPHÉE DÉDIÉ POUR CHACUN DES 36 MINI-JEUX CLASSÉS ----
+  const GAME_TROPHY_SPECS = [
+    ['rc-racing',       'argent', '🏎️', 'Pilote Officiel',         'Terminer une course RC Racing sous 01:30.00.',           9000,  true],
+    ['space-invaders',  'argent', '👾', 'Défenseur Galactique',    'Atteindre 2 500 pts dans Space Invaders.',               2500,  false],
+    ['crossy-chicken',  'bronze', '🐔', 'Pourquoi le Poulet ?',    'Traverser 45 lignes dans Poulet Road.',                  45,    false],
+    ['asteroids',       'argent', '🚀', 'Bricoleur Spatial',       'Marquer 4 000 pts dans Jupiter 2011.',                   4000,  false],
+    ['piano-tiles',     'argent', '🎹', 'Mozart en Pixels',        'Enchaîner jusqu\'à 1 000 pts sur Piano Tiles.',          1000,  false],
+    ['jetpack-joyride', 'argent', '🎒', 'À Fond la Caisse',        'Parcourir 1 500 m dans Jetpack Évasion.',                1500,  false],
+    ['joust',           'argent', '🦅', 'Chevalier Volant',        'Atteindre 6 000 pts dans Joust.',                        6000,  false],
+    ['missile-command', 'argent', '🚀', 'Bouclier Urbain',         'Défendre vos villes jusqu\'à 6 000 pts.',                6000,  false],
+    ['tempest',         'argent', '🌀', 'Maître du Vortex',        'Atteindre 9 000 pts dans Tempest.',                      9000,  false],
+    ['tapper',          'argent', '🍺', 'Barman Express',          'Servir les clients jusqu\'à 6 000 pts dans Tapper.',     6000,  false],
+    ['pang',            'argent', '🫧', 'Bulle-Buster',            'Éclater les bulles jusqu\'à 8 000 pts dans Pang.',       8000,  false],
+    ['dig-dug',         'argent', '⛏️', 'Taupe Professionnelle',   'Atteindre 5 000 pts dans Dig Dug.',                      5000,  false],
+    ['pacman',          'argent', '🟡', 'Gobe-Fantômes',           'Engloutir 3 500 pts dans Pac-Man.',                      3500,  false],
+    ['snake',           'bronze', '🐍', 'Anaconda Pixel',          'Atteindre 40 pts dans Snake.',                           40,    false],
+    ['qbert',           'argent', '🟧', 'Sauteur de Pyramide',     'Marquer 5 000 pts dans Q*bert.',                         5000,  false],
+    ['roboulon',        'argent', '🤖', 'Mécanicien Génial',       'Atteindre le niveau 6 dans Roboulon.',                   6,     false],
+    ['tetris',          'argent', '🧱', 'Architecte des Blocs',    'Empiler les briques jusqu\'à 3 000 pts dans Tetris.',    3000,  false],
+    ['sudoku',          'bronze', '🔢', 'Cerveau en Béton',        'Marquer 500 pts au Sudoku.',                             500,   false],
+    ['hangman',         'bronze', '📝', 'Maître du Dictionnaire',  'Enchaîner une série de 5 mots au Pendu.',                5,     false],
+    ['chess',           'or',     '♟️', 'Petit Grand-Maître',      'Cumuler 5 victoires aux Échecs.',                        5,     false],
+    ['checkers',        'or',     '🔴', 'Roi du Damier',           'Cumuler 5 victoires aux Dames.',                         5,     false],
+    ['2048',            'argent', '🔲', 'Fusion Ultime',           'Atteindre 4 000 pts sur 2048.',                          4000,  false],
+    ['burgertime',      'argent', '🍔', 'Chef Étoilé',             'Préparer des burgers jusqu\'à 5 000 pts.',               5000,  false],
+    ['bubble-bobble',   'or',     '🐉', 'Chasseur de Bulles',      'Atteindre 35 000 pts dans Bubble Bobble.',               35000, false],
+    ['snow-bros',       'or',     '⛄', 'Roi des Neiges',          'Rouler les ennemis jusqu\'à 35 000 pts dans Snow Bros.', 35000, false],
+    ['magma-slam',      'or',     '🌋', 'Cœur de Volcan',          'Dompter la lave jusqu\'à 35 000 pts dans Magma Slam.',   35000, false],
+    ['astro-vac',       'or',     '🧹', 'Aspirateur Cosmique',     'Nettoyer la galaxie jusqu\'à 35 000 pts dans Astro Vac.',35000, false],
+    ['flappy-bird',     'bronze', '🐦', 'Battement d\'Ailes',      'Passer 15 tuyaux dans Flappy Bird.',                     15,    false],
+    ['platformer',      'bronze', '🏃', 'Aventurier 2D',           'Atteindre le niveau 5 dans Plateformer.',                5,     false],
+    ['dino-runner',     'bronze', '🦖', 'Sans Wi-Fi, Tranquille',  'Courir jusqu\'à 800 pts dans Dino Runner.',              800,   false],
+    ['dungeon-rpg',     'argent', '⚔️', 'Pourfendeur de Monstres', 'Atteindre 1 000 pts dans Donjon RPG.',                   1000,  false],
+    ['pong',            'bronze', '🏓', 'Raquette de Feu',         'Marquer 5 points contre l\'IA dans Pong.',               5,     false],
+    ['breakout',        'argent', '🧱', 'Démolisseur',             'Casser les briques jusqu\'à 2 500 pts.',                 2500,  false],
+    ['paperboy',        'argent', '📰', 'Livreur Turbo',           'Distribuer les journaux jusqu\'à 5 000 pts.',            5000,  false],
+    ['turbo-dash',      'argent', '💨', 'Vitesse Lumière',         'Filer dans le trafic jusqu\'à 2 000 pts.',               2000,  false],
+    ['douane-express',  'argent', '🛂', 'Inspecteur Impitoyable',  'Contrôler la frontière jusqu\'à 2 500 pts.',             2500,  false]
+  ];
+
+  const GAME_TROPHIES = GAME_TROPHY_SPECS.map(([gameId, tier, icon, title, desc, target, isAsc]) => ({
+    id: `game_${gameId}`,
+    tier,
+    category: 'game',
+    gameId,
+    icon,
+    title,
+    desc,
+    check: (c) => {
+      const val = c.scoreMap.get(gameId);
+      if (val === undefined || val <= 0) return false;
+      return isAsc ? val <= target : val >= target;
+    }
+  }));
+
+  const LIST = [...GENERAL_TROPHIES, ...GAME_TROPHIES];
+
+  function evaluatePlayer(playerData) {
+    const ctx = buildContext(playerData);
+    const byTier = {
+      bronze:   { unlocked: 0, total: 0 },
+      argent:   { unlocked: 0, total: 0 },
+      or:       { unlocked: 0, total: 0 },
+      arcadien: { unlocked: 0, total: 0 }
+    };
+    let unlockedCount = 0;
+
+    const items = LIST.map((t) => {
+      let ok = false;
+      try { ok = Boolean(ctx.hasProfile && t.check(ctx)); } catch (_) { ok = false; }
+      byTier[t.tier].total += 1;
+      if (ok) {
+        unlockedCount += 1;
+        byTier[t.tier].unlocked += 1;
+      }
+      return { ...t, unlocked: ok };
+    });
+
+    return {
+      total: LIST.length,
+      unlockedCount,
+      byTier,
+      items
+    };
+  }
+
+  // ==================== POP-UP TOAST LÉGER « VOUS AVEZ EU UN TROPHÉE » ====================
+  const toastQueue = [];
+  let toastActive = false;
+
+  function ensureToastContainer() {
+    let host = document.getElementById('arcTrophyToastHost');
+    if (host) return host;
+    host = document.createElement('div');
+    host.id = 'arcTrophyToastHost';
+    host.className = 'arc-trophy-toast-host';
+    document.body.appendChild(host);
+    return host;
+  }
+
+  function pumpToastQueue() {
+    if (toastActive || !toastQueue.length) return;
+    toastActive = true;
+    const trophy = toastQueue.shift();
+    const tierInfo = TIER_MAP.get(trophy.tier) || TIERS[0];
+    const host = ensureToastContainer();
+
+    const el = document.createElement('div');
+    el.className = `arc-trophy-toast trophy-tier-${trophy.tier}`;
+    el.setAttribute('role', 'status');
+
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'arc-trophy-toast-icon';
+    iconWrap.textContent = trophy.icon;
+
+    const textWrap = document.createElement('div');
+    textWrap.className = 'arc-trophy-toast-body';
+
+    const head = document.createElement('div');
+    head.className = 'arc-trophy-toast-head';
+    head.textContent = `🏆 VOUS AVEZ EU UN TROPHÉE (${tierInfo.name.toUpperCase()}) !`;
+
+    const title = document.createElement('div');
+    title.className = 'arc-trophy-toast-title';
+    title.textContent = trophy.title;
+
+    const desc = document.createElement('div');
+    desc.className = 'arc-trophy-toast-desc';
+    desc.textContent = trophy.desc;
+
+    textWrap.append(head, title, desc);
+    el.append(iconWrap, textWrap);
+    host.appendChild(el);
+
+    let closed = false;
+    const closeNow = () => {
+      if (closed) return;
+      closed = true;
+      el.classList.add('leaving');
+      setTimeout(() => {
+        el.remove();
+        toastActive = false;
+        setTimeout(pumpToastQueue, 240);
+      }, 280);
+    };
+
+    el.addEventListener('click', closeNow);
+    setTimeout(closeNow, 4400);
+  }
+
+  function showToast(trophy) {
+    if (!trophy) return;
+    toastQueue.push(trophy);
+    pumpToastQueue();
+  }
+
+  function getSeenKey(uid) {
+    return `arcada_seen_trophies_v1_${uid}`;
+  }
+
+  function readSeenSet(uid) {
+    try {
+      const raw = window.localStorage.getItem(getSeenKey(uid));
+      if (!raw) return null;
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? new Set(arr) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeSeenSet(uid, ids) {
+    try {
+      window.localStorage.setItem(getSeenKey(uid), JSON.stringify(Array.from(ids)));
+    } catch (_) {}
+  }
+
+  let checkRunning = false;
+  async function checkAndNotifyCurrentUser(preloadedCard = null) {
+    if (checkRunning || !window.ArcadaAuth) return null;
+    const snap = window.ArcadaAuth.getState ? window.ArcadaAuth.getState() : null;
+    if (!snap || !snap.user || !snap.profile) return null;
+
+    checkRunning = true;
+    try {
+      const card = preloadedCard || await window.ArcadaAuth.getPlayerPublicCard(snap.user.id);
+      if (!card || !card.profile) return null;
+      const result = evaluatePlayer(card);
+      const unlockedIds = result.items.filter((t) => t.unlocked).map((t) => t.id);
+
+      const seen = readSeenSet(snap.user.id);
+      if (seen === null) {
+        // Première initialisation sur ce navigateur : mémorise les trophées déjà acquis sans spammer
+        writeSeenSet(snap.user.id, new Set(unlockedIds));
+        return result;
+      }
+
+      const newlyUnlocked = result.items.filter((t) => t.unlocked && !seen.has(t.id));
+      if (newlyUnlocked.length > 0) {
+        newlyUnlocked.forEach((t) => {
+          seen.add(t.id);
+          showToast(t);
+        });
+        writeSeenSet(snap.user.id, seen);
+      }
+      return result;
+    } catch (_) {
+      return null;
+    } finally {
+      checkRunning = false;
+    }
+  }
+
+  window.ArcadaAchievements = {
+    TIERS,
+    LIST,
+    evaluatePlayer,
+    showToast,
+    checkAndNotifyCurrentUser
+  };
+})();

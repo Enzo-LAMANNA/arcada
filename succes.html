@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Succès — Arcada</title>
+  <title>Succès &amp; Trophées — Arcada</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=10">
-  <link rel="stylesheet" href="css/account.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="css/account.css?v=11">
 </head>
 <body>
   <header class="navbar">
@@ -36,7 +36,7 @@
         </svg>
         <div class="brand-text">
           <span class="brand-name">ARCADA</span>
-          <span class="brand-sub">SUCCÈS</span>
+          <span class="brand-sub">SUCCÈS &amp; TROPHÉES</span>
         </div>
       </a>
 
@@ -54,21 +54,270 @@
     </div>
   </header>
 
-  <main class="page-shell" style="flex:1;justify-content:center;align-items:center;">
-    <section class="panel-card" style="max-width:680px;width:100%;text-align:center;padding:48px 28px;">
-      <p style="font-size:1.05rem;color:#facc15;line-height:1.7;">En maintenance. Des succès vont arriver.</p>
+  <main class="page-shell">
+    <section class="page-hero">
+      <div>
+        <h1>🏆 SUCCÈS &amp; TROPHÉES</h1>
+        <p id="trophyHeroSub">Débloque des trophées Bronze, Argent, Or et Arcadien sur ton profil et sur chacun des 36 mini-jeux classés !</p>
+      </div>
+      <div style="text-align:right;">
+        <div id="trophyTotalCounter" style="font-size:1.35rem;font-weight:700;color:#facc15;">— / —</div>
+        <div style="font-size:0.58rem;color:#94a3c4;">TROPHÉES DÉBLOQUÉS</div>
+      </div>
+    </section>
+
+    <div class="trophy-summary-bar" aria-label="Progression globale des trophées">
+      <div class="trophy-summary-fill" id="trophyProgressFill"></div>
+    </div>
+
+    <div id="guestTrophyNotice" class="arc-alert arc-alert-warn" style="display:none;">
+      Mode Invité : connecte-toi pour suivre tes trophées débloqués et recevoir tes notifications en jeu !
+    </div>
+
+    <section class="trophy-tier-stats" id="trophyTierStats"></section>
+
+    <section class="panel-card" style="gap:14px;">
+      <div class="arcade-board-controls" style="border-bottom:1px solid #22274f;padding-bottom:12px;">
+        <div class="arc-row-actions" id="tierFilterBtns">
+          <button type="button" class="arc-btn arc-btn-cyan" data-tier="all">TOUS</button>
+          <button type="button" class="arc-btn" data-tier="arcadien">👑 ARCADIEN</button>
+          <button type="button" class="arc-btn" data-tier="or">🥇 OR</button>
+          <button type="button" class="arc-btn" data-tier="argent">🥈 ARGENT</button>
+          <button type="button" class="arc-btn" data-tier="bronze">🥉 BRONZE</button>
+        </div>
+        <div class="arc-row-actions" style="align-items:center;">
+          <select id="statusFilterSelect" class="arc-select" style="width:auto;min-width:170px;font-size:0.66rem;padding:7px 10px;">
+            <option value="all">TOUT AFFICHER</option>
+            <option value="unlocked">DÉBLOQUÉS</option>
+            <option value="locked">À DÉBLOQUER</option>
+          </select>
+          <input
+            type="search"
+            id="trophySearchInput"
+            class="arc-input"
+            placeholder="Rechercher un trophée..."
+            autocomplete="off"
+            style="width:220px;padding:7px 10px;font-size:0.68rem;"
+          >
+        </div>
+      </div>
+
+      <div id="trophiesContainer" style="display:flex;flex-direction:column;gap:20px;">
+        <p style="font-size:0.72rem;color:#94a3c4;">Chargement des trophées...</p>
+      </div>
     </section>
   </main>
 
+  <script src="data/games.js?v=11"></script>
   <script src="config/supabase-config.js?v=5"></script>
   <script src="js/countries.js?v=5"></script>
-  <script src="js/ranks.js?v=15"></script>
-  <script src="js/arcada-auth.js?v=15"></script>
+  <script src="js/ranks.js?v=16"></script>
+  <script src="js/achievements.js?v=1"></script>
+  <script src="js/arcada-auth.js?v=16"></script>
   <script>
-    if (window.ArcadaAuth) {
-      window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
-      window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
+    const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
+    const trophyTotalCounter = document.getElementById('trophyTotalCounter');
+    const trophyProgressFill = document.getElementById('trophyProgressFill');
+    const trophyHeroSub = document.getElementById('trophyHeroSub');
+    const guestTrophyNotice = document.getElementById('guestTrophyNotice');
+    const trophyTierStats = document.getElementById('trophyTierStats');
+    const trophiesContainer = document.getElementById('trophiesContainer');
+    const tierFilterBtns = document.getElementById('tierFilterBtns');
+    const statusFilterSelect = document.getElementById('statusFilterSelect');
+    const trophySearchInput = document.getElementById('trophySearchInput');
+
+    let activeTierFilter = 'all';
+    let lastEval = null;
+
+    window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
+    window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
+
+    function normalizeStr(s) {
+      return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     }
+
+    function renderTierStatCards(ev) {
+      trophyTierStats.innerHTML = '';
+      const order = [
+        { id: 'bronze',   label: '🥉 BRONZE',   color: '#f0a875' },
+        { id: 'argent',   label: '🥈 ARGENT',   color: '#f1f5f9' },
+        { id: 'or',       label: '🥇 OR',       color: '#facc15' },
+        { id: 'arcadien', label: '👑 ARCADIEN', color: '#fef08a' }
+      ];
+      order.forEach((o) => {
+        const st = ev.byTier[o.id] || { unlocked: 0, total: 0 };
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `trophy-tier-stat tier-${o.id}`;
+        const lbl = document.createElement('span');
+        lbl.className = 'trophy-tier-stat-lbl';
+        lbl.style.color = o.color;
+        lbl.textContent = o.label;
+        const val = document.createElement('span');
+        val.className = 'trophy-tier-stat-val';
+        val.textContent = `${st.unlocked} / ${st.total}`;
+        btn.append(lbl, val);
+        btn.addEventListener('click', () => {
+          activeTierFilter = activeTierFilter === o.id ? 'all' : o.id;
+          syncFilterButtons();
+          renderTrophyList();
+        });
+        trophyTierStats.appendChild(btn);
+      });
+    }
+
+    function syncFilterButtons() {
+      tierFilterBtns.querySelectorAll('button[data-tier]').forEach((b) => {
+        b.className = b.dataset.tier === activeTierFilter ? 'arc-btn arc-btn-cyan' : 'arc-btn';
+      });
+    }
+
+    function renderTrophyList() {
+      if (!lastEval) return;
+      const q = normalizeStr(trophySearchInput.value.trim());
+      const stFilter = statusFilterSelect.value || 'all';
+
+      const sectionsOrder = [
+        { id: 'arcadien', title: '👑 TROPHÉES ARCADIEN — EXPLOITS ULTIMES' },
+        { id: 'or',       title: '🥇 TROPHÉES OR — GRANDS DÉFIS' },
+        { id: 'argent',   title: '🥈 TROPHÉES ARGENT — PROGRESSION & JEUX' },
+        { id: 'bronze',   title: '🥉 TROPHÉES BRONZE — DÉCOUVERTES & DÉFIS FUN' }
+      ];
+
+      trophiesContainer.innerHTML = '';
+      let renderedAny = false;
+
+      sectionsOrder.forEach((sec) => {
+        if (activeTierFilter !== 'all' && activeTierFilter !== sec.id) return;
+        const items = lastEval.items.filter((t) => {
+          if (t.tier !== sec.id) return false;
+          if (stFilter === 'unlocked' && !t.unlocked) return false;
+          if (stFilter === 'locked' && t.unlocked) return false;
+          if (q) {
+            const hay = normalizeStr(`${t.title} ${t.desc} ${t.gameId || ''}`);
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (!items.length) return;
+        renderedAny = true;
+
+        // Tri : débloqués en premier dans chaque niveau
+        items.sort((a, b) => Number(b.unlocked) - Number(a.unlocked));
+
+        const secEl = document.createElement('div');
+        secEl.className = 'trophy-section';
+
+        const head = document.createElement('div');
+        head.className = `trophy-section-head tier-${sec.id}`;
+        const hTitle = document.createElement('span');
+        hTitle.className = 'trophy-section-title';
+        hTitle.textContent = sec.title;
+        const unlockedInSec = items.filter((i) => i.unlocked).length;
+        const hCount = document.createElement('span');
+        hCount.style.fontSize = '0.64rem';
+        hCount.textContent = `${unlockedInSec} / ${items.length}`;
+        head.append(hTitle, hCount);
+
+        const grid = document.createElement('div');
+        grid.className = 'trophy-grid';
+
+        items.forEach((t) => {
+          const card = document.createElement('article');
+          card.className = `trophy-card tier-${t.tier} ${t.unlocked ? 'unlocked' : 'locked'}`;
+
+          const iconBox = document.createElement('div');
+          iconBox.className = 'trophy-icon-box';
+          iconBox.textContent = t.icon;
+
+          const body = document.createElement('div');
+          body.className = 'trophy-body';
+
+          const topRow = document.createElement('div');
+          topRow.className = 'trophy-top-row';
+          const title = document.createElement('span');
+          title.className = 'trophy-title';
+          title.textContent = t.title;
+          const pill = document.createElement('span');
+          pill.className = `trophy-status-pill ${t.unlocked ? 'ok' : 'lock'}`;
+          pill.textContent = t.unlocked ? '✓ DÉBLOQUÉ' : '🔒 VERROUILLÉ';
+          topRow.append(title, pill);
+
+          const desc = document.createElement('p');
+          desc.className = 'trophy-desc';
+          desc.textContent = t.desc;
+
+          body.append(topRow, desc);
+
+          if (t.gameId) {
+            const g = gamesById.get(t.gameId);
+            if (g) {
+              const foot = document.createElement('div');
+              foot.className = 'trophy-foot';
+              const gTag = document.createElement('span');
+              gTag.style.fontSize = '0.52rem';
+              gTag.style.color = '#94a3c4';
+              gTag.textContent = `Jeu : ${g.name}`;
+              const playA = document.createElement('a');
+              playA.href = g.url;
+              playA.className = 'trophy-play-link';
+              playA.textContent = 'JOUER →';
+              foot.append(gTag, playA);
+              body.appendChild(foot);
+            }
+          }
+
+          card.append(iconBox, body);
+          grid.appendChild(card);
+        });
+
+        secEl.append(head, grid);
+        trophiesContainer.appendChild(secEl);
+      });
+
+      if (!renderedAny) {
+        const empty = document.createElement('p');
+        empty.style.fontSize = '0.72rem';
+        empty.style.color = '#94a3c4';
+        empty.style.textAlign = 'center';
+        empty.style.padding = '24px 0';
+        empty.textContent = 'Aucun trophée ne correspond à ce filtre.';
+        trophiesContainer.appendChild(empty);
+      }
+    }
+
+    tierFilterBtns.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-tier]');
+      if (!btn) return;
+      activeTierFilter = btn.dataset.tier;
+      syncFilterButtons();
+      renderTrophyList();
+    });
+    statusFilterSelect.addEventListener('change', renderTrophyList);
+    trophySearchInput.addEventListener('input', renderTrophyList);
+
+    async function loadTrophiesPage(snap) {
+      if (snap && snap.user && snap.profile) {
+        guestTrophyNotice.style.display = 'none';
+        const card = await window.ArcadaAuth.getPlayerPublicCard(snap.user.id);
+        lastEval = await window.ArcadaAchievements.checkAndNotifyCurrentUser(card)
+          || window.ArcadaAchievements.evaluatePlayer(card || { profile: snap.profile, scores: [] });
+        trophyHeroSub.textContent = `Collection de ${snap.profile.username} — Débloque des trophées Bronze, Argent, Or et Arcadien sur ton profil et sur les 36 mini-jeux !`;
+      } else {
+        guestTrophyNotice.style.display = 'block';
+        lastEval = window.ArcadaAchievements.evaluatePlayer(null);
+        trophyHeroSub.textContent = 'Découvre les 72 trophées Bronze, Argent, Or et Arcadien à débloquer sur Arcada !';
+      }
+
+      const pct = lastEval.total > 0 ? Math.round((lastEval.unlockedCount / lastEval.total) * 100) : 0;
+      trophyTotalCounter.textContent = `${lastEval.unlockedCount} / ${lastEval.total}`;
+      trophyProgressFill.style.width = `${pct}%`;
+      renderTierStatCards(lastEval);
+      renderTrophyList();
+    }
+
+    window.ArcadaAuth.onChange(loadTrophiesPage);
+    window.ArcadaAuth.ready().then(loadTrophiesPage);
   </script>
 </body>
 </html>

@@ -127,6 +127,9 @@
             const b = document.getElementById('arcCloudBestText');
             if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ SUR CETTE CARTE !';
           }
+          if (res.saved && window.ArcadaAchievements) {
+            setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
+          }
         }
         if (pendingByGameId.size > 0) {
           clearTimeout(scoreSubmitTimer);
@@ -146,6 +149,9 @@
           if (res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
             if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ !';
+          }
+          if (res.saved && window.ArcadaAchievements) {
+            setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         }
       }
@@ -539,7 +545,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=10';
+  accCss.href = '../../css/account.css?v=11';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -729,7 +735,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = '../../js/arcada-auth.js?v=15';
+  authScript.src = '../../js/arcada-auth.js?v=16';
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 

@@ -14,6 +14,7 @@
   let presenceChannel = null;
   let presenceKey = null;
   let onlineCount = null;
+  const onlineUserIds = new Set();
   let totalPlayersCache = null;
   let totalPlayersPromise = null;
   const founderMap = new Map(); // user_id -> 1..10 (10 premiers inscrits sur Arcada)
@@ -58,7 +59,33 @@
     }
   }
 
+  function syncPresenceDotsInDOM() {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('[data-presence-uid]').forEach((el) => {
+      const uid = el.getAttribute('data-presence-uid');
+      const isOn = Boolean(uid && onlineUserIds.has(uid));
+      el.classList.toggle('is-online', isOn);
+      el.classList.toggle('is-offline', !isOn);
+      el.title = isOn ? 'En ligne' : 'Déconnecté';
+    });
+  }
+
+  function isUserOnline(userId) {
+    return Boolean(userId && onlineUserIds.has(String(userId)));
+  }
+
+  function createPresenceDot(userId) {
+    const dot = document.createElement('span');
+    const isOn = isUserOnline(userId);
+    dot.className = 'arc-presence-dot ' + (isOn ? 'is-online' : 'is-offline');
+    if (userId) dot.setAttribute('data-presence-uid', String(userId));
+    dot.title = isOn ? 'En ligne' : 'Déconnecté';
+    dot.setAttribute('aria-label', isOn ? 'En ligne' : 'Déconnecté');
+    return dot;
+  }
+
   function notifyOnline() {
+    syncPresenceDotsInDOM();
     onlineListeners.forEach((cb) => {
       try { cb(onlineCount); } catch (_) {}
     });
@@ -86,8 +113,13 @@
       if (presenceChannel !== ch) return;
       try {
         const st = ch.presenceState() || {};
-        const count = Object.keys(st).length;
-        onlineCount = Math.max(1, count);
+        const keys = Object.keys(st);
+        onlineUserIds.clear();
+        keys.forEach((k) => {
+          if (k.startsWith('u_')) onlineUserIds.add(k.slice(2));
+        });
+        if (state.user && state.user.id) onlineUserIds.add(String(state.user.id));
+        onlineCount = Math.max(1, keys.length);
         notifyOnline();
       } catch (_) {}
     });
@@ -101,10 +133,11 @@
             user: state.profile ? state.profile.username : 'guest'
           });
         } catch (_) {}
+        if (state.user && state.user.id) onlineUserIds.add(String(state.user.id));
         if (onlineCount === null) {
           onlineCount = 1;
-          notifyOnline();
         }
+        notifyOnline();
       }
     });
   }
@@ -207,7 +240,10 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=15`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=16`); } catch (_) {}
+      }
+      if (!window.ArcadaAchievements) {
+        try { await loadScriptOnce(`${root}js/achievements.js?v=1`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -251,6 +287,9 @@
 
       startPresence();
       notify();
+      if (state.user && window.ArcadaAchievements) {
+        setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 900);
+      }
       return getState();
     })();
     return initPromise;
@@ -315,6 +354,9 @@
     state.profile = await fetchOwnProfile(data.user.id);
     state.isGuest = false;
     notify();
+    if (window.ArcadaAchievements) {
+      setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 700);
+    }
 
     return { ok: true, profile: state.profile, recoveryCode };
   }
@@ -437,6 +479,9 @@
     if (error) throw new Error(error.message || 'Erreur lors de la sauvegarde du profil.');
     state.profile = data;
     notify();
+    if (window.ArcadaAchievements) {
+      setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 350);
+    }
     return data;
   }
 
@@ -542,6 +587,9 @@
     if (profErr) throw new Error(profErr.message || 'Impossible de lier l\'avatar au profil.');
     state.profile = prof;
     notify();
+    if (window.ArcadaAchievements) {
+      setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 350);
+    }
     return prof;
   }
 
@@ -1358,6 +1406,8 @@
     getTotalPlayers,
     getOnlineCount,
     onOnlineCount,
+    isUserOnline,
+    createPresenceDot,
     renderStatusPills,
     getGameLeaderboard,
     getGlobalLeaderboard,
