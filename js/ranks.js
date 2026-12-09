@@ -37,14 +37,14 @@
 
   // 41 classements recalibrés selon la mécanique réelle de chaque jeu (8 paliers : Bronze -> Arcadien)
   const GAME_THRESHOLDS = {
-    // 6 Circuits RC Racing (chronos 3 tours en centièmes — plus petit = meilleur, Arcadien très exigeant)
-    'rc-racing':          { asc: true,  t: [8800,  7800,  7000,  6300,  5700,  5200,  4800,  4450] },
-    'rc-racing-stade8':   { asc: true,  t: [8800,  7800,  7000,  6300,  5700,  5200,  4800,  4450] },
-    'rc-racing-desert':   { asc: true,  t: [10400, 9300,  8400,  7600,  6900,  6300,  5800,  5400] },
-    'rc-racing-neoncity': { asc: true,  t: [9400,  8400,  7500,  6800,  6150,  5600,  5150,  4800] },
-    'rc-racing-forest':   { asc: true,  t: [9800,  8800,  7900,  7150,  6500,  5900,  5450,  5050] },
-    'rc-racing-clover':   { asc: true,  t: [9200,  8200,  7400,  6650,  6050,  5500,  5050,  4700] },
-    'rc-racing-rainbow':  { asc: true,  t: [10800, 9600,  8600,  7800,  7100,  6450,  5950,  5500] },
+    // 6 Circuits RC Racing (chronos 3 tours en centièmes — calibrés sur les vrais chronos en jeu)
+    'rc-racing':          { asc: true,  t: [8600,  7800,  7200,  6700,  6250,  5900,  5650,  5400] },
+    'rc-racing-stade8':   { asc: true,  t: [8600,  7800,  7200,  6700,  6250,  5900,  5650,  5400] },
+    'rc-racing-desert':   { asc: true,  t: [10000, 9100,  8400,  7800,  7300,  6900,  6600,  6350] },
+    'rc-racing-neoncity': { asc: true,  t: [9100,  8300,  7650,  7100,  6650,  6250,  5950,  5700] },
+    'rc-racing-forest':   { asc: true,  t: [9200,  8400,  7750,  7200,  6750,  6350,  6000,  5750] },
+    'rc-racing-clover':   { asc: true,  t: [9000,  8200,  7550,  7000,  6550,  6200,  5900,  5650] },
+    'rc-racing-rainbow':  { asc: true,  t: [11000, 10000, 9200,  8600,  8100,  7700,  7400,  7100] },
 
     // 35 Mini-jeux classés (score le plus élevé gagne)
     'flappy-bird':     { asc: false, t: [3,     8,     16,    30,    50,     80,     120,    155] },
