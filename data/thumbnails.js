@@ -353,7 +353,7 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.fillStyle = '#ef4444'; ctx.fillText('VOID.EXE // CODE?', 160, 144);
     ctx.textAlign = 'left';
   } else if (gameId === 'jetpack-joyride') {
-    // JETPACK ÉVASION — Affiche 16-bit organique (zéro blocs carrés : sprites matriciels détaillés, arche aquarium, poissons, mur brisé, bots bière & panique)
+    // JETPACK ÉVASION — Affiche pixel art inspirée directement du labo blindé (plafond/sol en perspective, rails chanfreinés, porte néon verte, grille d'aération, Méca-Rouge & orbe zapper)
     const pxDiscT = (cx, cy, rx, ry, col) => {
       ctx.fillStyle = col;
       const rxi = Math.max(1, Math.round(rx)), ryi = Math.max(1, Math.round(ry));
@@ -375,201 +375,185 @@ window.renderGameThumbnail = function (canvas, gameId) {
         }
       }
     };
-    const ditherT = (x, y, w, c1, c2) => {
-      ctx.fillStyle = c2;
-      for (let dx = 0; dx < w; dx += 4) { ctx.fillRect(x + dx, y, 2, 2); ctx.fillRect(x + dx + 2, y + 2, 2, 2); }
-      ctx.fillStyle = c1;
-      for (let dx = 0; dx < w; dx += 4) ctx.fillRect(x + dx + 2, y, 2, 2);
+    const ditherT = (x, y, w, h, col) => {
+      ctx.fillStyle = col;
+      for (let dy = 0; dy < h; dy += 2) {
+        const sh = ((dy >> 1) & 1) * 2;
+        for (let dx = sh; dx < w; dx += 4) ctx.fillRect(x + dx, y + dy, 2, 2);
+      }
     };
+    const rivetT = (x, y) => { px(x, y, 3, 3, '#141c2b'); px(x, y, 2, 2, '#64748b'); };
 
-    // Fond salle labo sombre
-    px(0, 0, W, H, '#121b2e');
-    // Plafond & néon arrondi
-    px(0, 0, W, 16, '#1a253d'); px(0, 14, W, 3, '#334155'); px(0, 17, W, 2, '#38bdf8');
-    pxDiscT(170, 12, 42, 2, '#e2e8f0');
+    const CY = 24, FY = 160;
+    // 1. Mur d'acier ombré avec tramage (foncé en haut, reflet vert du sol en bas)
+    px(0, CY, W, FY - CY, '#2d3b52');
+    px(0, CY, W, 46, '#232f42');
+    ditherT(0, CY + 42, W, 12, '#2d3b52');
+    px(0, FY - 44, W, 44, '#364f54');
+    ditherT(0, FY - 52, W, 12, '#364f54');
+    // Lueur douce tramée remontant des grilles vertes du sol (sans dômes brusques)
+    px(0, FY - 24, W, 24, 'rgba(74,222,128,0.12)');
+    ditherT(0, FY - 42, W, 18, 'rgba(74,222,128,0.12)');
 
-    // Grande baie AQUARIUM arquée au centre-droite (eau tramée, rayons, rochers ronds, algues, corail, poissons 16-bit)
-    const wx = 74, wy = 24, ww = 236, wh = 122;
-    px(wx, wy, ww, 30, '#0f6491');
-    ditherT(wx, wy + 28, ww, '#0f6491', '#0b4d75');
-    px(wx, wy + 32, ww, 34, '#0b4d75');
-    ditherT(wx, wy + 64, ww, '#0b4d75', '#083759');
-    px(wx, wy + 68, ww, 32, '#083759');
-    ditherT(wx, wy + 98, ww, '#083759', '#06253f');
-    px(wx, wy + 102, ww, wh - 102, '#06253f');
+    // Jointures de tôles + rivets
+    px(0, CY + 60, W, 2, '#182130'); px(0, CY + 62, W, 1, '#475569');
+    px(164, CY, 2, FY - CY, '#182130'); px(166, CY, 1, FY - CY, '#475569');
+    rivetT(94, CY + 12); rivetT(154, CY + 12); rivetT(174, CY + 12); rivetT(292, CY + 12);
+    rivetT(94, CY + 52); rivetT(154, CY + 52); rivetT(174, CY + 68); rivetT(292, CY + 68);
 
-    // Rayons de soleil sous-marins diagonaux
-    for (let s = 0; s < 8; s++) {
-      px(wx + 32 + s * 6, wy + 2 + s * 13, 18 - s, 14, 'rgba(125,211,252,0.12)');
-      px(wx + 136 + s * 5, wy + 2 + s * 12, 14 - s, 13, 'rgba(125,211,252,0.10)');
+    // 2. Rails chanfreinés haut & bas + pilier droit (AVANT la porte pour montrer son seuil jaune/noir !)
+    px(0, CY, W, 6, '#435166'); px(0, CY + 6, W, 2, '#111827');
+    [72, 198].forEach((nx) => {
+      for (let r = 0; r < 6; r++) {
+        px(nx + r, CY + 6 + r, 32 - r * 2, 1, '#435166');
+        px(nx + r, CY + 6 + r, 1, 1, '#111827'); px(nx + 31 - r, CY + 6 + r, 1, 1, '#111827');
+      }
+    });
+    px(0, FY - 6, W, 6, '#475569'); px(0, FY - 7, W, 1, '#111827');
+    [110, 218].forEach((nx) => {
+      for (let r = 0; r < 6; r++) {
+        px(nx + r, FY - 7 - r, 34 - r * 2, 1, '#475569');
+        px(nx + r, FY - 7 - r, 1, 1, '#111827'); px(nx + 33 - r, FY - 7 - r, 1, 1, '#111827');
+      }
+    });
+    px(302, CY, 18, FY - CY, '#3f4c61'); px(302, CY, 2, FY - CY, '#111827'); px(304, CY, 2, FY - CY, '#64748b');
+
+    // 3. Bande néon verte horizontale qui contourne la porte blindée
+    const baseY = FY - 56, highY = FY - 80;
+    for (let x = 0; x < W; x += 2) {
+      let y = baseY;
+      if (x >= 10 && x <= 104) {
+        if (x < 28) y = Math.round(baseY - ((x - 10) / 18) * (baseY - highY));
+        else if (x > 86) y = Math.round(highY + ((x - 86) / 18) * (baseY - highY));
+        else y = highY;
+      }
+      px(x, y - 3, 2, 2, '#14532d'); px(x, y - 1, 2, 3, '#16a34a');
+      px(x, y, 2, 1, '#4ade80'); px(x, y + 3, 2, 2, '#15803d');
     }
-    // Fond marin courbe & rochers ronds
-    pxDiscT(wx + 60, wy + wh - 4, 68, 18, '#164254');
-    pxDiscT(wx + 178, wy + wh - 2, 74, 16, '#1b4f63');
-    pxDiscT(wx + 124, wy + wh - 8, 22, 10, '#24596b');
-    // Algues sinusoïdales
-    for (let a = 0; a < 4; a++) {
-      const ax = wx + 22 + a * 64;
-      for (let k = 0; k < 44; k += 3) {
-        const ox = Math.round(Math.sin(k * 0.16 + a) * 4);
-        px(ax + ox, wy + wh - 12 - k, Math.max(3, 6 - Math.floor(k / 14)), 3, a % 2 ? '#059669' : '#10b981');
+
+    // 4. Porte blindée trapézoïdale à gauche avec noyaux verts lumineux + bande jaune/noir
+    const dcx = 56, dTop = FY - 72, dH = 72;
+    for (let row = 0; row < dH; row++) {
+      const t = row / dH;
+      const wOut = Math.round(42 + 30 * t);
+      const wIn = Math.max(12, wOut - 14);
+      const y = dTop + row;
+      px(dcx - wOut / 2, y, wOut, 1, '#111827');
+      px(dcx - wOut / 2 + 1, y, wOut - 2, 1, row < 8 ? '#7b8ba3' : '#526075');
+      if (row >= 7 && row < dH - 8) {
+        px(dcx - wIn / 2, y, wIn, 1, '#182130');
+        px(dcx - wIn / 2 + 1, y, wIn - 2, 1, (row % 16 < 2) ? '#232f42' : '#364357');
+        px(dcx - 1, y, 2, 1, '#111827');
       }
     }
-    // Coraux organiques
-    pxDiscT(wx + 102, wy + wh - 14, 9, 8, '#f43f5e');
-    pxDiscT(wx + 95, wy + wh - 21, 6, 6, '#fb7185');
-    pxDiscT(wx + 109, wy + wh - 22, 6, 7, '#fda4af');
-    pxDiscT(wx + 188, wy + wh - 13, 10, 7, '#f97316');
-    pxDiscT(wx + 195, wy + wh - 19, 6, 6, '#fdba74');
-
-    // Poissons 16-bit détaillés (clownfish + chirurgien bleu + petite tortue)
-    drawSprT([
-      '....KKKK....',
-      '..KKOOWOK...',
-      'KKOOOWWOOOK.',
-      'KOOOWWWOKOK.',
-      'KKOOOWWOOOK.',
-      '..KKOOWOK...',
-      '....KKKK....'
-    ], { K: '#07182b', O: '#f97316', W: '#ffffff' }, 182, 44, 2);
-    drawSprT([
-      '...KKKKKK...',
-      '.KKCBBBBBK..',
-      'KYYBBBBBKCK.',
-      'KYYBBBBBBBK.',
-      '.KKCBBBBBK..',
-      '...KKKKKK...'
-    ], { K: '#07182b', B: '#0284c7', C: '#7dd3fc', Y: '#facc15' }, 228, 74, 2);
-    // Bulles rondes
-    [[118, 56, 3], [122, 42, 2], [252, 48, 3], [248, 64, 2], [176, 86, 2]].forEach(([bx, by, br]) => {
-      pxDiscT(bx, by, br, br, '#bae6fd');
-      pxDiscT(bx, by, Math.max(1, br - 1), Math.max(1, br - 1), '#0b4d75');
-      px(bx - 1, by - 1, 2, 1, '#ffffff');
+    [[FY - 58, 9, 4], [FY - 46, 18, 6], [FY - 24, 10, 4]].forEach(([gy, gh, gw]) => {
+      pxDiscT(dcx, gy + gh / 2, gw + 5, gh / 2 + 4, 'rgba(74,222,128,0.20)');
+      px(dcx - gw / 2, gy, gw, gh, '#16a34a');
+      px(dcx - gw / 2 + 1, gy + 1, Math.max(1, gw - 2), gh - 2, '#86efac');
     });
-    // Coins arqués de la baie aquarium (aucun coin carré !)
-    const cut = 14;
-    for (let i = 0; i < cut; i++) {
-      const sh = Math.round(cut - Math.sqrt(Math.max(0, cut * cut - (cut - i) * (cut - i))));
-      if (sh > 0) {
-        px(wx, wy + i, sh, 1, '#121b2e'); px(wx + ww - sh, wy + i, sh, 1, '#121b2e');
-        px(wx + sh, wy + i, 2, 1, '#38bdf8'); px(wx + ww - sh - 2, wy + i, 2, 1, '#38bdf8');
+    // Seuil jaune/noir diagonal bien visible !
+    px(dcx - 28, FY - 8, 56, 8, '#111827');
+    for (let x = 2; x < 52; x += 8) {
+      for (let r = 0; r < 6; r++) px(dcx - 28 + x + Math.floor(r / 2), FY - 7 + r, 4, 1, '#eab308');
+    }
+
+    // 5. Grille d'aération métallique rivetée + applique orange douce
+    const vx = 188, vy = CY + 26;
+    px(vx + 3, vy + 3, 52, 38, 'rgba(10,15,26,0.45)');
+    px(vx, vy, 52, 38, '#141c2b');
+    px(vx + 2, vy + 2, 48, 34, '#4e5d73');
+    px(vx + 2, vy + 2, 48, 2, '#7b8ba3');
+    px(vx + 4, vy + 4, 44, 30, '#394559');
+    rivetT(vx + 4, vy + 4); rivetT(vx + 45, vy + 4); rivetT(vx + 4, vy + 31); rivetT(vx + 45, vy + 31);
+    for (let i = 0; i < 5; i++) {
+      px(vx + 9, vy + 9 + i * 5, 34, 2, '#1b2434');
+      px(vx + 9, vy + 11 + i * 5, 34, 1, '#64748b');
+    }
+    pxDiscT(6, CY + 34, 16, 16, 'rgba(249,115,22,0.10)');
+    pxDiscT(6, CY + 34, 8, 8, 'rgba(251,146,60,0.22)');
+    pxDiscT(5, CY + 34, 4, 4, '#f97316'); pxDiscT(5, CY + 34, 2, 2, '#fef08a');
+
+    // 6. Plafond & sol en perspective 3D (avec dalles inclinées & grilles vertes lumineuses!)
+    px(0, 0, W, CY, '#748194'); px(0, 0, W, 10, '#8d99aa'); px(0, 16, W, 6, '#505c6e'); px(0, CY - 2, W, 2, '#182130');
+    for (let tx = 44; tx < W; tx += 92) {
+      for (let r = 0; r < 16; r++) {
+        const sl = Math.round(r * 0.45);
+        px(tx - sl, r, 1, 1, '#3d4859'); px(tx - sl + 1, r, 1, 1, '#a3b0c2');
       }
     }
-    px(wx + cut, wy, ww - cut * 2, 2, '#38bdf8');
-    px(wx, wy + cut, 2, wh - cut, '#38bdf8'); px(wx + ww - 2, wy + cut, 2, wh - cut, '#38bdf8');
-    px(wx, wy + wh - 2, ww, 2, '#38bdf8');
+    px(0, CY, W, 4, 'rgba(9,13,24,0.38)');
 
-    // Mur du labo cassé à gauche avec ouverture organique, poussière ronde & éclats
-    px(0, 19, 64, 131, '#243147');
-    for (let y = 26; y < 146; y += 16) px(0, y, 60, 2, '#182235');
-    // Trou déchiré dans le mur
-    pxDiscT(64, 80, 22, 34, '#09111f');
-    pxDiscT(54, 54, 10, 8, '#475569'); pxDiscT(56, 108, 11, 8, '#475569');
-    // Nuages de poussière ronds & débris de béton/verre
-    pxDiscT(78, 98, 12, 10, 'rgba(203,213,225,0.45)');
-    pxDiscT(64, 110, 9, 8, 'rgba(148,163,184,0.4)');
-    [[82, 46, 6, 4, '#64748b'], [96, 54, 5, 4, '#94a3b8'], [104, 40, 4, 3, '#bae6fd'],
-     [88, 106, 6, 4, '#475569'], [108, 96, 4, 3, '#facc15'], [98, 74, 3, 3, '#fb923c']].forEach(([dx, dy, dw, dh, dc]) => {
-      px(dx, dy, dw, dh, dc);
+    px(0, FY, W, H - FY, '#6b788a'); px(0, FY, W, 4, '#3b4759'); px(0, FY + 4, W, 14, '#8b97a8');
+    for (let tx = 28; tx < W; tx += 88) {
+      for (let r = 4; r < H - FY; r++) {
+        const sl = Math.round((r - 4) * 0.5);
+        px(tx + sl, FY + r, 1, 1, '#475366'); px(tx + sl + 1, FY + r, 1, 1, '#a4b0c2');
+      }
+    }
+    [104, 204].forEach((gx) => {
+      for (let r = 0; r < 9; r++) {
+        const sl = Math.round(r * 0.5);
+        px(gx + sl, FY + 6 + r, 54, 1, '#2d3748');
+        if (r >= 2 && r <= 6) px(gx + sl + 3, FY + 6 + r, 48, 1, r === 4 ? '#bbf7d0' : '#4ade80');
+      }
     });
 
-    // Sol industriel tramé
-    px(0, 150, W, 40, '#121b2b');
-    px(0, 150, W, 6, '#334155');
-    px(0, 150, W, 2, '#38bdf8');
-    for (let x = 0; x < W; x += 22) { px(x, 156, 11, 3, '#facc15'); px(x + 11, 156, 11, 3, '#1e293b'); }
-
-    // Zapper Tesla rond à droite avec éclair fin crépitant
-    for (let s = 0; s <= 12; s++) {
-      const zy = 46 + s * 5;
-      const jit = Math.round(Math.sin(s * 1.8) * 3);
-      pxDiscT(286 + jit, zy, 3, 3, '#f97316');
-      pxDiscT(286 - jit * 0.5, zy, 2, 2, '#fef08a');
+    // 7. Orbes Zapper argent & cœur doré (exacte photo 2!) + éclair doré fin
+    const zapOrb = [
+      '....KKKKKK....',
+      '..KKmmMMmmKK..',
+      '.KmMMmMMmMMmK.',
+      '.KMMmKKKKmMMK.',
+      'KMMMKoYYoKMMMK',
+      'KMMKoYWWYoKMMK',
+      'KMMKoYWWYoKMMK',
+      'KMMMKoYYoKMMMK',
+      '.KDDmKKKKmDDK.',
+      '.KdDDdDDdDDdK.',
+      '..KKddDDddKK..',
+      '....KKKKKK....'
+    ];
+    const orbPal = { K: '#0e1420', M: '#94a3b8', m: '#e2e8f0', D: '#64748b', d: '#334155', o: '#f59e0b', Y: '#facc15', W: '#fef9c3' };
+    for (let s = 0; s <= 26; s++) {
+      const t = s / 26;
+      const bx = 132 + t * 76, by = 114 - t * 24;
+      const jit = Math.round(Math.sin(s * 1.4) * 2.5);
+      pxDiscT(bx, by + jit, 3, 3, '#f59e0b');
+      pxDiscT(bx, by + jit * 0.6, 2, 2, '#fef08a');
     }
-    const zapNode = [
-      '..KKKK..',
-      '.KmMMmK.',
-      'KmKYYKmK',
-      'KMYWWYMK',
-      'KMYYYYMK',
-      '.KdMMdK.',
-      '..KKKK..'
-    ];
-    const zapPal = { K: '#0b0f1c', M: '#64748b', m: '#cbd5e1', d: '#334155', Y: '#facc15', W: '#ffffff' };
-    drawSprT(zapNode, zapPal, 278, 38, 2);
-    drawSprT(zapNode, zapPal, 278, 100, 2);
+    drawSprT(zapOrb, orbPal, 118, 102, 2);
+    drawSprT(zapOrb, orbPal, 198, 78, 2);
 
-    // Pièces d'or RONDES pixel art en arc (+5)
-    const coinRows = [
-      '..KKKK..',
-      '.KLLGGK.',
-      'KLWGGDGK',
-      'KLGDDGGK',
-      'KGGDDGDK',
-      '.KGGDDK.',
-      '..KKKK..'
-    ];
+    // 8. Pièces d'or rondes bien dégagées en arc haut-droite
+    const coinRows = ['..KKKK..','.KLLGGK.','KLWGGDGK','KLGDDGGK','KGGDDGDK','.KGGDDK.','..KKKK..'];
     const coinPal = { K: '#451a03', D: '#ca8a04', G: '#facc15', L: '#fef08a', W: '#ffffff' };
-    [[146, 68], [168, 56], [192, 54], [216, 64]].forEach(([cx, cy]) => {
-      drawSprT(coinRows, coinPal, cx, cy, 2);
-    });
+    [[148, 44], [170, 38], [192, 38], [214, 44]].forEach(([cx, cy]) => drawSprT(coinRows, coinPal, cx, cy, 2));
 
-    // Flamme organique + HÉROS 16-bit détaillé en plein vol !
+    // 9. MÉCA-ROUGE BLINDÉ EN PLEIN VOL (EXACTEMENT COMME SUR LA PHOTO 2 !)
     drawSprT([
-      '..WWWW..',
-      '.WWYYWW.',
-      'FOOYYOOF',
-      'FOOOOOOF',
-      '.RFFFFR.',
-      '..RFFR..',
-      '...RR...'
-    ], { W: '#ffffff', Y: '#fef08a', O: '#facc15', F: '#f97316', R: '#dc2626' }, 72, 104, 2);
-
-    drawSprT([
-      '........KKKKKK........',
-      '.......KHhhHHHK.......',
-      '......KHHhhhhHHK......',
-      '.KKK..KRRRRRRRRK......',
-      'KrrRKKKssSsKGGWK......',
-      '.KKK..KsssSKgGGK......',
-      '......KSSssKKKK.......',
-      '...KKKKKSSsSK.........',
-      '..KnmMMKooOOKK........',
-      '.KnmMMmKOooOOOK.......',
-      '.KnmMMmKOoOOoOsK......',
-      '.KnMMMMKdOOOOssK......',
-      '.KnMMmMKdOOdOKK.......',
-      '.KnnMMnKBBYBBK........',
-      '..KBBBKPPpPPPK........',
-      '..KnnKKppPKpPK........',
-      '......KppK.KpK........',
-      '.....KBBK..KBBK.......',
-      '.....KKK....KKK.......'
+      '..........KKKKKK............',
+      '......KKKKmMRRrrKKKK........',
+      '....KKrrRRRRRRKKKKccKK......',
+      '...KrRRRRRRrKKmmKWWcCCK.....',
+      '..KRRddRRRRKmMKKcCHsCCCK....',
+      '..KddKKKKKKmMKccCHSSCCCK....',
+      '...KKmMMmMKmMKcCGGGsCCCK....',
+      '....KMMDDRKmmKccCCCCCmMK....',
+      '...KmMDrRRKMMmKKKKKKKKK.....',
+      '..KMMKrRRRRdKMMmMMmMMK......',
+      '..KDMKddRRRRKKDDMMMMDK......',
+      '..KDDK.KRRRRrK.KKKKKK.......',
+      '...KK..KmMMmMK..............',
+      '......KmMDKmMDK.............',
+      '.....KmmDK.KmmDK............',
+      '.....KKKK...KKKK............'
     ], {
-      K: '#0b0f1c', H: '#4a2b18', h: '#7c4a2a', R: '#dc2626', r: '#f87171',
-      S: '#f5c29b', s: '#ffe0c2', G: '#0284c7', g: '#7dd3fc', W: '#ffffff',
-      O: '#ea580c', o: '#fb923c', d: '#9a3412', B: '#1e293b', Y: '#facc15',
-      P: '#334155', p: '#475569', M: '#94a3b8', m: '#cbd5e1', n: '#64748b'
-    }, 68, 56, 2);
+      K: '#0d1320', R: '#dc2626', r: '#f87171', d: '#991b1b',
+      M: '#94a3b8', m: '#e2e8f0', D: '#475569',
+      C: '#0ea5e9', c: '#bae6fd', W: '#ffffff', S: '#ffe0c2', s: '#f1b890', G: '#22c55e', H: '#4a2b18'
+    }, 42, 62, 2);
 
-    // BOT 1 AU SOL : Scientifique paniqué 16-bit (bras en l'air + bouche ouverte)
-    drawSprT([
-      '.KK.KKKK.KK.',
-      'KSCKHHHHKCSK',
-      'KCCKSSKSKCCK',
-      '.KCKSRRSKCK.',
-      '..KKCCCCKK..',
-      '...KCCTCK...',
-      '...KCCTCK...',
-      '..KPPKKPPK..',
-      '.KPPK..KPPK.',
-      '.KKK....KKK.'
-    ], {
-      K: '#0b0f1c', C: '#f1f5f9', T: '#38bdf8', P: '#334155',
-      H: '#94a3b8', S: '#ffe0c2', R: '#b91c1c'
-    }, 148, 130, 2);
-
-    // BOT 2 AU SOL : Technicien posé sur son tonneau avec sa CHOPE DE BIÈRE !
+    // 10. Bot posé avec sa chope de bière au sol à droite
     drawSprT([
       '....KKKK........',
       '...KHHHHK.......',
@@ -582,18 +566,17 @@ window.renderGameThumbnail = function (canvas, gameId) {
       '.KKPPKKPPKKKK...',
       'KlllwwwwwllK....',
       'KwwdwwwwwdwK....',
-      'KwwdwwwwwdwK....',
       '.KKKKKKKKKK.....'
     ], {
-      K: '#0b0f1c', C: '#f1f5f9', c: '#cbd5e1', T: '#ef4444', P: '#1e293b',
+      K: '#0e1420', C: '#f1f5f9', c: '#cbd5e1', T: '#22c55e', P: '#1e293b',
       H: '#78350f', S: '#f5c29b', W: '#ffffff', B: '#f59e0b', b: '#fde047',
       M: '#94a3b8', w: '#78350f', d: '#451a03', l: '#b45309'
-    }, 220, 124, 2);
+    }, 256, 138, 2);
 
-    // Titre net & contrasté en bas
+    // Bandeau titre net
     ctx.font = '700 12px Silkscreen, monospace';
-    ctx.fillStyle = '#020617'; ctx.fillText('JETPACK ÉVASION', 15, 179);
-    ctx.fillStyle = '#fef08a'; ctx.fillText('JETPACK ÉVASION', 14, 178);
+    ctx.fillStyle = '#090d18'; ctx.fillText('JETPACK ÉVASION', 11, 183);
+    ctx.fillStyle = '#fef08a'; ctx.fillText('JETPACK ÉVASION', 10, 182);
   } else if (gameId === 'rc-racing') {
     // Circuit pixel art + Voiture BLEUE + Voiture ROUGE + COUPE dorée au centre !
     px(0, 0, W, H, '#0f291c');
