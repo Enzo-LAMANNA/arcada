@@ -303,53 +303,53 @@ INSERT INTO public.games_meta (
   min_duration_sec, max_rate_per_sec, burst_allowance, max_step_jump
 ) VALUES
   -- RC Racing (chronos ASC en centièmes : temps réel écoulé >= 80 % du chrono annoncé)
-  ('rc-racing',          true,  'asc',  'cs',    2200,  360000, 18, 1000,   0,     500000),
-  ('rc-racing-stade8',   true,  'asc',  'cs',    2200,  360000, 18, 1000,   0,     500000),
-  ('rc-racing-desert',   true,  'asc',  'cs',    2500,  360000, 20, 1000,   0,     500000),
-  ('rc-racing-neoncity', true,  'asc',  'cs',    2800,  360000, 22, 1000,   0,     500000),
-  ('rc-racing-forest',   true,  'asc',  'cs',    3000,  360000, 24, 1000,   0,     500000),
-  ('rc-racing-clover',   true,  'asc',  'cs',    3100,  360000, 25, 1000,   0,     500000),
-  ('rc-racing-rainbow',  true,  'asc',  'cs',    3600,  480000, 30, 1000,   0,     500000),
+  ('rc-racing',          true,  'asc',  'cs',    2200,  600000,   18, 1000,   0,     500000),
+  ('rc-racing-stade8',   true,  'asc',  'cs',    2200,  600000,   18, 1000,   0,     500000),
+  ('rc-racing-desert',   true,  'asc',  'cs',    2500,  600000,   20, 1000,   0,     500000),
+  ('rc-racing-neoncity', true,  'asc',  'cs',    2800,  600000,   22, 1000,   0,     500000),
+  ('rc-racing-forest',   true,  'asc',  'cs',    3000,  600000,   24, 1000,   0,     500000),
+  ('rc-racing-clover',   true,  'asc',  'cs',    3100,  600000,   25, 1000,   0,     500000),
+  ('rc-racing-rainbow',  true,  'asc',  'cs',    3600,  900000,   30, 1000,   0,     500000),
 
-  -- Adresse & Score discret (calibrés avec les vrais bonus : pièces +10, kill IA Snake +50, combos x5)
-  ('crossy-chicken',     true,  'desc', 'pts',   1,     2500,   3,  6.0,    30,    160),
-  ('snake',              true,  'desc', 'pts',   1,     3500,   3,  22.0,   80,    350),
-  ('flappy-bird',        true,  'desc', 'pts',   1,     800,    3,  1.6,    4,     35),
-  ('pong',               true,  'desc', 'pts',   1,     100,    5,  1.2,    4,     15),
-  ('piano-tiles',        true,  'desc', 'pts',   1,     100000, 3,  460,    260,   5500),
-  ('jetpack-joyride',    true,  'desc', 'm',     1,     120000, 3,  185,    380,   3200),
-  ('dino-runner',        true,  'desc', 'pts',   1,     80000,  3,  140,    150,   2500),
-  ('turbo-dash',         true,  'desc', 'pts',   1,     150000, 3,  280,    250,   4500),
+  -- Adresse & Score discret (plafonds très larges pour ne jamais brider un vrai joueur ; anti-triche assuré par vélocité + delta + session signée)
+  ('crossy-chicken',     true,  'desc', 'pts',   1,     25000,    3,  6.5,    35,    180),
+  ('snake',              true,  'desc', 'pts',   1,     50000,    3,  24.0,   90,    400),
+  ('flappy-bird',        true,  'desc', 'pts',   1,     10000,    3,  1.8,    5,     40),
+  ('pong',               true,  'desc', 'pts',   1,     500,      5,  1.5,    5,     20),
+  ('piano-tiles',        true,  'desc', 'pts',   1,     2000000,  3,  500,    300,   6500),
+  ('jetpack-joyride',    true,  'desc', 'm',     1,     1000000,  3,  200,    400,   3500),
+  ('dino-runner',        true,  'desc', 'pts',   1,     1000000,  3,  160,    180,   3000),
+  ('turbo-dash',         true,  'desc', 'pts',   1,     2000000,  3,  320,    280,   5000),
 
-  -- Arcade / Réflexion / Plateforme (calibrés avec bonus de fin de vague, Tetris, 2048, etc.)
-  ('space-invaders',     true,  'desc', 'pts',   1,     300000, 3,  650,    400,   10000),
-  ('asteroids',          true,  'desc', 'pts',   1,     400000, 3,  900,    550,   14000),
-  ('breakout',           true,  'desc', 'pts',   1,     350000, 3,  900,    550,   14000),
-  ('pacman',             true,  'desc', 'pts',   1,     400000, 3,  1100,   750,   16000),
-  ('tetris',             true,  'desc', 'pts',   1,     500000, 3,  1500,   1200,  26000),
-  ('2048',               true,  'desc', 'pts',   2,     500000, 3,  1600,   2000,  35000),
-  ('sudoku',             true,  'desc', 'pts',   1,     60000,  15, 400,    25000, 60000),
-  ('hangman',            true,  'desc', 'série', 1,     200,    3,  1.2,    3,     15),
-  ('chess',              true,  'desc', 'vict',  1,     200,    10, 0.6,    3,     15),
-  ('checkers',           true,  'desc', 'vict',  1,     200,    10, 0.6,    3,     15),
-  ('roboulon',           true,  'desc', 'niv',   1,     200,    3,  1.2,    3,     12),
-  ('platformer',         true,  'desc', 'niv',   1,     150,    3,  1.2,    3,     12),
-  ('dungeon-rpg',        true,  'desc', 'pts',   1,     120000, 3,  450,    350,   8000),
-  ('douane-express',     true,  'desc', 'pts',   1,     250000, 3,  750,    600,   12000),
-  ('tapper',             true,  'desc', 'pts',   1,     600000, 3,  1800,   1500,  25000),
-  ('paperboy',           true,  'desc', 'pts',   1,     600000, 3,  1800,   1500,  25000),
-  ('qbert',              true,  'desc', 'pts',   1,     600000, 3,  1800,   1500,  25000),
-  ('dig-dug',            true,  'desc', 'pts',   1,     600000, 3,  1800,   1500,  25000),
-  ('burgertime',         true,  'desc', 'pts',   1,     600000, 3,  1800,   1500,  25000),
-  ('joust',              true,  'desc', 'pts',   1,     800000, 3,  2200,   1800,  30000),
-  ('missile-command',    true,  'desc', 'pts',   1,     800000, 3,  2200,   2500,  30000),
-  ('pang',               true,  'desc', 'pts',   1,     900000, 3,  2600,   2500,  35000),
-  ('tempest',            true,  'desc', 'pts',   1,     1200000,3,  2800,   2200,  45000),
-  ('bubble-bobble',      true,  'desc', 'pts',   1,     1500000,3,  4500,   4000,  65000),
-  ('snow-bros',          true,  'desc', 'pts',   1,     1500000,3,  4500,   4000,  65000),
-  ('magma-slam',         true,  'desc', 'pts',   1,     1500000,3,  4500,   4000,  65000),
-  ('astro-vac',          true,  'desc', 'pts',   1,     1500000,3,  4500,   4000,  65000),
-  ('horror-terminal',    false, 'desc', 'pts',   0,     0,      0,  0,      0,     0)
+  -- Arcade / Réflexion / Plateforme (plafonds ultra-larges, zéro bridage des gros scores légitimes)
+  ('space-invaders',     true,  'desc', 'pts',   1,     5000000,  3,  750,    450,   12000),
+  ('asteroids',          true,  'desc', 'pts',   1,     5000000,  3,  1000,   600,   16000),
+  ('breakout',           true,  'desc', 'pts',   1,     5000000,  3,  1000,   600,   16000),
+  ('pacman',             true,  'desc', 'pts',   1,     5000000,  3,  1200,   800,   18000),
+  ('tetris',             true,  'desc', 'pts',   1,     5000000,  3,  1600,   1500,  28000),
+  ('2048',               true,  'desc', 'pts',   2,     5000000,  3,  1800,   2500,  40000),
+  ('sudoku',             true,  'desc', 'pts',   1,     250000,   15, 500,    30000, 100000),
+  ('hangman',            true,  'desc', 'série', 1,     5000,     3,  1.5,    4,     20),
+  ('chess',              true,  'desc', 'vict',  1,     5000,     10, 0.8,    4,     20),
+  ('checkers',           true,  'desc', 'vict',  1,     5000,     10, 0.8,    4,     20),
+  ('roboulon',           true,  'desc', 'niv',   1,     5000,     3,  1.5,    4,     15),
+  ('platformer',         true,  'desc', 'niv',   1,     5000,     3,  1.5,    4,     15),
+  ('dungeon-rpg',        true,  'desc', 'pts',   1,     1000000,  3,  500,    400,   10000),
+  ('douane-express',     true,  'desc', 'pts',   1,     2000000,  3,  850,    700,   14000),
+  ('tapper',             true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
+  ('paperboy',           true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
+  ('qbert',              true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
+  ('dig-dug',            true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
+  ('burgertime',         true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
+  ('joust',              true,  'desc', 'pts',   1,     10000000, 3,  2500,   2000,  35000),
+  ('missile-command',    true,  'desc', 'pts',   1,     10000000, 3,  2500,   3000,  35000),
+  ('pang',               true,  'desc', 'pts',   1,     10000000, 3,  2800,   2800,  40000),
+  ('tempest',            true,  'desc', 'pts',   1,     15000000, 3,  3200,   2500,  50000),
+  ('bubble-bobble',      true,  'desc', 'pts',   1,     20000000, 3,  5000,   4500,  75000),
+  ('snow-bros',          true,  'desc', 'pts',   1,     20000000, 3,  5000,   4500,  75000),
+  ('magma-slam',         true,  'desc', 'pts',   1,     20000000, 3,  5000,   4500,  75000),
+  ('astro-vac',          true,  'desc', 'pts',   1,     20000000, 3,  5000,   4500,  75000),
+  ('horror-terminal',    false, 'desc', 'pts',   0,     0,        0,  0,      0,     0)
 ON CONFLICT (game_id) DO UPDATE SET
   is_ranked           = EXCLUDED.is_ranked,
   sort_order          = EXCLUDED.sort_order,
@@ -558,11 +558,12 @@ BEGIN
     END IF;
   END IF;
 
-  -- Met à jour la progression de la session (et la consomme si fin de partie)
+  -- Met à jour la progression de la session (+ prolongation glissante pour ne jamais couper une longue partie légitime !)
   UPDATE public.game_sessions
   SET last_score = GREATEST(last_score, p_score),
       last_update_at = now(),
       updates_count = updates_count + 1,
+      expires_at = GREATEST(expires_at, now() + interval '60 minutes'),
       consumed_at = CASE WHEN coalesce(p_is_final, false) THEN now() ELSE consumed_at END
   WHERE id = v_session.id;
 
