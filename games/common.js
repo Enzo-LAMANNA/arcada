@@ -10,7 +10,7 @@
   const gameSlug = slugMatch ? slugMatch[1].toLowerCase() : (pathParts.length >= 2 ? pathParts[pathParts.length - 2] : '');
 
   const backLink = document.querySelector('[data-home-link]');
-  const homeUrl = backLink ? backLink.getAttribute('href') : '../../local.html';
+  const homeUrl = backLink ? backLink.getAttribute('href') : '../../index.html';
   const disableH = document.body && document.body.dataset.disableHShortcut === 'true';
   const allowDuo = !(document.body && document.body.dataset.noDuo === 'true');
 
@@ -1281,6 +1281,20 @@
   });
 
   if (controlsBar) {
+    // Bouton RETOUR vers le choix des jeux directement à côté de PAUSE
+    if (!isDuoChild && !controlsBar.querySelector('.btn-back-catalog')) {
+      const backCatBtn = document.createElement('a');
+      backCatBtn.href = homeUrl;
+      backCatBtn.className = 'ctrl-btn btn-back-catalog';
+      backCatBtn.textContent = '← RETOUR';
+      backCatBtn.title = 'Retour au choix des jeux (H)';
+      const pauseBtnEl = controlsBar.querySelector('#btnPause');
+      if (pauseBtnEl && pauseBtnEl.parentNode === controlsBar) {
+        controlsBar.insertBefore(backCatBtn, pauseBtnEl);
+      } else {
+        controlsBar.insertBefore(backCatBtn, controlsBar.firstChild);
+      }
+    }
     fsCtrlBtn = document.createElement('button');
     fsCtrlBtn.type = 'button';
     fsCtrlBtn.className = 'ctrl-btn btn-fs-ctrl';
@@ -1389,6 +1403,11 @@
     onlineLink.className = 'nav-link';
     onlineLink.textContent = 'ONLINE';
 
+    const shopLink = document.createElement('a');
+    shopLink.href = '../../boutique.html';
+    shopLink.className = 'nav-link';
+    shopLink.textContent = 'BOUTIQUE';
+
     const lbLink = document.createElement('a');
     const initRcTrackForNav = gameSlug === 'rc-racing' ? String(params.get('track') || '').toLowerCase() : '';
     const validRcNavTracks = new Set(['stade8', 'desert', 'neoncity', 'forest', 'clover', 'rainbow']);
@@ -1420,7 +1439,7 @@
     profileLink.className = 'nav-link';
     profileLink.textContent = 'PROFIL';
 
-    navBar.append(homeLink, onlineLink, lbLink, playersLink, succesLink, suggLink, profileLink);
+    navBar.append(homeLink, onlineLink, shopLink, lbLink, playersLink, succesLink, suggLink, profileLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';

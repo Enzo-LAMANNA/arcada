@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=17">
+  <link rel="stylesheet" href="../common.css?v=18">
   <style>
     .circuit-picker {
       display: flex;
@@ -113,13 +113,40 @@
       text-shadow: none;
       box-shadow: 0 0 18px rgba(250, 204, 21, 0.6);
     }
+
+    /* Fin de course fluide : fond grisé translucide laissant les voitures rouler derrière */
+    .overlay.rc-finish-overlay {
+      background: rgba(16, 20, 32, 0.54) !important;
+      backdrop-filter: grayscale(0.65) blur(2px);
+      -webkit-backdrop-filter: grayscale(0.65) blur(2px);
+    }
+
+    .overlay.rc-finish-overlay .overlay-title {
+      font-size: clamp(1.35rem, 3vw, 2rem);
+      color: #fde047;
+      text-shadow: 0 3px 0 #090b1c, 0 0 22px rgba(250, 204, 21, 0.55);
+      background: rgba(9, 12, 26, 0.78);
+      border: 2px solid rgba(250, 204, 21, 0.72);
+      border-radius: 10px;
+      padding: 10px 22px;
+    }
+
+    .overlay.rc-finish-overlay .overlay-sub {
+      background: rgba(9, 12, 26, 0.82);
+      border: 1px solid rgba(148, 163, 196, 0.42);
+      border-radius: 9px;
+      padding: 10px 18px;
+      color: #f8fafc;
+      font-size: 0.78rem;
+      line-height: 1.65;
+    }
   </style>
 </head>
 <body data-no-duo="true">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-mini">ARCADA <span>/ RC RACING</span></div>
-      <a href="../../local.html" class="topbar-nav">LOCAL</a>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
     </div>
   </header>
 
@@ -196,11 +223,11 @@
     </div>
   </main>
 
-  <a href="../../local.html" class="floating-back" data-home-link>
+  <a href="../../index.html" class="floating-back" data-home-link>
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=28"></script>
+  <script src="../common.js?v=29"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -819,6 +846,7 @@
       raceTime = 0;
       raceOver = false;
       paused = false;
+      overlay.classList.remove('rc-finish-overlay');
       btnPause.textContent = 'PAUSE';
       hudTime.textContent = '00:00.00';
       updateHud();
@@ -934,15 +962,16 @@
       }
 
       let accel = 0, steer = 0;
+      const useAutopilot = !car.human || car.finished || raceOver;
 
-      if (car.human === 'p1') {
+      if (!useAutopilot && car.human === 'p1') {
         const up = keys['KeyZ'] || keys['KeyW'] || (mode === '1P' && keys['ArrowUp']);
         const down = keys['KeyS'] || (mode === '1P' && keys['ArrowDown']);
         const left = Boolean(keys['KeyQ'] || keys['KeyA'] || (mode === '1P' && keys['ArrowLeft']));
         const right = Boolean(keys['KeyD'] || (mode === '1P' && keys['ArrowRight']));
         accel = (up ? 1 : 0) - (down ? 0.78 : 0);
         steer = (left && right) ? lastSteerP1 : (right ? 1 : (left ? -1 : 0));
-      } else if (car.human === 'p2') {
+      } else if (!useAutopilot && car.human === 'p2') {
         const left = Boolean(keys['ArrowLeft']);
         const right = Boolean(keys['ArrowRight']);
         accel = (keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 0.78 : 0);
@@ -1089,10 +1118,15 @@
           const passedCp = car.lapProgress >= cpRel && car.lapProgress <= cpRel + 80;
           if (nearCp || passedCp) car.nextCp++;
         } else {
+          // Franchissement réel APRÈS avoir traversé la ligne d'arrivée damier (bord avant à +10px)
           const finishPt = trackPoints[startLineIdx];
-          const nearFinish = headingDot > 0.05 && car.lapProgress >= m - 26 && Math.hypot(car.x - finishPt.x, car.y - finishPt.y) < ROAD_HALF + 100;
-          const passedFinish = car.lapProgress >= m;
-          if (nearFinish || passedFinish) {
+          const dxF = car.x - finishPt.x;
+          const dyF = car.y - finishPt.y;
+          const forwardPastFinish = dxF * finishPt.tx + dyF * finishPt.ty;
+          const lateralFromFinish = Math.abs(dxF * finishPt.nx + dyF * finishPt.ny);
+          const crossedFinish = headingDot > 0.05 && car.lapProgress >= m - 14 && forwardPastFinish >= 12 && lateralFromFinish < ROAD_HALF + 80;
+          const passedFinish = (car.lapProgress + (car.subFrac || 0)) >= m + 1.25;
+          if (crossedFinish || passedFinish) {
             car.nextCp = 0;
             car.lap++;
             car.lapProgress -= m;
@@ -1112,11 +1146,14 @@
         if (particles[i].life <= 0) particles.splice(i, 1);
       }
 
-      if (!running || paused || raceOver) return;
-      if (countdown > 0) { countdown = Math.max(0, countdown - dt); return; }
+      if (paused) return;
+      if (!running && !raceOver) return;
+      if (countdown > 0 && !raceOver) { countdown = Math.max(0, countdown - dt); return; }
 
-      raceTime += dt;
-      hudTime.textContent = formatChrono(raceTime);
+      if (!raceOver) {
+        raceTime += dt;
+        hudTime.textContent = formatChrono(raceTime);
+      }
 
       for (const c of cars) updateCar(c, dt);
 
@@ -1133,6 +1170,7 @@
         }
       }
 
+      if (raceOver) return;
       updateHud(dt);
 
       // Seul le mode 3 TOURS (totalLaps > 0) termine la course et enregistre le record (en 1J uniquement)
@@ -1146,10 +1184,12 @@
           const p2Pos = ranked.findIndex((c) => c.id === 1) + 1;
           const tr = TRACKS[trackIdx];
           const bestHumanTime = mode === '2P' ? Math.min(cars[0].finishTime, cars[1].finishTime) : cars[0].finishTime;
+          let isNewRecord = false;
 
           if (mode === '1P') {
             const prevBest = Number(localStorage.getItem(bestKey()) || 0);
             if (prevBest === 0 || bestHumanTime < prevBest) {
+              isNewRecord = true;
               localStorage.setItem(bestKey(), String(bestHumanTime));
               hudBest.textContent = formatChrono(bestHumanTime);
             }
@@ -1161,12 +1201,13 @@
           }
 
           overlayTitle.textContent = mode === '2P'
-            ? (p1Pos < p2Pos ? `${activePvpPair.p1.name} GAGNE !` : `${activePvpPair.p2.name} GAGNE !`)
-            : (p1Pos === 1 ? 'VICTOIRE — 1ER / 8 !' : `ARRIVÉE : ${p1Pos}E / 8`);
+            ? (p1Pos < p2Pos ? `🏆 ${activePvpPair.p1.name} GAGNE !` : `🏆 ${activePvpPair.p2.name} GAGNE !`)
+            : (p1Pos === 1 ? '🏆 1ER / 8 — VICTOIRE !' : `🏁 PLACE : ${p1Pos}E / 8`);
           overlaySub.textContent = mode === '2P'
-            ? `${activePvpPair.p1.name} : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • ${activePvpPair.p2.name} : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • Non classé en 2J • ENTRÉE pour rejouer`
-            : `${tr.name} — Chrono : ${formatChrono(cars[0].finishTime)} • ENTRÉE pour rejouer`;
+            ? `${activePvpPair.p1.name} : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • ${activePvpPair.p2.name} : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • Non classé en 2J`
+            : `${tr.name} • TEMPS : ${formatChrono(cars[0].finishTime)}${isNewRecord ? ' • ★ NOUVEAU RECORD !' : ''} • ENTRÉE pour rejouer`;
           btnStart.textContent = 'REJOUER';
+          overlay.classList.add('rc-finish-overlay');
           overlay.classList.remove('hidden');
         }
       }
