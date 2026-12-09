@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .rpg-log {
       width: 100%;
@@ -90,7 +90,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -540,6 +540,39 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score: (floorNum - 1) * 250 + hero.xp + (hero.lvl - 1) * 100,
+          summary: `ÉTAGE ${floorNum} • NIV. ${hero.lvl} • PV ${hero.hp}/${hero.maxHp}`,
+          state: {
+            floorNum,
+            hero: { ...hero },
+            map: map.map(r => [...r]),
+            stairs: { ...stairs },
+            items: items.map(it => ({ ...it })),
+            enemies: enemies.map(e => ({ ...e }))
+          }
+        }),
+        restore: (st) => {
+          if (!st || !st.hero || !Array.isArray(st.map)) return;
+          floorNum = Math.max(1, Number(st.floorNum) || 1);
+          hero = { ...st.hero, vx: st.hero.x * TILE, vy: st.hero.y * TILE, lungeX: 0, lungeY: 0, hurtFlash: 0 };
+          map = st.map.map(r => [...r]);
+          stairs = st.stairs ? { ...st.stairs } : { x: COLS - 2, y: ROWS - 2 };
+          items = Array.isArray(st.items) ? st.items.map(it => ({ ...it })) : [];
+          enemies = Array.isArray(st.enemies) ? st.enemies.map(e => ({ ...e, hitFlash: 0 })) : [];
+          particles = [];
+          floatTexts = [];
+          gameOver = false;
+          running = true;
+          overlay.classList.add('hidden');
+          logEl.textContent = `Partie reprise à l'étage ${floorNum} !`;
+          updateHud();
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

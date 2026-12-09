@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     #gameCanvas.aim-active {
       cursor: none;
@@ -85,7 +85,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
       'use strict';
@@ -2871,6 +2871,28 @@
       }
 
       resetGame(false);
+      if (window.ArcadaSave) {
+        window.ArcadaSave.register({
+          isPlaying: () => running && !gameOver,
+          capture: () => ({
+            score,
+            summary: `VAGUE ${wave} • ${score.toLocaleString('fr-FR')} PTS • ${cities.filter(c => c.alive).length} VILLES`,
+            state: { score, wave, aliveCities: cities.map(c => Boolean(c.alive)) }
+          }),
+          restore: (st) => {
+            if (!st) return;
+            resetGame(true);
+            score = Math.max(0, Number(st.score) || 0);
+            wave = Math.max(1, Number(st.wave) || 1);
+            nextBonusCityAt = (Math.floor(score / BONUS_CITY_STEP) + 1) * BONUS_CITY_STEP;
+            if (Array.isArray(st.aliveCities) && st.aliveCities.length === cities.length && st.aliveCities.some(Boolean)) {
+              cities.forEach((c, idx) => { c.alive = Boolean(st.aliveCities[idx]); });
+            }
+            startWave(wave);
+            updateHUD();
+          }
+        });
+      }
       requestAnimationFrame(loop);
     })();
   </script>

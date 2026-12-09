@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .hangman-stage {
       padding: 26px 24px 28px;
@@ -186,7 +186,7 @@
     &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const WORDS_FR = [
@@ -371,6 +371,36 @@
 
     btnRestart.addEventListener('click', resetGame);
     resetGame();
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => !finished && (guessed.size > 0 || streak > 0),
+        capture: () => ({
+          score: streak,
+          summary: `SÉRIE ${streak} • ${Math.max(0, maxWrong - wrongCount)} ESSAIS RESTANTS`,
+          state: { langMode, diff, currentWord, currentWordLang, guessed: [...guessed], wrongCount, maxWrong, streak }
+        }),
+        restore: (st) => {
+          if (!st || !st.currentWord) return;
+          langMode = st.langMode || 'fr';
+          diff = st.diff || 'hard';
+          currentWord = String(st.currentWord);
+          currentWordLang = st.currentWordLang || 'FRANÇAIS';
+          guessed = new Set(Array.isArray(st.guessed) ? st.guessed : []);
+          wrongCount = Number(st.wrongCount) || 0;
+          maxWrong = Number(st.maxWrong) || DIFFS[diff] || 5;
+          streak = Number(st.streak) || 0;
+          finished = false;
+          triesEl.textContent = Math.max(0, maxWrong - wrongCount);
+          streakEl.textContent = String(streak);
+          wordLangPill.textContent = `MOT EN ${currentWordLang} (${currentWord.length} LETTRES)`;
+          statusMsg.style.color = 'var(--cyan)';
+          statusMsg.textContent = 'Partie reprise ! Continue à deviner les lettres.';
+          drawGallows();
+          renderWord();
+          renderKeyboard();
+        }
+      });
+    }
     })();
   </script>
 </body>

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     #gameCanvas {
       image-rendering: pixelated;
@@ -81,7 +81,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -1859,6 +1859,34 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver && Math.floor(score) > 0,
+        capture: () => ({
+          score: Math.floor(score),
+          summary: `${Math.floor(dist)} M • ${Math.floor(score).toLocaleString('fr-FR')} PTS`,
+          state: { dist, bonusPts, biomeStartIdx }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          resetGame(true);
+          dist = Math.max(0, Number(st.dist) || 0);
+          bonusPts = Math.max(0, Number(st.bonusPts) || 0);
+          if (typeof st.biomeStartIdx === 'number') {
+            biomeStartIdx = ((Math.floor(st.biomeStartIdx) % BIOMES.length) + BIOMES.length) % BIOMES.length;
+          }
+          score = Math.floor(dist) + bonusPts;
+          lastDisplayedScore = score;
+          lastDisplayedDist = Math.floor(dist);
+          speed = getTargetSpeed(dist);
+          introTimer = 0;
+          wallBroken = true;
+          distToNextZap = 520;
+          scoreEl.textContent = String(score);
+          if (typeof distEl !== 'undefined' && distEl) distEl.textContent = `${Math.floor(dist)} m`;
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

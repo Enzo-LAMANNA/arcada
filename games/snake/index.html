@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .hud-hidden {
       display: none !important;
@@ -124,7 +124,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -2035,6 +2035,43 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver && mode === '1p' && score > 0,
+        capture: () => ({
+          score,
+          summary: `SCORE ${score.toLocaleString('fr-FR')} PTS • LONGUEUR ${p1.body.length}`,
+          state: {
+            score,
+            foodsEaten,
+            aiKills,
+            p1Body: p1.body.map(seg => ({ x: seg.x, y: seg.y })),
+            p1Dir: { ...p1.dir },
+            p1Grow: p1.grow || 0,
+            rocks: rocks.map(r => ({ x: r.x, y: r.y }))
+          }
+        }),
+        restore: (st) => {
+          if (!st || !Array.isArray(st.p1Body) || st.p1Body.length < 2) return;
+          resetGame(true);
+          score = Math.max(0, Number(st.score) || 0);
+          foodsEaten = Math.max(0, Number(st.foodsEaten) || 0);
+          aiKills = Math.max(0, Number(st.aiKills) || 0);
+          p1.body = st.p1Body.map(seg => ({ x: Number(seg.x) || 6, y: Number(seg.y) || 11 }));
+          p1.prevBody = p1.body.map(seg => ({ ...seg }));
+          if (st.p1Dir) p1.dir = { x: Number(st.p1Dir.x) || 0, y: Number(st.p1Dir.y) || 0 };
+          p1.grow = Number(st.p1Grow) || 0;
+          p1.queue = [];
+          if (Array.isArray(st.rocks)) {
+            rocks = st.rocks.map(r => ({ x: Number(r.x) || 0, y: Number(r.y) || 0 }));
+          }
+          fruits = [];
+          ensureFruits();
+          currentStepMs = computeStepIntervalMs();
+          updateHUD();
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

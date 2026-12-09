@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -76,7 +76,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -479,6 +479,28 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver && Math.floor(score) > 0,
+        capture: () => ({
+          score: Math.floor(score),
+          summary: `SCORE ${Math.floor(score).toLocaleString('fr-FR')} PTS • ${car.damaged ? 'CASSÉE' : 'NEUVE'}`,
+          state: { score, speed, damaged: Boolean(car.damaged) }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          resetGame(true);
+          score = Math.max(0, Number(st.score) || 0);
+          speed = Math.max(DIFFS[diff].baseSpd, Math.min(680, Number(st.speed) || DIFFS[diff].baseSpd));
+          car.damaged = Boolean(st.damaged);
+          car.invuln = 1.2;
+          scoreEl.textContent = String(Math.floor(score));
+          speedEl.textContent = `${Math.floor(speed * 0.42)} KM/H`;
+          stateEl.textContent = car.damaged ? 'CASSÉE !' : 'NEUVE';
+          stateEl.style.color = car.damaged ? '#9ca3af' : 'var(--green)';
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

@@ -243,8 +243,15 @@
           scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1350);
           return;
         }
-        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session')) {
+        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session' || res.reason === 'signed_session_required' || res.reason === 'invalid_token')) {
           sessionByGameId.delete(targetGid);
+          ensureServerSession(targetGid, true).then((fresh) => {
+            if (fresh && pendingByGameId.size > 0) {
+              clearTimeout(scoreSubmitTimer);
+              scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1400);
+            }
+          });
+          return;
         }
         if (pendingByGameId.get(targetGid) === targetScore) {
           pendingByGameId.delete(targetGid);
@@ -252,12 +259,11 @@
         if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score <= targetScore))) {
           const savedBest = typeof res.best_score === 'number' ? res.best_score : targetScore;
           trackCloudBest.set(targetGid, savedBest);
-          if (targetGid === 'rc-racing') confirmedCloudScore = savedBest;
-          // Consomme l'ancienne session course et ouvre aussitôt une session fraîche pour la course suivante
+          // Consomme l'ancienne session circuit et ouvre aussitôt une session fraîche pour la course suivante
           ensureServerSession(targetGid, true);
           if (res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
-            if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ SUR CETTE CARTE !';
+            if (b) b.textContent = `★ NOUVEAU RECORD MONDIAL ENREGISTRÉ SUR ${activeRcTrackName} !`;
           }
           if (res.saved && window.ArcadaAchievements) {
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
@@ -323,25 +329,20 @@
     if (!hasRecentHumanInput()) return;
 
     if (gameSlug === 'rc-racing') {
-      if (keyHint && !String(keyHint).includes('arcada_rc_best_')) return;
+      const hint = String(keyHint || '');
+      if (hint && !hint.includes('arcada_rc_best_') && !hint.includes('arcada_rc_run_')) return;
       numeric = Math.round(numeric * 100);
-      if (numeric < 1500) return;
+      if (numeric < 1000) return;
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
 
-      const trackMatch = String(keyHint || '').match(/^arcada_rc_best_([a-z0-9]+)_/i);
-      const trackGid = trackMatch ? `rc-racing-${trackMatch[1]}` : null;
-      if (trackGid) {
-        const prevTrackCloud = trackCloudBest.get(trackGid);
-        const prevTrackPend = pendingByGameId.get(trackGid);
-        if ((prevTrackCloud === undefined || numeric < prevTrackCloud) && (prevTrackPend === undefined || numeric < prevTrackPend)) {
-          pendingByGameId.set(trackGid, numeric);
-        }
-      }
-      const prevGlobalCloud = trackCloudBest.get('rc-racing');
-      const prevGlobalPend = pendingByGameId.get('rc-racing');
-      if ((prevGlobalCloud === undefined || numeric < prevGlobalCloud) && (prevGlobalPend === undefined || numeric < prevGlobalPend)) {
-        pendingByGameId.set('rc-racing', numeric);
+      // Enregistre UNIQUEMENT sur le circuit joué (plus de classement global RC Racing)
+      const trackMatch = hint.match(/^arcada_rc_(?:best|run)_([a-z0-9]+)(?:_|$)/i);
+      const trackGid = trackMatch ? `rc-racing-${trackMatch[1].toLowerCase()}` : (activeRankGameId && activeRankGameId.startsWith('rc-racing-') ? activeRankGameId : 'rc-racing-stade8');
+      const prevTrackCloud = trackCloudBest.get(trackGid);
+      const prevTrackPend = pendingByGameId.get(trackGid);
+      if ((prevTrackCloud === undefined || numeric < prevTrackCloud) && (prevTrackPend === undefined || numeric < prevTrackPend)) {
+        pendingByGameId.set(trackGid, numeric);
       }
     } else {
       numeric = Math.round(numeric);
@@ -462,6 +463,605 @@
     brandMini.replaceWith(link);
   }
 
+  // ==================== MOTEUR UNIVERSEL DE SAUVEGARDE / REPRISE DE SESSION (CLOUD + LOCAL) ====================
+  // Survit à la fermeture d'onglet, changement de page, actualisation ET déconnexion !
+  const SAVE_DEVICE_PREFIX = 'arc_save_v1_device_';
+  const SAVE_USER_PREFIX = 'arc_save_v1_u_';
+  const SAVE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours
+
+  let saveHandler = null; // { capture: () => ({ state, summary, score }), restore: (state, meta) => void, isPlaying: () => boolean }
+  let cachedSaveEntry = null;
+  let lastSerializedSave = '';
+  let lastCloudSaveAt = 0;
+  let saveUiResumeWrap = null;
+  let saveUiBanner = null;
+  let saveUiCtrlBtn = null;
+  let saveAlreadyResumedOrStarted = false;
+
+  function readLocalSaveRaw(key) {
+    try {
+      const raw = rawGetItem.call(window.localStorage, key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !parsed.state) return null;
+      if (parsed.savedAt && (Date.now() - Number(parsed.savedAt)) > SAVE_MAX_AGE_MS) {
+        try { window.localStorage.removeItem(key); } catch (_) {}
+        return null;
+      }
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeLocalSaveRaw(key, entry) {
+    try {
+      const str = JSON.stringify(entry);
+      if (str.length > 65536) return false;
+      rawSetItem.call(window.localStorage, key, str);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function removeLocalSaveRaw(key) {
+    try { window.localStorage.removeItem(key); } catch (_) {}
+  }
+
+  function getBestLocalSave() {
+    if (!gameSlug || isDuoChild || gameSlug === 'horror-terminal') return null;
+    const uSave = activeUserId ? readLocalSaveRaw(`${SAVE_USER_PREFIX}${activeUserId}_${gameSlug}`) : null;
+    const dSave = readLocalSaveRaw(`${SAVE_DEVICE_PREFIX}${gameSlug}`);
+    if (uSave && dSave) {
+      return (Number(uSave.savedAt || 0) >= Number(dSave.savedAt || 0)) ? uSave : dSave;
+    }
+    return uSave || dSave || null;
+  }
+
+  function formatSaveAge(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function syncRestoredScoreForAntiCheat(restoredScore) {
+    const n = Math.max(0, Math.round(Number(restoredScore) || 0));
+    domTamperLocked = false;
+    if (n > 0) {
+      lastObservedScore = n;
+      lastCheckpointValue = n;
+      lastCheckpointTimestamp = Date.now();
+      updateLiveRankScore(n);
+    }
+  }
+
+  function persistSaveEntry(entry, forceCloud = false) {
+    if (!entry || !entry.state || !gameSlug || isDuoChild || isTwoPlayerActive() || gameSlug === 'horror-terminal') {
+      return Promise.resolve(false);
+    }
+    const serialized = JSON.stringify(entry.state);
+    if (!forceCloud && serialized === lastSerializedSave) {
+      return Promise.resolve(false);
+    }
+    lastSerializedSave = serialized;
+    cachedSaveEntry = entry;
+
+    // Toujours miroir local persistant (survit au changement d'onglet, fermeture ET déconnexion !)
+    writeLocalSaveRaw(`${SAVE_DEVICE_PREFIX}${gameSlug}`, entry);
+    if (activeUserId) {
+      writeLocalSaveRaw(`${SAVE_USER_PREFIX}${activeUserId}_${gameSlug}`, entry);
+    }
+
+    // Sauvegarde cloud Supabase si connecté (throttlée toutes les 5s sauf forceCloud sur pause/quit/déconnexion)
+    const now = Date.now();
+    if (isLoggedInSync && privateScoreBridge && typeof privateScoreBridge.saveGameState === 'function' && (forceCloud || now - lastCloudSaveAt >= 5000)) {
+      lastCloudSaveAt = now;
+      return privateScoreBridge.saveGameState(gameSlug, entry.state, entry.summary || '', entry.score || 0)
+        .then(() => true)
+        .catch(() => false);
+    }
+    return Promise.resolve(true);
+  }
+
+  function captureAndSaveNow(forceCloud = false) {
+    if (!saveHandler || isDuoChild || isTwoPlayerActive() || gameSlug === 'horror-terminal') {
+      return Promise.resolve(false);
+    }
+    try {
+      if (typeof saveHandler.isPlaying === 'function' && !saveHandler.isPlaying()) {
+        return Promise.resolve(false);
+      }
+      const captured = typeof saveHandler.capture === 'function' ? saveHandler.capture() : null;
+      if (!captured || !captured.state) return Promise.resolve(false);
+      const entry = {
+        v: 1,
+        gameId: gameSlug,
+        savedAt: Date.now(),
+        score: Math.max(0, Math.round(Number(captured.score) || 0)),
+        summary: String(captured.summary || '').trim().slice(0, 110),
+        ownerId: activeUserId || null,
+        state: captured.state
+      };
+      return persistSaveEntry(entry, forceCloud);
+    } catch (_) {
+      return Promise.resolve(false);
+    }
+  }
+
+  function clearSavedProgress() {
+    cachedSaveEntry = null;
+    lastSerializedSave = '';
+    if (!gameSlug || isDuoChild) return;
+    removeLocalSaveRaw(`${SAVE_DEVICE_PREFIX}${gameSlug}`);
+    if (activeUserId) {
+      removeLocalSaveRaw(`${SAVE_USER_PREFIX}${activeUserId}_${gameSlug}`);
+    }
+    if (isLoggedInSync && privateScoreBridge && typeof privateScoreBridge.clearGameState === 'function') {
+      privateScoreBridge.clearGameState(gameSlug).catch(() => {});
+    }
+    renderResumeControls();
+  }
+
+  function isOverlayInTitleMode() {
+    const ov = document.getElementById('overlay');
+    if (!ov || ov.classList.contains('hidden')) return false;
+    const titleEl = document.getElementById('overlayTitle') || ov.querySelector('.overlay-title');
+    const titleTxt = titleEl ? String(titleEl.textContent || '').toUpperCase() : '';
+    if (/GAME OVER|PAUSE|VICTOIRE|DÉFAITE|PERDU|MORT|FIN DU JOUR|VIRÉ|CHAUFFARD|ARRIVÉE|INVASION|TERM/.test(titleTxt)) {
+      return false;
+    }
+    const startBtn = document.getElementById('btnStart');
+    const startTxt = startBtn ? String(startBtn.textContent || '').toUpperCase() : '';
+    if (/REJOUER|REPRENDRE|POSTULER|JOUR \d+/.test(startTxt)) return false;
+    return true;
+  }
+
+  function renderResumeControls() {
+    if (isDuoChild || !saveHandler) return;
+    const hasValidSave = Boolean(cachedSaveEntry && cachedSaveEntry.state);
+    const shouldOffer = hasValidSave && !saveAlreadyResumedOrStarted;
+
+    // 1. Bouton dans #overlay (écran titre)
+    const ov = document.getElementById('overlay');
+    const ovTarget = document.getElementById('overlayBox') || ov;
+    if (ov && ovTarget) {
+      if (!saveUiResumeWrap || !ovTarget.contains(saveUiResumeWrap)) {
+        if (saveUiResumeWrap) saveUiResumeWrap.remove();
+        saveUiResumeWrap = document.createElement('div');
+        saveUiResumeWrap.className = 'arc-resume-wrap hidden';
+        const btnRow = document.createElement('div');
+        btnRow.className = 'arc-resume-btn-row';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'arc-btn-resume-save';
+        btn.textContent = '▶ REPRENDRE LA PARTIE';
+        btn.addEventListener('click', () => resumeSavedProgressNow());
+        const btnReset = document.createElement('button');
+        btnReset.type = 'button';
+        btnReset.className = 'arc-btn-reset-save';
+        btnReset.textContent = '↻ RESET LA PARTIE';
+        btnReset.addEventListener('click', () => {
+          saveAlreadyResumedOrStarted = true;
+          clearSavedProgress();
+          const rBtn = document.getElementById('btnRestart');
+          if (rBtn) rBtn.click();
+          else {
+            const sBtn = document.getElementById('btnStart');
+            if (sBtn) sBtn.click();
+          }
+        });
+        btnRow.append(btn, btnReset);
+        const meta = document.createElement('span');
+        meta.className = 'arc-resume-meta';
+        saveUiResumeWrap.append(btnRow, meta);
+        const startBtn = ovTarget.querySelector('#btnStart');
+        if (startBtn && startBtn.parentNode === ovTarget) {
+          startBtn.insertAdjacentElement('afterend', saveUiResumeWrap);
+        } else {
+          ovTarget.appendChild(saveUiResumeWrap);
+        }
+      }
+      const showInOverlay = shouldOffer && isOverlayInTitleMode();
+      saveUiResumeWrap.classList.toggle('hidden', !showInOverlay);
+      if (showInOverlay) {
+        const metaEl = saveUiResumeWrap.querySelector('.arc-resume-meta');
+        const infoParts = [];
+        if (cachedSaveEntry.summary) infoParts.push(cachedSaveEntry.summary);
+        const ageTxt = formatSaveAge(cachedSaveEntry.savedAt);
+        if (ageTxt) infoParts.push(`Sauvegardé le ${ageTxt}`);
+        metaEl.textContent = infoParts.join(' • ');
+      }
+    }
+
+    // 2. Bannière de reprise au-dessus du terrain pour les jeux SANS overlay de départ (Sudoku, Pendu, RoBoulon...)
+    const hasTitleOverlay = Boolean(ov && isOverlayInTitleMode());
+    const stageEl = document.querySelector('.game-stage');
+    if (stageEl) {
+      if (!saveUiBanner) {
+        saveUiBanner = document.createElement('div');
+        saveUiBanner.className = 'arc-resume-banner hidden';
+        const txtWrap = document.createElement('div');
+        txtWrap.className = 'arc-resume-banner-text';
+        const tStrong = document.createElement('strong');
+        tStrong.textContent = '💾 PARTIE SAUVEGARDÉE DISPONIBLE';
+        const tSub = document.createElement('span');
+        txtWrap.append(tStrong, tSub);
+
+        const act = document.createElement('div');
+        act.className = 'arc-resume-banner-actions';
+        const bRes = document.createElement('button');
+        bRes.type = 'button';
+        bRes.className = 'arc-btn-resume-save';
+        bRes.style.padding = '8px 14px';
+        bRes.style.fontSize = '0.68rem';
+        bRes.textContent = '▶ REPRENDRE';
+        bRes.addEventListener('click', () => resumeSavedProgressNow());
+
+        const bDis = document.createElement('button');
+        bDis.type = 'button';
+        bDis.className = 'arc-btn-reset-save';
+        bDis.style.padding = '8px 12px';
+        bDis.style.fontSize = '0.64rem';
+        bDis.textContent = '↻ RESET LA PARTIE';
+        bDis.addEventListener('click', () => {
+          saveAlreadyResumedOrStarted = true;
+          clearSavedProgress();
+          const rBtn = document.getElementById('btnRestart');
+          if (rBtn) rBtn.click();
+        });
+        act.append(bRes, bDis);
+        saveUiBanner.append(txtWrap, act);
+        stageEl.insertAdjacentElement('beforebegin', saveUiBanner);
+      }
+      const showBanner = shouldOffer && !hasTitleOverlay;
+      saveUiBanner.classList.toggle('hidden', !showBanner);
+      if (showBanner) {
+        const sub = saveUiBanner.querySelector('.arc-resume-banner-text span');
+        const parts = [];
+        if (cachedSaveEntry.summary) parts.push(cachedSaveEntry.summary);
+        const ageTxt = formatSaveAge(cachedSaveEntry.savedAt);
+        if (ageTxt) parts.push(`le ${ageTxt}`);
+        sub.textContent = parts.join(' • ') || 'Reprends exactement où tu t\'étais arrêté !';
+      }
+    }
+
+    // 3. Bouton rapide "REPRENDRE" dans .controls-bar tant que la sauvegarde n'a pas encore été reprise
+    const cBar = document.querySelector('.controls-bar');
+    if (cBar) {
+      if (!saveUiCtrlBtn) {
+        saveUiCtrlBtn = document.createElement('button');
+        saveUiCtrlBtn.type = 'button';
+        saveUiCtrlBtn.className = 'ctrl-btn arc-ctrl-resume hidden';
+        saveUiCtrlBtn.textContent = '▶ REPRENDRE';
+        saveUiCtrlBtn.title = 'Reprendre ta partie sauvegardée';
+        saveUiCtrlBtn.addEventListener('click', () => resumeSavedProgressNow());
+        cBar.prepend(saveUiCtrlBtn);
+      }
+      saveUiCtrlBtn.classList.toggle('hidden', !shouldOffer);
+    }
+  }
+
+  function resumeSavedProgressNow() {
+    if (!saveHandler || !cachedSaveEntry || !cachedSaveEntry.state) return false;
+    try {
+      saveAlreadyResumedOrStarted = true;
+      closeSmartPause(false);
+      syncRestoredScoreForAntiCheat(cachedSaveEntry.score);
+      lastTrustedInputAt = Date.now();
+      trustedInputCount = Math.max(1, trustedInputCount + 1);
+      saveHandler.restore(cachedSaveEntry.state, cachedSaveEntry);
+      renderResumeControls();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function refreshCloudAndLocalSave() {
+    if (isDuoChild || !gameSlug || gameSlug === 'horror-terminal') return;
+    let best = getBestLocalSave();
+    if (isLoggedInSync && privateScoreBridge && typeof privateScoreBridge.loadGameState === 'function') {
+      try {
+        const cloud = await privateScoreBridge.loadGameState(gameSlug);
+        if (cloud && cloud.found && cloud.state_json) {
+          const cloudTs = cloud.updated_at ? new Date(cloud.updated_at).getTime() : Date.now();
+          const cloudEntry = {
+            v: 1,
+            gameId: gameSlug,
+            savedAt: Number.isFinite(cloudTs) ? cloudTs : Date.now(),
+            score: Number(cloud.score || 0),
+            summary: String(cloud.summary || ''),
+            ownerId: activeUserId || null,
+            state: cloud.state_json
+          };
+          if (!best || cloudEntry.savedAt >= Number(best.savedAt || 0) - 2000) {
+            best = cloudEntry;
+            writeLocalSaveRaw(`${SAVE_DEVICE_PREFIX}${gameSlug}`, cloudEntry);
+            if (activeUserId) writeLocalSaveRaw(`${SAVE_USER_PREFIX}${activeUserId}_${gameSlug}`, cloudEntry);
+          }
+        }
+      } catch (_) {}
+    }
+    cachedSaveEntry = best;
+    renderResumeControls();
+  }
+
+  window.ArcadaSave = Object.freeze({
+    register(handler) {
+      if (isDuoChild || !handler || typeof handler.capture !== 'function' || typeof handler.restore !== 'function') return;
+      saveHandler = handler;
+      cachedSaveEntry = getBestLocalSave();
+      renderResumeControls();
+      refreshCloudAndLocalSave();
+
+      // Observer les réapparitions de #overlay (ex. retour écran titre ou Game Over auto-clear)
+      const ov = document.getElementById('overlay');
+      if (ov) {
+        new MutationObserver(() => {
+          if (!ov.classList.contains('hidden')) {
+            const titleEl = document.getElementById('overlayTitle') || ov.querySelector('.overlay-title');
+            const titleTxt = titleEl ? String(titleEl.textContent || '').toUpperCase() : '';
+            if (/GAME OVER|MORT AU COMBAT|VIRÉ|CHAUFFARD|INVASION|BLOQUÉ|ARRIVÉE|VICTOIRE|DÉFAITE|PERDU/.test(titleTxt)) {
+              clearSavedProgress();
+              return;
+            }
+          }
+          renderResumeControls();
+        }).observe(ov, { attributes: true, attributeFilter: ['class'] });
+      }
+    },
+    save(stateObj, meta = {}) {
+      if (isDuoChild || isTwoPlayerActive() || !stateObj) return;
+      saveAlreadyResumedOrStarted = true;
+      const entry = {
+        v: 1,
+        gameId: gameSlug,
+        savedAt: Date.now(),
+        score: Math.max(0, Math.round(Number(meta.score) || 0)),
+        summary: String(meta.summary || '').trim().slice(0, 110),
+        ownerId: activeUserId || null,
+        state: stateObj
+      };
+      persistSaveEntry(entry, Boolean(meta.force));
+      renderResumeControls();
+    },
+    clear() {
+      clearSavedProgress();
+    },
+    captureNow(forceCloud = false) {
+      return captureAndSaveNow(forceCloud);
+    },
+    hasSave() {
+      return Boolean(cachedSaveEntry && cachedSaveEntry.state);
+    },
+    resumeNow: resumeSavedProgressNow
+  });
+
+  // Sauvegarde automatique périodique (3,5 s) + à la fermeture / changement d'onglet / déconnexion !
+  if (!isDuoChild && gameSlug && gameSlug !== 'horror-terminal') {
+    setInterval(() => {
+      if (!document.hidden) captureAndSaveNow(false);
+    }, 3500);
+    window.addEventListener('beforeunload', () => { captureAndSaveNow(true); });
+    window.addEventListener('pagehide', () => { captureAndSaveNow(true); });
+    window.addEventListener('arcada-before-signout', (ev) => {
+      const p = captureAndSaveNow(true);
+      if (ev && ev.detail && Array.isArray(ev.detail.promises)) {
+        ev.detail.promises.push(p);
+      }
+    });
+  }
+
+  // ==================== MENU PAUSE UNIVERSEL (ENTRÉE EN SOLO / J2, R EN DUO J1) ====================
+  let smartPauseEl = null;
+  let smartPauseOpen = false;
+  let smartPauseGuard = false;
+  const DUO_PARENT_ORIGIN = window.location.origin === 'null' ? '*' : window.location.origin;
+
+  function isNativeGamePaused() {
+    const bp = document.getElementById('btnPause');
+    return Boolean(bp && /REPRENDRE/i.test(String(bp.textContent || '')));
+  }
+
+  function isGameOverlayVisible() {
+    const ov = document.getElementById('overlay');
+    if (!ov) return false;
+    if (ov.classList.contains('hidden')) return false;
+    return window.getComputedStyle(ov).display !== 'none';
+  }
+
+  function ensureSmartPauseUI() {
+    if (smartPauseEl) return smartPauseEl;
+    const host = document.querySelector('.game-stage') || document.body;
+    const wrap = document.createElement('div');
+    wrap.id = 'arcSmartPause';
+    wrap.className = 'arc-smart-pause hidden';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+
+    const keyLabel = (isDuoChild && duoPlayer === 'p1') ? 'R' : 'ENTRÉE';
+    const card = document.createElement('div');
+    card.className = 'arc-smart-pause-card';
+
+    const title = document.createElement('h2');
+    title.className = 'arc-smart-pause-title';
+    title.textContent = isDuoChild
+      ? (duoPlayer === 'p1' ? 'PAUSE — JOUEUR 1' : 'PAUSE — JOUEUR 2')
+      : 'PAUSE';
+
+    const sub = document.createElement('p');
+    sub.className = 'arc-smart-pause-sub';
+    sub.textContent = isDuoChild
+      ? `Appuie sur ${keyLabel} pour reprendre ta partie, ou choisis une action ci-dessous.`
+      : 'Ta partie est mise en pause et ta progression est sauvegardée automatiquement.';
+
+    const actions = document.createElement('div');
+    actions.className = 'arc-smart-pause-actions';
+
+    const btnRes = document.createElement('button');
+    btnRes.type = 'button';
+    btnRes.className = 'arc-pause-btn arc-pause-btn-resume';
+    btnRes.textContent = `▶ REPRENDRE [${keyLabel}]`;
+    btnRes.addEventListener('click', () => closeSmartPause(true));
+
+    const btnRej = document.createElement('button');
+    btnRej.type = 'button';
+    btnRej.className = 'arc-pause-btn arc-pause-btn-restart';
+    btnRej.textContent = '↻ RESET LA PARTIE';
+    btnRej.addEventListener('click', () => {
+      closeSmartPause(false);
+      if (!isDuoChild) {
+        saveAlreadyResumedOrStarted = true;
+        clearSavedProgress();
+      }
+      const rBtn = document.getElementById('btnRestart');
+      if (rBtn) rBtn.click();
+    });
+
+    const btnQuit = document.createElement('button');
+    btnQuit.type = 'button';
+    btnQuit.className = 'arc-pause-btn arc-pause-btn-quit';
+    btnQuit.textContent = '✕ QUITTER LA PARTIE';
+    btnQuit.addEventListener('click', async () => {
+      if (isDuoChild) {
+        window.parent.postMessage({ type: 'arcada-duo-quit' }, DUO_PARENT_ORIGIN);
+        return;
+      }
+      btnQuit.disabled = true;
+      btnQuit.textContent = 'SAUVEGARDE...';
+      try {
+        await Promise.race([
+          captureAndSaveNow(true),
+          new Promise((r) => setTimeout(r, 600))
+        ]);
+      } catch (_) {}
+      window.location.href = homeUrl;
+    });
+
+    actions.append(btnRes, btnRej, btnQuit);
+    card.append(title, sub, actions);
+    wrap.appendChild(card);
+    host.appendChild(wrap);
+    smartPauseEl = wrap;
+    return wrap;
+  }
+
+  function openSmartPause() {
+    if (smartPauseOpen || gameSlug === 'horror-terminal') return;
+    if (!isDuoChild) captureAndSaveNow(true);
+    const bp = document.getElementById('btnPause');
+    if (bp && !isNativeGamePaused()) {
+      smartPauseGuard = true;
+      try { bp.click(); } finally { smartPauseGuard = false; }
+    }
+    const ui = ensureSmartPauseUI();
+    ui.classList.remove('hidden');
+    smartPauseOpen = true;
+  }
+
+  function closeSmartPause(shouldResumeGame = true) {
+    if (smartPauseEl) smartPauseEl.classList.add('hidden');
+    smartPauseOpen = false;
+    if (shouldResumeGame) {
+      const bp = document.getElementById('btnPause');
+      if (bp && isNativeGamePaused()) {
+        smartPauseGuard = true;
+        try { bp.click(); } finally { smartPauseGuard = false; }
+      }
+    }
+  }
+
+  function handleStartPauseKey() {
+    if (gameSlug === 'horror-terminal') return;
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    if (smartPauseOpen) {
+      closeSmartPause(true);
+      return;
+    }
+    if (isNativeGamePaused()) {
+      closeSmartPause(true);
+      return;
+    }
+    if (isGameOverlayVisible()) {
+      const startBtn = document.getElementById('btnStart');
+      if (startBtn && window.getComputedStyle(startBtn).display !== 'none') {
+        saveAlreadyResumedOrStarted = true;
+        startBtn.click();
+        return;
+      }
+      const restartBtn = document.getElementById('btnRestart');
+      if (restartBtn) {
+        saveAlreadyResumedOrStarted = true;
+        restartBtn.click();
+      }
+      return;
+    }
+    // En pleine partie -> PAUSE avec menu Reprendre / Rejouer / Quitter (zéro relance accidentelle !)
+    openSmartPause();
+  }
+
+  // Synchronise automatiquement le menu Pause universel quand le joueur clique #btnPause ou appuie sur P
+  window.addEventListener('DOMContentLoaded', () => {
+    const bp = document.getElementById('btnPause');
+    if (bp) {
+      new MutationObserver(() => {
+        if (smartPauseGuard) return;
+        if (isNativeGamePaused()) {
+          if (!smartPauseOpen) {
+            if (!isDuoChild) captureAndSaveNow(true);
+            ensureSmartPauseUI().classList.remove('hidden');
+            smartPauseOpen = true;
+          }
+        } else if (smartPauseOpen) {
+          if (smartPauseEl) smartPauseEl.classList.add('hidden');
+          smartPauseOpen = false;
+        }
+      }).observe(bp, { childList: true, characterData: true, subtree: true });
+    }
+
+    // Met à jour automatiquement le texte d'aide "ENTRÉE : Rejouer" -> "ENTRÉE : Lancer / Pause"
+    if (!isDuoChild) {
+      document.querySelectorAll('.keys-help span').forEach((sp) => {
+        if (/ENTR[ÉE]E/i.test(sp.textContent) && /Rejouer/i.test(sp.textContent)) {
+          sp.innerHTML = '<strong>ENTRÉE :</strong> Lancer / Pause';
+        }
+      });
+    }
+
+    // Si le joueur démarre ou relance une nouvelle partie manuellement, cacher la bannière de reprise
+    const startBtn = document.getElementById('btnStart');
+    if (startBtn && !isDuoChild) {
+      startBtn.addEventListener('click', () => {
+        saveAlreadyResumedOrStarted = true;
+        renderResumeControls();
+      });
+    }
+    const restartBtn = document.getElementById('btnRestart');
+    if (restartBtn && !isDuoChild) {
+      restartBtn.addEventListener('click', () => {
+        saveAlreadyResumedOrStarted = true;
+        clearSavedProgress();
+      });
+    }
+  });
+
+  // Bloque les touches de jeu qui traverseraient le menu Pause sur les jeux sans togglePause natif
+  window.addEventListener('keydown', (e) => {
+    if (!smartPauseOpen) return;
+    const isOwnResume = isDuoChild
+      ? ((duoPlayer === 'p1' && e.code === 'KeyR') || (duoPlayer === 'p2' && (e.code === 'Enter' || e.code === 'NumpadEnter')))
+      : (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape' || e.code === 'KeyP');
+    if (isOwnResume) return;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyZ', 'KeyQ'].includes(e.code)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, { capture: true });
+
   // ==================== MODE DUO : COULEURS ALÉATOIRES HARMONIEUSES & ROUTAGE CLAVIER ====================
   if (isDuoChild) {
     const rawCol = params.get('col') || '';
@@ -473,13 +1073,23 @@
     let isSynthetic = false;
     const P1_CODES = new Set(['KeyZ', 'KeyW', 'KeyQ', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyL']);
     const P2_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftRight', 'Numpad0', 'KeyM', 'ControlRight']);
-    const DUO_RESTART_CODES = new Set(['KeyR', 'Enter', 'NumpadEnter']);
+    const DUO_START_PAUSE_CODES = new Set(['KeyR', 'Enter', 'NumpadEnter']);
 
     function interceptForDuo(e) {
       if (isSynthetic) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea') return;
+
+      // Touche START / PAUSE propre à cette iframe (J1 = R, J2 = Entrée)
+      const isOwnStartPause = (duoPlayer === 'p1' && e.code === 'KeyR') ||
+        (duoPlayer === 'p2' && (e.code === 'Enter' || e.code === 'NumpadEnter'));
+      if (isOwnStartPause) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.type === 'keydown' && !e.repeat) handleStartPauseKey();
+        return;
+      }
 
       // Touche directe appartenant à CETTE iframe (sans alias spécial) : 0 ms de latence !
       const isOwnDirectP1 = duoPlayer === 'p1' && P1_CODES.has(e.code) && e.code !== 'KeyE';
@@ -488,7 +1098,7 @@
         return;
       }
 
-      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || DUO_RESTART_CODES.has(e.code) || (!disableH && (e.key === 'h' || e.key === 'H'))) {
+      if (P1_CODES.has(e.code) || P2_CODES.has(e.code) || DUO_START_PAUSE_CODES.has(e.code) || (!disableH && (e.key === 'h' || e.key === 'H'))) {
         e.preventDefault();
         e.stopImmediatePropagation();
         window.parent.postMessage({
@@ -507,7 +1117,12 @@
     window.addEventListener('message', (e) => {
       if (DUO_ORIGIN !== '*' && e.origin !== DUO_ORIGIN) return;
       if (!e.data) return;
+      if (e.data.type === 'arcada-duo-start-pause') {
+        handleStartPauseKey();
+        return;
+      }
       if (e.data.type === 'arcada-duo-restart') {
+        closeSmartPause(false);
         const restartBtn = document.getElementById('btnRestart');
         if (restartBtn) restartBtn.click();
         return;
@@ -736,12 +1351,13 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=13';
+  accCss.href = '../../css/account.css?v=14';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
   let topbarStatusSlot = null;
   let topbarAccSlot = null;
+  let topbarLbLink = null;
   const topbarInner = document.querySelector('.topbar-inner');
   const existingNav = topbarInner && topbarInner.querySelector('.topbar-nav');
   if (topbarInner && existingNav) {
@@ -758,9 +1374,15 @@
     homeLink.textContent = 'TABLEAU DE JEU';
 
     const lbLink = document.createElement('a');
-    lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(gameSlug)}`;
+    const initRcTrackForNav = gameSlug === 'rc-racing' ? String(params.get('track') || '').toLowerCase() : '';
+    const validRcNavTracks = new Set(['stade8', 'desert', 'neoncity', 'forest', 'clover', 'rainbow']);
+    const navLbGame = gameSlug === 'rc-racing'
+      ? (validRcNavTracks.has(initRcTrackForNav) ? `rc-racing-${initRcTrackForNav}` : 'rc-racing-stade8')
+      : gameSlug;
+    lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(navLbGame)}`;
     lbLink.className = 'nav-link';
     lbLink.textContent = 'CLASSEMENT';
+    topbarLbLink = lbLink;
 
     const playersLink = document.createElement('a');
     playersLink.href = '../../leaderboard.html?tab=players';
@@ -946,7 +1568,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=19&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=20&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -989,9 +1611,8 @@
 
       if (snap.user && snap.profile) {
         banner.classList.add('connected');
-        const targetGid = gameSlug === 'rc-racing' ? (activeRankGameId || 'rc-racing-stade8') : gameSlug;
+        const targetGid = gameSlug === 'rc-racing' ? (activeRankGameId && activeRankGameId.startsWith('rc-racing-') ? activeRankGameId : 'rc-racing-stade8') : gameSlug;
         ensureServerSession(targetGid);
-        if (gameSlug === 'rc-racing') ensureServerSession('rc-racing');
         const txt = document.createElement('span');
         txt.id = 'arcCloudBestText';
         txt.textContent = `MODE SOLO CLASSÉ (${snap.profile.username}) — Tes meilleurs scores sont sauvegardés.`;
@@ -1001,24 +1622,20 @@
         lbBtn.textContent = 'VOIR LE TOP';
         banner.append(txt, lbBtn);
 
-        const fetches = gameSlug === 'rc-racing'
-          ? Promise.all([window.ArcadaAuth.getMyBestScore(targetGid), window.ArcadaAuth.getMyBestScore('rc-racing')])
-          : window.ArcadaAuth.getMyBestScore(gameSlug).then((v) => [v, v]);
-
-        fetches.then(([trackBest, globalBest]) => {
-          if (globalBest !== null) {
-            confirmedCloudScore = globalBest;
-            trackCloudBest.set('rc-racing', globalBest);
-          }
-          if (trackBest !== null) {
-            trackCloudBest.set(targetGid, trackBest);
-            updateLiveRankScore(trackBest);
+        window.ArcadaAuth.getMyBestScore(targetGid).then((bestVal) => {
+          if (bestVal !== null) {
+            if (gameSlug === 'rc-racing') {
+              trackCloudBest.set(targetGid, bestVal);
+            } else {
+              confirmedCloudScore = bestVal;
+            }
+            updateLiveRankScore(bestVal);
             const unit = gameSlug === 'rc-racing' ? 'cs' : 'pts';
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
-            const labelScope = gameSlug === 'rc-racing' ? `CARTE (${activeRcTrackName})` : 'RECORD MONDIAL PERSO';
-            txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(trackBest, unit, sort)}`;
+            const labelScope = gameSlug === 'rc-racing' ? `CIRCUIT (${activeRcTrackName})` : 'RECORD MONDIAL PERSO';
+            txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(bestVal, unit, sort)}`;
           } else if (gameSlug === 'rc-racing') {
-            txt.textContent = `CARTE (${activeRcTrackName}) — Aucun chrono mondial enregistré sur ce circuit.`;
+            txt.textContent = `CIRCUIT (${activeRcTrackName}) — Aucun chrono mondial enregistré sur ce circuit.`;
           }
           if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
         });
@@ -1035,16 +1652,44 @@
       }
     }
 
-    window.ArcadaAuth.onChange(updateBanner);
-    window.ArcadaAuth.ready().then((snap) => {
-      buildGameRanksPanel(gameSlug === 'rc-racing' ? 'rc-racing-stade8' : gameSlug);
+    const RC_TRACK_LABELS = {
+      stade8: 'GRAND STADE (EN 8)',
+      desert: 'DÉSERT CANYON',
+      neoncity: 'NÉON CITY',
+      forest: 'FORÊT RALLYE',
+      clover: 'ARÈNE TRÈFLE',
+      rainbow: 'ROUTE ARC-EN-CIEL'
+    };
+
+    window.ArcadaAuth.onChange((snap) => {
       updateBanner(snap);
+      refreshCloudAndLocalSave();
+    });
+    window.ArcadaAuth.ready().then((snap) => {
+      const initTrackParam = (gameSlug === 'rc-racing') ? String(params.get('track') || '').toLowerCase() : '';
+      const validTracks = new Set(['stade8', 'desert', 'neoncity', 'forest', 'clover', 'rainbow']);
+      const initRcKey = validTracks.has(initTrackParam) ? initTrackParam : 'stade8';
+      const initRcGid = `rc-racing-${initRcKey}`;
+      if (gameSlug === 'rc-racing') {
+        activeRcTrackName = RC_TRACK_LABELS[initRcKey] || 'GRAND STADE (EN 8)';
+        if (topbarLbLink) topbarLbLink.href = `../../leaderboard.html?game=${encodeURIComponent(initRcGid)}`;
+      }
+      buildGameRanksPanel(gameSlug === 'rc-racing' ? initRcGid : gameSlug);
+      updateBanner(snap);
+      refreshCloudAndLocalSave();
       if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && (pendingCloudScore !== null || pendingByGameId.size > 0)) {
-        flushCloudScoreSubmit();
+      if (document.visibilityState === 'hidden') {
+        captureAndSaveNow(true);
+        if (pendingCloudScore !== null || pendingByGameId.size > 0) {
+          flushCloudScoreSubmit();
+        }
+        // Mise en pause automatique si le joueur change d'onglet en pleine partie (zéro mort par surprise !)
+        if (!isGameOverlayVisible() && !smartPauseOpen && !isNativeGamePaused() && document.getElementById('btnPause')) {
+          openSmartPause();
+        }
       }
     });
     window.addEventListener('pagehide', () => {
@@ -1052,20 +1697,14 @@
     });
 
     if (gameSlug === 'rc-racing') {
-      const RC_TRACK_LABELS = {
-        stade8: 'GRAND STADE (EN 8)',
-        desert: 'DÉSERT CANYON',
-        neoncity: 'NÉON CITY',
-        forest: 'FORÊT RALLYE',
-        clover: 'ARÈNE TRÈFLE',
-        rainbow: 'ROUTE ARC-EN-CIEL'
-      };
       window.addEventListener('arcada-rc-track-change', (ev) => {
         const d = ev.detail || {};
         if (!d.trackId) return;
         activeRcTrackName = RC_TRACK_LABELS[d.trackId] || d.trackId.toUpperCase();
         liveBestDisplayScore = Number(d.bestCs || 0);
-        buildGameRanksPanel(`rc-racing-${d.trackId}`);
+        const trackGid = `rc-racing-${d.trackId}`;
+        if (topbarLbLink) topbarLbLink.href = `../../leaderboard.html?game=${encodeURIComponent(trackGid)}`;
+        buildGameRanksPanel(trackGid);
         if (d.training && banner) {
           banner.classList.remove('connected');
           banner.innerHTML = '';
@@ -1075,6 +1714,12 @@
         } else {
           updateBanner(window.ArcadaAuth.getState());
         }
+      });
+      // Soumission directe par circuit à chaque fin de course 3 tours en Solo (même si un vieux record local existait !)
+      window.addEventListener('arcada-rc-finish', (ev) => {
+        const d = ev.detail || {};
+        if (!d.trackId || !Number.isFinite(Number(d.finishSec)) || Number(d.finishSec) <= 0) return;
+        queueCloudScoreSubmit(Number(d.finishSec), `arcada_rc_run_${d.trackId}_3L`, false);
       });
     }
 
@@ -1176,9 +1821,16 @@
       return;
     }
 
-    if (e.key === 'Escape' && isFullscreenActive()) {
-      exitFullscreen();
-      return;
+    if (e.key === 'Escape') {
+      if (smartPauseOpen) {
+        e.preventDefault();
+        closeSmartPause(true);
+        return;
+      }
+      if (isFullscreenActive()) {
+        exitFullscreen();
+        return;
+      }
     }
 
     if (!disableH && (e.key === 'f' || e.key === 'F')) {
@@ -1188,24 +1840,21 @@
     }
 
     if (!disableH && (e.key === 'h' || e.key === 'H')) {
+      captureAndSaveNow(true);
       window.location.href = homeUrl;
       return;
     }
 
     if (disableH && e.key === 'Escape' && !isFullscreenActive()) {
+      captureAndSaveNow(true);
       window.location.href = homeUrl;
       return;
     }
 
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (document.activeElement && typeof document.activeElement.blur === 'function') {
-        document.activeElement.blur();
-      }
-      const restartBtn = document.getElementById('btnRestart');
-      if (restartBtn) {
-        restartBtn.click();
-      }
+      if (e.repeat) return;
+      handleStartPauseKey();
     }
   });
 

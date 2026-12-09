@@ -567,6 +567,17 @@
 
   async function signOut() {
     await init();
+    // Sauvegarde synchrone + cloud de toute partie en cours AVANT révocation du jeton !
+    try {
+      const ev = new CustomEvent('arcada-before-signout', { detail: { promises: [] } });
+      window.dispatchEvent(ev);
+      if (ev.detail && Array.isArray(ev.detail.promises) && ev.detail.promises.length) {
+        await Promise.race([
+          Promise.allSettled(ev.detail.promises),
+          new Promise((r) => setTimeout(r, 1500))
+        ]);
+      }
+    } catch (_) {}
     if (client) {
       await client.auth.signOut();
     }
@@ -1096,7 +1107,7 @@
     for (const s of scores) {
       const m = metaMap.get(s.game_id);
       if (m && !m.is_ranked) continue;
-      if (s.game_id === 'horror-terminal') continue;
+      if (s.game_id === 'horror-terminal' || s.game_id === 'rc-racing') continue;
       if (!profMap.has(s.user_id)) continue;
       if (!byGame.has(s.game_id)) byGame.set(s.game_id, []);
       byGame.get(s.game_id).push(s);
@@ -1732,10 +1743,56 @@
     init().then(draw);
   }
 
-  // Remise sécurisée du pont de score UNIQUEMENT à games/common.js (non exposé sur window.ArcadaAuth !)
+  async function saveGameState(gameId, stateObj, summary = '', score = 0) {
+    await init();
+    if (!state.configured || !client || !state.user) return { ok: false, reason: 'guest' };
+    const cleanGid = String(gameId || '').trim();
+    if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return { ok: false, reason: 'invalid_game' };
+    try {
+      const { data, error } = await client.rpc('save_game_state', {
+        p_game_id: cleanGid,
+        p_state_json: stateObj || {},
+        p_summary: String(summary || '').slice(0, 120),
+        p_score: Math.max(0, Math.round(Number(score) || 0))
+      });
+      if (error) return { ok: false, reason: error.message };
+      return data || { ok: true };
+    } catch (_) {
+      return { ok: false, reason: 'network' };
+    }
+  }
+
+  async function loadGameState(gameId) {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    const cleanGid = String(gameId || '').trim();
+    if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return null;
+    try {
+      const { data, error } = await client.rpc('load_game_state', { p_game_id: cleanGid });
+      if (error || !data || !data.found) return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function clearGameState(gameId) {
+    await init();
+    if (!state.configured || !client || !state.user) return false;
+    const cleanGid = String(gameId || '').trim();
+    if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return false;
+    try {
+      await client.rpc('clear_game_state', { p_game_id: cleanGid });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Remise sécurisée du pont de score & sauvegarde UNIQUEMENT à games/common.js (non exposé sur window.ArcadaAuth !)
   if (bridgeToken && typeof window[bridgeToken] === 'function') {
     try {
-      window[bridgeToken](Object.freeze({ startGameSession, submitScore }));
+      window[bridgeToken](Object.freeze({ startGameSession, submitScore, saveGameState, loadGameState, clearGameState }));
     } catch (_) {}
   }
 

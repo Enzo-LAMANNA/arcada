@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     #gameCanvas {
       image-rendering: -moz-crisp-edges;
@@ -95,7 +95,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -3006,6 +3006,40 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver && (maxRow > 0 || coinsCollected > 0),
+        capture: () => ({
+          score: maxRow + coinsCollected * 10,
+          summary: `${maxRow} M (${BIOMES[currentBiome].label}) • ${coinsCollected} PIÈCES`,
+          state: { maxRow, coinsCollected }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          resetGame(true);
+          const r = Math.max(0, Number(st.maxRow) || 0);
+          maxRow = r;
+          coinsCollected = Math.max(0, Number(st.coinsCollected) || 0);
+          currentBiome = getBiomeForRow(r);
+          lanes.clear();
+          // Crée une zone d'herbe sûre autour de la rangée reprise
+          for (let row = r - 2; row <= r + 18; row++) {
+            if (row >= r - 1 && row <= r + 1) {
+              lanes.set(row, { row, type: 'safe', biome: getBiomeForRow(row), obsMap: new Map(), objs: [], coins: [] });
+            } else {
+              generateLane(row);
+            }
+          }
+          const startCol = 7;
+          chicken.col = startCol; chicken.toCol = startCol;
+          chicken.rowInt = r; chicken.row = r; chicken.fromRow = r; chicken.toRow = r;
+          chicken.x = startCol * TILE + TILE / 2; chicken.fromX = chicken.x; chicken.toX = chicken.x;
+          chicken.hopT = 1;
+          cameraRow = Math.max(0, r - 2.6);
+          updateHud();
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .robo-layout {
       display: grid;
@@ -317,7 +317,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -1133,6 +1133,36 @@
     btnOverlayAction.addEventListener('click', resetFullGame);
 
     resetFullGame();
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => !gameOver && (currentLevelNum > 1 || score > 0 || program.length > 0),
+        capture: () => ({
+          score: currentLevelNum,
+          summary: `NIVEAU ${currentLevelNum} • ${lives} VIE${lives > 1 ? 'S' : ''} • ${score} PTS`,
+          state: { currentLevelNum, score, lives, level, program: [...program] }
+        }),
+        restore: (st) => {
+          if (!st || !st.level) return;
+          gameOver = false;
+          executing = false;
+          currentLevelNum = Math.max(1, Number(st.currentLevelNum) || 1);
+          score = Number(st.score) || 0;
+          lives = Math.max(1, Number(st.lives) || 3);
+          level = st.level;
+          program = Array.isArray(st.program) ? [...st.program] : [];
+          particles = [];
+          levelEl.textContent = currentLevelNum;
+          scoreEl.textContent = score;
+          livesEl.textContent = '♥'.repeat(lives);
+          statusEl.style.color = 'var(--cyan)';
+          statusEl.textContent = `Niveau ${currentLevelNum} repris !`;
+          overlay.classList.add('hidden');
+          resetRobotPosition();
+          renderQueue();
+          setControlsLocked(false);
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

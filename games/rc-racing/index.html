@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .circuit-picker {
       display: flex;
@@ -200,7 +200,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -1131,6 +1131,10 @@
               localStorage.setItem(bestKey(), String(bestHumanTime));
               hudBest.textContent = formatChrono(bestHumanTime);
             }
+            // Toujours transmettre le chrono du circuit au serveur (même si un vieux record local existe)
+            window.dispatchEvent(new CustomEvent('arcada-rc-finish', {
+              detail: { trackId: tr.id, finishSec: bestHumanTime }
+            }));
             refreshTrackButtonsLabels();
           }
 
@@ -1920,6 +1924,53 @@
     }
 
     resetRace(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !raceOver && mode === '1P',
+        capture: () => {
+          const p1 = cars[0];
+          const tr = TRACKS[trackIdx];
+          return {
+            score: 0,
+            summary: `${tr.name} • TOUR ${Math.min(totalLaps || p1.lap, p1.lap)}${totalLaps ? '/' + totalLaps : ' (∞)'} • ${formatChrono(raceTime)}`,
+            state: {
+              trackIdx,
+              totalLaps,
+              raceTime,
+              p1: p1 ? { x: p1.x, y: p1.y, angle: p1.angle, speed: p1.speed, lap: p1.lap, nextCp: p1.nextCp, trackIdx: p1.trackIdx } : null
+            }
+          };
+        },
+        restore: (st) => {
+          if (!st) return;
+          if (typeof st.trackIdx === 'number' && TRACKS[st.trackIdx]) {
+            trackIdx = st.trackIdx;
+            document.querySelectorAll('.track-btn').forEach((b) => {
+              b.classList.toggle('selected', Number(b.dataset.track) === trackIdx);
+            });
+          }
+          if (typeof st.totalLaps === 'number') {
+            totalLaps = st.totalLaps;
+            document.querySelectorAll('[data-laps]').forEach((b) => {
+              b.classList.toggle('active', Number(b.dataset.laps) === totalLaps);
+            });
+          }
+          resetRace(true);
+          raceTime = Math.max(0, Number(st.raceTime) || 0);
+          countdown = 1.6;
+          if (st.p1 && cars[0]) {
+            cars[0].x = Number(st.p1.x) || cars[0].x;
+            cars[0].y = Number(st.p1.y) || cars[0].y;
+            cars[0].angle = Number(st.p1.angle) || cars[0].angle;
+            cars[0].speed = 0;
+            cars[0].lap = Math.max(1, Number(st.p1.lap) || 1);
+            cars[0].nextCp = Math.max(0, Number(st.p1.nextCp) || 0);
+            cars[0].trackIdx = Math.max(0, Number(st.p1.trackIdx) || 0);
+          }
+          updateHud(0.016);
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

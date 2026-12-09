@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -78,7 +78,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -527,6 +527,53 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score,
+          summary: `SCORE ${score.toLocaleString('fr-FR')} • NIV. ${level} • ${lines} LIGNES`,
+          state: {
+            board: board.map(r => r.map(cell => cell ? { ...cell } : null)),
+            piece: piece ? { ...piece, m: piece.m.map(r => [...r]) } : null,
+            nextPiece: nextPiece ? { ...nextPiece, m: nextPiece.m.map(r => [...r]) } : null,
+            holdPiece: holdPiece ? { ...holdPiece, m: holdPiece.m.map(r => [...r]) } : null,
+            canHold,
+            score,
+            lines,
+            level,
+            combo
+          }
+        }),
+        restore: (st) => {
+          if (!st || !Array.isArray(st.board) || st.board.length !== ROWS || (st.board[0] && st.board[0].length !== COLS)) {
+            resetGame(true);
+            return;
+          }
+          board = st.board.map(r => r.map(cell => cell ? { ...cell } : null));
+          piece = st.piece ? { ...st.piece, m: st.piece.m.map(r => [...r]) } : randomShape();
+          nextPiece = st.nextPiece ? { ...st.nextPiece, m: st.nextPiece.m.map(r => [...r]) } : randomShape();
+          holdPiece = st.holdPiece ? { ...st.holdPiece, m: st.holdPiece.m.map(r => [...r]) } : null;
+          canHold = st.canHold !== false;
+          score = Number(st.score) || 0;
+          lines = Number(st.lines) || 0;
+          level = Math.max(1, Number(st.level) || 1);
+          combo = Number(st.combo) || 0;
+          flashRows = [];
+          flashTimer = 0;
+          particles = [];
+          dropTimer = 0;
+          gameOver = false;
+          paused = false;
+          running = true;
+          scoreEl.textContent = score;
+          linesEl.textContent = lines;
+          levelEl.textContent = level;
+          btnPause.textContent = 'PAUSE';
+          overlay.classList.add('hidden');
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

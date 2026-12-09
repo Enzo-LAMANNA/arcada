@@ -268,6 +268,7 @@ CREATE TABLE IF NOT EXISTS public.game_sessions (
 );
 
 ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS last_score bigint NOT NULL DEFAULT 0;
+ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS base_score bigint NOT NULL DEFAULT 0;
 ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS last_update_at timestamptz;
 ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS updates_count int NOT NULL DEFAULT 0;
 ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS token_hash text;
@@ -302,14 +303,14 @@ INSERT INTO public.games_meta (
   min_plausible_score, max_plausible_score,
   min_duration_sec, max_rate_per_sec, burst_allowance, max_step_jump
 ) VALUES
-  -- RC Racing (chronos ASC en centièmes : temps réel écoulé >= 80 % du chrono annoncé)
-  ('rc-racing',          true,  'asc',  'cs',    2200,  600000,   18, 1000,   0,     500000),
-  ('rc-racing-stade8',   true,  'asc',  'cs',    2200,  600000,   18, 1000,   0,     500000),
-  ('rc-racing-desert',   true,  'asc',  'cs',    2500,  600000,   20, 1000,   0,     500000),
-  ('rc-racing-neoncity', true,  'asc',  'cs',    2800,  600000,   22, 1000,   0,     500000),
-  ('rc-racing-forest',   true,  'asc',  'cs',    3000,  600000,   24, 1000,   0,     500000),
-  ('rc-racing-clover',   true,  'asc',  'cs',    3100,  600000,   25, 1000,   0,     500000),
-  ('rc-racing-rainbow',  true,  'asc',  'cs',    3600,  900000,   30, 1000,   0,     500000),
+  -- RC Racing : classement UNIQUEMENT par circuit (rc-racing global désactivé ; temps réel écoulé >= 80 % du chrono annoncé)
+  ('rc-racing',          false, 'asc',  'cs',    1200,  600000,   10, 1000,   0,     500000),
+  ('rc-racing-stade8',   true,  'asc',  'cs',    1200,  600000,   10, 1000,   0,     500000),
+  ('rc-racing-desert',   true,  'asc',  'cs',    1400,  600000,   11, 1000,   0,     500000),
+  ('rc-racing-neoncity', true,  'asc',  'cs',    1500,  600000,   12, 1000,   0,     500000),
+  ('rc-racing-forest',   true,  'asc',  'cs',    1600,  600000,   13, 1000,   0,     500000),
+  ('rc-racing-clover',   true,  'asc',  'cs',    1600,  600000,   13, 1000,   0,     500000),
+  ('rc-racing-rainbow',  true,  'asc',  'cs',    2000,  900000,   16, 1000,   0,     500000),
 
   -- Adresse & Score discret (plafonds très larges pour ne jamais brider un vrai joueur ; anti-triche assuré par vélocité + delta + session signée)
   ('crossy-chicken',     true,  'desc', 'pts',   1,     25000,    3,  6.5,    35,    180),
@@ -378,6 +379,7 @@ DECLARE
   v_sid uuid;
   v_token text;
   v_hash text;
+  v_saved_base bigint := 0;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Authentification requise';
@@ -421,8 +423,18 @@ BEGIN
   v_token := encode(gen_random_bytes(24), 'hex');
   v_hash  := encode(digest(v_token, 'sha256'), 'hex');
 
-  INSERT INTO public.game_sessions (user_id, game_id, started_at, expires_at, token_hash)
-  VALUES (v_uid, p_game_id, now(), now() + interval '60 minutes', v_hash)
+  -- Si le joueur a une sauvegarde vérifiée en cours sur ce jeu (< 30 jours), amorce base_score / last_score pour éviter tout faux positif anti-triche à la reprise
+  IF to_regclass('public.game_saves') IS NOT NULL THEN
+    SELECT coalesce(verified_score, 0) INTO v_saved_base
+    FROM public.game_saves
+    WHERE user_id = v_uid
+      AND game_id = p_game_id
+      AND updated_at > now() - interval '30 days';
+    v_saved_base := coalesce(v_saved_base, 0);
+  END IF;
+
+  INSERT INTO public.game_sessions (user_id, game_id, started_at, expires_at, token_hash, base_score, last_score)
+  VALUES (v_uid, p_game_id, now(), now() + interval '60 minutes', v_hash, v_saved_base, v_saved_base)
   RETURNING id INTO v_sid;
 
   RETURN jsonb_build_object(
@@ -536,9 +548,9 @@ BEGIN
       RETURN jsonb_build_object('saved', false, 'reason', 'too_fast');
     END IF;
 
-    -- 1) Vélocité globale depuis le début de la partie
+    -- 1) Vélocité globale depuis le début de la partie (relative à base_score si reprise d'une sauvegarde vérifiée)
     v_max_allowed := (v_elapsed * v_meta.max_rate_per_sec) + v_meta.burst_allowance;
-    IF p_score::numeric > v_max_allowed THEN
+    IF GREATEST(0, p_score - coalesce(v_session.base_score, 0))::numeric > v_max_allowed THEN
       RETURN jsonb_build_object('saved', false, 'reason', 'implausible_rate');
     END IF;
 
@@ -917,7 +929,203 @@ AS $$
   );
 $$;
 
--- Recharge immédiatement le cache d'API PostgREST pour que les nouveaux boutons Admin marchent aussitôt !
+-- ============================================================================
+-- ÉTAPE 5B : SAUVEGARDE PERSISTANTE DE PROGRESSION PAR JEU (CLOUD + ANTI-TRICHE)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.game_saves (
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  game_id text NOT NULL REFERENCES public.games_meta(game_id) ON DELETE CASCADE,
+  state_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  summary text NOT NULL DEFAULT '',
+  score bigint NOT NULL DEFAULT 0,
+  verified_score bigint NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, game_id),
+  CONSTRAINT game_saves_state_size_chk CHECK (octet_length(state_json::text) <= 65536),
+  CONSTRAINT game_saves_summary_len_chk CHECK (char_length(summary) <= 120),
+  CONSTRAINT game_saves_score_nonneg_chk CHECK (score >= 0 AND verified_score >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS game_saves_updated_idx
+  ON public.game_saves (user_id, updated_at DESC);
+
+ALTER TABLE public.game_saves ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.game_saves FROM anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.save_game_state(
+  p_game_id text,
+  p_state_json jsonb,
+  p_summary text DEFAULT '',
+  p_score bigint DEFAULT 0
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_prof public.profiles%ROWTYPE;
+  v_meta public.games_meta%ROWTYPE;
+  v_sess public.game_sessions%ROWTYPE;
+  v_prev_verified bigint := 0;
+  v_clean_score bigint := GREATEST(0, coalesce(p_score, 0));
+  v_verified bigint := 0;
+  v_elapsed numeric := 0;
+  v_max_allowed numeric := 0;
+  v_clean_summary text := left(trim(regexp_replace(coalesce(p_summary, ''), '[<>\x00-\x1F\x7F]', '', 'g')), 120);
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'auth_required');
+  END IF;
+
+  SELECT * INTO v_prof FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'no_profile');
+  END IF;
+  IF v_prof.ban_type IN ('permanent', 'temporary') AND public.is_ban_active(v_prof.ban_type, v_prof.ban_until) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'banned');
+  END IF;
+
+  SELECT * INTO v_meta FROM public.games_meta WHERE game_id = p_game_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid_game');
+  END IF;
+
+  IF p_state_json IS NULL OR octet_length(p_state_json::text) > 65536 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'payload_too_large');
+  END IF;
+
+  SELECT coalesce(verified_score, 0) INTO v_prev_verified
+  FROM public.game_saves
+  WHERE user_id = v_uid AND game_id = p_game_id;
+  v_prev_verified := coalesce(v_prev_verified, 0);
+
+  -- Anti-triche : un joueur ne peut JAMAIS injecter un score arbitraire via save_game_state pour contourner submit_score !
+  IF v_meta.is_ranked AND v_meta.sort_order = 'desc' AND v_clean_score > 0 THEN
+    v_clean_score := LEAST(v_clean_score, v_meta.max_plausible_score);
+
+    SELECT * INTO v_sess
+    FROM public.game_sessions
+    WHERE user_id = v_uid
+      AND game_id = p_game_id
+      AND consumed_at IS NULL
+      AND expires_at > now()
+    ORDER BY started_at DESC
+    LIMIT 1;
+
+    IF FOUND THEN
+      v_elapsed := GREATEST(0, EXTRACT(EPOCH FROM (now() - v_sess.started_at)));
+      v_max_allowed := coalesce(v_sess.base_score, 0)::numeric
+        + (v_elapsed * v_meta.max_rate_per_sec)
+        + v_meta.burst_allowance;
+      v_verified := LEAST(
+        v_clean_score,
+        GREATEST(v_prev_verified, v_sess.last_score, FLOOR(v_max_allowed)::bigint),
+        v_meta.max_plausible_score
+      );
+    ELSE
+      -- Sans session active ouverte, on ne peut pas augmenter verified_score au-delà de ce qui était déjà vérifié
+      v_verified := LEAST(v_clean_score, v_prev_verified);
+    END IF;
+  ELSE
+    v_verified := 0;
+  END IF;
+
+  INSERT INTO public.game_saves (user_id, game_id, state_json, summary, score, verified_score, updated_at)
+  VALUES (v_uid, p_game_id, p_state_json, v_clean_summary, v_clean_score, v_verified, now())
+  ON CONFLICT (user_id, game_id) DO UPDATE SET
+    state_json     = EXCLUDED.state_json,
+    summary        = EXCLUDED.summary,
+    score          = EXCLUDED.score,
+    verified_score = EXCLUDED.verified_score,
+    updated_at     = now();
+
+  RETURN jsonb_build_object('ok', true, 'verified_score', v_verified, 'updated_at', now());
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.load_game_state(p_game_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_row public.game_saves%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('found', false);
+  END IF;
+
+  SELECT * INTO v_row
+  FROM public.game_saves
+  WHERE user_id = v_uid
+    AND game_id = p_game_id
+    AND updated_at > now() - interval '30 days';
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('found', false);
+  END IF;
+
+  -- Amorce aussi toute session déjà ouverte sur ce jeu avec le score vérifié de la sauvegarde
+  IF v_row.verified_score > 0 THEN
+    UPDATE public.game_sessions
+    SET base_score = GREATEST(base_score, v_row.verified_score),
+        last_score = GREATEST(last_score, v_row.verified_score)
+    WHERE user_id = v_uid
+      AND game_id = p_game_id
+      AND consumed_at IS NULL
+      AND expires_at > now();
+  END IF;
+
+  RETURN jsonb_build_object(
+    'found', true,
+    'state_json', v_row.state_json,
+    'summary', v_row.summary,
+    'score', v_row.score,
+    'updated_at', v_row.updated_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.clear_game_state(p_game_id text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN false;
+  END IF;
+
+  DELETE FROM public.game_saves
+  WHERE user_id = v_uid AND game_id = p_game_id;
+
+  -- Si une session vierge venait d'être amorcée avec base_score sans aucun point soumis, la remet à 0
+  UPDATE public.game_sessions
+  SET base_score = 0, last_score = 0
+  WHERE user_id = v_uid
+    AND game_id = p_game_id
+    AND consumed_at IS NULL
+    AND updates_count = 0;
+
+  RETURN true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_game_state(text, jsonb, text, bigint) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.load_game_state(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.clear_game_state(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_game_state(text, jsonb, text, bigint) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.load_game_state(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.clear_game_state(text) TO authenticated;
+
+-- Recharge immédiatement le cache d'API PostgREST pour que les nouveaux boutons Admin et sauvegardes marchent aussitôt !
 NOTIFY pgrst, 'reload schema';
 
 -- ============================================================================

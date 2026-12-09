@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -65,7 +65,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -305,6 +305,36 @@
     btnStart.addEventListener('click', resetGame);
     btnRestart.addEventListener('click', resetGame);
     resetGame();
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => !gameOver && score > 0,
+        capture: () => {
+          const clean = tiles.filter(t => !t.dead).map(t => ({ val: t.val, r: t.r, c: t.c }));
+          const maxTile = clean.reduce((m, t) => Math.max(m, t.val), 0);
+          return {
+            score,
+            summary: `SCORE ${score.toLocaleString('fr-FR')} • TUILE MAX ${maxTile}`,
+            state: { size, score, won, tiles: clean }
+          };
+        },
+        restore: (st) => {
+          if (!st || !Array.isArray(st.tiles)) return;
+          size = Number(st.size) || 4;
+          score = Number(st.score) || 0;
+          won = Boolean(st.won);
+          gameOver = false;
+          nextId = 1;
+          tiles = st.tiles.map(t => ({
+            id: nextId++, val: Number(t.val) || 2,
+            r: Number(t.r) || 0, c: Number(t.c) || 0,
+            fromR: Number(t.r) || 0, fromC: Number(t.c) || 0,
+            anim: 1, pop: 0, spawn: 1, dead: false
+          }));
+          scoreEl.textContent = score;
+          overlay.classList.add('hidden');
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

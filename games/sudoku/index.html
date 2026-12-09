@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .sudoku-stage {
       padding: 24px;
@@ -147,7 +147,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const gridEl = document.getElementById('gridEl');
@@ -370,6 +370,45 @@
 
     btnRestart.addEventListener('click', resetGame);
     resetGame();
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => {
+          if (won || !board.length) return false;
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) {
+              if (puzzle[r][c] === 0 && board[r][c] !== 0) return true;
+            }
+          }
+          return false;
+        },
+        capture: () => {
+          let filled = 0;
+          for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) if (board[r][c] !== 0) filled++;
+          return {
+            score: 0,
+            summary: `GRILLE ${DIFFS[diff].label} • ${filled}/81 CASES • ${formatTime(seconds)}`,
+            state: { diff, solution, puzzle, board, errors, seconds }
+          };
+        },
+        restore: (st) => {
+          if (!st || !Array.isArray(st.board) || !Array.isArray(st.solution) || !Array.isArray(st.puzzle)) return;
+          if (st.diff && DIFFS[st.diff]) diff = st.diff;
+          solution = st.solution.map(r => [...r]);
+          puzzle = st.puzzle.map(r => [...r]);
+          board = st.board.map(r => [...r]);
+          errors = Number(st.errors) || 0;
+          seconds = Number(st.seconds) || 0;
+          won = false;
+          selected = null;
+          diffLabel.textContent = DIFFS[diff].label;
+          errEl.textContent = String(errors);
+          timeEl.textContent = formatTime(seconds);
+          msgEl.style.color = 'var(--cyan)';
+          msgEl.textContent = 'Partie reprise exactement où tu t\'étais arrêté !';
+          render();
+        }
+      });
+    }
     })();
   </script>
 </body>

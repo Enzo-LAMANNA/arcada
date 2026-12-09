@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     :root {
       --cream: #f2e3cc;
@@ -668,7 +668,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const sceneCanvas = document.getElementById('sceneCanvas');
@@ -1419,6 +1419,58 @@
     });
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => stateMode === 'playing' || stateMode === 'dayEnd',
+        capture: () => ({
+          score,
+          summary: `JOUR ${day} • ${score.toLocaleString('fr-FR')} PTS • ${strikes}/${MAX_STRIKES} FAUTES`,
+          state: {
+            score,
+            day,
+            strikes,
+            combo,
+            dayTotal,
+            dayDone,
+            dayMistakes,
+            stateMode,
+            bannedItemIds: dayRules ? dayRules.bannedItems.map(i => i.id) : [],
+            bannedMotive: dayRules ? dayRules.bannedMotive : null,
+            bannedVehId: dayRules && dayRules.bannedVeh ? dayRules.bannedVeh.id : null
+          }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          score = Number(st.score) || 0;
+          day = Math.max(1, Number(st.day) || 1);
+          strikes = Math.max(0, Math.min(MAX_STRIKES - 1, Number(st.strikes) || 0));
+          combo = Math.max(1, Math.min(5, Number(st.combo) || 1));
+          dayTotal = Math.max(5, Number(st.dayTotal) || Math.min(9, 4 + day));
+          dayDone = Math.max(0, Math.min(dayTotal - 1, Number(st.dayDone) || 0));
+          dayMistakes = Math.max(0, Number(st.dayMistakes) || 0);
+          const bItems = (Array.isArray(st.bannedItemIds) ? st.bannedItemIds : [])
+            .map(id => ITEMS.find(it => it.id === id)).filter(Boolean);
+          const bVeh = st.bannedVehId ? (VEHICLES.find(v => v.id === st.bannedVehId) || null) : null;
+          dayRules = bItems.length
+            ? { todayStr: `${String(10 + day).padStart(2, '0')}/05/2026`, bannedItems: bItems, bannedMotive: st.bannedMotive || null, bannedVeh: bVeh }
+            : buildDayRules(day);
+          renderRules();
+          stateMode = 'playing';
+          running = true;
+          paused = false;
+          cur = null;
+          vehPhase = 'idle';
+          barrierOpen = 0;
+          barrierTarget = 0;
+          btnPause.textContent = 'PAUSE';
+          overlay.classList.add('hidden');
+          bossMsg.className = 'boss-msg ok';
+          bossMsg.textContent = `PATRON : Reprise de ton poste au Jour ${day} !`;
+          updateHud();
+          spawnNext();
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

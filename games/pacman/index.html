@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     .ctrl-btn.ms-active {
       background-color: var(--pink);
@@ -133,7 +133,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -2153,6 +2153,27 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score,
+          summary: `NIVEAU ${level} • ${score.toLocaleString('fr-FR')} PTS • ${lives} VIES`,
+          state: { score, level, lives, selectedChar }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          if (st.selectedChar) setCharacter(st.selectedChar);
+          resetGame(true);
+          score = Math.max(0, Number(st.score) || 0);
+          lives = Math.max(1, Math.min(MAX_LIVES, Number(st.lives) || MAX_LIVES));
+          scoreEl.textContent = String(score);
+          livesEl.textContent = String(lives);
+          loadMazeLevel(Math.max(1, Number(st.level) || 1), true, false);
+          readyTimer = 0.9;
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

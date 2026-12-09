@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=13">
+  <link rel="stylesheet" href="../common.css?v=14">
   <style>
     #gameCanvas {
       touch-action: none;
@@ -82,7 +82,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=18"></script>
+  <script src="../common.js?v=19"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -1187,6 +1187,30 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver && score > 0,
+        capture: () => ({
+          score,
+          summary: `SCORE ${score.toLocaleString('fr-FR')} PTS • COMBO x${combo} • ${lives} VIES`,
+          state: { score, combo, bestCombo, perfectCount, lives, speed }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          resetGame(true);
+          score = Math.max(0, Number(st.score) || 0);
+          combo = Math.max(0, Number(st.combo) || 0);
+          bestCombo = Math.max(combo, Number(st.bestCombo) || 0);
+          perfectCount = Math.max(0, Number(st.perfectCount) || 0);
+          lives = Math.max(1, Math.min(MAX_LIVES, Number(st.lives) || MAX_LIVES));
+          speed = Math.max(BASE_SPEED, Math.min(MAX_SPEED, Number(st.speed) || BASE_SPEED));
+          targetSpeed = speed;
+          scoreEl.textContent = String(score);
+          comboEl.textContent = `x${combo}`;
+          livesEl.textContent = '♥'.repeat(lives);
+        }
+      });
+    }
     requestAnimationFrame(loop);
     })();
   </script>

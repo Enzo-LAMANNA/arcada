@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=11">
-  <link rel="stylesheet" href="css/account.css?v=13">
+  <link rel="stylesheet" href="css/account.css?v=14">
 </head>
 <body>
   <header class="navbar">
@@ -299,7 +299,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=17"></script>
   <script src="js/achievements.js?v=2"></script>
-  <script src="js/arcada-auth.js?v=19"></script>
+  <script src="js/arcada-auth.js?v=20"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   parentId: 'rc-racing', shortLabel: '🏟 GRAND STADE (8)', thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=stade8',   description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -310,21 +310,19 @@
       { id: 'rc-racing-rainbow',  parentId: 'rc-racing', shortLabel: '🌈 ARC-EN-CIEL',     thumbId: 'rc-racing', name: '★ RC Racing — Route Arc-en-Ciel', genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=rainbow',  description: 'La course ultime la plus longue et difficile dans l\'espace avec accélérateurs !' }
     ];
     const MULTI_MAP_GROUPS = {
-      'rc-racing': [
-        { id: 'rc-racing', shortLabel: '🏆 GLOBAL RC RACING' },
-        ...RC_TRACK_ENTRIES.map((t) => ({ id: t.id, shortLabel: t.shortLabel }))
-      ]
+      'rc-racing': RC_TRACK_ENTRIES.map((t) => ({ id: t.id, shortLabel: t.shortLabel }))
     };
     const baseRankedGames = (window.ARCADA_GAMES || []).filter((g) => g.id !== 'horror-terminal');
     const rankedGames = [];
     baseRankedGames.forEach((g) => {
-      rankedGames.push(g);
       if (g.id === 'rc-racing') {
         RC_TRACK_ENTRIES.forEach((t) => rankedGames.push(t));
+      } else {
+        rankedGames.push(g);
       }
     });
     const gamesById = new Map(rankedGames.map((g) => [g.id, g]));
-    document.getElementById('rankedGamesCountEl').textContent = String(baseRankedGames.length);
+    document.getElementById('rankedGamesCountEl').textContent = String(rankedGames.length);
 
     window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
     window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
@@ -403,9 +401,7 @@
     rankedGames.forEach((g) => {
       const opt = document.createElement('option');
       opt.value = g.id;
-      opt.textContent = g.parentId
-        ? `   ↳ ${g.name.replace(/^★?\s*RC Racing\s*—\s*/i, 'Circuit : ')}`
-        : `${g.name} (${g.genreLabel})`;
+      opt.textContent = `${g.name} (${g.genreLabel})`;
       gameSelect.appendChild(opt);
     });
 
@@ -1221,7 +1217,8 @@
     }
 
     async function loadGameLeaderboard(gameId) {
-      const g = gamesById.get(gameId) || rankedGames[0];
+      const resolvedId = gameId === 'rc-racing' ? 'rc-racing-stade8' : gameId;
+      const g = gamesById.get(resolvedId) || rankedGames[0];
       if (!g) return;
       activeGameObj = g;
       gameSelect.value = g.id;
@@ -1293,9 +1290,9 @@
       } else if (qTab === 'pioneers') {
         showTab('pioneers');
         await loadPioneersHall();
-      } else if (qGame && gamesById.has(qGame)) {
+      } else if (qGame && (qGame === 'rc-racing' || gamesById.has(qGame))) {
         showTab('game');
-        await loadGameLeaderboard(qGame);
+        await loadGameLeaderboard(qGame === 'rc-racing' ? 'rc-racing-stade8' : qGame);
       } else {
         showTab('global');
         await loadGlobal();
