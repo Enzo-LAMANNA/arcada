@@ -408,7 +408,7 @@
         try { await loadScriptOnce(`${root}js/achievements.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=3`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=4`).catch(() => {});
       }
 
       if (!isConfigured()) {

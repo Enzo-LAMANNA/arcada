@@ -295,7 +295,7 @@
 
     if (snap.user) {
       composerEl.style.display = '';
-      inputEl.placeholder = 'Message mondial... (tape @ pour mentionner)';
+      inputEl.placeholder = 'Message mondial... (@pseudo)';
     } else {
       composerEl.style.display = 'none';
       const guestBar = document.createElement('div');
@@ -752,7 +752,7 @@
     inputEl.className = 'arc-chat-input';
     inputEl.maxLength = 300;
     inputEl.autocomplete = 'off';
-    inputEl.placeholder = 'Message mondial... (tape @ pour mentionner)';
+    inputEl.placeholder = 'Message mondial... (@pseudo)';
 
     sendBtn = document.createElement('button');
     sendBtn.type = 'submit';
