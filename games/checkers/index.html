@@ -50,6 +50,10 @@
         <span class="hud-label" id="p2LabelEl">PIONS J2</span>
         <span class="hud-value" style="color: var(--pink)" id="pinkCountEl">12</span>
       </div>
+      <div class="hud-item">
+        <span class="hud-label">VICTOIRES</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
     </div>
 
     <div class="game-stage" style="max-width: 640px;">
@@ -71,7 +75,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=19"></script>
+  <script src="../common.js?v=20"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -83,6 +87,17 @@
     const p2LabelEl = document.getElementById('p2LabelEl');
     const cyanCountEl = document.getElementById('cyanCountEl');
     const pinkCountEl = document.getElementById('pinkCountEl');
+    const scoreEl = document.getElementById('scoreEl');
+    const BEST_KEY = 'arcada_checkers_best';
+    let wins = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+    if (scoreEl) scoreEl.textContent = String(wins);
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const b = Number(ev && ev.detail && ev.detail.best);
+      if (Number.isFinite(b) && b > wins) {
+        wins = Math.round(b);
+        if (scoreEl) scoreEl.textContent = String(wins);
+      }
+    });
     const CHECKERS_PAIRS = [
       { p1: { name: 'CYAN', main: '#06b6d4', dark: '#0e7490', light: '#67e8f9' }, p2: { name: 'MAGENTA', main: '#ff1b7c', dark: '#9d174d', light: '#fda4af' } },
       { p1: { name: 'ÉMERAUDE', main: '#10b981', dark: '#047857', light: '#6ee7b7' }, p2: { name: 'ORANGE', main: '#f97316', dark: '#c2410c', light: '#fdba74' } },
@@ -256,11 +271,17 @@
       legalMoves = getAllMoves(board, turn, lockedPiece);
       if (cCount === 0 || pCount === 0 || legalMoves.length === 0) {
         gameOver = true;
-        const winner = (pCount === 0 || (turn === -1 && legalMoves.length === 0))
+        const p1Won = (pCount === 0 || (turn === -1 && legalMoves.length === 0));
+        if (p1Won && mode === '1P') {
+          wins++;
+          if (scoreEl) scoreEl.textContent = String(wins);
+          try { localStorage.setItem(BEST_KEY, String(wins)); } catch (_) {}
+        }
+        const winner = p1Won
           ? `${discPair.p1.name} GAGNE !`
           : (mode === '1P' ? `L'IA ${discPair.p2.name} GAGNE !` : `${discPair.p2.name} GAGNE !`);
         overlayTitle.textContent = winner;
-        overlaySub.textContent = `${discPair.p1.name} : ${cCount} — ${discPair.p2.name} : ${pCount} • ENTRÉE pour rejouer`;
+        overlaySub.textContent = `${discPair.p1.name} : ${cCount} — ${discPair.p2.name} : ${pCount}${mode === '1P' ? ` • Victoires Solo : ${wins}` : ''} • ENTRÉE pour rejouer`;
         overlay.classList.remove('hidden');
       } else {
         turnEl.textContent = turn === 1 ? (mode === '1P' ? `${discPair.p1.name} (TOI)` : `JOUEUR ${discPair.p1.name}`) : (mode === '1P' ? `IA ${discPair.p2.name}...` : `JOUEUR ${discPair.p2.name}`);

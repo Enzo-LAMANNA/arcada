@@ -113,7 +113,7 @@
     'breakout': 2500,
     'pacman': 4500,
     'tetris': 20000,
-    'dungeon-rpg': 2500,
+    'dungeon-rpg': 6000,
     'douane-express': 6000,
     'tapper': 15000,
     'paperboy': 15000,
@@ -138,7 +138,9 @@
     }
   }
   window.addEventListener('keydown', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('keyup', markTrustedInput, { capture: true, passive: true });
   window.addEventListener('pointerdown', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('pointerup', markTrustedInput, { capture: true, passive: true });
   window.addEventListener('mousedown', markTrustedInput, { capture: true, passive: true });
   window.addEventListener('touchstart', markTrustedInput, { capture: true, passive: true });
   window.addEventListener('click', markTrustedInput, { capture: true, passive: true });
@@ -155,7 +157,7 @@
   }, { capture: true });
 
   function hasRecentHumanInput() {
-    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 45000;
+    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 120000;
   }
 
   const sessionInitPromises = new Map();
@@ -263,11 +265,13 @@
           ensureServerSession(targetGid, true);
           if (res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
-            if (b) b.textContent = `★ NOUVEAU RECORD MONDIAL ENREGISTRÉ SUR ${activeRcTrackName} !`;
+            if (b) b.textContent = `★ NOUVEAU RECORD MONDIAL ENREGISTRÉ SUR ${activeRcTrackName} (${window.ArcadaAuth.formatScore(savedBest, 'cs', 'asc')}) !`;
           }
           if (res.saved && window.ArcadaAchievements) {
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
+        } else if (res && res.reason) {
+          console.warn('[Arcada Score]', targetGid, res);
         }
         if (pendingByGameId.size > 0) {
           clearTimeout(scoreSubmitTimer);
@@ -308,6 +312,8 @@
           if (res.saved && window.ArcadaAchievements) {
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
+        } else if (res && res.reason) {
+          console.warn('[Arcada Score]', gameSlug, res);
         }
       }
     } catch (_) {
@@ -320,7 +326,7 @@
     }
   }
 
-  function queueCloudScoreSubmit(rawVal, keyHint, fromDomObserver = false) {
+  function queueCloudScoreSubmit(rawVal, keyHint, fromDomObserver = false, immediate = false) {
     if (domTamperLocked || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
     let numeric = Number(rawVal);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
@@ -380,7 +386,7 @@
     }
 
     clearTimeout(scoreSubmitTimer);
-    scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 850);
+    scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, immediate ? 60 : 850);
   }
 
   Storage.prototype.getItem = function (key) {
@@ -803,8 +809,12 @@
           if (!ov.classList.contains('hidden')) {
             const titleEl = document.getElementById('overlayTitle') || ov.querySelector('.overlay-title');
             const titleTxt = titleEl ? String(titleEl.textContent || '').toUpperCase() : '';
-            if (/GAME OVER|MORT AU COMBAT|VIRÉ|CHAUFFARD|INVASION|BLOQUÉ|ARRIVÉE|VICTOIRE|DÉFAITE|PERDU/.test(titleTxt)) {
+            if (/GAME OVER|MORT AU COMBAT|VIRÉ|CHAUFFARD|INVASION|BLOQUÉ|ARRIVÉE|VICTOIRE|DÉFAITE|PERDU|MAT/.test(titleTxt)) {
               clearSavedProgress();
+              if (pendingCloudScore !== null || pendingByGameId.size > 0) {
+                clearTimeout(scoreSubmitTimer);
+                flushCloudScoreSubmit();
+              }
               return;
             }
           }
@@ -1628,9 +1638,14 @@
               trackCloudBest.set(targetGid, bestVal);
             } else {
               confirmedCloudScore = bestVal;
+              if (gameSlug === 'chess' || gameSlug === 'checkers') {
+                lastObservedScore = Math.max(lastObservedScore, bestVal);
+                lastCheckpointValue = Math.max(lastCheckpointValue, bestVal);
+              }
             }
+            window.dispatchEvent(new CustomEvent('arcada-cloud-best', { detail: { gameId: targetGid, best: bestVal } }));
             updateLiveRankScore(bestVal);
-            const unit = gameSlug === 'rc-racing' ? 'cs' : 'pts';
+            const unit = gameSlug === 'rc-racing' ? 'cs' : ((gameSlug === 'chess' || gameSlug === 'checkers') ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'm' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts'))));
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
             const labelScope = gameSlug === 'rc-racing' ? `CIRCUIT (${activeRcTrackName})` : 'RECORD MONDIAL PERSO';
             txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(bestVal, unit, sort)}`;
@@ -1715,11 +1730,11 @@
           updateBanner(window.ArcadaAuth.getState());
         }
       });
-      // Soumission directe par circuit à chaque fin de course 3 tours en Solo (même si un vieux record local existait !)
+      // Soumission directe et immédiate par circuit à chaque fin de course 3 tours en Solo (même si un vieux record local existait !)
       window.addEventListener('arcada-rc-finish', (ev) => {
         const d = ev.detail || {};
         if (!d.trackId || !Number.isFinite(Number(d.finishSec)) || Number(d.finishSec) <= 0) return;
-        queueCloudScoreSubmit(Number(d.finishSec), `arcada_rc_run_${d.trackId}_3L`, false);
+        queueCloudScoreSubmit(Number(d.finishSec), `arcada_rc_run_${d.trackId}_3L`, false, true);
       });
     }
 

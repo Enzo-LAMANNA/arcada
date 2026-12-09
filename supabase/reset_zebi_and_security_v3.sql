@@ -329,7 +329,7 @@ INSERT INTO public.games_meta (
   ('pacman',             true,  'desc', 'pts',   1,     5000000,  3,  1200,   800,   18000),
   ('tetris',             true,  'desc', 'pts',   1,     5000000,  3,  1600,   1500,  28000),
   ('2048',               true,  'desc', 'pts',   2,     5000000,  3,  1800,   2500,  40000),
-  ('sudoku',             true,  'desc', 'pts',   1,     250000,   15, 500,    30000, 100000),
+  ('sudoku',             true,  'desc', 'pts',   1,     250000,   3,  500,    30000, 100000),
   ('hangman',            true,  'desc', 'série', 1,     5000,     3,  1.5,    4,     20),
   ('chess',              true,  'desc', 'vict',  1,     5000,     10, 0.8,    4,     20),
   ('checkers',           true,  'desc', 'vict',  1,     5000,     10, 0.8,    4,     20),
@@ -380,6 +380,8 @@ DECLARE
   v_token text;
   v_hash text;
   v_saved_base bigint := 0;
+  v_existing_vict bigint := 0;
+  v_score_unit text := 'pts';
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Authentification requise';
@@ -433,8 +435,17 @@ BEGIN
     v_saved_base := coalesce(v_saved_base, 0);
   END IF;
 
+  -- Pour les jeux à victoires cumulées (Échecs, Dames), amorce aussi depuis le meilleur score existant du joueur
+  SELECT score_unit INTO v_score_unit FROM public.games_meta WHERE game_id = p_game_id;
+  IF v_score_unit = 'vict' THEN
+    SELECT coalesce(best_score, 0) INTO v_existing_vict
+    FROM public.scores
+    WHERE user_id = v_uid AND game_id = p_game_id;
+    v_saved_base := GREATEST(v_saved_base, coalesce(v_existing_vict, 0));
+  END IF;
+
   INSERT INTO public.game_sessions (user_id, game_id, started_at, expires_at, token_hash, base_score, last_score)
-  VALUES (v_uid, p_game_id, now(), now() + interval '60 minutes', v_hash, v_saved_base, v_saved_base)
+  VALUES (v_uid, p_game_id, now(), now() + interval '4 hours', v_hash, v_saved_base, v_saved_base)
   RETURNING id INTO v_sid;
 
   RETURN jsonb_build_object(
@@ -477,6 +488,7 @@ DECLARE
   v_max_allowed numeric := 0;
   v_max_step_allowed numeric := 0;
   v_recent_writes int := 0;
+  v_has_existing boolean := false;
   v_is_better boolean := false;
   v_expected_hash text;
 BEGIN
@@ -575,13 +587,14 @@ BEGIN
   SET last_score = GREATEST(last_score, p_score),
       last_update_at = now(),
       updates_count = updates_count + 1,
-      expires_at = GREATEST(expires_at, now() + interval '60 minutes'),
+      expires_at = GREATEST(expires_at, now() + interval '4 hours'),
       consumed_at = CASE WHEN coalesce(p_is_final, false) THEN now() ELSE consumed_at END
   WHERE id = v_session.id;
 
   SELECT * INTO v_existing FROM public.scores WHERE user_id = v_uid AND game_id = p_game_id FOR UPDATE;
+  v_has_existing := FOUND;
 
-  IF FOUND THEN
+  IF v_has_existing THEN
     IF v_meta.sort_order = 'asc' THEN
       v_is_better := p_score < v_existing.best_score;
     ELSE
@@ -597,19 +610,26 @@ BEGIN
     END IF;
   END IF;
 
-  -- Rate-limit intelligent par compte (40 nouveaux records / 10 min : souple pour un vrai joueur, bloque le spam)
+  -- Rate-limit intelligent par compte (250 nouveaux records / 10 min : souple pour un vrai joueur qui progresse en continu, bloque le spam)
   DELETE FROM public.score_rate_log WHERE user_id = v_uid AND created_at < now() - interval '20 minutes';
   SELECT count(*)::int INTO v_recent_writes
   FROM public.score_rate_log
   WHERE user_id = v_uid AND created_at > now() - interval '10 minutes';
 
-  IF v_recent_writes >= 40 THEN
+  IF v_recent_writes >= 250 THEN
     RETURN jsonb_build_object('saved', false, 'reason', 'rate_limited');
   END IF;
 
-  IF NOT FOUND THEN
+  IF NOT v_has_existing THEN
     INSERT INTO public.scores (user_id, game_id, best_score, submissions_count, updated_at)
-    VALUES (v_uid, p_game_id, p_score, 1, now());
+    VALUES (v_uid, p_game_id, p_score, 1, now())
+    ON CONFLICT (user_id, game_id) DO UPDATE SET
+      best_score = CASE
+        WHEN v_meta.sort_order = 'asc' THEN LEAST(public.scores.best_score, EXCLUDED.best_score)
+        ELSE GREATEST(public.scores.best_score, EXCLUDED.best_score)
+      END,
+      submissions_count = public.scores.submissions_count + 1,
+      updated_at = now();
     INSERT INTO public.score_rate_log (user_id, game_id, submitted_score) VALUES (v_uid, p_game_id, p_score);
     RETURN jsonb_build_object('saved', true, 'is_new_best', true, 'best_score', p_score);
   END IF;

@@ -105,6 +105,10 @@
 
     <div class="hud-bar" style="max-width: 780px;">
       <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--green)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
         <span class="hud-label">DIFFICULTÉ</span>
         <span class="hud-value" style="color: var(--yellow); font-size: 1.05rem;" id="diffLabel">MEDIUM</span>
       </div>
@@ -147,10 +151,11 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=19"></script>
+  <script src="../common.js?v=20"></script>
   <script>
     (function () {
     const gridEl = document.getElementById('gridEl');
+    const scoreEl = document.getElementById('scoreEl');
     const diffLabel = document.getElementById('diffLabel');
     const errEl = document.getElementById('errEl');
     const timeEl = document.getElementById('timeEl');
@@ -160,21 +165,37 @@
     const btnHint = document.getElementById('btnHint');
 
     const DIFFS = {
-      easy: { label: 'FACILE', blanks: 34 },
-      medium: { label: 'MEDIUM', blanks: 45 },
-      hard: { label: 'HARD', blanks: 53 },
-      impossible: { label: 'IMPOSSIBLE', blanks: 60 }
+      easy: { label: 'FACILE', blanks: 34, cellPts: 30, mult: 0.5 },
+      medium: { label: 'MEDIUM', blanks: 45, cellPts: 45, mult: 1.0 },
+      hard: { label: 'HARD', blanks: 53, cellPts: 60, mult: 1.5 },
+      impossible: { label: 'IMPOSSIBLE', blanks: 60, cellPts: 80, mult: 2.4 }
     };
 
+    const BEST_KEY = 'arcada_sudoku_best';
+    let bestScore = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
     let diff = 'impossible';
     let solution = [];
     let puzzle = [];
     let board = [];
+    let scoredCells = [];
     let selected = null;
+    let score = 0;
+    let hintsUsed = 0;
     let errors = 0;
     let seconds = 0;
     let timerId = null;
     let won = false;
+
+    function addScore(pts) {
+      const n = Math.max(0, Math.round(Number(pts) || 0));
+      if (!n) return;
+      score += n;
+      if (scoreEl) scoreEl.textContent = String(score);
+      if (score > bestScore) {
+        bestScore = score;
+        try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) {}
+      }
+    }
 
     function shuffle(arr) {
       for (let i = arr.length - 1; i > 0; i--) {
@@ -268,7 +289,7 @@
       }
     }
 
-    function inputNumber(num) {
+    function inputNumber(num, isHint = false) {
       if (won || !selected) return;
       const { r, c } = selected;
       if (puzzle[r][c] !== 0) return;
@@ -280,6 +301,10 @@
         msgEl.style.color = 'var(--pink)';
         msgEl.textContent = 'Attention : ce chiffre ne correspond pas à la solution !';
       } else {
+        if (num !== 0 && num === solution[r][c] && !isHint && scoredCells[r] && !scoredCells[r][c]) {
+          scoredCells[r][c] = true;
+          addScore(DIFFS[diff].cellPts);
+        }
         msgEl.style.color = 'var(--yellow)';
         msgEl.textContent = 'Continue !';
       }
@@ -294,8 +319,11 @@
       if (complete) {
         won = true;
         clearInterval(timerId);
+        const cfg = DIFFS[diff];
+        const bonus = Math.max(200, Math.round(cfg.mult * (3000 + Math.max(0, 600 - seconds) * 8) - errors * 180 - hintsUsed * 250));
+        addScore(bonus);
         msgEl.style.color = 'var(--green)';
-        msgEl.textContent = `BRAVO ! GRILLE ${DIFFS[diff].label} RÉSOLUE EN ${formatTime(seconds)} !`;
+        msgEl.textContent = `BRAVO ! GRILLE ${cfg.label} RÉSOLUE EN ${formatTime(seconds)} (+${bonus.toLocaleString('fr-FR')} PTS • TOTAL : ${score.toLocaleString('fr-FR')}) !`;
       }
       render();
     }
@@ -313,7 +341,9 @@
         ? selected
         : empties[Math.floor(Math.random() * empties.length)];
       selected = pick;
-      inputNumber(solution[pick.r][pick.c]);
+      hintsUsed++;
+      if (scoredCells[pick.r]) scoredCells[pick.r][pick.c] = true;
+      inputNumber(solution[pick.r][pick.c], true);
     }
 
     function resetGame() {
@@ -322,10 +352,14 @@
       solution = gen.sol;
       puzzle = gen.puz;
       board = puzzle.map(r => [...r]);
+      scoredCells = Array.from({ length: 9 }, () => Array(9).fill(false));
       selected = null;
+      score = 0;
+      hintsUsed = 0;
       errors = 0;
       seconds = 0;
       won = false;
+      if (scoreEl) scoreEl.textContent = '0';
       diffLabel.textContent = cfg.label;
       errEl.textContent = '0';
       timeEl.textContent = '00:00';
@@ -385,9 +419,9 @@
           let filled = 0;
           for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) if (board[r][c] !== 0) filled++;
           return {
-            score: 0,
-            summary: `GRILLE ${DIFFS[diff].label} • ${filled}/81 CASES • ${formatTime(seconds)}`,
-            state: { diff, solution, puzzle, board, errors, seconds }
+            score,
+            summary: `GRILLE ${DIFFS[diff].label} • ${score.toLocaleString('fr-FR')} PTS • ${filled}/81 CASES`,
+            state: { diff, solution, puzzle, board, scoredCells, score, hintsUsed, errors, seconds }
           };
         },
         restore: (st) => {
@@ -396,10 +430,14 @@
           solution = st.solution.map(r => [...r]);
           puzzle = st.puzzle.map(r => [...r]);
           board = st.board.map(r => [...r]);
+          scoredCells = Array.isArray(st.scoredCells) ? st.scoredCells.map(r => [...r]) : Array.from({ length: 9 }, () => Array(9).fill(false));
+          score = Math.max(0, Number(st.score) || 0);
+          hintsUsed = Math.max(0, Number(st.hintsUsed) || 0);
           errors = Number(st.errors) || 0;
           seconds = Number(st.seconds) || 0;
           won = false;
           selected = null;
+          if (scoreEl) scoreEl.textContent = String(score);
           diffLabel.textContent = DIFFS[diff].label;
           errEl.textContent = String(errors);
           timeEl.textContent = formatTime(seconds);

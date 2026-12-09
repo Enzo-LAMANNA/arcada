@@ -51,6 +51,10 @@
 
     <div class="hud-bar" style="max-width: 900px;">
       <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
         <span class="hud-label">ÉTAGE</span>
         <span class="hud-value" style="color: var(--purple-title)" id="floorEl">1</span>
       </div>
@@ -90,13 +94,14 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=19"></script>
+  <script src="../common.js?v=20"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
+    const scoreEl = document.getElementById('scoreEl');
     const floorEl = document.getElementById('floorEl');
     const hpEl = document.getElementById('hpEl');
     const atkEl = document.getElementById('atkEl');
@@ -146,6 +151,9 @@
     ];
 
     const DIFFS = { easy: 0.78, medium: 1.0, hard: 1.32 };
+    const BEST_KEY = 'arcada_dungeon_best';
+    let bestScore = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+    let score = 0;
     let diff = 'hard';
     let floorNum = 1;
     let map = [];
@@ -160,7 +168,19 @@
     let lastTime = 0;
     let animTime = 0;
 
+    function addScore(pts) {
+      const n = Math.max(0, Math.round(Number(pts) || 0));
+      if (!n) return;
+      score += n;
+      if (scoreEl) scoreEl.textContent = String(score);
+      if (score > bestScore) {
+        bestScore = score;
+        try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) {}
+      }
+    }
+
     function updateHud() {
+      if (scoreEl) scoreEl.textContent = String(score);
       floorEl.textContent = floorNum % 5 === 0 ? `${floorNum} (BOSS!)` : floorNum;
       hpEl.textContent = `${hero.hp}/${hero.maxHp}`;
       atkEl.textContent = `${hero.atk} / ${hero.def}`;
@@ -269,6 +289,7 @@
     }
 
     function resetGame(startNow = false) {
+      score = 0;
       hero = {
         x: 1, y: 6, vx: 64, vy: 384, lungeX: 0, lungeY: 0, facing: 1,
         hp: 26, maxHp: 26, atk: 6, def: 0, lvl: 1, xp: 0, xpNext: 20, hurtFlash: 0
@@ -297,6 +318,7 @@
         hero.maxHp += 8;
         hero.hp = hero.maxHp;
         hero.atk += 2;
+        addScore(100 * hero.lvl);
         addFloat(hero.vx + 32, hero.vy, `NIV ${hero.lvl} !`, '#6ee71b');
         addSparks(hero.vx + 32, hero.vy + 32, '#facc15', 16);
       }
@@ -319,7 +341,9 @@
 
         if (e.hp <= 0) {
           enemies.splice(eIdx, 1);
-          logEl.textContent = `${e.name} vaincu ! (+${e.xp} XP)`;
+          const pts = e.boss ? 250 * floorNum : Math.round(e.xp * 4);
+          addScore(pts);
+          logEl.textContent = `${e.name} vaincu ! (+${e.xp} XP, +${pts} PTS)`;
           addSparks(e.x * TILE + 32, e.y * TILE + 32, '#facc15', 22);
           gainXp(e.xp);
         } else {
@@ -332,7 +356,7 @@
             gameOver = true;
             running = false;
             overlayTitle.textContent = 'MORT AU COMBAT...';
-            overlaySub.textContent = `Tu as atteint l'étage ${floorNum} (Niveau ${hero.lvl}) • ENTRÉE pour rejouer`;
+            overlaySub.textContent = `Score : ${score.toLocaleString('fr-FR')} pts • Étage ${floorNum} (Niveau ${hero.lvl}) • ENTRÉE pour rejouer`;
             btnStart.textContent = 'REJOUER';
             overlay.classList.remove('hidden');
           }
@@ -347,6 +371,7 @@
           logEl.textContent = 'L\'escalier est verrouillé ! Tu dois d\'abord vaincre le BOSS !';
           return;
         }
+        addScore(120 * floorNum);
         addSparks(stairs.x * TILE + 32, stairs.y * TILE + 32, '#facc15', 20);
         buildFloor(floorNum + 1);
         return;
@@ -357,6 +382,7 @@
       const iIdx = items.findIndex(i => i.x === nx && i.y === ny);
       if (iIdx !== -1) {
         const it = items.splice(iIdx, 1)[0];
+        addScore(25 * floorNum);
         if (it.type === 'potion') {
           hero.hp = Math.min(hero.maxHp, hero.hp + it.val);
           addFloat(nx * TILE + 32, ny * TILE + 14, `+${it.val} PV`, '#6ee71b');
@@ -544,9 +570,10 @@
       window.ArcadaSave.register({
         isPlaying: () => running && !gameOver,
         capture: () => ({
-          score: (floorNum - 1) * 250 + hero.xp + (hero.lvl - 1) * 100,
-          summary: `ÉTAGE ${floorNum} • NIV. ${hero.lvl} • PV ${hero.hp}/${hero.maxHp}`,
+          score,
+          summary: `ÉTAGE ${floorNum} • ${score.toLocaleString('fr-FR')} PTS • NIV. ${hero.lvl}`,
           state: {
+            score,
             floorNum,
             hero: { ...hero },
             map: map.map(r => [...r]),
@@ -557,6 +584,7 @@
         }),
         restore: (st) => {
           if (!st || !st.hero || !Array.isArray(st.map)) return;
+          score = Math.max(0, Number(st.score) || 0);
           floorNum = Math.max(1, Number(st.floorNum) || 1);
           hero = { ...st.hero, vx: st.hero.x * TILE, vy: st.hero.y * TILE, lungeX: 0, lungeY: 0, hurtFlash: 0 };
           map = st.map.map(r => [...r]);

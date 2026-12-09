@@ -46,6 +46,10 @@
         <span class="hud-label">STATUT</span>
         <span class="hud-value" style="color: var(--yellow); font-size: 0.95rem;" id="statusEl">EN COURS</span>
       </div>
+      <div class="hud-item">
+        <span class="hud-label">VICTOIRES</span>
+        <span class="hud-value" style="color: var(--green)" id="scoreEl">0</span>
+      </div>
     </div>
 
     <div class="game-stage" style="max-width: 640px;">
@@ -67,7 +71,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=19"></script>
+  <script src="../common.js?v=20"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -76,6 +80,17 @@
 
     const turnEl = document.getElementById('turnEl');
     const statusEl = document.getElementById('statusEl');
+    const scoreEl = document.getElementById('scoreEl');
+    const BEST_KEY = 'arcada_chess_best';
+    let wins = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+    if (scoreEl) scoreEl.textContent = String(wins);
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const b = Number(ev && ev.detail && ev.detail.best);
+      if (Number.isFinite(b) && b > wins) {
+        wins = Math.round(b);
+        if (scoreEl) scoreEl.textContent = String(wins);
+      }
+    });
     const overlay = document.getElementById('overlay');
     const overlayTitle = document.getElementById('overlayTitle');
     const overlaySub = document.getElementById('overlaySub');
@@ -337,11 +352,16 @@
       if (moves.length === 0) {
         gameOver = true;
         if (checked) {
+          if (turn === 'b' && mode === '1P') {
+            wins++;
+            if (scoreEl) scoreEl.textContent = String(wins);
+            try { localStorage.setItem(BEST_KEY, String(wins)); } catch (_) {}
+          }
           overlayTitle.textContent = turn === 'b' ? 'ÉCHEC ET MAT ! BLANCS GAGNENT' : 'ÉCHEC ET MAT ! NOIRS GAGNENT';
         } else {
           overlayTitle.textContent = 'PAT (ÉGALITÉ)';
         }
-        overlaySub.textContent = 'Appuie sur ENTRÉE ou clique ci-dessous pour rejouer.';
+        overlaySub.textContent = (mode === '1P' ? `Victoires Solo : ${wins} • ` : '') + 'Appuie sur ENTRÉE ou clique ci-dessous pour rejouer.';
         statusEl.textContent = checked ? 'MAT' : 'PAT';
         overlay.classList.remove('hidden');
       } else {
