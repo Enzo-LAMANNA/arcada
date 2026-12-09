@@ -353,153 +353,244 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.fillStyle = '#ef4444'; ctx.fillText('VOID.EXE // CODE?', 160, 144);
     ctx.textAlign = 'left';
   } else if (gameId === 'jetpack-joyride') {
-    // JETPACK ÉVASION — 100 % pixel art réaliste : mur brisé au départ, baie aquarium avec poissons, héros détaillé, pièces +5 & bots (bière + panique)
-    px(0, 0, W, H, '#0f172a');
-    // Plafond & poutrelles métalliques
-    px(0, 0, W, 18, '#1e293b'); px(0, 16, W, 3, '#475569'); px(0, 19, W, 2, '#020617');
-    for (let x = 8; x < W; x += 44) { px(x, 4, 24, 6, '#334155'); px(x + 8, 12, 8, 3, '#38bdf8'); }
-
-    // Fond gauche : paroi béton du labo (avant la brèche)
-    px(0, 21, 74, 131, '#263248');
-    for (let y = 24; y < 148; y += 16) {
-      px(0, y, 70, 2, '#1e293b');
-      for (let x = (y % 32 ? 8 : 0); x < 64; x += 24) px(x, y, 2, 16, '#1e293b');
-    }
-    // Panneau DANGER sur le mur du labo
-    px(10, 34, 34, 14, '#f59e0b'); px(12, 36, 30, 10, '#1e293b'); px(16, 39, 22, 4, '#f59e0b');
-
-    // Grande baie AQUARIUM pixel art à droite du mur cassé
-    px(74, 21, 246, 131, '#1e293b');
-    // Cadre acier de l'aquarium + rivets
-    px(84, 26, 226, 118, '#475569');
-    px(88, 30, 218, 110, '#072a40');
-    // Eau en strates pixelisées (zéro dégradé vectoriel)
-    px(88, 30, 218, 22, '#0e5a7a');
-    px(88, 52, 218, 24, '#0b4a68');
-    px(88, 76, 218, 26, '#083a55');
-    px(88, 102, 218, 24, '#062c44');
-    // Sable au fond de l'aquarium
-    px(88, 126, 218, 14, '#9a7b4f'); px(88, 126, 218, 4, '#c2a06c');
-    // Rayons de lumière pixelisés en escalier
-    for (let i = 0; i < 6; i++) {
-      px(136 + i * 6, 30 + i * 16, 18, 16, 'rgba(125,211,252,0.14)');
-      px(214 + i * 5, 30 + i * 16, 14, 16, 'rgba(125,211,252,0.12)');
-    }
-    // Algues vertes & coraux pixel art
-    const drawKelp = (kx, h) => {
-      for (let i = 0; i < h; i++) {
-        px(kx + ((i % 2) ? 2 : 0), 124 - i * 8, 5, 8, i % 2 ? '#16a34a' : '#22c55e');
+    // JETPACK ÉVASION — Affiche 16-bit organique (zéro blocs carrés : sprites matriciels détaillés, arche aquarium, poissons, mur brisé, bots bière & panique)
+    const pxDiscT = (cx, cy, rx, ry, col) => {
+      ctx.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx)), ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy += 1) {
+        const ny = dy / ryi;
+        if (ny * ny > 1) continue;
+        const hw = Math.round(Math.sqrt(1 - ny * ny) * rxi);
+        if (hw > 0) ctx.fillRect(Math.round(cx - hw), Math.round(cy + dy), hw * 2, 1);
       }
     };
-    drawKelp(102, 6); drawKelp(116, 4); drawKelp(274, 7); drawKelp(288, 5);
-    // Corail rose/orange
-    px(154, 116, 8, 10, '#f43f5e'); px(150, 112, 4, 8, '#fb7185'); px(162, 110, 4, 10, '#fb7185');
-    px(236, 118, 10, 8, '#f97316'); px(238, 112, 6, 6, '#fb923c');
-    // Poissons pixel art dans l'aquarium
-    // Poisson-clown orange
-    px(184, 52, 18, 10, '#f97316'); px(188, 50, 10, 14, '#f97316');
-    px(191, 51, 3, 12, '#ffffff'); px(198, 53, 2, 8, '#ffffff');
-    px(202, 54, 4, 6, '#ea580c'); px(206, 52, 3, 10, '#f97316'); // queue
-    px(186, 54, 2, 2, '#020617'); // œil
-    // Poisson bleu/jaune
-    px(238, 78, 16, 8, '#38bdf8'); px(242, 76, 8, 12, '#0ea5e9');
-    px(234, 79, 4, 6, '#facc15'); px(254, 78, 4, 8, '#0284c7');
-    px(240, 80, 2, 2, '#020617');
-    // Bulles d'air pixelisées
-    [[110, 68], [114, 54], [108, 40], [278, 60], [282, 44], [218, 96]].forEach(([bx, by]) => {
-      px(bx, by, 4, 4, '#bae6fd'); px(bx + 1, by + 1, 2, 2, '#ffffff');
-    });
-    // Reflets diagonaux sur la vitre + montants métalliques
-    px(172, 26, 6, 118, '#475569'); px(174, 26, 2, 118, '#64748b');
+    const drawSprT = (rows, pal, ox, oy, sc) => {
+      for (let r = 0; r < rows.length; r++) {
+        const line = rows[r];
+        for (let c = 0; c < line.length; c++) {
+          const col = pal[line[c]];
+          if (!col) continue;
+          ctx.fillStyle = col;
+          ctx.fillRect(Math.round(ox + c * sc), Math.round(oy + r * sc), sc, sc);
+        }
+      }
+    };
+    const ditherT = (x, y, w, c1, c2) => {
+      ctx.fillStyle = c2;
+      for (let dx = 0; dx < w; dx += 4) { ctx.fillRect(x + dx, y, 2, 2); ctx.fillRect(x + dx + 2, y + 2, 2, 2); }
+      ctx.fillStyle = c1;
+      for (let dx = 0; dx < w; dx += 4) ctx.fillRect(x + dx + 2, y, 2, 2);
+    };
 
-    // BRÈCHE DU MUR CASSÉ (animation d'intro figée en pleine action !)
-    px(54, 56, 26, 54, '#020617');
-    px(58, 60, 20, 46, '#1e293b');
-    // Bords dentelés du mur explosé
-    px(52, 54, 10, 6, '#475569'); px(62, 52, 12, 8, '#64748b');
-    px(50, 104, 12, 8, '#475569'); px(62, 108, 12, 6, '#64748b');
-    // Éclats de béton & étincelles qui volent
-    [[82, 46, 8, 6, '#64748b'], [96, 58, 6, 6, '#94a3b8'], [88, 104, 7, 5, '#475569'],
-     [106, 42, 5, 4, '#cbd5e1'], [76, 114, 6, 6, '#64748b'], [114, 96, 4, 4, '#facc15'],
-     [94, 72, 4, 4, '#f97316'], [102, 84, 3, 3, '#fef08a']].forEach(([dx, dy, dw, dh, dc]) => {
+    // Fond salle labo sombre
+    px(0, 0, W, H, '#121b2e');
+    // Plafond & néon arrondi
+    px(0, 0, W, 16, '#1a253d'); px(0, 14, W, 3, '#334155'); px(0, 17, W, 2, '#38bdf8');
+    pxDiscT(170, 12, 42, 2, '#e2e8f0');
+
+    // Grande baie AQUARIUM arquée au centre-droite (eau tramée, rayons, rochers ronds, algues, corail, poissons 16-bit)
+    const wx = 74, wy = 24, ww = 236, wh = 122;
+    px(wx, wy, ww, 30, '#0f6491');
+    ditherT(wx, wy + 28, ww, '#0f6491', '#0b4d75');
+    px(wx, wy + 32, ww, 34, '#0b4d75');
+    ditherT(wx, wy + 64, ww, '#0b4d75', '#083759');
+    px(wx, wy + 68, ww, 32, '#083759');
+    ditherT(wx, wy + 98, ww, '#083759', '#06253f');
+    px(wx, wy + 102, ww, wh - 102, '#06253f');
+
+    // Rayons de soleil sous-marins diagonaux
+    for (let s = 0; s < 8; s++) {
+      px(wx + 32 + s * 6, wy + 2 + s * 13, 18 - s, 14, 'rgba(125,211,252,0.12)');
+      px(wx + 136 + s * 5, wy + 2 + s * 12, 14 - s, 13, 'rgba(125,211,252,0.10)');
+    }
+    // Fond marin courbe & rochers ronds
+    pxDiscT(wx + 60, wy + wh - 4, 68, 18, '#164254');
+    pxDiscT(wx + 178, wy + wh - 2, 74, 16, '#1b4f63');
+    pxDiscT(wx + 124, wy + wh - 8, 22, 10, '#24596b');
+    // Algues sinusoïdales
+    for (let a = 0; a < 4; a++) {
+      const ax = wx + 22 + a * 64;
+      for (let k = 0; k < 44; k += 3) {
+        const ox = Math.round(Math.sin(k * 0.16 + a) * 4);
+        px(ax + ox, wy + wh - 12 - k, Math.max(3, 6 - Math.floor(k / 14)), 3, a % 2 ? '#059669' : '#10b981');
+      }
+    }
+    // Coraux organiques
+    pxDiscT(wx + 102, wy + wh - 14, 9, 8, '#f43f5e');
+    pxDiscT(wx + 95, wy + wh - 21, 6, 6, '#fb7185');
+    pxDiscT(wx + 109, wy + wh - 22, 6, 7, '#fda4af');
+    pxDiscT(wx + 188, wy + wh - 13, 10, 7, '#f97316');
+    pxDiscT(wx + 195, wy + wh - 19, 6, 6, '#fdba74');
+
+    // Poissons 16-bit détaillés (clownfish + chirurgien bleu + petite tortue)
+    drawSprT([
+      '....KKKK....',
+      '..KKOOWOK...',
+      'KKOOOWWOOOK.',
+      'KOOOWWWOKOK.',
+      'KKOOOWWOOOK.',
+      '..KKOOWOK...',
+      '....KKKK....'
+    ], { K: '#07182b', O: '#f97316', W: '#ffffff' }, 182, 44, 2);
+    drawSprT([
+      '...KKKKKK...',
+      '.KKCBBBBBK..',
+      'KYYBBBBBKCK.',
+      'KYYBBBBBBBK.',
+      '.KKCBBBBBK..',
+      '...KKKKKK...'
+    ], { K: '#07182b', B: '#0284c7', C: '#7dd3fc', Y: '#facc15' }, 228, 74, 2);
+    // Bulles rondes
+    [[118, 56, 3], [122, 42, 2], [252, 48, 3], [248, 64, 2], [176, 86, 2]].forEach(([bx, by, br]) => {
+      pxDiscT(bx, by, br, br, '#bae6fd');
+      pxDiscT(bx, by, Math.max(1, br - 1), Math.max(1, br - 1), '#0b4d75');
+      px(bx - 1, by - 1, 2, 1, '#ffffff');
+    });
+    // Coins arqués de la baie aquarium (aucun coin carré !)
+    const cut = 14;
+    for (let i = 0; i < cut; i++) {
+      const sh = Math.round(cut - Math.sqrt(Math.max(0, cut * cut - (cut - i) * (cut - i))));
+      if (sh > 0) {
+        px(wx, wy + i, sh, 1, '#121b2e'); px(wx + ww - sh, wy + i, sh, 1, '#121b2e');
+        px(wx + sh, wy + i, 2, 1, '#38bdf8'); px(wx + ww - sh - 2, wy + i, 2, 1, '#38bdf8');
+      }
+    }
+    px(wx + cut, wy, ww - cut * 2, 2, '#38bdf8');
+    px(wx, wy + cut, 2, wh - cut, '#38bdf8'); px(wx + ww - 2, wy + cut, 2, wh - cut, '#38bdf8');
+    px(wx, wy + wh - 2, ww, 2, '#38bdf8');
+
+    // Mur du labo cassé à gauche avec ouverture organique, poussière ronde & éclats
+    px(0, 19, 64, 131, '#243147');
+    for (let y = 26; y < 146; y += 16) px(0, y, 60, 2, '#182235');
+    // Trou déchiré dans le mur
+    pxDiscT(64, 80, 22, 34, '#09111f');
+    pxDiscT(54, 54, 10, 8, '#475569'); pxDiscT(56, 108, 11, 8, '#475569');
+    // Nuages de poussière ronds & débris de béton/verre
+    pxDiscT(78, 98, 12, 10, 'rgba(203,213,225,0.45)');
+    pxDiscT(64, 110, 9, 8, 'rgba(148,163,184,0.4)');
+    [[82, 46, 6, 4, '#64748b'], [96, 54, 5, 4, '#94a3b8'], [104, 40, 4, 3, '#bae6fd'],
+     [88, 106, 6, 4, '#475569'], [108, 96, 4, 3, '#facc15'], [98, 74, 3, 3, '#fb923c']].forEach(([dx, dy, dw, dh, dc]) => {
       px(dx, dy, dw, dh, dc);
     });
 
-    // Sol industriel + bande jaune/noir
-    px(0, 152, W, 38, '#0f172a'); px(0, 152, W, 5, '#334155');
-    for (let x = 0; x < W; x += 20) {
-      px(x, 157, 10, 4, '#facc15');
-      px(x + 10, 157, 10, 4, '#1e293b');
+    // Sol industriel tramé
+    px(0, 150, W, 40, '#121b2b');
+    px(0, 150, W, 6, '#334155');
+    px(0, 150, W, 2, '#38bdf8');
+    for (let x = 0; x < W; x += 22) { px(x, 156, 11, 3, '#facc15'); px(x + 11, 156, 11, 3, '#1e293b'); }
+
+    // Zapper Tesla rond à droite avec éclair fin crépitant
+    for (let s = 0; s <= 12; s++) {
+      const zy = 46 + s * 5;
+      const jit = Math.round(Math.sin(s * 1.8) * 3);
+      pxDiscT(286 + jit, zy, 3, 3, '#f97316');
+      pxDiscT(286 - jit * 0.5, zy, 2, 2, '#fef08a');
     }
+    const zapNode = [
+      '..KKKK..',
+      '.KmMMmK.',
+      'KmKYYKmK',
+      'KMYWWYMK',
+      'KMYYYYMK',
+      '.KdMMdK.',
+      '..KKKK..'
+    ];
+    const zapPal = { K: '#0b0f1c', M: '#64748b', m: '#cbd5e1', d: '#334155', Y: '#facc15', W: '#ffffff' };
+    drawSprT(zapNode, zapPal, 278, 38, 2);
+    drawSprT(zapNode, zapPal, 278, 100, 2);
 
-    // Zapper électrique à droite (bien séparé des pièces)
-    px(282, 46, 14, 10, '#f59e0b'); px(285, 48, 8, 4, '#fef08a');
-    px(282, 102, 14, 10, '#f59e0b'); px(285, 104, 8, 4, '#fef08a');
-    px(286, 56, 6, 46, '#ef4444'); px(288, 56, 2, 46, '#fef9c3');
-    px(283, 68, 3, 3, '#fde047'); px(292, 82, 3, 3, '#fde047');
-
-    // Pièces d'or pixel art en arc (+5)
-    [[148, 66], [170, 56], [192, 56], [214, 66]].forEach(([cx, cy]) => {
-      px(cx + 2, cy, 10, 14, '#a16207');
-      px(cx, cy + 2, 14, 10, '#facc15');
-      px(cx + 2, cy + 2, 10, 10, '#fde047');
-      px(cx + 4, cy + 4, 3, 5, '#fef9c3');
+    // Pièces d'or RONDES pixel art en arc (+5)
+    const coinRows = [
+      '..KKKK..',
+      '.KLLGGK.',
+      'KLWGGDGK',
+      'KLGDDGGK',
+      'KGGDDGDK',
+      '.KGGDDK.',
+      '..KKKK..'
+    ];
+    const coinPal = { K: '#451a03', D: '#ca8a04', G: '#facc15', L: '#fef08a', W: '#ffffff' };
+    [[146, 68], [168, 56], [192, 54], [216, 64]].forEach(([cx, cy]) => {
+      drawSprT(coinRows, coinPal, cx, cy, 2);
     });
 
-    // HÉROS ÉVADÉ pixel art détaillé en plein vol avec bandeau rouge & jetpack
-    const hx = 78, hy = 68;
-    // Flamme & fumée du jetpack vers le bas-gauche
-    px(hx - 20, hy + 28, 12, 10, '#ef4444');
-    px(hx - 16, hy + 24, 12, 18, '#f97316');
-    px(hx - 13, hy + 24, 7, 13, '#facc15');
-    px(hx - 11, hy + 24, 4, 7, '#ffffff');
-    px(hx - 26, hy + 38, 6, 5, '#94a3b8'); px(hx - 32, hy + 44, 5, 4, '#64748b');
-    // Jetpack double réacteur argent/bleu
-    px(hx - 15, hy + 6, 13, 20, '#334155');
-    px(hx - 13, hy + 8, 9, 14, '#94a3b8');
-    px(hx - 11, hy + 10, 4, 8, '#38bdf8');
-    px(hx - 14, hy + 24, 11, 3, '#475569');
-    // Jambes & bottes
-    px(hx + 1, hy + 28, 7, 11, '#1e3a8a'); px(hx + 10, hy + 26, 7, 11, '#1d4ed8');
-    px(hx, hy + 37, 9, 4, '#0f172a'); px(hx + 10, hy + 35, 9, 4, '#0f172a');
-    // Combinaison d'évadé orange ombrée + ceinture
-    px(hx, hy + 8, 18, 21, '#c2410c');
-    px(hx + 2, hy + 10, 14, 14, '#f97316');
-    px(hx + 4, hy + 11, 6, 8, '#fb923c');
-    px(hx, hy + 24, 18, 4, '#1e293b'); px(hx + 7, hy + 24, 4, 4, '#facc15');
-    // Bras tendu vers l'avant
-    px(hx + 16, hy + 12, 8, 5, '#ea580c'); px(hx + 22, hy + 12, 4, 5, '#fed7aa');
-    // Tête + bandeau rouge flottant + lunettes
-    px(hx + 2, hy - 8, 15, 16, '#fed7aa');
-    px(hx + 1, hy - 10, 17, 5, '#334155'); // cheveux
-    px(hx + 1, hy - 6, 16, 4, '#ef4444'); // bandeau rouge
-    px(hx - 8, hy - 6, 9, 3, '#ef4444'); px(hx - 12, hy - 4, 5, 2, '#dc2626'); // queues du bandeau
-    px(hx + 10, hy - 3, 9, 5, '#0ea5e9'); px(hx + 12, hy - 2, 5, 2, '#e0f2fe'); // visière
+    // Flamme organique + HÉROS 16-bit détaillé en plein vol !
+    drawSprT([
+      '..WWWW..',
+      '.WWYYWW.',
+      'FOOYYOOF',
+      'FOOOOOOF',
+      '.RFFFFR.',
+      '..RFFR..',
+      '...RR...'
+    ], { W: '#ffffff', Y: '#fef08a', O: '#facc15', F: '#f97316', R: '#dc2626' }, 72, 104, 2);
 
-    // BOT 1 AU SOL : Scientifique paniqué qui court les bras en l'air
-    const b1x = 152, b1y = 126;
-    px(b1x + 3, b1y - 8, 8, 8, '#fed7aa'); px(b1x + 2, b1y - 10, 10, 3, '#94a3b8');
-    px(b1x + 8, b1y - 5, 2, 2, '#020617');
-    px(b1x + 2, b1y, 10, 18, '#f8fafc'); px(b1x + 4, b1y + 2, 4, 12, '#cbd5e1');
-    px(b1x - 3, b1y - 5, 5, 7, '#f8fafc'); px(b1x + 12, b1y - 5, 5, 7, '#f8fafc'); // bras en l'air
-    px(b1x + 2, b1y + 18, 4, 8, '#1e293b'); px(b1x + 8, b1y + 18, 4, 8, '#334155');
-    px(b1x + 14, b1y - 12, 3, 5, '#38bdf8'); // goutte de sueur
+    drawSprT([
+      '........KKKKKK........',
+      '.......KHhhHHHK.......',
+      '......KHHhhhhHHK......',
+      '.KKK..KRRRRRRRRK......',
+      'KrrRKKKssSsKGGWK......',
+      '.KKK..KsssSKgGGK......',
+      '......KSSssKKKK.......',
+      '...KKKKKSSsSK.........',
+      '..KnmMMKooOOKK........',
+      '.KnmMMmKOooOOOK.......',
+      '.KnmMMmKOoOOoOsK......',
+      '.KnMMMMKdOOOOssK......',
+      '.KnMMmMKdOOdOKK.......',
+      '.KnnMMnKBBYBBK........',
+      '..KBBBKPPpPPPK........',
+      '..KnnKKppPKpPK........',
+      '......KppK.KpK........',
+      '.....KBBK..KBBK.......',
+      '.....KKK....KKK.......'
+    ], {
+      K: '#0b0f1c', H: '#4a2b18', h: '#7c4a2a', R: '#dc2626', r: '#f87171',
+      S: '#f5c29b', s: '#ffe0c2', G: '#0284c7', g: '#7dd3fc', W: '#ffffff',
+      O: '#ea580c', o: '#fb923c', d: '#9a3412', B: '#1e293b', Y: '#facc15',
+      P: '#334155', p: '#475569', M: '#94a3b8', m: '#cbd5e1', n: '#64748b'
+    }, 68, 56, 2);
 
-    // BOT 2 AU SOL : Scientifique posé sur une caisse en train de boire sa bière !
-    const b2x = 228, b2y = 130;
-    // Caisse en bois
-    px(b2x - 2, b2y + 10, 20, 12, '#78350f'); px(b2x, b2y + 12, 16, 8, '#92400e');
-    // Bot assis
-    px(b2x + 3, b2y - 8, 8, 8, '#fed7aa'); px(b2x + 2, b2y - 10, 10, 3, '#475569');
-    px(b2x + 4, b2y - 5, 2, 2, '#020617');
-    px(b2x + 2, b2y, 11, 14, '#f8fafc');
-    px(b2x - 2, b2y + 12, 7, 10, '#1e293b'); // jambes assises
-    // Chope de bière dorée avec mousse blanche !
-    px(b2x - 6, b2y + 1, 7, 9, '#f59e0b');
-    px(b2x - 6, b2y - 2, 7, 3, '#ffffff'); // mousse
-    px(b2x - 8, b2y + 3, 2, 5, '#cbd5e1'); // anse
+    // BOT 1 AU SOL : Scientifique paniqué 16-bit (bras en l'air + bouche ouverte)
+    drawSprT([
+      '.KK.KKKK.KK.',
+      'KSCKHHHHKCSK',
+      'KCCKSSKSKCCK',
+      '.KCKSRRSKCK.',
+      '..KKCCCCKK..',
+      '...KCCTCK...',
+      '...KCCTCK...',
+      '..KPPKKPPK..',
+      '.KPPK..KPPK.',
+      '.KKK....KKK.'
+    ], {
+      K: '#0b0f1c', C: '#f1f5f9', T: '#38bdf8', P: '#334155',
+      H: '#94a3b8', S: '#ffe0c2', R: '#b91c1c'
+    }, 148, 130, 2);
 
-    // Bandeau titre lisible en bas
+    // BOT 2 AU SOL : Technicien posé sur son tonneau avec sa CHOPE DE BIÈRE !
+    drawSprT([
+      '....KKKK........',
+      '...KHHHHK.......',
+      '...KSSKSK.......',
+      '...KSSSSK.KKK...',
+      '..KKCCCCKKWWWKK.',
+      '.KCCCTTCcKBBbBMK',
+      '.KSCCCTCcKBBbBMK',
+      '..KCCCCCCKBBBKK.',
+      '.KKPPKKPPKKKK...',
+      'KlllwwwwwllK....',
+      'KwwdwwwwwdwK....',
+      'KwwdwwwwwdwK....',
+      '.KKKKKKKKKK.....'
+    ], {
+      K: '#0b0f1c', C: '#f1f5f9', c: '#cbd5e1', T: '#ef4444', P: '#1e293b',
+      H: '#78350f', S: '#f5c29b', W: '#ffffff', B: '#f59e0b', b: '#fde047',
+      M: '#94a3b8', w: '#78350f', d: '#451a03', l: '#b45309'
+    }, 220, 124, 2);
+
+    // Titre net & contrasté en bas
     ctx.font = '700 12px Silkscreen, monospace';
     ctx.fillStyle = '#020617'; ctx.fillText('JETPACK ÉVASION', 15, 179);
     ctx.fillStyle = '#fef08a'; ctx.fillText('JETPACK ÉVASION', 14, 178);

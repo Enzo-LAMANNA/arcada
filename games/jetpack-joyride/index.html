@@ -101,12 +101,11 @@
 
     const W = canvas.width;
     const H = canvas.height;
-    const P = 2; // Grille pixel art fine & réaliste (100 % fillRect, zéro vectoriel)
-    const CEIL_Y = 52;
-    const FLOOR_Y = H - 64;
+    const CEIL_Y = 50;
+    const FLOOR_Y = H - 62;
     const ROOM_H = FLOOR_Y - CEIL_Y;
-    const SEG_W = 240;         // Largeur d'un panneau mural
-    const SEGS_PER_BIOME = 12; // 12 panneaux (2 880 px) par salle avant le sas de transition
+    const SEG_W = 280;         // Largeur d'un panneau architectural
+    const SEGS_PER_BIOME = 11; // 11 panneaux par salle avant le sas blindé
     const BEST_KEY = 'arcada_jetpack_best';
 
     const DIFF_MOD = {
@@ -118,90 +117,747 @@
     let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
     bestEl.textContent = String(bestScore);
 
+    // ==================== MOTEUR PIXEL ART 16-BIT (ZÉRO CUBIQUE, 100 % ORGANIQUE) ====================
+    function px(x, y, w, h, color) {
+      if (color) ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    // Disque / ovale pur pixel art (escalier pixelisé à 2 px, 100 % fillRect)
+    function pxDisc(cx, cy, rx, ry, color, step) {
+      const s = step || 2;
+      ctx.fillStyle = color;
+      const rxi = Math.max(s, Math.round(rx));
+      const ryi = Math.max(s, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy += s) {
+        const ny = dy / ryi;
+        if (ny * ny > 1) continue;
+        const hw = Math.floor((Math.sqrt(1 - ny * ny) * rxi) / s) * s;
+        if (hw > 0) ctx.fillRect(Math.round(cx - hw), Math.round(cy + dy), hw * 2, s);
+      }
+    }
+
+    // Anneau pixel art (pour bouclier, ondes, hublots)
+    function pxRing(cx, cy, rx, ry, thick, color, step) {
+      const s = step || 2;
+      ctx.fillStyle = color;
+      const rxi = Math.max(s, Math.round(rx));
+      const ryi = Math.max(s, Math.round(ry));
+      const irx = Math.max(0, rxi - thick);
+      const iry = Math.max(0, ryi - thick);
+      for (let dy = -ryi; dy <= ryi; dy += s) {
+        const ny = dy / ryi;
+        if (ny * ny > 1) continue;
+        const ow = Math.floor((Math.sqrt(1 - ny * ny) * rxi) / s) * s;
+        let iw = 0;
+        if (iry > 0 && Math.abs(dy) < iry) {
+          const iny = dy / iry;
+          iw = Math.floor((Math.sqrt(Math.max(0, 1 - iny * iny)) * irx) / s) * s;
+        }
+        if (ow <= iw) continue;
+        if (iw === 0) {
+          ctx.fillRect(Math.round(cx - ow), Math.round(cy + dy), ow * 2, s);
+        } else {
+          ctx.fillRect(Math.round(cx - ow), Math.round(cy + dy), ow - iw, s);
+          ctx.fillRect(Math.round(cx + iw), Math.round(cy + dy), ow - iw, s);
+        }
+      }
+    }
+
+    // Trame de tramage (dithering 16-bit) entre 2 couleurs de fond
+    function drawDitherBand(x, y, w, c1, c2) {
+      ctx.fillStyle = c2;
+      for (let dx = 0; dx < w; dx += 4) {
+        ctx.fillRect(Math.round(x + dx), Math.round(y), 2, 2);
+        ctx.fillRect(Math.round(x + dx + 2), Math.round(y + 2), 2, 2);
+      }
+      ctx.fillStyle = c1;
+      for (let dx = 0; dx < w; dx += 4) {
+        ctx.fillRect(Math.round(x + dx + 2), Math.round(y), 2, 2);
+      }
+    }
+
+    // Compilateur de matrices de sprites 16-bit (avec contour noir et ombrage multi-tons)
+    function compileSprite(rows, palette, scale, flipX) {
+      const h = rows.length;
+      const w = rows[0].length;
+      const c = document.createElement('canvas');
+      c.width = w * scale;
+      c.height = h * scale;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      for (let r = 0; r < h; r++) {
+        const line = rows[r];
+        for (let col = 0; col < w; col++) {
+          const ch = line[col];
+          const color = palette[ch];
+          if (!color) continue;
+          g.fillStyle = color;
+          const dx = flipX ? (w - 1 - col) : col;
+          g.fillRect(dx * scale, r * scale, scale, scale);
+        }
+      }
+      return c;
+    }
+
+    function hashInt(n) {
+      let x = (n ^ 0x45d9f3b) >>> 0;
+      x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+      x = (x ^ (x >>> 16)) >>> 0;
+      return x;
+    }
+
+    // ==================== BIBLIOTHÈQUE DE SPRITES 16-BIT DÉTAILLÉS ====================
+    // 1. HÉROS ÉVADÉ (silhouette naturelle, contour sombre, cheveux ébouriffés, bandeau, lunettes, double jetpack)
+    const HERO_PAL_BASE = {
+      K: '#0b0f1c', // contour pixel art
+      H: '#4a2b18', // cheveux brun foncé
+      h: '#7c4a2a', // reflet cheveux
+      R: '#dc2626', // bandeau rouge
+      r: '#f87171', // reflet bandeau
+      S: '#f5c29b', // peau ombrée
+      s: '#ffe0c2', // peau claire
+      G: '#0284c7', // verre lunettes
+      g: '#7dd3fc', // reflet lunettes
+      W: '#ffffff', // éclat blanc
+      O: '#ea580c', // combinaison orange
+      o: '#fb923c', // reflet combinaison
+      d: '#9a3412', // ombre combinaison
+      B: '#1e293b', // ceinture / bottes
+      Y: '#facc15', // boucle or / détail
+      P: '#334155', // pantalon / ombre métal
+      p: '#475569', // pantalon clair
+      M: '#94a3b8', // jetpack métal
+      m: '#cbd5e1', // reflet jetpack
+      n: '#64748b'  // ombre jetpack
+    };
+    const HERO_PAL_GRAV = Object.assign({}, HERO_PAL_BASE, {
+      O: '#7c3aed', o: '#c084fc', d: '#4c1d95', R: '#38bdf8', r: '#bae6fd'
+    });
+
+    // Frame Vol (corps légèrement penché en avant, jambes repliées, bandeau flottant)
+    const HERO_FLY_A = [
+      '........KKKKKK........',
+      '.......KHhhHHHK.......',
+      '......KHHhhhhHHK......',
+      '.KKK..KRRRRRRRRK......',
+      'KrrRKKKssSsKGGWK......',
+      '.KKK..KsssSKgGGK......',
+      '......KSSssKKKK.......',
+      '...KKKKKSSsSK.........',
+      '..KnmMMKooOOKK........',
+      '.KnmMMmKOooOOOK.......',
+      '.KnmMMmKOoOOoOsK......',
+      '.KnMMMMKdOOOOssK......',
+      '.KnMMmMKdOOdOKK.......',
+      '.KnnMMnKBBYBBK........',
+      '..KBBBKPPpPPPK........',
+      '..KnnKKppPKpPK........',
+      '......KppK.KpK........',
+      '.....KBBK..KBBK.......',
+      '.....KKK....KKK.......'
+    ];
+    const HERO_FLY_B = [
+      '........KKKKKK........',
+      '.......KHhhHHHK.......',
+      '......KHHhhhhHHK......',
+      '......KRRRRRRRRK......',
+      '..KKKKKssSsKGGWK......',
+      'KrrRKKKsssSKgGGK......',
+      '.KK...KSSssKKKK.......',
+      '...KKKKKSSsSK.........',
+      '..KnmMMKooOOKK........',
+      '.KnmMMmKOooOOOK.......',
+      '.KnmMMmKOoOOoOsK......',
+      '.KnMMMMKdOOOOssK......',
+      '.KnMMmMKdOOdOKK.......',
+      '.KnnMMnKBBYBBK........',
+      '..KBBBKPPpPPPK........',
+      '..KnnKKpPK.KpPK.......',
+      '.....KppK...KpK.......',
+      '....KBBK....KBBK......',
+      '....KKK......KKK......'
+    ];
+    // Frames Course au sol (2 temps fluides)
+    const HERO_RUN_A = [
+      '........KKKKKK........',
+      '.......KHhhHHHK.......',
+      '......KHHhhhhHHK......',
+      '..KKKKKRRRRRRRRK......',
+      'KrrRKKKssSsKGGWK......',
+      '.KK...KsssSKgGGK......',
+      '......KSSssKKKK.......',
+      '...KKKKKSSsSK.........',
+      '..KnmMMKooOOKK........',
+      '.KnmMMmKOooOOOK.......',
+      '.KnmMMmKOoOOoOsK......',
+      '.KnMMMMKdOOOOssK......',
+      '.KnMMmMKdOOdOKK.......',
+      '.KnnMMnKBBYBBK........',
+      '..KBBBKPPpPPPK........',
+      '..KnnKKpPK.KpPK.......',
+      '.....KpPK...KpPK......',
+      '....KBBBK...KBBBK.....',
+      '....KKKK.....KKKK.....'
+    ];
+    const HERO_RUN_B = [
+      '........KKKKKK........',
+      '.......KHhhHHHK.......',
+      '......KHHhhhhHHK......',
+      '.KKK..KRRRRRRRRK......',
+      'KrrRKKKssSsKGGWK......',
+      '.KKK..KsssSKgGGK......',
+      '......KSSssKKKK.......',
+      '...KKKKKSSsSK.........',
+      '..KnmMMKooOOKK........',
+      '.KnmMMmKOooOOOK.......',
+      '.KnmMMmKOoOOoOsK......',
+      '.KnMMMMKdOOOOssK......',
+      '.KnMMmMKdOOdOKK.......',
+      '.KnnMMnKBBYBBK........',
+      '..KBBBKPPpPPPK........',
+      '..KnnK.KpPPpK.........',
+      '.......KpKKpK.........',
+      '......KBBKKBBK........',
+      '......KKKKKKKK........'
+    ];
+
+    const HERO_SPR = {
+      normal: {
+        fly: [compileSprite(HERO_FLY_A, HERO_PAL_BASE, 2), compileSprite(HERO_FLY_B, HERO_PAL_BASE, 2)],
+        run: [compileSprite(HERO_RUN_A, HERO_PAL_BASE, 2), compileSprite(HERO_RUN_B, HERO_PAL_BASE, 2)]
+      },
+      gravity: {
+        fly: [compileSprite(HERO_FLY_A, HERO_PAL_GRAV, 2), compileSprite(HERO_FLY_B, HERO_PAL_GRAV, 2)],
+        run: [compileSprite(HERO_RUN_A, HERO_PAL_GRAV, 2), compileSprite(HERO_RUN_B, HERO_PAL_GRAV, 2)]
+      }
+    };
+
+    // 2. FLAMME ORGANIQUE DE JETPACK (goutte pixelisée, pas un rectangle)
+    const FLAME_PAL = { W: '#ffffff', Y: '#fef08a', O: '#facc15', F: '#f97316', R: '#dc2626' };
+    const FLAME_SPR = [
+      compileSprite([
+        '..WWWW..',
+        '.WWYYWW.',
+        '.WYYYYW.',
+        'FOOYYOOF',
+        'FOOOOOOF',
+        '.FOOOOF.',
+        '.RFFFFR.',
+        '..RFFR..',
+        '..RRRR..',
+        '...RR...'
+      ], FLAME_PAL, 2),
+      compileSprite([
+        '..WWWW..',
+        '.WYYYYW.',
+        'WYYOOYYW',
+        'FOOOOOOF',
+        '.FOOOOF.',
+        'RFFFFFFR',
+        '.RFFFFR.',
+        '..RRRR..',
+        '...RR...',
+        '........'
+      ], FLAME_PAL, 2)
+    ];
+
+    // 3. MÉCA-BOT BLINDÉ (cockpit vitré arrondi avec pilote, bras canon, jambes articulées)
+    const MECH_PAL = {
+      K: '#0b0f1c', Y: '#f59e0b', y: '#fde047', d: '#b45309',
+      M: '#64748b', m: '#94a3b8', D: '#334155',
+      C: '#0284c7', c: '#7dd3fc', W: '#ffffff', S: '#ffe0c2', R: '#ef4444'
+    };
+    const MECH_A = [
+      '......KKKKKKKKKK..........',
+      '....KKyyyyYYYYddKK........',
+      '...KyyYYYYYKKKYYddK.......',
+      '..KyYYKKKKCccWKKYddK......',
+      '..KYYKCCcCSScCCCKYddK.....',
+      '.KDMYKCCcCSScCCCKYdK......',
+      '.KDMYKCCCcCCcCCCKYYdKKKK..',
+      '.KDMYYKKKKKKKKKKYYYmmMMMK.',
+      '.KDDYYYYYYYYYddYYYYmMMMRK.',
+      '..KKddYYYYYddKKdYYYYKKKK..',
+      '...KDDDMMMMDDK.KKddK......',
+      '...KDDmMKKmMDK............',
+      '..KDDmMK..KmMDK...........',
+      '..KDDDK....KDDDK..........',
+      '.KMMMMK....KMMMMK.........',
+      '.KKKKKK....KKKKKK.........'
+    ];
+    const MECH_B = [
+      '......KKKKKKKKKK..........',
+      '....KKyyyyYYYYddKK........',
+      '...KyyYYYYYKKKYYddK.......',
+      '..KyYYKKKKCccWKKYddK......',
+      '..KYYKCCcCSScCCCKYddK.....',
+      '.KDMYKCCcCSScCCCKYdK......',
+      '.KDMYKCCCcCCcCCCKYYdKKKK..',
+      '.KDMYYKKKKKKKKKKYYYmmMMMK.',
+      '.KDDYYYYYYYYYddYYYYmMMMRK.',
+      '..KKddYYYYYddKKdYYYYKKKK..',
+      '...KDDDMMMMDDK.KKddK......',
+      '....KDDmMMmDK.............',
+      '....KDDK..KDDK............',
+      '...KDDDK..KDDDK...........',
+      '...KMMMMKKMMMMK...........',
+      '...KKKKKKKKKKKK...........'
+    ];
+    const MECH_SPR = [compileSprite(MECH_A, MECH_PAL, 2), compileSprite(MECH_B, MECH_PAL, 2)];
+
+    // 4. DRONE-AIGLE MÉCANIQUE (ailes sculptées 3 frames façon oiseau pixel art!)
+    const DRONE_PAL = {
+      K: '#0b0f1c', G: '#16a34a', g: '#4ade80', d: '#14532d',
+      L: '#bbf7d0', W: '#ffffff', Y: '#facc15', O: '#ea580c', C: '#38bdf8'
+    };
+    const DRONE_UP = [
+      '......KKKK................',
+      '.....KgLLgK...............',
+      '....KgLLggK...KKKKK.......',
+      '...KgLLgggK.KKggGGGKK.....',
+      '..KggLggggKKgGGGWWCCGK....',
+      '.KddggggggKGGGGWWKCGKKKK..',
+      'KddGGGGGGGGGGGGGGCCGKYYYK.',
+      '.KKddGGGGGGGGGGGGGGGKOOYK.',
+      '...KKdddGGGGGGGGGGdKKOOK..',
+      '.....KKKddddddddKKK..KK...',
+      '........KKKKKKKK..........'
+    ];
+    const DRONE_MID = [
+      '..............KKKKK.......',
+      '............KKggGGGKK.....',
+      '..KKKKKKKKKKgGGGWWCCGK....',
+      '.KgLLLLggggGGGGWWKCGKKKK..',
+      'KggLLggggggGGGGGGCCGKYYYK.',
+      '.KddGGGGGGGGGGGGGGGGKOOYK.',
+      '..KKdddGGGGGGGGGGGdKKOOK..',
+      '....KKKddddddddddKK..KK...',
+      '.......KKKKKKKKKK.........',
+      '..........................',
+      '..........................'
+    ];
+    const DRONE_DN = [
+      '..............KKKKK.......',
+      '............KKggGGGKK.....',
+      '....KKKKKKKgGGGWWCCGK.....',
+      '..KKgGGGGGGGGGWWKCGKKKK...',
+      '.KgGGGGGGGGGGGGGGCCGKYYYK.',
+      '.KddGGGGGGKKKKKKKKGGKOOYK.',
+      '..KKddGGGKggLLLLggKKKOOK..',
+      '....KKddKggLLggggK...KK...',
+      '.....KKK.KgLggggK.........',
+      '..........KggggK..........',
+      '...........KKKK...........'
+    ];
+    const DRONE_SPR = [
+      compileSprite(DRONE_UP, DRONE_PAL, 2),
+      compileSprite(DRONE_MID, DRONE_PAL, 2),
+      compileSprite(DRONE_DN, DRONE_PAL, 2)
+    ];
+
+    // 5. PIÈCE D'OR RONDE PIXEL ART (4 frames de rotation)
+    const COIN_PAL = { K: '#451a03', D: '#ca8a04', G: '#facc15', L: '#fef08a', W: '#ffffff' };
+    const COIN_SPR = [
+      compileSprite([
+        '..KKKK..',
+        '.KLLGGK.',
+        'KLWGGDGK',
+        'KLGDDGGK',
+        'KLGDDGGK',
+        'KGGDDGDK',
+        '.KGGDDK.',
+        '..KKKK..'
+      ], COIN_PAL, 2),
+      compileSprite([
+        '..KKKK..',
+        '.KLGGDK.',
+        '.KWGGDK.',
+        '.KLGDDK.',
+        '.KLGDDK.',
+        '.KGGDDK.',
+        '.KGGDDK.',
+        '..KKKK..'
+      ], COIN_PAL, 2),
+      compileSprite([
+        '...KK...',
+        '..KLLK..',
+        '..KWGK..',
+        '..KGGK..',
+        '..KGGK..',
+        '..KGDK..',
+        '..KDDK..',
+        '...KK...'
+      ], COIN_PAL, 2),
+      compileSprite([
+        '..KKKK..',
+        '.KDGGWK.',
+        '.KDGGLK.',
+        '.KDDGLK.',
+        '.KDDGLK.',
+        '.KDDGGK.',
+        '.KDDGGK.',
+        '..KKKK..'
+      ], COIN_PAL, 2)
+    ];
+
+    // 6. CAPSULES GADGETS (sphère vitrée sci-fi arrondie avec icône intérieure)
+    function makeCapsuleSprite(core, light) {
+      return compileSprite([
+        '....KKKKKK....',
+        '..KKmmMMmmKK..',
+        '.KmMKKKKKKMmK.',
+        '.KMKWWccCCKMK.',
+        'KMKWcCCCCccKMK',
+        'KMKcCCWWCCcKMK',
+        'KMKcCWWWWCcKMK',
+        'KMKcCCWWCCcKMK',
+        'KMKccCCCCccKMK',
+        '.KMKccCCccKMK.',
+        '.KmMKKKKKKMmK.',
+        '..KKddMMddKK..',
+        '....KKKKKK....'
+      ], {
+        K: '#0b0f1c', M: '#64748b', m: '#cbd5e1', d: '#334155',
+        C: core, c: light, W: '#ffffff'
+      }, 2);
+    }
+    const CAPSULE_SPR = {
+      mech:    makeCapsuleSprite('#f59e0b', '#fde047'),
+      gravity: makeCapsuleSprite('#9333ea', '#e879f9'),
+      drone:   makeCapsuleSprite('#16a34a', '#86efac'),
+      shield:  makeCapsuleSprite('#0284c7', '#7dd3fc')
+    };
+
+    // 7. BORNES TESLA RONDES POUR ZAPPERS + MISSILE AÉRODYNAMIQUE + ALERTE ⚠
+    const ZAP_NODE_SPR = compileSprite([
+      '...KKKKKK...',
+      '.KKmmMMmmKK.',
+      'KmMKKYYKKMmK',
+      'KMKYWWWWYKMK',
+      'KMKYYWWYYKMK',
+      'KMKYYYYYYKMK',
+      'KMdKKYYKKdMK',
+      '.KKddMMddKK.',
+      '...KKKKKK...'
+    ], { K: '#0b0f1c', M: '#64748b', m: '#cbd5e1', d: '#334155', Y: '#facc15', W: '#ffffff' }, 2);
+
+    const MISSILE_SPR = compileSprite([
+      '.............KKKK...',
+      '............KrrRK...',
+      '....KKKKKKKKKrRRK...',
+      '..KKYWRRRWWWRRRRK...',
+      '.KYWWRRRRRRRRRRRKK..',
+      'KYYRRRRRRRRRRRRRRDK.',
+      '.KDRRdddddddddddRKK.',
+      '..KKKdddddddddddK...',
+      '............KdDDK...',
+      '.............KKKK...'
+    ], {
+      K: '#0b0f1c', R: '#dc2626', r: '#f87171', d: '#991b1b',
+      W: '#ffffff', Y: '#facc15', D: '#475569'
+    }, 2);
+
+    const WARN_SIGN_SPR = [
+      compileSprite([
+        '......KK......',
+        '.....KRRK.....',
+        '....KRYYRK....',
+        '...KRYKKYRK...',
+        '...KRYKKYRK...',
+        '..KRYYKKYYRK..',
+        '..KRYYYYYYRK..',
+        '.KRYYYKKYYYRK.',
+        '.KRYYYYYYYYRK.',
+        'KRRRRRRRRRRRRK',
+        'KKKKKKKKKKKKKK'
+      ], { K: '#0b0f1c', R: '#ef4444', Y: '#facc15' }, 2),
+      compileSprite([
+        '......KK......',
+        '.....KRRK.....',
+        '....KRYYRK....',
+        '...KRYKKYRK...',
+        '...KRYKKYRK...',
+        '..KRYYKKYYRK..',
+        '..KRYYYYYYRK..',
+        '.KRYYYKKYYYRK.',
+        '.KRYYYYYYYYRK.',
+        'KRRRRRRRRRRRRK',
+        'KKKKKKKKKKKKKK'
+      ], { K: '#0b0f1c', R: '#7f1d1d', Y: '#f59e0b' }, 2)
+    ];
+
+    // 8. POISSONS PIXEL ART DÉTAILLÉS POUR L'AQUARIUM (poisson-clown, chirurgien bleu, scalaire or, tortue !)
+    const FISH_SPRITES = [
+      // Poisson-clown
+      {
+        r: compileSprite([
+          '....KKKK....',
+          '..KKOOWOK...',
+          'KKOOOWWOOOK.',
+          'KOOOWWWOKOK.',
+          'KKOOOWWOOOK.',
+          '..KKOOWOK...',
+          '....KKKK....'
+        ], { K: '#07182b', O: '#f97316', W: '#ffffff' }, 2),
+        l: compileSprite([
+          '....KKKK....',
+          '..KKOOWOK...',
+          'KKOOOWWOOOK.',
+          'KOOOWWWOKOK.',
+          'KKOOOWWOOOK.',
+          '..KKOOWOK...',
+          '....KKKK....'
+        ], { K: '#07182b', O: '#f97316', W: '#ffffff' }, 2, true)
+      },
+      // Chirurgien bleu & jaune
+      {
+        r: compileSprite([
+          '...KKKKKK...',
+          '.KKCBBBBBK..',
+          'KYYBBBBBKCK.',
+          'KYYBBBBBBBK.',
+          '.KKCBBBBBK..',
+          '...KKKKKK...'
+        ], { K: '#07182b', B: '#0284c7', C: '#7dd3fc', Y: '#facc15' }, 2),
+        l: compileSprite([
+          '...KKKKKK...',
+          '.KKCBBBBBK..',
+          'KYYBBBBBKCK.',
+          'KYYBBBBBBBK.',
+          '.KKCBBBBBK..',
+          '...KKKKKK...'
+        ], { K: '#07182b', B: '#0284c7', C: '#7dd3fc', Y: '#facc15' }, 2, true)
+      },
+      // Scalaire doré/rose
+      {
+        r: compileSprite([
+          '....KK....',
+          '...KYYK...',
+          '.KKYPPYK..',
+          'KYYPPPKYK.',
+          '.KKYPPYK..',
+          '...KYYK...',
+          '....KK....'
+        ], { K: '#07182b', Y: '#fde047', P: '#f472b6' }, 2),
+        l: compileSprite([
+          '....KK....',
+          '...KYYK...',
+          '.KKYPPYK..',
+          'KYYPPPKYK.',
+          '.KKYPPYK..',
+          '...KYYK...',
+          '....KK....'
+        ], { K: '#07182b', Y: '#fde047', P: '#f472b6' }, 2, true)
+      },
+      // Petite tortue verte marine !
+      {
+        r: compileSprite([
+          '....KKKKKK......',
+          '..KKgGGGGgKK....',
+          '.KgGGdGGdGGgKK..',
+          'KGGGddddddGGGgK.',
+          '.KKGGGGGGGGKggK.',
+          '..KggKKKKggKK...',
+          '..KKK....KKK....'
+        ], { K: '#07182b', G: '#16a34a', g: '#4ade80', d: '#14532d' }, 2),
+        l: compileSprite([
+          '....KKKKKK......',
+          '..KKgGGGGgKK....',
+          '.KgGGdGGdGGgKK..',
+          'KGGGddddddGGGgK.',
+          '.KKGGGGGGGGKggK.',
+          '..KggKKKKggKK...',
+          '..KKK....KKK....'
+        ], { K: '#07182b', G: '#16a34a', g: '#4ade80', d: '#14532d' }, 2, true)
+      }
+    ];
+
+    // Nuage pixel art doux (Serre Nature)
+    const CLOUD_SPR = compileSprite([
+      '......KKKKK.......',
+      '....KKWWWWWKK.....',
+      '...KWWWWWWWWWKK...',
+      '.KKWWWWWWWWWWWWK..',
+      'KWWWWWWWWWWWWWWWK.',
+      'KWWWWWWWWWWWWWWWWK',
+      'KSSWWWWWWWWWWWWSSK',
+      '.KKSSSSSSSSSSSSKK.',
+      '...KKKKKKKKKKKK...'
+    ], { K: 'rgba(148,163,184,0.28)', W: '#ffffff', S: '#dbeafe' }, 2);
+
+    // 9. BOTS EN BAS : VRAIS PERSONNAGES 16-BIT (SCIENTIFIQUES, TECHS, GARDES + CHOPE DE BIÈRE ARRONDIE !)
+    function makeBotSprites(coat, coatD, tie, pants, hair, skin) {
+      const pal = {
+        K: '#0b0f1c', C: coat, c: coatD, T: tie, P: pants,
+        H: hair, S: skin, W: '#ffffff', R: '#b91c1c',
+        B: '#f59e0b', b: '#fde047', M: '#94a3b8', A: '#38bdf8',
+        w: '#78350f', d: '#451a03', l: '#b45309'
+      };
+      // Marche A / B
+      const walkA = [
+        '....KKKK....',
+        '...KHHHHK...',
+        '...KSSKSK...',
+        '...KSSSSK...',
+        '..KKCCCCKK..',
+        '.KCCCTTCcCK.',
+        '.KSCCCTCcSK.',
+        '..KCCCTCcK..',
+        '..KPPKKPPK..',
+        '.KPPK..KPPK.',
+        '.KKK....KKK.'
+      ];
+      const walkB = [
+        '....KKKK....',
+        '...KHHHHK...',
+        '...KSSKSK...',
+        '...KSSSSK...',
+        '..KKCCCCKK..',
+        '.KCCCTTCcCK.',
+        '..KCCCTCcK..',
+        '..KCCCTCcK..',
+        '...KPPPPK...',
+        '...KPKKPK...',
+        '...KKKKKK...'
+      ];
+      // Panique / Cri (bras levés au ciel, bouche ouverte en O!)
+      const panicA = [
+        '.KK.KKKK.KK.',
+        'KSCKHHHHKCSK',
+        'KCCKSSKSKCCK',
+        '.KCKSRRSKCK.',
+        '..KKCCCCKK..',
+        '...KCCTCK...',
+        '...KCCTCK...',
+        '..KPPKKPPK..',
+        '.KPPK..KPPK.',
+        '.KKK....KKK.',
+        '............'
+      ];
+      const panicB = [
+        '....KKKK....',
+        '.KKKHHHHKKK.',
+        'KSCKSSKSKCSK',
+        '.KCKSRRSKCK.',
+        '..KKCCCCKK..',
+        '...KCCTCK...',
+        '...KCCTCK...',
+        '...KPPPPK...',
+        '..KPK..KPK..',
+        '..KK....KK..',
+        '............'
+      ];
+      // Bot posé avec sa CHOPE DE BIÈRE (sur tabouret/tonneau bois, 2 frames : tient / boit)
+      const beerIdle = [
+        '....KKKK........',
+        '...KHHHHK.......',
+        '...KSSKSK.......',
+        '...KSSSSK.KKK...',
+        '..KKCCCCKKWWWKK.',
+        '.KCCCTTCcKBBbBMK',
+        '.KSCCCTCcKBBbBMK',
+        '..KCCCCCCKBBBKK.',
+        '.KKPPKKPPKKKK...',
+        'KlllwwwwwllK....',
+        'KwwdwwwwwdwK....',
+        'KwwdwwwwwdwK....',
+        '.KKKKKKKKKK.....'
+      ];
+      const beerSip = [
+        '....KKKK........',
+        '...KHHHHK.KKK...',
+        '...KSSKSKKWWWKK.',
+        '...KSSSSSKBBbBMK',
+        '..KKCCCCCKBBbBMK',
+        '.KCCCTTCcKBBBKK.',
+        '.KSCCCTCcKKKK...',
+        '..KCCCCCCK......',
+        '.KKPPKKPPK......',
+        'KlllwwwwwllK....',
+        'KwwdwwwwwdwK....',
+        'KwwdwwwwwdwK....',
+        '.KKKKKKKKKK.....'
+      ];
+      // Bot calme avec tablette lumineuse
+      const chill = [
+        '....KKKK.....',
+        '...KHHHHK....',
+        '...KSSKSK....',
+        '...KSSSSK....',
+        '..KKCCCCKK...',
+        '.KCCCTTCcKKK.',
+        '.KSCCCTCcKAK.',
+        '..KCCCCCCKAK.',
+        '...KPPPPKKK..',
+        '...KPKKPK....',
+        '...KKKKKK....'
+      ];
+      return {
+        walkR:  [compileSprite(walkA, pal, 2), compileSprite(walkB, pal, 2)],
+        walkL:  [compileSprite(walkA, pal, 2, true), compileSprite(walkB, pal, 2, true)],
+        panicR: [compileSprite(panicA, pal, 2), compileSprite(panicB, pal, 2)],
+        panicL: [compileSprite(panicA, pal, 2, true), compileSprite(panicB, pal, 2, true)],
+        beer:   [compileSprite(beerIdle, pal, 2), compileSprite(beerSip, pal, 2)],
+        chill:  compileSprite(chill, pal, 2)
+      };
+    }
+
+    const BOT_SETS = [
+      makeBotSprites('#f1f5f9', '#cbd5e1', '#38bdf8', '#334155', '#94a3b8', '#ffe0c2'), // Scientifique blouse blanche
+      makeBotSprites('#f1f5f9', '#cbd5e1', '#ef4444', '#1e293b', '#78350f', '#f5c29b'), // Scientifique cravate rouge
+      makeBotSprites('#ea580c', '#c2410c', '#facc15', '#1e293b', '#facc15', '#ffe0c2'), // Technicien casque jaune
+      makeBotSprites('#1e3a8a', '#172554', '#38bdf8', '#0f172a', '#1d4ed8', '#d99b6c')  // Garde de sécurité
+    ];
+
     // ==================== 5 BIOMES RICHES AVEC TRANSITIONS PHYSIQUES ====================
     const BIOMES = [
       {
         id: 'lab',
         name: 'LABO SECRET',
-        wallBg: '#1a243a',
-        wallPanel: '#22304c',
-        wallDark: '#121a2b',
-        trim: '#38bdf8',
-        floorTop: '#475569',
-        floorMid: '#334155',
-        floorDark: '#1e293b',
-        ceilMain: '#1e293b',
-        ceilLight: '#334155',
-        accent: '#22d3ee'
+        wallBg: '#162033', wallPanel: '#1f2e47', wallDark: '#0e1624',
+        trim: '#38bdf8', floorTop: '#475569', floorMid: '#334155', floorDark: '#1b2434',
+        ceilMain: '#182235', ceilLight: '#2c3d59', accent: '#22d3ee'
       },
       {
         id: 'aquarium',
         name: 'AQUARIUM',
-        wallBg: '#0b2540',
-        wallPanel: '#0e3558',
-        wallDark: '#07182b',
-        trim: '#38bdf8',
-        floorTop: '#355470',
-        floorMid: '#233b52',
-        floorDark: '#132436',
-        ceilMain: '#112a42',
-        ceilLight: '#1d466b',
-        accent: '#67e8f9'
+        wallBg: '#09223a', wallPanel: '#0d3152', wallDark: '#061524',
+        trim: '#38bdf8', floorTop: '#32516b', floorMid: '#21384d', floorDark: '#122230',
+        ceilMain: '#0e253b', ceilLight: '#1b4063', accent: '#67e8f9'
       },
       {
         id: 'greenhouse',
         name: 'SERRE NATURE',
-        wallBg: '#1c3b34',
-        wallPanel: '#234a3e',
-        wallDark: '#112620',
-        trim: '#4ade80',
-        floorTop: '#5b4e3e',
-        floorMid: '#43382b',
-        floorDark: '#2b231b',
-        ceilMain: '#1e3a2f',
-        ceilLight: '#2f5c4a',
-        accent: '#86efac'
+        wallBg: '#17362e', wallPanel: '#1f473b', wallDark: '#0f241e',
+        trim: '#4ade80', floorTop: '#5e503f', floorMid: '#453a2d', floorDark: '#2b231b',
+        ceilMain: '#19332a', ceilLight: '#285243', accent: '#86efac'
       },
       {
         id: 'reactor',
         name: 'RÉACTEUR',
-        wallBg: '#2b1e1c',
-        wallPanel: '#3b2824',
-        wallDark: '#1c1211',
-        trim: '#f59e0b',
-        floorTop: '#57463e',
-        floorMid: '#3d302a',
-        floorDark: '#241c18',
-        ceilMain: '#2e1f1c',
-        ceilLight: '#4a322c',
-        accent: '#fbbf24'
+        wallBg: '#291c1a', wallPanel: '#382622', wallDark: '#1a1110',
+        trim: '#f59e0b', floorTop: '#57463e', floorMid: '#3d302a', floorDark: '#241c18',
+        ceilMain: '#2b1d1a', ceilLight: '#47302a', accent: '#fbbf24'
       },
       {
         id: 'space',
         name: 'BAIE SPATIALE',
-        wallBg: '#0a0d22',
-        wallPanel: '#131838',
-        wallDark: '#060814',
-        trim: '#c084fc',
-        floorTop: '#434b6e',
-        floorMid: '#2d3350',
-        floorDark: '#1a1e33',
-        ceilMain: '#161b38',
-        ceilLight: '#28305e',
-        accent: '#e879f9'
+        wallBg: '#090c1f', wallPanel: '#111636', wallDark: '#050712',
+        trim: '#c084fc', floorTop: '#424a6e', floorMid: '#2b314f', floorDark: '#181c30',
+        ceilMain: '#141936', ceilLight: '#252d5c', accent: '#e879f9'
       }
     ];
 
     let biomeOrder = [0, 1, 2, 3, 4];
 
     function shuffleBiomeOrder() {
-      // Commence toujours au Labo Secret, puis enchaîne Aquarium / Serre / Réacteur / Espace dans un ordre varié
       const rest = [1, 2, 3, 4];
       for (let i = rest.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         const tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
       }
-      // S'assurer que l'Aquarium ou la Serre Nature arrive tôt (2e ou 3e salle) pour le plaisir visuel
+      // Garantit l'Aquarium ou la Serre Nature dès la 2e salle !
       if (rest[0] !== 1 && rest[0] !== 2) {
         const idxNat = rest.findIndex((v) => v === 1 || v === 2);
         if (idxNat > 0) {
@@ -216,18 +872,6 @@
       const zoneIdx = Math.floor(segIdx / SEGS_PER_BIOME);
       const bIdx = biomeOrder[zoneIdx % biomeOrder.length];
       return BIOMES[bIdx];
-    }
-
-    function px(x, y, w, h, color) {
-      if (color) ctx.fillStyle = color;
-      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-    }
-
-    function hashInt(n) {
-      let x = (n ^ 0x45d9f3b) >>> 0;
-      x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
-      x = (x ^ (x >>> 16)) >>> 0;
-      return x;
     }
 
     // ==================== ÉTAT DU JEU ====================
@@ -246,7 +890,7 @@
     let speed = 235;
     let shake = 0;
 
-    // Intro : mur cassé par l'évadé avec son jetpack !
+    // Intro : mur cassé par l'évadé avec son jetpack
     let introActive = false;
     let introTimer = 0;
     let wallBroken = false;
@@ -258,13 +902,13 @@
 
     const player = {
       x: 185,
-      y: FLOOR_Y - 46,
-      w: 32,
-      h: 46,
+      y: FLOOR_Y - 38,
+      w: 36,
+      h: 38,
       vy: 0,
       onGround: true,
       runPhase: 0,
-      vehicle: 'none', // 'none' | 'mech' | 'gravity' | 'drone' | 'shield'
+      vehicle: 'none',
       gravDir: 1,
       invuln: 0,
       magnetTimer: 0,
@@ -281,35 +925,32 @@
     let shells = [];
     let notices = [];
 
-    let distToNextHazard = 520;
-    let distToNextCoins = 280;
-    let distToNextCapsule = 1650;
-    let distToNextBot = 140;
+    let distToNextHazard = 540;
+    let distToNextCoins = 260;
+    let distToNextCapsule = 1550;
+    let distToNextBot = 150;
     let lastHazardType = '';
 
-    // Décor vivant persistant pour l'aquarium (poissons, bulles) & la serre (oiseaux)
-    const AQUA_FISH = Array.from({ length: 16 }, (_, i) => ({
-      offsetX: (i * 197) % 1200,
-      y: CEIL_Y + 46 + ((i * 53) % (ROOM_H - 110)),
-      spd: 24 + (i % 5) * 9,
+    // Banc de poissons & tortues persistant dans l'aquarium
+    const AQUA_FISH = Array.from({ length: 18 }, (_, i) => ({
+      offsetX: (i * 211) % 1400,
+      y: CEIL_Y + 52 + ((i * 59) % (ROOM_H - 120)),
+      spd: 22 + (i % 5) * 9,
       dir: i % 3 === 0 ? -1 : 1,
-      col: ['#fb923c', '#facc15', '#38bdf8', '#f472b6', '#4ade80'][i % 5],
-      fin: ['#fde047', '#ffffff', '#67e8f9', '#fda4af', '#bbf7d0'][i % 5],
-      size: i % 4 === 0 ? 2 : 1
+      kind: i % FISH_SPRITES.length
     }));
 
     function getTargetSpeed(d) {
       const m = DIFF_MOD[diff] || DIFF_MOD.hard;
-      // Courbe progressive douce : démarre à 235 px/s, atteint ~360 à 500 m, plafonne à 495 px/s
-      const base = 235 + Math.min(260, d * 0.24);
+      const base = 235 + Math.min(255, d * 0.23);
       return base * m.spd;
     }
 
     function addNotice(x, y, text, color) {
-      notices.push({ x, y, vy: -42, text, color: color || '#facc15', life: 0.9, maxLife: 0.9 });
+      notices.push({ x, y, vy: -44, text, color: color || '#facc15', life: 0.9, maxLife: 0.9 });
     }
 
-    function spawnParticles(x, y, count, colors, minSpd, maxSpd, grav, size) {
+    function spawnParticles(x, y, count, colors, minSpd, maxSpd, grav, size, isRound) {
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = minSpd + Math.random() * (maxSpd - minSpd);
@@ -319,9 +960,10 @@
           vy: Math.sin(a) * s - (grav > 0 ? 40 : 0),
           grav: grav || 0,
           size: size || (Math.random() < 0.5 ? 4 : 6),
+          round: !!isRound,
           color: colors[Math.floor(Math.random() * colors.length)],
-          life: 0.35 + Math.random() * 0.5,
-          maxLife: 0.85
+          life: 0.32 + Math.random() * 0.48,
+          maxLife: 0.8
         });
       }
     }
@@ -359,7 +1001,7 @@
       }
     }
 
-    // ==================== GÉOMÉTRIE & ANTI-CHEVAUCHEMENT STRICT ====================
+    // ==================== ANTI-CHEVAUCHEMENT STRICT ====================
     function distPointToSegment(px0, py0, x1, y1, x2, y2) {
       const dx = x2 - x1;
       const dy = y2 - y1;
@@ -369,27 +1011,23 @@
       return Math.hypot(px0 - (x1 + t * dx), py0 - (y1 + t * dy));
     }
 
-    // Vérifie qu'un point (x, y) est GARANTI loin de tous les pièges (zappers, lasers, missiles)
     function isSafeFromHazards(x, y, margin) {
-      const m = margin || 58;
-      if (y < CEIL_Y + 26 || y > FLOOR_Y - 26) return false;
+      const m = margin || 62;
+      if (y < CEIL_Y + 28 || y > FLOOR_Y - 28) return false;
       for (let i = 0; i < zappers.length; i++) {
         const z = zappers[i];
-        const d = distPointToSegment(x, y, z.x1, z.y1, z.x2, z.y2);
-        if (d < m + 14) return false;
+        if (distPointToSegment(x, y, z.x1, z.y1, z.x2, z.y2) < m + 16) return false;
       }
       for (let i = 0; i < lasers.length; i++) {
-        const l = lasers[i];
-        if (Math.abs(y - l.y) < m) return false;
+        if (Math.abs(y - lasers[i].y) < m) return false;
       }
       for (let i = 0; i < missiles.length; i++) {
-        const ms = missiles[i];
-        if (Math.abs(y - ms.y) < m * 0.85) return false;
+        if (Math.abs(y - missiles[i].y) < m * 0.85) return false;
       }
       return true;
     }
 
-    // ==================== BOTS EN BAS (BIÈRE, PEUR, CRIS, PATROUILLE, RELAX) ====================
+    // ==================== BOTS EN BAS ====================
     const SCREAM_LINES = ['AAAH!', 'AU SECOURS!', 'IL S\'ÉVADE!', 'STOP!', 'AU FOU!', 'ALERTE!'];
     const BEER_LINES = ['SANTÉ!', 'GLOUPS', 'FRAÎCHE!', 'PAUSE!'];
     const BEER_PANIC = ['MA BIÈRE!', 'HEY!', 'MON VERRE!'];
@@ -398,48 +1036,45 @@
       const rand = Math.random();
       let behavior = forcedBehavior;
       if (!behavior) {
-        if (rand < 0.24) behavior = 'beer';
+        if (rand < 0.25) behavior = 'beer';
         else if (rand < 0.48) behavior = 'scared';
         else if (rand < 0.68) behavior = 'scream';
         else if (rand < 0.86) behavior = 'walk';
         else behavior = 'chill';
       }
-      const roles = ['scientist', 'tech', 'guard'];
-      const role = behavior === 'beer' ? (Math.random() < 0.55 ? 'tech' : 'scientist') : roles[Math.floor(Math.random() * roles.length)];
-      const hairCols = ['#cbd5e1', '#78350f', '#1e293b', '#d97706', '#94a3b8'];
-      const skinCols = ['#fed7aa', '#f5c29b', '#d99b6c'];
+      const setIdx = behavior === 'beer'
+        ? (Math.random() < 0.5 ? 2 : Math.floor(Math.random() * 2))
+        : Math.floor(Math.random() * BOT_SETS.length);
       bots.push({
         x: spawnX,
         y: FLOOR_Y,
         vx: behavior === 'walk' ? (Math.random() < 0.5 ? -36 : 36) : 0,
         dir: Math.random() < 0.5 ? -1 : 1,
         behavior,
-        role,
-        hair: hairCols[Math.floor(Math.random() * hairCols.length)],
-        skin: skinCols[Math.floor(Math.random() * skinCols.length)],
+        setIdx,
         phase: Math.random() * 6.28,
         panicked: false,
-        sipTimer: 0.6 + Math.random() * 1.8,
+        sipTimer: 0.6 + Math.random() * 1.6,
         sipping: false,
         bubbleText: behavior === 'beer' && Math.random() < 0.55 ? BEER_LINES[Math.floor(Math.random() * BEER_LINES.length)] : '',
         bubbleTimer: behavior === 'beer' ? 2.4 : 0
       });
     }
 
-    // ==================== GÉNÉRATION DES PIÈGES, PIÈCES (+5) & GADGETS ====================
+    // ==================== PIÈGES, PIÈCES (+5) & CAPSULES ====================
     function spawnZapper() {
       const types = ['horiz', 'vert', 'diag1', 'diag2'];
       const type = types[Math.floor(Math.random() * types.length)];
-      const len = 104 + Math.min(54, dist * 0.04) + Math.random() * 28;
+      const len = 104 + Math.min(54, dist * 0.04) + Math.random() * 26;
       const sx = W + 110;
       let x1, y1, x2, y2;
 
       if (type === 'horiz') {
-        const cy = CEIL_Y + 64 + Math.random() * (ROOM_H - 128);
+        const cy = CEIL_Y + 66 + Math.random() * (ROOM_H - 132);
         x1 = sx; y1 = cy; x2 = sx + len; y2 = cy;
       } else if (type === 'vert') {
         const vLen = Math.min(len, ROOM_H * 0.44);
-        const top = CEIL_Y + 34 + Math.random() * (ROOM_H - vLen - 68);
+        const top = CEIL_Y + 36 + Math.random() * (ROOM_H - vLen - 72);
         x1 = sx; y1 = top; x2 = sx; y2 = top + vLen;
       } else {
         const dx = len * 0.68;
@@ -448,9 +1083,8 @@
         x1 = sx; y1 = cy - dy / 2; x2 = sx + dx; y2 = cy + dy / 2;
       }
 
-      // Évite de bloquer un laser actif au même endroit
       for (let i = 0; i < lasers.length; i++) {
-        if (Math.abs((y1 + y2) / 2 - lasers[i].y) < 70) return false;
+        if (Math.abs((y1 + y2) / 2 - lasers[i].y) < 74) return false;
       }
 
       const moving = dist > 260 && Math.random() < 0.25;
@@ -479,12 +1113,8 @@
 
     function spawnLaser() {
       if (lasers.length >= 1) return false;
-      const y = CEIL_Y + 70 + Math.random() * (ROOM_H - 140);
-      lasers.push({
-        y,
-        state: 'warn', // 'warn' -> 'fire' -> 'fade'
-        timer: 1.35
-      });
+      const y = CEIL_Y + 72 + Math.random() * (ROOM_H - 144);
+      lasers.push({ y, state: 'warn', timer: 1.35 });
       return true;
     }
 
@@ -492,41 +1122,40 @@
       const patterns = ['line', 'arc', 'wave', 'diamond', 'double'];
       const pat = patterns[Math.floor(Math.random() * patterns.length)];
       const startX = W + 100;
-      const cy = CEIL_Y + 75 + Math.random() * (ROOM_H - 150);
+      const cy = CEIL_Y + 78 + Math.random() * (ROOM_H - 156);
       const pts = [];
 
       if (pat === 'line') {
         const count = 6 + Math.floor(Math.random() * 4);
-        for (let i = 0; i < count; i++) pts.push({ x: startX + i * 34, y: cy });
+        for (let i = 0; i < count; i++) pts.push({ x: startX + i * 32, y: cy });
       } else if (pat === 'arc') {
         const count = 7;
         for (let i = 0; i < count; i++) {
           const t = (i / (count - 1)) * 2 - 1;
-          pts.push({ x: startX + i * 34, y: cy - (1 - t * t) * 58 });
+          pts.push({ x: startX + i * 32, y: cy - (1 - t * t) * 56 });
         }
       } else if (pat === 'wave') {
         const count = 8;
         for (let i = 0; i < count; i++) {
-          pts.push({ x: startX + i * 34, y: cy + Math.sin(i * 0.95) * 44 });
+          pts.push({ x: startX + i * 32, y: cy + Math.sin(i * 0.95) * 44 });
         }
       } else if (pat === 'diamond') {
         const offs = [
-          [0, 0], [30, -28], [30, 28], [60, -54], [60, 0], [60, 54],
-          [90, -28], [90, 28], [120, 0]
+          [0, 0], [28, -26], [28, 26], [56, -50], [56, 0], [56, 50],
+          [84, -26], [84, 26], [112, 0]
         ];
         for (const [ox, oy] of offs) pts.push({ x: startX + ox, y: cy + oy });
       } else {
         for (let i = 0; i < 6; i++) {
-          pts.push({ x: startX + i * 34, y: cy - 22 });
-          pts.push({ x: startX + i * 34, y: cy + 22 });
+          pts.push({ x: startX + i * 32, y: cy - 22 });
+          pts.push({ x: startX + i * 32, y: cy + 22 });
         }
       }
 
-      // Filtrage anti-chevauchement STRICT : aucune pièce ne peut apparaître sur un piège !
-      const safePts = pts.filter((pt) => isSafeFromHazards(pt.x, pt.y, 62));
+      const safePts = pts.filter((pt) => isSafeFromHazards(pt.x, pt.y, 64));
       if (safePts.length < 3) return;
       for (const pt of safePts) {
-        coins.push({ x: pt.x, y: pt.y, phase: Math.random() * 6.28, taken: false });
+        coins.push({ x: pt.x, y: pt.y, phase: Math.random() * 6.28 });
       }
     }
 
@@ -534,11 +1163,10 @@
       if (capsules.length > 0 || player.vehicle !== 'none') return;
       const types = ['mech', 'gravity', 'drone', 'shield'];
       const kind = types[Math.floor(Math.random() * types.length)];
-      // Cherche jusqu'à 12 positions sûres (marge 78 px loin de TOUT piège !)
-      for (let attempt = 0; attempt < 12; attempt++) {
+      for (let attempt = 0; attempt < 14; attempt++) {
         const cx = W + 120 + attempt * 26;
-        const cy = CEIL_Y + 74 + Math.random() * (ROOM_H - 148);
-        if (isSafeFromHazards(cx, cy, 78)) {
+        const cy = CEIL_Y + 76 + Math.random() * (ROOM_H - 152);
+        if (isSafeFromHazards(cx, cy, 80)) {
           capsules.push({ x: cx, y: cy, baseY: cy, kind, phase: Math.random() * 6.28 });
           return;
         }
@@ -558,9 +1186,9 @@
       shake = 0;
 
       player.x = startNow ? 52 : 185;
-      player.y = FLOOR_Y - 46;
-      player.w = 32;
-      player.h = 46;
+      player.y = FLOOR_Y - 38;
+      player.w = 36;
+      player.h = 38;
       player.vy = 0;
       player.onGround = true;
       player.runPhase = 0;
@@ -585,11 +1213,10 @@
       shells = [];
       notices = [];
 
-      // Quelques bots dès le début dans le couloir (dont un posé avec sa bière !)
-      spawnBot(330, 'scream');
-      spawnBot(460, 'beer');
+      spawnBot(335, 'scream');
+      spawnBot(470, 'beer');
       spawnBot(640, 'scared');
-      spawnBot(820, 'walk');
+      spawnBot(825, 'walk');
 
       distToNextHazard = 540;
       distToNextCoins = 260;
@@ -634,29 +1261,28 @@
       if (player.vehicle === 'gravity') {
         player.gravDir *= -1;
         player.vy = player.gravDir * 120;
-        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, ['#c084fc', '#e879f9', '#ffffff'], 40, 150, 0, 4);
+        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, ['#c084fc', '#e879f9', '#ffffff'], 40, 150, 0, 5, true);
       } else if (player.vehicle === 'drone') {
         player.vy = -370;
-        spawnParticles(player.x + 8, player.y + player.h / 2, 7, ['#4ade80', '#fde047', '#ffffff'], 35, 110, 120, 4);
+        spawnParticles(player.x + 8, player.y + player.h / 2, 7, ['#4ade80', '#fde047', '#ffffff'], 35, 110, 120, 4, true);
       } else if (player.vehicle === 'mech' && player.onGround) {
         player.vy = -510;
         player.onGround = false;
-        spawnParticles(player.x + player.w / 2, FLOOR_Y, 10, ['#facc15', '#fb923c', '#94a3b8'], 50, 160, 220, 4);
+        spawnParticles(player.x + player.w / 2, FLOOR_Y, 10, ['#facc15', '#fb923c', '#cbd5e1'], 50, 160, 220, 5, true);
       }
     }
 
     function hitPlayer() {
       if (player.invuln > 0 || introActive || gameOver) return;
       if (player.vehicle !== 'none') {
-        // Le véhicule / bouclier absorbe le coup !
         const lost = player.vehicle;
         player.vehicle = 'none';
         player.gravDir = 1;
-        player.h = 46;
+        player.h = 38;
         player.invuln = 1.65;
         shake = 10;
         updatePowerHud();
-        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 26, ['#facc15', '#ff2e2e', '#38bdf8', '#ffffff'], 80, 280, 280, 6);
+        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 26, ['#facc15', '#ff2e2e', '#38bdf8', '#ffffff'], 80, 280, 280, 6, true);
         addNotice(player.x + 24, player.y - 12, lost === 'shield' ? 'BOUCLIER BRISÉ !' : 'VÉHICULE ÉJECTÉ !', '#38bdf8');
         return;
       }
@@ -664,7 +1290,7 @@
       gameOver = true;
       running = false;
       shake = 14;
-      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 32, ['#ff2e2e', '#fb923c', '#facc15', '#ffffff'], 70, 290, 320, 6);
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 32, ['#ff2e2e', '#fb923c', '#facc15', '#ffffff'], 70, 290, 320, 6, true);
       updateScoreHud();
       overlayTitle.textContent = 'ÉVASION STOPPÉE !';
       overlaySub.textContent = `Score : ${score.toLocaleString('fr-FR')} pts (${Math.floor(dist)} m + ${bonusPts} pts pièces) • Record : ${bestScore.toLocaleString('fr-FR')} pts`;
@@ -672,7 +1298,7 @@
       overlay.classList.remove('hidden');
     }
 
-    // ==================== BOUCLE DE MISE À JOUR ====================
+    // ==================== MISE À JOUR ====================
     function update(dt) {
       animTime += dt;
       if (!running || paused || gameOver) return;
@@ -681,46 +1307,46 @@
       if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
       if (player.magnetTimer > 0) player.magnetTimer = Math.max(0, player.magnetTimer - dt);
 
-      // ---- SÉQUENCE D'INTRO : L'ÉVADÉ CASSE LE MUR AU JETPACK ----
+      // ---- INTRO : MUR CASSÉ AU JETPACK ----
       if (introActive) {
         introTimer += dt;
         player.jetFlame = 1;
-        // Flammes & douilles pendant la charge
         if (Math.random() < 0.85) {
           particles.push({
-            x: player.x - 4, y: player.y + 30 + (Math.random() - 0.5) * 8,
-            vx: -180 - Math.random() * 140, vy: 50 + Math.random() * 90,
-            grav: 180, size: 4, color: Math.random() < 0.5 ? '#facc15' : '#fb923c',
+            x: player.x - 2, y: player.y + 26 + (Math.random() - 0.5) * 8,
+            vx: -180 - Math.random() * 140, vy: 45 + Math.random() * 90,
+            grav: 160, size: 5, round: true,
+            color: Math.random() < 0.5 ? '#facc15' : '#fb923c',
             life: 0.25, maxLife: 0.25
           });
         }
         if (!wallBroken) {
           player.x += 430 * dt;
-          player.y = FLOOR_Y - player.h - Math.sin(Math.min(1, introTimer * 2.5) * Math.PI) * 32;
+          player.y = FLOOR_Y - player.h - Math.sin(Math.min(1, introTimer * 2.5) * Math.PI) * 34;
           if (player.x + player.w >= introWallX) {
             wallBroken = true;
             shake = 14;
-            // Explosion spectaculaire de briques, béton et éclats de vitre pixel art !
-            for (let i = 0; i < 42; i++) {
+            for (let i = 0; i < 46; i++) {
               const isGlass = i % 4 === 0;
+              const isDust = i % 5 === 0;
               particles.push({
                 x: introWallX + (Math.random() - 0.3) * 26,
                 y: CEIL_Y + 30 + Math.random() * (ROOM_H - 40),
-                vx: 140 + Math.random() * 380,
-                vy: -240 + Math.random() * 320,
-                grav: 720,
-                size: isGlass ? 4 : (6 + Math.floor(Math.random() * 3) * 2),
-                color: isGlass
-                  ? (Math.random() < 0.5 ? '#bae6fd' : '#ffffff')
-                  : ['#64748b', '#475569', '#94a3b8', '#b45309', '#facc15'][i % 5],
-                life: 0.7 + Math.random() * 0.6,
-                maxLife: 1.3
+                vx: 130 + Math.random() * 390,
+                vy: -250 + Math.random() * 330,
+                grav: isDust ? 60 : 720,
+                size: isDust ? 10 : (isGlass ? 4 : (6 + (i % 3) * 2)),
+                round: isDust,
+                color: isDust
+                  ? '#cbd5e1'
+                  : (isGlass ? (Math.random() < 0.5 ? '#bae6fd' : '#ffffff') : ['#64748b', '#475569', '#94a3b8', '#b45309', '#facc15'][i % 5]),
+                life: 0.65 + Math.random() * 0.6,
+                maxLife: 1.25
               });
             }
             addNotice(introWallX + 20, FLOOR_Y - 120, 'BOUM ! ÉVASION !', '#facc15');
-            // Les bots proches paniquent immédiatement !
             for (const b of bots) {
-              if (b.x < 520) {
+              if (b.x < 540) {
                 b.panicked = true;
                 b.bubbleText = b.behavior === 'beer' ? 'MA BIÈRE!' : SCREAM_LINES[Math.floor(Math.random() * SCREAM_LINES.length)];
                 b.bubbleTimer = 2.0;
@@ -728,7 +1354,6 @@
             }
           }
         } else {
-          // Glisse doucement vers x = 185 pendant que le couloir démarre
           const movePx = 220 * dt;
           worldX += movePx;
           introWallX -= movePx;
@@ -747,15 +1372,15 @@
         return;
       }
 
-      // ---- AVANCEMENT PRINCIPAL ----
+      // ---- AVANCEMENT ----
       const targetSpd = getTargetSpeed(dist);
       speed += (targetSpd - speed) * Math.min(1, dt * 2.5);
       const movePx = speed * dt;
       worldX += movePx;
       dist += movePx / 22;
-      if (introWallX > -200) introWallX -= movePx;
+      if (introWallX > -220) introWallX -= movePx;
 
-      // ---- PHYSIQUE DU JOUEUR ----
+      // ---- PHYSIQUE JOUEUR ----
       const hold = isHolding();
       if (player.vehicle === 'gravity') {
         player.vy += player.gravDir * 1450 * dt;
@@ -771,145 +1396,140 @@
         player.vy = Math.max(-540, Math.min(540, player.vy));
         player.jetFlame = hold ? 0.6 : 0;
       } else {
-        // Jetpack classique : réactif, doux et précis !
         if (hold) {
           player.vy -= 1580 * dt;
           player.jetFlame = Math.min(1, player.jetFlame + dt * 10);
-          // Flammes & douilles pixel art
-          if (Math.random() < 0.75) {
+          if (Math.random() < 0.7) {
             particles.push({
-              x: player.x + 2 + (Math.random() - 0.5) * 6,
-              y: player.y + 34,
-              vx: -speed * 0.35 + (Math.random() - 0.5) * 40,
-              vy: 170 + Math.random() * 140,
-              grav: 140,
-              size: Math.random() < 0.4 ? 6 : 4,
-              color: ['#ffffff', '#fef08a', '#facc15', '#fb923c'][Math.floor(Math.random() * 4)],
-              life: 0.16 + Math.random() * 0.14,
-              maxLife: 0.3
+              x: player.x + 6 + (Math.random() - 0.5) * 6,
+              y: player.y + 32,
+              vx: -speed * 0.35 + (Math.random() - 0.5) * 38,
+              vy: 150 + Math.random() * 120,
+              grav: 110,
+              size: Math.random() < 0.45 ? 6 : 4,
+              round: true,
+              color: ['#ffffff', '#fef08a', '#facc15', '#fb923c', '#94a3b8'][Math.floor(Math.random() * 5)],
+              life: 0.16 + Math.random() * 0.16,
+              maxLife: 0.32
             });
           }
-          if (Math.random() < 0.35) {
+          if (Math.random() < 0.32) {
             shells.push({
-              x: player.x + 4, y: player.y + 36,
+              x: player.x + 6, y: player.y + 32,
               vx: -speed * 0.5 - Math.random() * 60,
-              vy: 240 + Math.random() * 120,
+              vy: 230 + Math.random() * 110,
               life: 0.65
             });
           }
         } else {
           player.vy += 1260 * dt;
-          player.jetFlame = Math.max(0, player.jetFlame - dt * 10);
+          player.jetFlame = Math.max(0, player.jetFlame - dt * 8);
         }
-        player.vy = Math.max(-420, Math.min(460, player.vy));
+        player.vy = Math.max(-420, Math.min(490, player.vy));
       }
 
       player.y += player.vy * dt;
       player.onGround = false;
-
-      if (player.y <= CEIL_Y) {
-        player.y = CEIL_Y;
+      if (player.y <= CEIL_Y + 2) {
+        player.y = CEIL_Y + 2;
         if (player.vy < 0) player.vy = 0;
-        if (player.vehicle === 'gravity' && player.gravDir === -1) player.onGround = true;
+        if (player.vehicle === 'gravity' && player.gravDir < 0) player.onGround = true;
       }
       if (player.y + player.h >= FLOOR_Y) {
         player.y = FLOOR_Y - player.h;
         if (player.vy > 0) player.vy = 0;
         player.onGround = true;
       }
+      if (player.onGround) player.runPhase += dt * (speed / 24);
 
-      if (player.onGround) {
-        player.runPhase += dt * (speed / 26);
-      }
-
-      // ---- SPAWNS ÉQUILIBRÉS ----
+      // ---- SPAWNS ----
       const gapMod = (DIFF_MOD[diff] || DIFF_MOD.hard).gap;
       distToNextHazard -= movePx;
       if (distToNextHazard <= 0) {
         const r = Math.random();
-        let ok = false;
+        let spawned = false;
         if (dist > 140 && r < 0.24 && lastHazardType !== 'missile') {
-          ok = spawnMissile();
+          spawned = spawnMissile();
           lastHazardType = 'missile';
         } else if (dist > 280 && r < 0.38 && lastHazardType !== 'laser') {
-          ok = spawnLaser();
+          spawned = spawnLaser();
           lastHazardType = 'laser';
         } else {
-          ok = spawnZapper();
+          spawned = spawnZapper();
           lastHazardType = 'zapper';
         }
-        const baseGap = Math.max(290, 480 - Math.min(170, dist * 0.14));
-        distToNextHazard = (ok ? baseGap + Math.random() * 170 : 120) * gapMod;
+        const baseGap = Math.max(255, 435 - dist * 0.14) * gapMod;
+        distToNextHazard = spawned ? (baseGap + Math.random() * 145) : 140;
       }
 
       distToNextCoins -= movePx;
       if (distToNextCoins <= 0) {
         spawnCoinPattern();
-        distToNextCoins = 320 + Math.random() * 240;
+        distToNextCoins = 340 + Math.random() * 220;
       }
 
       distToNextCapsule -= movePx;
       if (distToNextCapsule <= 0) {
         spawnCapsule();
-        distToNextCapsule = 1550 + Math.random() * 750;
+        distToNextCapsule = 1850 + Math.random() * 950;
       }
 
       distToNextBot -= movePx;
       if (distToNextBot <= 0) {
-        spawnBot(W + 40);
-        distToNextBot = 170 + Math.random() * 190;
+        spawnBot(W + 60);
+        distToNextBot = 175 + Math.random() * 185;
       }
 
-      // Hitbox indulgente du joueur
+      // ---- COLLISIONS HITBOX INDULGENTE ----
       const pCx = player.x + player.w / 2;
       const pCy = player.y + player.h / 2;
       const pRad = 13;
 
-      // ---- ZAPPERS ----
       for (let i = zappers.length - 1; i >= 0; i--) {
         const z = zappers[i];
-        z.x1 -= movePx;
-        z.x2 -= movePx;
+        z.x1 -= movePx; z.x2 -= movePx;
         if (z.moving) {
           z.phase += dt * z.moveSpd;
           const off = Math.sin(z.phase) * z.moveAmp;
           z.y1 = Math.max(CEIL_Y + 26, Math.min(FLOOR_Y - 26, z.baseY1 + off));
           z.y2 = Math.max(CEIL_Y + 26, Math.min(FLOOR_Y - 26, z.baseY2 + off));
         }
-        if (Math.max(z.x1, z.x2) < -60) {
-          zappers.splice(i, 1);
-          continue;
-        }
-        if (distPointToSegment(pCx, pCy, z.x1, z.y1, z.x2, z.y2) < pRad + 6) {
-          hitPlayer();
+        if (distPointToSegment(pCx, pCy, z.x1, z.y1, z.x2, z.y2) < pRad + 8) hitPlayer();
+        if (Math.max(z.x1, z.x2) < -60) zappers.splice(i, 1);
+      }
+
+      for (let i = lasers.length - 1; i >= 0; i--) {
+        const l = lasers[i];
+        l.timer -= dt;
+        if (l.state === 'warn' && l.timer <= 0) {
+          l.state = 'fire'; l.timer = 1.1; shake = Math.max(shake, 4);
+        } else if (l.state === 'fire') {
+          if (Math.abs(pCy - l.y) < pRad + 9) hitPlayer();
+          if (l.timer <= 0) { l.state = 'fade'; l.timer = 0.25; }
+        } else if (l.state === 'fade' && l.timer <= 0) {
+          lasers.splice(i, 1);
         }
       }
 
-      // ---- MISSILES ----
       for (let i = missiles.length - 1; i >= 0; i--) {
         const ms = missiles[i];
         if (!ms.launched) {
           ms.warnTimer -= dt;
-          // Suit doucement le joueur pendant la 1ère moitié de l'alerte, puis se verrouille !
-          if (ms.warnTimer > 0.45) {
-            const target = Math.max(CEIL_Y + 34, Math.min(FLOOR_Y - 34, pCy));
-            ms.y += (target - ms.y) * Math.min(1, dt * 3.2);
-          }
-          if (ms.warnTimer <= 0) {
-            ms.launched = true;
-            ms.x = W + 24;
-          }
+          ms.y += (pCy - ms.y) * Math.min(1, dt * 2.2);
+          ms.y = Math.max(CEIL_Y + 36, Math.min(FLOOR_Y - 36, ms.y));
+          if (ms.warnTimer <= 0) { ms.launched = true; ms.x = W + 24; }
         } else {
           ms.x += ms.vx * dt;
           if (Math.random() < 0.7) {
             particles.push({
-              x: ms.x + 28, y: ms.y + (Math.random() - 0.5) * 6,
-              vx: 70 + Math.random() * 50, vy: (Math.random() - 0.5) * 30,
-              grav: 0, size: 4, color: Math.random() < 0.5 ? '#fb923c' : '#94a3b8',
+              x: ms.x + 22, y: ms.y + (Math.random() - 0.5) * 4,
+              vx: 70 + Math.random() * 50, vy: (Math.random() - 0.5) * 35,
+              grav: 0, size: 5, round: true,
+              color: Math.random() < 0.5 ? '#fb923c' : '#cbd5e1',
               life: 0.22, maxLife: 0.22
             });
           }
-          if (Math.abs(pCx - ms.x) < 22 && Math.abs(pCy - ms.y) < 16) {
+          if (Math.abs(pCx - ms.x) < 22 && Math.abs(pCy - ms.y) < 15) {
             missiles.splice(i, 1);
             hitPlayer();
             continue;
@@ -918,41 +1538,22 @@
         }
       }
 
-      // ---- LASERS ----
-      for (let i = lasers.length - 1; i >= 0; i--) {
-        const l = lasers[i];
-        l.timer -= dt;
-        if (l.state === 'warn' && l.timer <= 0) {
-          l.state = 'fire';
-          l.timer = 1.05;
-        } else if (l.state === 'fire') {
-          if (Math.abs(pCy - l.y) < pRad + 6) hitPlayer();
-          if (l.timer <= 0) {
-            l.state = 'fade';
-            l.timer = 0.25;
-          }
-        } else if (l.state === 'fade' && l.timer <= 0) {
-          lasers.splice(i, 1);
-        }
-      }
-
-      // ---- PIÈCES (+5 AU SCORE !) ----
-      const magnetActive = player.vehicle === 'shield' || player.vehicle === 'drone' || player.magnetTimer > 0;
+      // ---- PIÈCES (+5) ----
       for (let i = coins.length - 1; i >= 0; i--) {
         const c = coins[i];
         c.x -= movePx;
         c.phase += dt * 7;
-        if (magnetActive) {
+        if (player.vehicle === 'shield' || player.magnetTimer > 0) {
           const dx = pCx - c.x, dy = pCy - c.y;
           const d = Math.hypot(dx, dy);
-          if (d < 170 && d > 1) {
-            c.x += (dx / d) * 440 * dt;
-            c.y += (dy / d) * 440 * dt;
+          if (d < 160 && d > 1) {
+            c.x += (dx / d) * 450 * dt;
+            c.y += (dy / d) * 450 * dt;
           }
         }
         if (Math.hypot(pCx - c.x, pCy - c.y) < 26) {
-          bonusPts += 5; // +5 par pièce !
-          spawnParticles(c.x, c.y, 5, ['#facc15', '#fef08a', '#ffffff'], 30, 100, 60, 4);
+          bonusPts += 5;
+          spawnParticles(c.x, c.y, 6, ['#facc15', '#fef08a', '#ffffff'], 35, 110, 50, 4, true);
           addNotice(c.x, c.y - 10, '+5', '#facc15');
           coins.splice(i, 1);
           continue;
@@ -960,12 +1561,12 @@
         if (c.x < -40) coins.splice(i, 1);
       }
 
-      // ---- CAPSULES GADGETS / VÉHICULES ----
+      // ---- CAPSULES GADGETS ----
       for (let i = capsules.length - 1; i >= 0; i--) {
         const cap = capsules[i];
         cap.x -= movePx;
         cap.phase += dt * 4.5;
-        cap.y = cap.baseY + Math.sin(cap.phase) * 14;
+        cap.y = cap.baseY + Math.sin(cap.phase) * 12;
         if (Math.hypot(pCx - cap.x, pCy - cap.y) < 34) {
           player.vehicle = cap.kind;
           player.gravDir = 1;
@@ -973,7 +1574,7 @@
           updatePowerHud();
           const labels = { mech: 'MÉCA-BOT !', gravity: 'ANTI-GRAVITÉ !', drone: 'DRONE-AIGLE !', shield: 'BOUCLIER + AIMANT !' };
           addNotice(cap.x, cap.y - 18, labels[cap.kind] || 'GADGET !', '#4ade80');
-          spawnParticles(cap.x, cap.y, 18, ['#4ade80', '#38bdf8', '#facc15', '#ffffff'], 60, 210, 140, 4);
+          spawnParticles(cap.x, cap.y, 18, ['#4ade80', '#38bdf8', '#facc15', '#ffffff'], 60, 210, 140, 5, true);
           capsules.splice(i, 1);
           continue;
         }
@@ -983,11 +1584,11 @@
       // ---- BOTS EN BAS ----
       for (let i = bots.length - 1; i >= 0; i--) {
         const b = bots[i];
-        b.phase += dt * (b.panicked ? 14 : 6);
+        b.phase += dt * (b.panicked ? 13 : 6);
         if (b.bubbleTimer > 0) b.bubbleTimer -= dt;
 
         const distToPlayer = Math.abs(b.x - player.x);
-        if (distToPlayer < 170 && !b.panicked) {
+        if (distToPlayer < 175 && !b.panicked) {
           if (b.behavior === 'scared') {
             b.panicked = true;
             b.dir = b.x >= player.x ? 1 : -1;
@@ -1008,7 +1609,7 @@
           b.sipTimer -= dt;
           if (b.sipTimer <= 0) {
             b.sipping = !b.sipping;
-            b.sipTimer = b.sipping ? 0.9 : (1.2 + Math.random() * 1.5);
+            b.sipTimer = b.sipping ? 0.95 : (1.2 + Math.random() * 1.4);
           }
         }
 
@@ -1054,227 +1655,324 @@
       }
     }
 
-    // ==================== RENDU PUR PIXEL ART DES 5 BIOMES + TRANSITIONS ====================
+    // ==================== DÉCORS 16-BIT ORGANIQUES (ARCHES, TRAMAGE, NATURE, AQUARIUM) ====================
+    function drawArchedWindowMask(wx, wy, ww, wh, frameCol, trimCol) {
+      // Coins supérieurs arrondis en escalier pixel art (finit l'effet "boîte carrée" !)
+      const cut = 18;
+      for (let i = 0; i < cut; i += 2) {
+        const shrink = Math.round(cut - Math.sqrt(Math.max(0, cut * cut - (cut - i) * (cut - i))));
+        if (shrink > 0) {
+          px(wx, wy + i, shrink, 2, frameCol);
+          px(wx + ww - shrink, wy + i, shrink, 2, frameCol);
+          px(wx + shrink, wy + i, 2, 2, trimCol);
+          px(wx + ww - shrink - 2, wy + i, 2, 2, trimCol);
+        }
+      }
+      px(wx + cut, wy, ww - cut * 2, 2, trimCol);
+      px(wx, wy + cut, 2, wh - cut, trimCol);
+      px(wx + ww - 2, wy + cut, 2, wh - cut, trimCol);
+      px(wx, wy + wh - 2, ww, 2, trimCol);
+    }
+
     function drawSegmentBackground(segIdx, sx) {
       const b = getBiomeForSegment(segIdx);
       const nextB = getBiomeForSegment(segIdx + 1);
       const isTransition = (segIdx >= 0) && ((segIdx + 1) % SEGS_PER_BIOME === 0);
       const hVal = hashInt(segIdx * 7919 + 13);
 
-      // Fond de panneau
+      // Fond mural tramé + piliers biseautés
       px(sx, CEIL_Y, SEG_W, ROOM_H, b.wallBg);
-      px(sx + 6, CEIL_Y + 8, SEG_W - 12, ROOM_H - 16, b.wallPanel);
-      px(sx, CEIL_Y, 4, ROOM_H, b.wallDark);
+      px(sx + 8, CEIL_Y + 6, SEG_W - 16, ROOM_H - 12, b.wallPanel);
+      drawDitherBand(sx + 8, CEIL_Y + 6, SEG_W - 16, b.wallBg, b.wallPanel);
+      px(sx, CEIL_Y, 6, ROOM_H, b.wallDark);
+      px(sx + 6, CEIL_Y, 2, ROOM_H, b.ceilLight);
 
       if (b.id === 'lab') {
-        // Carreaux techniques + cuve lumineuse ou moniteur radar
-        px(sx + 10, CEIL_Y + 14, SEG_W - 20, 6, '#151e30');
-        px(sx + 10, FLOOR_Y - 32, SEG_W - 20, 24, '#162033');
+        // Plinthe + câbles courbes suspendus (courbe chaînette pixelisée!)
+        px(sx + 8, FLOOR_Y - 26, SEG_W - 16, 20, '#131d2e');
+        for (let cx = 14; cx < SEG_W - 14; cx += 4) {
+          const t = (cx - 14) / (SEG_W - 28) * 2 - 1;
+          const sag = Math.round((1 - t * t) * 18);
+          px(sx + cx, CEIL_Y + 8 + sag, 4, 2, '#0b1220');
+        }
         if (hVal % 2 === 0) {
-          // Grande vitre / cuve de laboratoire verte
-          px(sx + 28, CEIL_Y + 42, 74, 178, '#0b1424');
-          px(sx + 32, CEIL_Y + 46, 66, 170, '#0f3d3e');
-          px(sx + 36, CEIL_Y + 52, 58, 158, '#115e59');
-          px(sx + 40, CEIL_Y + 56, 8, 146, '#2dd4bf'); // reflet vitre
-          // Bulles animées dans la cuve
+          // Cuve biologique cylindrique arrondie avec méduse lumineuse !
+          const tx = sx + 66, ty = CEIL_Y + 52;
+          pxDisc(tx, ty + 6, 36, 12, '#334155', 2);
+          px(tx - 36, ty + 6, 72, 166, '#0b1829');
+          px(tx - 32, ty + 10, 64, 158, '#0f3f42');
+          px(tx - 28, ty + 14, 56, 150, '#115e59');
+          drawDitherBand(tx - 28, ty + 78, 56, '#115e59', '#0d4b4a');
+          px(tx - 24, ty + 18, 6, 140, 'rgba(94,234,212,0.35)');
+          // Petite méduse bioluminescente dans la cuve
+          const jy = ty + 84 + Math.round(Math.sin(animTime * 2.5 + segIdx) * 14);
+          pxDisc(tx, jy, 14, 9, '#5eead4', 2);
+          pxDisc(tx - 3, jy - 2, 5, 3, '#ccfbf1', 2);
+          for (let tt = -8; tt <= 8; tt += 4) {
+            const wv = Math.round(Math.sin(animTime * 5 + tt) * 2);
+            px(tx + tt + wv, jy + 8, 2, 16, '#2dd4bf');
+          }
+          // Bulles rondes
           for (let k = 0; k < 4; k++) {
-            const by = CEIL_Y + 196 - ((animTime * 36 + k * 42 + segIdx * 19) % 136);
-            px(sx + 48 + k * 11, by, 6, 6, '#99f6e4');
+            const by = ty + 154 - ((animTime * 34 + k * 38 + segIdx * 17) % 130);
+            pxDisc(tx - 16 + k * 11, by, 3, 3, '#99f6e4', 2);
           }
-          // Écran radar à droite
-          px(sx + 124, CEIL_Y + 62, 86, 64, '#09111f');
-          px(sx + 128, CEIL_Y + 66, 78, 56, '#0c273b');
-          const sweep = Math.floor((animTime * 28) % 70);
-          px(sx + 130 + sweep, CEIL_Y + 68, 4, 52, '#38bdf8');
-          px(sx + 134, CEIL_Y + 88, 66, 2, '#1e4e6e');
-          px(sx + 164, CEIL_Y + 70, 2, 48, '#1e4e6e');
-          // Panneau warning
-          px(sx + 132, CEIL_Y + 142, 70, 24, '#1e293b');
-          px(sx + 136, CEIL_Y + 148, 12, 12, '#facc15');
-          px(sx + 154, CEIL_Y + 150, 40, 4, '#64748b');
-          px(sx + 154, CEIL_Y + 158, 28, 4, '#475569');
+          pxDisc(tx, ty + 172, 36, 12, '#475569', 2);
+          pxDisc(tx, ty + 6, 36, 10, '#475569', 2);
+
+          // Console radar arrondie à droite
+          px(sx + 136, CEIL_Y + 64, 114, 76, '#0b1322');
+          px(sx + 142, CEIL_Y + 70, 102, 64, '#0c273d');
+          drawArchedWindowMask(sx + 142, CEIL_Y + 70, 102, 64, '#0b1322', '#334155');
+          pxRing(sx + 193, CEIL_Y + 102, 24, 24, 2, '#1e4e6e', 2);
+          pxRing(sx + 193, CEIL_Y + 102, 12, 12, 2, '#1e4e6e', 2);
+          const ang = animTime * 2.2;
+          for (let r = 2; r <= 22; r += 2) {
+            px(sx + 193 + Math.cos(ang) * r, CEIL_Y + 102 + Math.sin(ang) * r, 2, 2, '#38bdf8');
+          }
+          // Indicateurs ronds sous l'écran
+          pxDisc(sx + 156, CEIL_Y + 156, 6, 6, '#ef4444', 2);
+          pxDisc(sx + 176, CEIL_Y + 156, 6, 6, '#facc15', 2);
+          pxDisc(sx + 196, CEIL_Y + 156, 6, 6, '#4ade80', 2);
         } else {
-          // Grande baie vitrée couloir + tuyaux
-          px(sx + 24, CEIL_Y + 38, SEG_W - 48, 130, '#0b1324');
-          px(sx + 28, CEIL_Y + 42, SEG_W - 56, 122, '#132542');
-          // Reflets diagonaux pixel art sur la vitre
-          for (let r = 0; r < 6; r++) {
-            px(sx + 42 + r * 14, CEIL_Y + 50 + r * 16, 10, 12, '#1d3b66');
+          // Grande baie arquée donnant sur les machines du labo
+          const wx = sx + 22, wy = CEIL_Y + 34, ww = SEG_W - 44, wh = 166;
+          px(wx, wy, ww, wh, '#0b1526');
+          px(wx + 4, wy + 4, ww - 8, wh - 8, '#132642');
+          drawDitherBand(wx + 4, wy + 70, ww - 8, '#132642', '#0e1d33');
+          // Silhouettes de silos arrondis derrière la vitre
+          pxDisc(wx + 60, wy + 70, 26, 18, '#1b3559', 2);
+          px(wx + 34, wy + 70, 52, 92, '#1b3559');
+          pxDisc(wx + 170, wy + 90, 32, 22, '#182f4f', 2);
+          px(wx + 138, wy + 90, 64, 72, '#182f4f');
+          // Reflets diagonaux doux sur la vitre
+          for (let r = 0; r < 5; r++) {
+            px(wx + 24 + r * 14, wy + 18 + r * 20, 12, 16, 'rgba(125,211,252,0.08)');
           }
-          // Tuyaux horizontaux
-          px(sx + 14, FLOOR_Y - 70, SEG_W - 28, 10, '#334155');
-          px(sx + 14, FLOOR_Y - 68, SEG_W - 28, 4, '#64748b');
+          drawArchedWindowMask(wx, wy, ww, wh, b.wallPanel, '#475569');
         }
       } else if (b.id === 'aquarium') {
-        // IMMENSE BAIE AQUARIUM SOUS-MARINE (100 % pur pixel art !)
-        const winX = sx + 10, winY = CEIL_Y + 18, winW = SEG_W - 20, winH = ROOM_H - 40;
-        px(winX - 4, winY - 4, winW + 8, winH + 8, '#0a1929');
-        // Eau en couches pixel art (surface claire -> fond profond)
-        px(winX, winY, winW, 54, '#0e5a8a');
-        px(winX, winY + 54, winW, 74, '#0b4670');
-        px(winX, winY + 128, winW, 90, '#083254');
-        px(winX, winY + 218, winW, winH - 218, '#06233d');
-        // Rayons de lumière sous-marine pixelisés
-        const rayOff = Math.round(Math.sin(animTime * 1.4 + segIdx) * 10);
-        for (let step = 0; step < 7; step++) {
-          px(winX + 26 + rayOff + step * 8, winY + step * 26, 20 - step, 24, 'rgba(103, 232, 249, 0.12)');
-          px(winX + 126 - rayOff + step * 6, winY + step * 24, 16 - step, 22, 'rgba(103, 232, 249, 0.10)');
+        // GRANDE BAIE AQUARIUM ARQUÉE (poissons détaillés, tortues, rochers ronds, coraux organiques, bulles rondes!)
+        const winX = sx + 10, winY = CEIL_Y + 16, winW = SEG_W - 20, winH = ROOM_H - 36;
+        // Strates d'eau océan + tramage 16-bit entre chaque couche !
+        px(winX, winY, winW, 56, '#0f6491');
+        drawDitherBand(winX, winY + 54, winW, '#0f6491', '#0b4d75');
+        px(winX, winY + 58, winW, 74, '#0b4d75');
+        drawDitherBand(winX, winY + 130, winW, '#0b4d75', '#083759');
+        px(winX, winY + 134, winW, 84, '#083759');
+        drawDitherBand(winX, winY + 216, winW, '#083759', '#06253f');
+        px(winX, winY + 220, winW, winH - 220, '#06253f');
+
+        // Rayons de soleil sous-marins ondulants
+        const rayOff = Math.round(Math.sin(animTime * 1.2 + segIdx) * 12);
+        for (let step = 0; step < 8; step++) {
+          px(winX + 34 + rayOff + step * 7, winY + 4 + step * 24, 22 - step, 22, 'rgba(125,211,252,0.11)');
+          px(winX + 150 - rayOff + step * 6, winY + 4 + step * 22, 16 - step, 20, 'rgba(125,211,252,0.09)');
         }
-        // Fond sable + rochers + coraux + algues qui ondulent !
-        px(winX, winY + winH - 28, winW, 28, '#1e4e5f');
-        px(winX, winY + winH - 20, winW, 20, '#133745');
+
+        // Reliefs sablonneux courbes & rochers marins ronds au fond
+        pxDisc(winX + 64, winY + winH - 12, 74, 28, '#164254', 2);
+        pxDisc(winX + 192, winY + winH - 10, 82, 26, '#1b4f63', 2);
+        px(winX, winY + winH - 16, winW, 16, '#123545');
+        pxDisc(winX + 46, winY + winH - 18, 22, 12, '#24596b', 2);
+        pxDisc(winX + 178, winY + winH - 16, 28, 14, '#1d4c5e', 2);
+
+        // Algues souples qui ondulent en courbe sinusoïdale
         for (let a = 0; a < 5; a++) {
-          const ax = winX + 18 + a * 44;
-          const sway = Math.round(Math.sin(animTime * 2.4 + a + segIdx) * 4);
-          const ah = 46 + ((hVal + a * 17) % 44);
-          for (let k = 0; k < ah; k += 8) {
-            const ox = Math.round((k / ah) * sway);
-            px(ax + ox, winY + winH - 22 - k, 6, 8, a % 2 === 0 ? '#10b981' : '#059669');
-            px(ax + ox + 2, winY + winH - 22 - k, 2, 6, '#34d399');
+          const ax = winX + 26 + a * 52;
+          const ah = 48 + ((hVal + a * 19) % 48);
+          for (let k = 0; k < ah; k += 4) {
+            const ox = Math.round(Math.sin(animTime * 2.2 + a + k * 0.09) * 5);
+            const wLeaf = Math.max(4, Math.round(8 - (k / ah) * 4));
+            px(ax + ox, winY + winH - 18 - k, wLeaf, 4, a % 2 === 0 ? '#10b981' : '#059669');
+            if (wLeaf >= 6) px(ax + ox + 2, winY + winH - 18 - k, 2, 4, '#34d399');
           }
         }
-        // Corail coloré
+
+        // Coraux branchus organiques
         if (hVal % 2 === 0) {
-          px(winX + 86, winY + winH - 40, 14, 16, '#f43f5e');
-          px(winX + 82, winY + winH - 46, 6, 10, '#fb7185');
-          px(winX + 98, winY + winH - 48, 6, 12, '#fb7185');
+          pxDisc(winX + 114, winY + winH - 26, 12, 10, '#f43f5e', 2);
+          pxDisc(winX + 104, winY + winH - 36, 8, 8, '#fb7185', 2);
+          pxDisc(winX + 124, winY + winH - 38, 8, 10, '#fb7185', 2);
+          pxDisc(winX + 114, winY + winH - 42, 6, 8, '#fda4af', 2);
+        } else {
+          pxDisc(winX + 148, winY + winH - 24, 14, 10, '#f97316', 2);
+          pxDisc(winX + 138, winY + winH - 34, 8, 8, '#fb923c', 2);
+          pxDisc(winX + 158, winY + winH - 32, 8, 8, '#fdba74', 2);
         }
-        // Poissons tropicaux qui nagent dans la vitre
+
+        // Poissons & tortues pixel art détaillés qui nagent !
         for (let f = 0; f < AQUA_FISH.length; f++) {
           const fish = AQUA_FISH[f];
-          const fxWorld = ((fish.offsetX + animTime * fish.spd * fish.dir) % 1200 + 1200) % 1200;
+          const fxWorld = ((fish.offsetX + animTime * fish.spd * fish.dir) % 1400 + 1400) % 1400;
           const segLocal = (segIdx % 5) * SEG_W;
           const fx = winX + (fxWorld - segLocal);
-          if (fx > winX + 8 && fx < winX + winW - 20) {
-            const fy = fish.y + Math.sin(animTime * 3 + f) * 5;
-            const s = fish.size * 2;
-            px(fx, fy, 6 * s, 3 * s, fish.col);
-            px(fx + (fish.dir > 0 ? -2 * s : 6 * s), fy - s, 2 * s, 5 * s, fish.fin);
-            px(fx + (fish.dir > 0 ? 4 * s : s), fy + s, s, s, '#0f172a');
+          if (fx > winX + 6 && fx < winX + winW - 36) {
+            const fy = fish.y + Math.sin(animTime * 2.8 + f) * 5;
+            const spr = fish.dir > 0 ? FISH_SPRITES[fish.kind].r : FISH_SPRITES[fish.kind].l;
+            ctx.drawImage(spr, Math.round(fx), Math.round(fy));
           }
         }
-        // Bulles qui montent dans l'aquarium
-        for (let bu = 0; bu < 4; bu++) {
-          const bx = winX + 30 + bu * 52 + Math.round(Math.sin(animTime * 3 + bu) * 4);
-          const by = winY + winH - 26 - ((animTime * 38 + bu * 68 + segIdx * 29) % (winH - 42));
-          px(bx, by, 4, 4, '#bae6fd');
-          px(bx, by, 2, 2, '#ffffff');
+
+        // Bulles rondes avec reflet blanc
+        for (let bu = 0; bu < 5; bu++) {
+          const bx = winX + 28 + bu * 54 + Math.round(Math.sin(animTime * 2.6 + bu) * 5);
+          const by = winY + winH - 26 - ((animTime * 36 + bu * 64 + segIdx * 29) % (winH - 46));
+          const br = bu % 2 === 0 ? 4 : 3;
+          pxRing(bx, by, br, br, 2, '#bae6fd', 2);
+          px(bx - 1, by - 1, 2, 2, '#ffffff');
         }
-        // Montants métalliques de la vitre
-        px(winX + Math.floor(winW / 2) - 3, winY, 6, winH, '#0f2942');
+
+        // Arche vitrée + montant central fin
+        px(winX + Math.floor(winW / 2) - 2, winY + 2, 4, winH - 4, '#0c2740');
+        drawArchedWindowMask(winX, winY, winW, winH, b.wallPanel, '#38bdf8');
       } else if (b.id === 'greenhouse') {
-        // SERRE NATURELLE : verrière donnant sur ciel, montagnes, forêt, cascade & nuages !
-        const winX = sx + 12, winY = CEIL_Y + 18, winW = SEG_W - 24, winH = ROOM_H - 42;
-        px(winX - 4, winY - 4, winW + 8, winH + 8, '#143329');
-        // Ciel pixel art en bandes
+        // VERRIÈRE NATURELLE : ciel tramé, nuages doux, collines rondes, arbres touffus, cascade !
+        const winX = sx + 10, winY = CEIL_Y + 16, winW = SEG_W - 20, winH = ROOM_H - 36;
         px(winX, winY, winW, 56, '#38bdf8');
-        px(winX, winY + 56, winW, 56, '#7dd3fc');
-        px(winX, winY + 112, winW, winH - 112, '#bae6fd');
-        // Nuages pixelisés
-        const cx = winX + ((hVal % 110) + 12);
-        px(cx, winY + 24, 46, 12, '#ffffff');
-        px(cx + 8, winY + 16, 28, 10, '#ffffff');
-        // Montagnes / collines lointaines
-        px(winX, winY + winH - 120, winW, 120, '#166534');
-        px(winX + 20, winY + winH - 150, 76, 36, '#15803d');
-        px(winX + 110, winY + winH - 138, 86, 28, '#16a34a');
-        // Cascade animée 1 panneau sur 2
+        drawDitherBand(winX, winY + 54, winW, '#38bdf8', '#7dd3fc');
+        px(winX, winY + 58, winW, 58, '#7dd3fc');
+        drawDitherBand(winX, winY + 114, winW, '#7dd3fc', '#bae6fd');
+        px(winX, winY + 118, winW, winH - 118, '#bae6fd');
+
+        // Nuage pixel art arrondi
+        ctx.drawImage(CLOUD_SPR, Math.round(winX + 18 + (hVal % 140)), Math.round(winY + 18));
+
+        // Collines arrondies superposées (zéro montagnes carrées!)
+        pxDisc(winX + 70, winY + winH - 12, 92, 118, '#15803d', 2);
+        pxDisc(winX + 195, winY + winH - 8, 104, 102, '#16a34a', 2);
+        pxDisc(winX + 130, winY + winH + 6, 128, 76, '#166534', 2);
+
+        // Cascade fluide avec écume ronde
         if (hVal % 2 === 0) {
-          px(winX + 140, winY + winH - 134, 24, 134, '#38bdf8');
-          const foam = Math.floor((animTime * 60) % 24);
-          for (let wf = 0; wf < 120; wf += 24) {
-            px(winX + 144, winY + winH - 130 + ((wf + foam) % 120), 6, 10, '#e0f2fe');
+          px(winX + 162, winY + winH - 108, 22, 108, '#38bdf8');
+          px(winX + 166, winY + winH - 108, 6, 108, '#7dd3fc');
+          const foam = Math.floor((animTime * 56) % 24);
+          for (let wf = 0; wf < 96; wf += 24) {
+            px(winX + 168, winY + winH - 104 + ((wf + foam) % 96), 6, 10, '#e0f2fe');
           }
-          px(winX + 132, winY + winH - 14, 40, 14, '#e0f2fe');
+          pxDisc(winX + 173, winY + winH - 10, 26, 12, '#e0f2fe', 2);
+          pxDisc(winX + 158, winY + winH - 14, 12, 8, '#ffffff', 2);
+          pxDisc(winX + 188, winY + winH - 14, 12, 8, '#ffffff', 2);
         }
-        // Arbres & fougères au premier plan
-        px(winX + 34, winY + winH - 72, 12, 72, '#78350f');
-        px(winX + 16, winY + winH - 108, 48, 42, '#22c55e');
-        px(winX + 24, winY + winH - 118, 32, 14, '#4ade80');
-        // Lianes qui pendent du haut de la verrière
+
+        // Arbre organique au feuillage arrondi
+        px(winX + 54, winY + winH - 72, 12, 72, '#78350f');
+        px(winX + 58, winY + winH - 72, 4, 72, '#92400e');
+        pxDisc(winX + 60, winY + winH - 92, 32, 24, '#15803d', 2);
+        pxDisc(winX + 44, winY + winH - 82, 22, 18, '#16a34a', 2);
+        pxDisc(winX + 76, winY + winH - 82, 22, 18, '#22c55e', 2);
+        pxDisc(winX + 58, winY + winH - 100, 20, 14, '#4ade80', 2);
+
+        // Lianes ondulantes avec feuilles
         for (let lv = 0; lv < 3; lv++) {
-          px(winX + 26 + lv * 78, winY, 4, 34 + (lv % 2) * 16, '#15803d');
-          px(winX + 24 + lv * 78, winY + 26, 8, 6, '#4ade80');
+          const lx = winX + 34 + lv * 92;
+          const lh = 34 + (lv % 2) * 18;
+          for (let k = 0; k < lh; k += 4) {
+            const ox = Math.round(Math.sin(animTime * 2 + lv + k * 0.15) * 3);
+            px(lx + ox, winY + 2 + k, 3, 4, '#15803d');
+            if (k % 12 === 0) pxDisc(lx + ox + 4, winY + 4 + k, 4, 3, '#4ade80', 2);
+          }
         }
-        // Armature de la verrière
-        px(winX + Math.floor(winW / 2) - 2, winY, 4, winH, '#1e473a');
-        px(winX, winY + 94, winW, 4, '#1e473a');
+        drawArchedWindowMask(winX, winY, winW, winH, b.wallPanel, '#2f5e4d');
       } else if (b.id === 'reactor') {
-        // SALLE DES RÉACTEURS INDUSTRIELS (tuyaux cuivre, cuves plasma orange, ventilateur)
-        px(sx + 18, CEIL_Y + 26, SEG_W - 36, 18, '#4a322c');
-        px(sx + 18, CEIL_Y + 30, SEG_W - 36, 6, '#b45309');
-        // Grille de ventilateur animée
-        px(sx + 30, CEIL_Y + 66, 76, 76, '#1c1211');
-        px(sx + 34, CEIL_Y + 70, 68, 68, '#291a17');
-        const blade = Math.floor(animTime * 10) % 2;
-        if (blade === 0) {
-          px(sx + 64, CEIL_Y + 74, 8, 60, '#78716c');
-          px(sx + 38, CEIL_Y + 100, 60, 8, '#78716c');
-        } else {
-          px(sx + 46, CEIL_Y + 82, 44, 44, '#57534e');
-          px(sx + 56, CEIL_Y + 92, 24, 24, '#291a17');
+        // SALLE RÉACTEUR : turbine circulaire tournante + cœur plasma sphérique + tuyaux cuivre !
+        px(sx + 16, CEIL_Y + 24, SEG_W - 32, 16, '#4a322c');
+        px(sx + 16, CEIL_Y + 28, SEG_W - 32, 6, '#d97706');
+        px(sx + 16, CEIL_Y + 30, SEG_W - 32, 2, '#fde68a');
+
+        // Turbine ronde tournante à gauche
+        const fcx = sx + 82, fcy = CEIL_Y + 126;
+        pxDisc(fcx, fcy, 44, 44, '#1c1211', 2);
+        pxRing(fcx, fcy, 44, 44, 6, '#57534e', 2);
+        for (let bl = 0; bl < 4; bl++) {
+          const a = animTime * 3.5 + bl * (Math.PI / 2);
+          for (let r = 8; r <= 34; r += 4) {
+            pxDisc(fcx + Math.cos(a) * r, fcy + Math.sin(a) * r, 6, 6, '#78716c', 2);
+          }
         }
-        // Cuve de plasma orange chaude
-        px(sx + 132, CEIL_Y + 56, 72, 160, '#1c1211');
-        px(sx + 138, CEIL_Y + 62, 60, 148, '#9a3412');
-        const glowY = CEIL_Y + 82 + Math.round(Math.sin(animTime * 4 + segIdx) * 14);
-        px(sx + 144, glowY, 48, 86, '#f97316');
-        px(sx + 154, glowY + 16, 28, 48, '#facc15');
-        px(sx + 142, CEIL_Y + 66, 6, 136, '#fde68a');
+        pxDisc(fcx, fcy, 12, 12, '#a8a29e', 2);
+        pxDisc(fcx, fcy, 6, 6, '#f59e0b', 2);
+
+        // Réacteur plasma sphérique vibrant à droite
+        const pcx = sx + 196, pcy = CEIL_Y + 148;
+        px(pcx - 32, CEIL_Y + 56, 64, 184, '#1c1211');
+        px(pcx - 26, CEIL_Y + 62, 52, 172, '#7c2d12');
+        const pulseR = 22 + Math.round(Math.sin(animTime * 4 + segIdx) * 3);
+        pxDisc(pcx, pcy, pulseR + 6, pulseR + 6, '#ea580c', 2);
+        pxDisc(pcx, pcy, pulseR, pulseR, '#f97316', 2);
+        pxDisc(pcx, pcy, Math.max(8, pulseR - 8), Math.max(8, pulseR - 8), '#facc15', 2);
+        pxDisc(pcx - 4, pcy - 4, 6, 6, '#ffffff', 2);
+        pxDisc(pcx, CEIL_Y + 60, 34, 10, '#78716c', 2);
+        pxDisc(pcx, CEIL_Y + 236, 34, 10, '#78716c', 2);
       } else {
-        // BAIE SPATIALE : hublot géant sur étoiles, planète à anneaux & nébuleuse pixel art !
-        const winX = sx + 12, winY = CEIL_Y + 20, winW = SEG_W - 24, winH = ROOM_H - 46;
-        px(winX - 4, winY - 4, winW + 8, winH + 8, '#1e254d');
+        // BAIE SPATIALE : hublot arqué sur nébuleuse tramée, étoiles en croix, planète sphérique à anneaux !
+        const winX = sx + 10, winY = CEIL_Y + 16, winW = SEG_W - 20, winH = ROOM_H - 36;
         px(winX, winY, winW, winH, '#050714');
-        // Étoiles scintillantes déterministes
-        for (let st = 0; st < 18; st++) {
+        // Nébuleuse douce pixel art
+        pxDisc(winX + 70, winY + 90, 68, 42, 'rgba(124,58,237,0.16)', 4);
+        pxDisc(winX + 180, winY + 170, 74, 46, 'rgba(56,189,248,0.12)', 4);
+        // Étoiles scintillantes en croix 16-bit
+        for (let st = 0; st < 20; st++) {
           const sh = hashInt(segIdx * 31 + st * 97);
-          const stx = winX + 6 + (sh % (winW - 12));
-          const sty = winY + 6 + ((sh >>> 8) % (winH - 12));
+          const stx = winX + 10 + (sh % (winW - 20));
+          const sty = winY + 10 + ((sh >>> 8) % (winH - 20));
           const tw = Math.floor(animTime * 3 + st) % 3 === 0;
-          px(stx, sty, tw ? 4 : 2, tw ? 4 : 2, st % 4 === 0 ? '#38bdf8' : (st % 5 === 0 ? '#facc15' : '#e2e8f0'));
+          const col = st % 4 === 0 ? '#38bdf8' : (st % 5 === 0 ? '#facc15' : '#e2e8f0');
+          px(stx, sty, 2, 2, col);
+          if (tw) {
+            px(stx - 2, sty, 6, 2, col);
+            px(stx, sty - 2, 2, 6, col);
+          }
         }
-        // Planète pixel art 1 panneau sur 2
+        // Planète sphérique avec anneau diagonal
         if (hVal % 2 === 0) {
-          const plX = winX + 86, plY = winY + 74;
-          px(plX - 18, plY + 18, 84, 8, '#c084fc');
-          px(plX, plY, 48, 48, '#7c3aed');
-          px(plX + 4, plY - 4, 40, 56, '#8b5cf6');
-          px(plX + 8, plY + 6, 16, 12, '#c4b5fd');
-          px(plX + 26, plY + 26, 12, 10, '#5b21b6');
-          px(plX - 14, plY + 22, 76, 4, '#f0abfc');
+          const plX = winX + 136, plY = winY + 106;
+          // Arrière de l'anneau
+          for (let a = -52; a <= 52; a += 4) {
+            const ry = Math.round(a * 0.25 - 6);
+            px(plX + a, plY + ry, 4, 4, '#a855f7');
+          }
+          pxDisc(plX, plY, 32, 32, '#6d28d9', 2);
+          pxDisc(plX - 4, plY - 4, 26, 26, '#8b5cf6', 2);
+          pxDisc(plX - 10, plY - 10, 12, 10, '#c4b5fd', 2);
+          pxDisc(plX + 12, plY + 10, 8, 6, '#4c1d95', 2);
+          // Avant de l'anneau
+          for (let a = -52; a <= 52; a += 4) {
+            const ry = Math.round(a * 0.25 + 6);
+            px(plX + a, plY + ry, 4, 4, '#f0abfc');
+          }
         }
+        drawArchedWindowMask(winX, winY, winW, winH, b.wallPanel, '#4338ca');
       }
 
-      // ---- SAS / PORTE BLINDÉE DE TRANSITION ENTRE 2 SALLES ----
+      // ---- SAS BLINDÉ DE TRANSITION ENTRE 2 SALLES ----
       if (isTransition) {
-        const doorX = sx + SEG_W - 38;
-        px(doorX, CEIL_Y, 42, ROOM_H, '#0f172a');
-        px(doorX + 4, CEIL_Y, 34, ROOM_H, '#334155');
-        px(doorX + 10, CEIL_Y, 22, ROOM_H, '#1e293b');
-        // Bandes de sécurité jaune/noir
+        const doorX = sx + SEG_W - 40;
+        px(doorX, CEIL_Y, 44, ROOM_H, '#0f172a');
+        px(doorX + 4, CEIL_Y, 36, ROOM_H, '#334155');
+        px(doorX + 10, CEIL_Y, 24, ROOM_H, '#1e293b');
         for (let yy = CEIL_Y + 10; yy < FLOOR_Y - 12; yy += 18) {
-          px(doorX + 12, yy, 18, 8, '#facc15');
-          px(doorX + 12, yy + 8, 18, 10, '#0f172a');
+          px(doorX + 12, yy, 20, 8, '#facc15');
+          px(doorX + 12, yy + 8, 20, 10, '#0f172a');
         }
-        // Voyant de la nouvelle salle qui arrive
-        px(doorX + 8, CEIL_Y + 14, 26, 14, '#090b1c');
-        px(doorX + 12, CEIL_Y + 18, 18, 6, nextB.accent);
+        pxDisc(doorX + 22, CEIL_Y + 20, 12, 8, nextB.accent, 2);
+        pxDisc(doorX + 22, CEIL_Y + 20, 6, 4, '#ffffff', 2);
       }
 
-      // ---- PLAFOND & SOL PIXEL ART PROPRES À CHAQUE SALLE ----
+      // ---- PLAFOND & SOL DÉTAILLÉS ----
       px(sx, 0, SEG_W, CEIL_Y, b.ceilMain);
       px(sx, CEIL_Y - 10, SEG_W, 10, b.ceilLight);
       px(sx, CEIL_Y - 2, SEG_W, 2, b.trim);
-      // Néon au plafond
-      px(sx + 70, CEIL_Y - 6, 100, 4, '#e2e8f0');
+      // Néon arrondi au plafond
+      pxDisc(sx + 140, CEIL_Y - 5, 48, 3, '#e2e8f0', 2);
 
       px(sx, FLOOR_Y, SEG_W, H - FLOOR_Y, b.floorDark);
       px(sx, FLOOR_Y, SEG_W, 14, b.floorTop);
-      px(sx, FLOOR_Y + 14, SEG_W, 18, b.floorMid);
+      drawDitherBand(sx, FLOOR_Y + 12, SEG_W, b.floorTop, b.floorMid);
+      px(sx, FLOOR_Y + 16, SEG_W, 18, b.floorMid);
       px(sx, FLOOR_Y, SEG_W, 3, b.trim);
-      // Joints de dalles au sol
-      for (let gx = 0; gx < SEG_W; gx += 48) {
+      for (let gx = 0; gx < SEG_W; gx += 56) {
         px(sx + gx, FLOOR_Y + 3, 2, H - FLOOR_Y - 3, '#0f172a');
       }
     }
@@ -1283,173 +1981,105 @@
     function drawBot(b) {
       const bx = Math.round(b.x);
       const by = Math.round(b.y);
-      const f = b.dir;
+      const set = BOT_SETS[b.setIdx % BOT_SETS.length];
+      const fIdx = Math.floor(b.phase * 0.8) % 2;
 
+      // Petite ombre ovale au sol
+      pxDisc(bx, by - 1, 10, 3, 'rgba(0,0,0,0.32)', 2);
+
+      let spr;
       if (b.behavior === 'beer') {
-        // Caisse en bois / mini-table sur laquelle il est posé
-        px(bx - 14, by - 16, 28, 16, '#78350f');
-        px(bx - 12, by - 14, 24, 12, '#92400e');
-        px(bx - 14, by - 16, 28, 3, '#b45309');
-        px(bx - 2, by - 14, 2, 12, '#451a03');
-        // Corps assis tranquillement
-        const coat = b.role === 'tech' ? '#f97316' : '#e2e8f0';
-        px(bx - 6, by - 32, 12, 16, coat);
-        px(bx - 4, by - 18, 4, 8, '#1e293b');
-        px(bx + 2, by - 18, 4, 8, '#1e293b');
-        // Tête + cheveux/casque
-        px(bx - 5, by - 42, 10, 10, b.skin);
-        px(bx - 6, by - 45, 12, 4, b.role === 'tech' ? '#facc15' : b.hair);
-        px(bx + 1, by - 39, 2, 2, '#0f172a');
-        // Bras + CHOPE DE BIÈRE PIXEL ART (mousse blanche + bière dorée !)
-        const mugY = b.sipping ? by - 38 : by - 30;
-        const mugX = bx + 6;
-        px(bx + 4, by - 28, 5, 3, coat);
-        px(mugX, mugY, 8, 10, '#f59e0b');      // Bière dorée
-        px(mugX + 2, mugY + 2, 2, 6, '#fde047'); // Reflet
-        px(mugX, mugY - 3, 8, 4, '#ffffff');   // Mousse blanche
-        px(mugX + 8, mugY + 2, 3, 6, '#cbd5e1'); // Anse de la chope
+        spr = set.beer[b.sipping ? 1 : 0];
+        ctx.drawImage(spr, bx - Math.floor(spr.width / 2), by - spr.height);
+      } else if (b.panicked || b.behavior === 'scream') {
+        spr = (b.dir >= 0 ? set.panicR : set.panicL)[fIdx];
+        ctx.drawImage(spr, bx - Math.floor(spr.width / 2), by - spr.height);
+        // Goutte de sueur pixel art ronde
+        pxDisc(bx + 12, by - spr.height + (Math.floor(animTime * 8) % 5), 2, 3, '#38bdf8', 2);
+      } else if (b.behavior === 'chill') {
+        spr = set.chill;
+        ctx.drawImage(spr, bx - Math.floor(spr.width / 2), by - spr.height);
       } else {
-        const legOff = (b.behavior === 'walk' || b.panicked) ? Math.round(Math.sin(b.phase) * 4) : 0;
-        const coat = b.role === 'guard' ? '#1e3a8a' : (b.role === 'tech' ? '#ea580c' : '#f1f5f9');
-        const pants = b.role === 'guard' ? '#0f172a' : '#334155';
-
-        // Jambes
-        px(bx - 5 + legOff, by - 12, 4, 12, pants);
-        px(bx + 1 - legOff, by - 12, 4, 12, pants);
-        // Torse / blouse
-        px(bx - 6, by - 28, 12, 16, coat);
-        if (b.role === 'scientist') px(bx - 1, by - 26, 2, 12, '#38bdf8'); // cravate
-        // Tête
-        px(bx - 5, by - 38, 10, 10, b.skin);
-        px(bx - 6, by - 41, 12, 4, b.role === 'guard' ? '#1e40af' : b.hair);
-        px(bx + (f > 0 ? 1 : -3), by - 35, 2, 2, '#0f172a');
-
-        if (b.panicked || b.behavior === 'scream') {
-          // Bras levés en l'air + bouche ouverte qui crie !
-          px(bx - 10, by - 38, 4, 12, coat);
-          px(bx + 6, by - 38, 4, 12, coat);
-          px(bx - 2, by - 32, 4, 3, '#991b1b'); // bouche ouverte
-          // Goutte de sueur pixel art
-          px(bx + 7, by - 42 + (Math.floor(animTime * 8) % 4), 2, 4, '#38bdf8');
-        } else if (b.behavior === 'chill') {
-          // Tient une tablette lumineuse
-          px(bx + 4, by - 24, 6, 8, '#334155');
-          px(bx + 5, by - 23, 4, 6, '#38bdf8');
-        } else {
-          // Bras en marche + bloc-notes
-          px(bx - 8, by - 24, 3, 9, coat);
-          px(bx + 5, by - 24, 3, 9, coat);
-        }
+        spr = (b.dir >= 0 ? set.walkR : set.walkL)[fIdx];
+        ctx.drawImage(spr, bx - Math.floor(spr.width / 2), by - spr.height);
       }
 
-      // Bulle de dialogue pixel art au-dessus du bot (cri / bière)
+      // Bulle BD pixel art arrondie
       if (b.bubbleText && b.bubbleTimer > 0) {
         ctx.font = '700 9px Silkscreen, monospace';
-        const tw = ctx.measureText(b.bubbleText).width + 10;
+        const tw = Math.ceil(ctx.measureText(b.bubbleText).width) + 12;
         const bbx = Math.round(bx - tw / 2);
-        const bby = by - 64;
-        px(bbx, bby, tw, 16, '#0f172a');
-        px(bbx + 1, bby + 1, tw - 2, 14, '#ffffff');
-        px(bx - 2, bby + 15, 4, 3, '#ffffff');
-        ctx.fillStyle = b.panicked ? '#dc2626' : '#0f172a';
+        const bby = by - 52;
+        px(bbx + 2, bby, tw - 4, 16, '#0b0f1c');
+        px(bbx, bby + 2, tw, 12, '#0b0f1c');
+        px(bbx + 2, bby + 2, tw - 4, 12, '#ffffff');
+        px(bx - 2, bby + 14, 4, 4, '#ffffff');
+        ctx.fillStyle = b.panicked ? '#dc2626' : '#0b0f1c';
         ctx.textAlign = 'center';
         ctx.fillText(b.bubbleText, bx, bby + 11);
         ctx.textAlign = 'left';
       }
     }
 
-    // ==================== DESSIN DE L'ÉVADÉ & VÉHICULES (PUR PIXEL ART) ====================
+    // ==================== DESSIN DE L'ÉVADÉ & VÉHICULES ====================
     function drawPlayer() {
       if (player.invuln > 0 && Math.floor(animTime * 16) % 2 === 0) return;
       const x = Math.round(player.x);
       const y = Math.round(player.y);
 
+      // Ombre ovale dynamique au sol
+      const hAbove = Math.max(0, FLOOR_Y - (y + player.h));
+      if (hAbove < 240) {
+        const rx = Math.max(8, 18 - Math.floor(hAbove / 18));
+        pxDisc(x + 20, FLOOR_Y - 1, rx, 3, 'rgba(0,0,0,0.34)', 2);
+      }
+
       if (player.vehicle === 'mech') {
-        // MÉCA-BOT blindé pixel art
-        const step = player.onGround ? Math.round(Math.sin(player.runPhase) * 5) : 0;
-        px(x - 6, y - 6, 44, 36, '#334155');
-        px(x - 4, y - 4, 40, 32, '#f59e0b');
-        px(x + 2, y, 28, 16, '#0f172a');
-        px(x + 4, y + 2, 24, 12, '#38bdf8'); // cockpit vitré
-        px(x + 10, y + 4, 8, 8, '#fed7aa');  // tête pilote
-        px(x + 2, y + 28 + step, 10, 18, '#475569');
-        px(x + 20, y + 28 - step, 10, 18, '#475569');
-        px(x + 28, y + 14, 16, 8, '#64748b'); // bras canon
+        const fIdx = player.onGround ? (Math.floor(player.runPhase * 0.7) % 2) : 0;
+        const spr = MECH_SPR[fIdx];
+        ctx.drawImage(spr, x - 8, y + player.h - spr.height + 2);
+        if (player.jetFlame > 0.1) {
+          ctx.drawImage(FLAME_SPR[Math.floor(animTime * 18) % 2], x - 2, y + player.h - 4);
+        }
         return;
       }
 
       if (player.vehicle === 'drone') {
-        // DRONE-AIGLE mécanique pixel art
-        const flap = Math.round(Math.sin(animTime * 18) * 10);
-        px(x - 6, y + 10, 42, 18, '#15803d');
-        px(x - 2, y + 12, 34, 14, '#22c55e');
-        px(x + 8, y + 6 - flap, 18, 10, '#4ade80'); // aile
-        px(x + 34, y + 14, 10, 8, '#facc15');       // bec
-        px(x + 26, y + 14, 4, 4, '#ffffff');
-        px(x + 28, y + 15, 2, 2, '#0f172a');
+        const flapIdx = Math.floor(animTime * 14) % 3;
+        const spr = DRONE_SPR[flapIdx];
+        ctx.drawImage(spr, x - 8, y + 6);
         return;
       }
 
-      // Ombre au sol
-      const hAbove = Math.max(0, FLOOR_Y - (y + player.h));
-      if (hAbove < 220) {
-        const sw = Math.max(10, 28 - Math.floor(hAbove / 10));
-        px(x + 16 - sw / 2, FLOOR_Y - 2, sw, 4, 'rgba(0, 0, 0, 0.35)');
-      }
-
-      // Jetpack double-réacteur détaillé dans le dos
-      px(x - 8, y + 12, 12, 22, '#475569');
-      px(x - 6, y + 14, 8, 18, '#94a3b8');
-      px(x - 4, y + 16, 4, 12, '#cbd5e1');
-      px(x - 8, y + 34, 5, 4, '#1e293b');
-      px(x - 1, y + 34, 5, 4, '#1e293b');
+      // Flamme organique sous le jetpack
       if (player.jetFlame > 0.1) {
-        const flH = Math.round((12 + Math.random() * 14) * player.jetFlame);
-        px(x - 7, y + 38, 10, flH, '#f97316');
-        px(x - 5, y + 38, 6, Math.round(flH * 0.7), '#facc15');
-        px(x - 3, y + 38, 4, Math.round(flH * 0.4), '#ffffff');
+        const fl = FLAME_SPR[Math.floor(animTime * 20) % 2];
+        ctx.drawImage(fl, x - 1, y + 30);
       }
 
-      // Jambes animées
-      const leg = player.onGround ? Math.round(Math.sin(player.runPhase) * 6) : 3;
-      px(x + 6 + leg, y + 32, 7, 14, '#1e293b');
-      px(x + 16 - leg, y + 32, 7, 14, '#334155');
-      px(x + 6 + leg, y + 42, 9, 4, '#0f172a'); // bottes
-      px(x + 16 - leg, y + 42, 9, 4, '#0f172a');
+      const set = player.vehicle === 'gravity' ? HERO_SPR.gravity : HERO_SPR.normal;
+      let spr;
+      if (player.onGround) {
+        spr = set.run[Math.floor(player.runPhase * 0.75) % 2];
+      } else {
+        spr = set.fly[Math.floor(animTime * 12) % 2];
+      }
 
-      // Combinaison d'évadé (orange/gris ou violette en Anti-Gravité)
-      const suitMain = player.vehicle === 'gravity' ? '#9333ea' : '#f97316';
-      const suitLight = player.vehicle === 'gravity' ? '#c084fc' : '#fb923c';
-      px(x + 4, y + 14, 22, 20, suitMain);
-      px(x + 6, y + 16, 10, 14, suitLight);
-      px(x + 4, y + 28, 22, 4, '#1e293b'); // ceinture
-      px(x + 13, y + 28, 4, 4, '#facc15'); // boucle
+      if (player.vehicle === 'gravity' && player.gravDir < 0) {
+        ctx.save();
+        ctx.translate(x + spr.width / 2, y + spr.height / 2);
+        ctx.scale(1, -1);
+        ctx.drawImage(spr, -spr.width / 2, -spr.height / 2);
+        ctx.restore();
+      } else {
+        ctx.drawImage(spr, x - 4, y);
+      }
 
-      // Bras avant
-      px(x + 20, y + 18, 8, 6, suitMain);
-      px(x + 26, y + 19, 4, 4, '#fed7aa');
-
-      // Tête + lunettes d'aviateur + bandeau qui flotte au vent
-      px(x + 6, y, 18, 14, '#fed7aa');
-      px(x + 5, y - 2, 20, 5, '#3b2416'); // cheveux
-      // Bandeau rouge qui flotte derrière
-      const bandWave = Math.round(Math.sin(animTime * 18) * 3);
-      px(x + 5, y + 3, 20, 3, '#ef4444');
-      px(x - 6, y + 3 + bandWave, 11, 3, '#ef4444');
-      px(x - 10, y + 5 - bandWave, 6, 2, '#f87171');
-      // Lunettes cyan
-      px(x + 16, y + 4, 10, 6, '#0f172a');
-      px(x + 18, y + 5, 7, 4, '#38bdf8');
-      px(x + 22, y + 5, 2, 2, '#ffffff');
-
-      // Bouclier énergétique pixel art si actif
+      // Bouclier énergétique CIRCULAIRE pixel art (fini le carré !)
       if (player.vehicle === 'shield') {
         const pulse = Math.floor(animTime * 8) % 2 === 0;
-        const sc = pulse ? '#38bdf8' : '#67e8f9';
-        px(x - 12, y - 8, 56, 3, sc);
-        px(x - 12, y + player.h + 5, 56, 3, sc);
-        px(x - 12, y - 8, 3, player.h + 16, sc);
-        px(x + 41, y - 8, 3, player.h + 16, sc);
+        pxRing(x + 18, y + 20, 30, 30, 3, pulse ? '#38bdf8' : '#7dd3fc', 2);
+        pxRing(x + 18, y + 20, 26, 26, 2, 'rgba(186,230,253,0.45)', 2);
       }
     }
 
@@ -1460,7 +2090,7 @@
         ctx.translate(Math.round((Math.random() - 0.5) * shake), Math.round((Math.random() - 0.5) * shake));
       }
 
-      // 1. Décors par segments physiques (transitions progressives 100 % fluides !)
+      // 1. Décors par segments physiques (transitions fluides sans coupure)
       const firstSeg = Math.floor(worldX / SEG_W);
       const offsetX = -(worldX - firstSeg * SEG_W);
       const countSeg = Math.ceil(W / SEG_W) + 2;
@@ -1468,115 +2098,103 @@
         drawSegmentBackground(firstSeg + i, Math.round(offsetX + i * SEG_W));
       }
 
-      // 2. Mur d'intro (avant ou juste après explosion)
+      // 2. Mur d'intro renforcé + vitre blindée + gyrophare rond
       if (!wallBroken) {
-        px(introWallX, CEIL_Y, 28, ROOM_H, '#475569');
-        px(introWallX + 2, CEIL_Y, 24, ROOM_H, '#64748b');
-        for (let by = CEIL_Y + 4; by < FLOOR_Y - 12; by += 18) {
-          px(introWallX + 2, by, 24, 2, '#1e293b');
+        px(introWallX, CEIL_Y, 26, ROOM_H, '#334155');
+        px(introWallX + 3, CEIL_Y, 20, ROOM_H, '#64748b');
+        for (let by = CEIL_Y + 6; by < FLOOR_Y - 12; by += 18) {
+          px(introWallX + 3, by, 20, 2, '#1e293b');
         }
-        // Vitre blindée centrale + panneau SORTIE
-        px(introWallX + 4, CEIL_Y + 70, 20, 120, '#38bdf8');
-        px(introWallX + 8, CEIL_Y + 78, 6, 100, '#bae6fd');
-        px(introWallX - 6, CEIL_Y + 26, 40, 18, '#dc2626');
-        ctx.font = '700 8px Silkscreen, monospace';
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.fillText('STOP', introWallX + 14, CEIL_Y + 38);
-        ctx.textAlign = 'left';
+        // Hublot blindé central
+        px(introWallX + 5, CEIL_Y + 72, 16, 124, '#0ea5e9');
+        px(introWallX + 8, CEIL_Y + 78, 6, 108, '#bae6fd');
+        // Gyrophare rouge rond
+        const blink = Math.floor(animTime * 10) % 2 === 0;
+        pxDisc(introWallX + 13, CEIL_Y + 34, 10, 10, blink ? '#ef4444' : '#991b1b', 2);
+        pxDisc(introWallX + 13, CEIL_Y + 34, 4, 4, '#fef08a', 2);
       } else if (introWallX > -60) {
-        // Restes cassés du mur en haut et en bas
-        px(introWallX, CEIL_Y, 22, 26, '#475569');
+        // Restes dentelés du mur explosé
+        px(introWallX, CEIL_Y, 22, 24, '#475569');
+        px(introWallX + 4, CEIL_Y + 24, 12, 8, '#64748b');
         px(introWallX, FLOOR_Y - 22, 24, 22, '#475569');
+        px(introWallX + 4, FLOOR_Y - 30, 14, 8, '#64748b');
       }
 
-      // 3. Bots en bas du couloir
+      // 3. Bots en bas
       for (let i = 0; i < bots.length; i++) drawBot(bots[i]);
 
-      // 4. Pièces d'or pixel art (+5)
+      // 4. Pièces d'or RONDES animées (+5)
       for (let i = 0; i < coins.length; i++) {
         const c = coins[i];
-        const spinW = Math.max(6, Math.round(Math.abs(Math.cos(c.phase)) * 16));
-        const cx = Math.round(c.x - spinW / 2);
-        const cy = Math.round(c.y - 8);
-        px(cx - 2, cy, spinW + 4, 16, '#92400e');
-        px(cx, cy + 2, spinW, 12, '#facc15');
-        if (spinW >= 10) px(cx + 2, cy + 4, spinW - 4, 8, '#fef08a');
+        const frame = Math.floor(c.phase) % 4;
+        const spr = COIN_SPR[frame];
+        ctx.drawImage(spr, Math.round(c.x - spr.width / 2), Math.round(c.y - spr.height / 2));
       }
 
-      // 5. Capsules gadgets / véhicules (garanties hors pièges)
+      // 5. Capsules gadgets SPHÉRIQUES
       for (let i = 0; i < capsules.length; i++) {
         const cap = capsules[i];
-        const cx = Math.round(cap.x);
-        const cy = Math.round(cap.y);
-        const col = cap.kind === 'mech' ? '#facc15' : (cap.kind === 'gravity' ? '#c084fc' : (cap.kind === 'drone' ? '#4ade80' : '#38bdf8'));
-        px(cx - 18, cy - 18, 36, 36, '#0f172a');
-        px(cx - 16, cy - 16, 32, 32, col);
-        px(cx - 12, cy - 12, 24, 24, '#1e293b');
-        px(cx - 6, cy - 6, 12, 12, col);
-        px(cx - 2, cy - 2, 4, 4, '#ffffff');
+        const spr = CAPSULE_SPR[cap.kind] || CAPSULE_SPR.shield;
+        pxRing(cap.x, cap.y, 18, 18, 2, 'rgba(255,255,255,0.22)', 2);
+        ctx.drawImage(spr, Math.round(cap.x - spr.width / 2), Math.round(cap.y - spr.height / 2));
       }
 
-      // 6. Zappers électriques pixel art (poteaux métal + arc électrique animé en segments fillRect)
+      // 6. Zappers Tesla : arc électrique crépitant fin + bornes RONDES
       for (let i = 0; i < zappers.length; i++) {
         const z = zappers[i];
-        const steps = Math.max(8, Math.round(Math.hypot(z.x2 - z.x1, z.y2 - z.y1) / 10));
-        for (let s = 0; s < steps; s++) {
+        const distZ = Math.hypot(z.x2 - z.x1, z.y2 - z.y1);
+        const steps = Math.max(12, Math.round(distZ / 6));
+        for (let s = 0; s <= steps; s++) {
           const t = s / steps;
-          const jitter = Math.sin(animTime * 28 + s * 2.1 + i) * 4;
+          const jitter = Math.sin(animTime * 34 + s * 1.9 + i) * 5;
           const bx = z.x1 + (z.x2 - z.x1) * t;
           const by = z.y1 + (z.y2 - z.y1) * t;
-          px(bx - 6 + jitter * 0.5, by - 6 + jitter * 0.5, 12, 12, '#f97316');
-          px(bx - 3 + jitter, by - 3 - jitter, 6, 6, '#fef08a');
+          pxDisc(bx + jitter * 0.4, by + jitter * 0.4, 5, 5, '#f97316', 2);
+          pxDisc(bx + jitter * 0.7, by - jitter * 0.5, 3, 3, '#fef08a', 2);
+          if (s % 4 === 0) px(bx - jitter, by + jitter, 2, 2, '#ffffff');
         }
-        // Bornes métalliques aux extrémités
-        for (const [ex, ey] of [[z.x1, z.y1], [z.x2, z.y2]]) {
-          px(ex - 11, ey - 11, 22, 22, '#0f172a');
-          px(ex - 9, ey - 9, 18, 18, '#64748b');
-          px(ex - 5, ey - 5, 10, 10, '#facc15');
-          px(ex - 2, ey - 2, 4, 4, '#ffffff');
-        }
+        ctx.drawImage(ZAP_NODE_SPR, Math.round(z.x1 - ZAP_NODE_SPR.width / 2), Math.round(z.y1 - ZAP_NODE_SPR.height / 2));
+        ctx.drawImage(ZAP_NODE_SPR, Math.round(z.x2 - ZAP_NODE_SPR.width / 2), Math.round(z.y2 - ZAP_NODE_SPR.height / 2));
       }
 
-      // 7. Lasers horizontaux (préchauffage clair puis tir)
+      // 7. Lasers avec émetteurs arrondis + sphère d'énergie
       for (let i = 0; i < lasers.length; i++) {
         const l = lasers[i];
         const ly = Math.round(l.y);
-        // Émetteurs gauche & droite
-        px(0, ly - 14, 22, 28, '#334155');
-        px(W - 22, ly - 14, 22, 28, '#334155');
-        px(16, ly - 8, 8, 16, '#ef4444');
-        px(W - 24, ly - 8, 8, 16, '#ef4444');
+        pxDisc(12, ly, 14, 14, '#334155', 2);
+        pxDisc(W - 12, ly, 14, 14, '#334155', 2);
+        pxDisc(16, ly, 7, 7, '#ef4444', 2);
+        pxDisc(W - 16, ly, 7, 7, '#ef4444', 2);
         if (l.state === 'warn') {
           if (Math.floor(animTime * 14) % 2 === 0) {
-            px(24, ly - 2, W - 48, 4, 'rgba(239, 68, 68, 0.75)');
+            px(22, ly - 1, W - 44, 2, 'rgba(239, 68, 68, 0.85)');
           }
+          pxDisc(22, ly, 5, 5, '#fef08a', 2);
+          pxDisc(W - 22, ly, 5, 5, '#fef08a', 2);
         } else if (l.state === 'fire') {
-          px(24, ly - 12, W - 48, 24, '#ef4444');
-          px(24, ly - 6, W - 48, 12, '#fca5a5');
-          px(24, ly - 2, W - 48, 4, '#ffffff');
+          px(22, ly - 10, W - 44, 20, '#ef4444');
+          px(22, ly - 5, W - 44, 10, '#fca5a5');
+          px(22, ly - 2, W - 44, 4, '#ffffff');
+          pxDisc(22, ly, 12, 12, '#ffffff', 2);
+          pxDisc(W - 22, ly, 12, 12, '#ffffff', 2);
         } else {
-          px(24, ly - 4, W - 48, 8, 'rgba(239, 68, 68, 0.4)');
+          px(22, ly - 3, W - 44, 6, 'rgba(239, 68, 68, 0.4)');
         }
       }
 
-      // 8. Missiles & alertes ⚠
+      // 8. Missiles aérodynamiques & panneau triangulaire ⚠
       for (let i = 0; i < missiles.length; i++) {
         const ms = missiles[i];
         const my = Math.round(ms.y);
         if (!ms.launched) {
-          const blink = Math.floor(animTime * 14) % 2 === 0;
-          px(W - 44, my - 16, 32, 32, blink ? '#dc2626' : '#7f1d1d');
-          px(W - 40, my - 12, 24, 24, '#0f172a');
-          px(W - 30, my - 8, 4, 10, '#facc15');
-          px(W - 30, my + 4, 4, 4, '#facc15');
+          const spr = WARN_SIGN_SPR[Math.floor(animTime * 12) % 2];
+          ctx.drawImage(spr, W - 42, my - Math.floor(spr.height / 2));
         } else {
           const mx = Math.round(ms.x);
-          px(mx - 18, my - 7, 36, 14, '#dc2626');
-          px(mx - 24, my - 4, 8, 8, '#facc15');
-          px(mx - 12, my - 5, 18, 4, '#fca5a5');
-          px(mx + 14, my - 11, 8, 22, '#991b1b');
-          px(mx + 22, my - 4, 10, 8, '#fb923c');
+          // Flamme de propulsion ronde à l'arrière
+          pxDisc(mx + 22, my, 8, 5, '#f97316', 2);
+          pxDisc(mx + 19, my, 4, 3, '#fef08a', 2);
+          ctx.drawImage(MISSILE_SPR, mx - Math.floor(MISSILE_SPR.width / 2), my - Math.floor(MISSILE_SPR.height / 2));
         }
       }
 
@@ -1586,11 +2204,15 @@
       }
       drawPlayer();
 
-      // 10. Particules & popups (+5, BOUM, etc.)
+      // 10. Particules (rondes ou éclats) & popups (+5, BOUM!)
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
-        px(p.x, p.y, p.size, p.size, p.color);
+        if (p.round) {
+          pxDisc(p.x, p.y, Math.max(2, p.size / 2), Math.max(2, p.size / 2), p.color, 2);
+        } else {
+          px(p.x, p.y, p.size, p.size, p.color);
+        }
       }
       ctx.globalAlpha = 1;
 
@@ -1618,7 +2240,7 @@
       requestAnimationFrame(loop);
     }
 
-    // ==================== CONTRÔLES RÉACTIFS (SOLO & DUO) ====================
+    // ==================== CONTRÔLES RÉACTIFS ====================
     const ACTION_CODES = new Set(['Space', 'ArrowUp', 'KeyZ', 'KeyW', 'ShiftRight', 'Numpad0']);
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'ArrowUp') e.preventDefault();
