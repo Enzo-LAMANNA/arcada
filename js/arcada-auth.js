@@ -393,16 +393,16 @@
     initPromise = (async () => {
       const root = getRootPrefix();
       if (!window.ARCADA_SUPABASE_CONFIG) {
-        try { await loadScriptOnce(`${root}config/supabase-config.js?v=5`); } catch (_) {}
+        try { await loadScriptOnce(`${root}config/supabase-config.js?v=6`); } catch (_) {}
       }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=16`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=17`); } catch (_) {}
       }
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=1`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=2`); } catch (_) {}
       }
 
       if (!isConfigured()) {
@@ -886,15 +886,25 @@
     const cleanGid = String(gameId || '').trim();
     if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return null;
     try {
-      const { data, error } = await client.rpc('start_game_session', { p_game_id: cleanGid });
-      if (error || !data) return null;
-      return typeof data === 'string' ? data : (data.session_id || null);
+      let { data, error } = await client.rpc('start_signed_game_session', { p_game_id: cleanGid });
+      // Transition atomique : fallback doux si SQL v3 n'est pas encore exécuté côté Supabase
+      if (error && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
+        ({ data, error } = await client.rpc('start_game_session', { p_game_id: cleanGid }));
+        if (error || !data) return null;
+        const sid = typeof data === 'string' ? data : (data.session_id || null);
+        return sid ? { session_id: sid, session_token: null } : null;
+      }
+      if (error || !data || data.error || !data.session_id) return null;
+      return {
+        session_id: String(data.session_id),
+        session_token: data.session_token ? String(data.session_token) : null
+      };
     } catch (_) {
       return null;
     }
   }
 
-  async function submitScore(gameId, score, sessionId = null) {
+  async function submitScore(gameId, score, sessionInfo = null, isFinal = false) {
     await init();
     if (!state.configured || !client || !state.user) {
       return { saved: false, reason: 'guest' };
@@ -903,15 +913,28 @@
     if (!Number.isFinite(cleanScore) || cleanScore <= 0) {
       return { saved: false, reason: 'invalid' };
     }
+    const sid = sessionInfo && typeof sessionInfo === 'object' ? sessionInfo.session_id : sessionInfo;
+    const stok = sessionInfo && typeof sessionInfo === 'object' ? sessionInfo.session_token : null;
+
     const payload = {
       p_game_id: String(gameId),
       p_score: cleanScore
     };
-    if (sessionId && /^[0-9a-f-]{36}$/i.test(String(sessionId))) {
-      payload.p_session_id = String(sessionId);
+    if (sid && /^[0-9a-f-]{36}$/i.test(String(sid))) {
+      payload.p_session_id = String(sid);
     }
+    if (stok && /^[0-9a-f]{32,128}$/i.test(String(stok))) {
+      payload.p_session_token = String(stok);
+      payload.p_is_final = Boolean(isFinal);
+    }
+
     let { data, error } = await client.rpc('submit_score', payload);
-    // Rétrocompatibilité douce si la base utilise encore la signature 2 paramètres
+    // Transition atomique : rétrocompatibilité douce si SQL v3 pas encore exécuté
+    if (error && payload.p_session_token && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
+      delete payload.p_session_token;
+      delete payload.p_is_final;
+      ({ data, error } = await client.rpc('submit_score', payload));
+    }
     if (error && payload.p_session_id && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
       delete payload.p_session_id;
       ({ data, error } = await client.rpc('submit_score', payload));

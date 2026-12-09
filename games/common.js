@@ -87,43 +87,45 @@
   let lastTrustedInputAt = 0;
   let trustedInputCount = 0;
   let lastObservedScore = 0;
+  let hasHudObserver = false;
   let domTamperLocked = false;
 
+  // Calibré sur les vraies mécaniques de chaque jeu (avec marge pour les combos/bonus légitimes)
   const MAX_SINGLE_JUMP = {
-    'crossy-chicken': 25,
-    'snake': 25,
+    'crossy-chicken': 35,
+    'snake': 100,
     'flappy-bird': 4,
-    'pong': 3,
-    'hangman': 3,
-    'chess': 2,
-    'checkers': 2,
-    'platformer': 3,
-    'roboulon': 3,
-    'piano-tiles': 360,
+    'pong': 4,
+    'hangman': 4,
+    'chess': 5,
+    'checkers': 5,
+    'platformer': 4,
+    'roboulon': 4,
+    'piano-tiles': 400,
     'dino-runner': 350,
-    'jetpack-joyride': 600,
-    'turbo-dash': 550,
+    'jetpack-joyride': 650,
+    'turbo-dash': 600,
     'sudoku': 60000,
-    'space-invaders': 2000,
-    'asteroids': 2500,
-    'breakout': 2000,
-    'pacman': 3500,
-    'tetris': 12000,
-    'dungeon-rpg': 1200,
-    'douane-express': 1600,
-    'tapper': 3500,
-    'paperboy': 3500,
-    'qbert': 3500,
-    'dig-dug': 3500,
-    'burgertime': 3500,
-    'joust': 4000,
-    'missile-command': 4500,
-    'pang': 4500,
-    'tempest': 6000,
-    'bubble-bobble': 8000,
-    'snow-bros': 8000,
-    'magma-slam': 8000,
-    'astro-vac': 8000,
+    'space-invaders': 2500,
+    'asteroids': 3000,
+    'breakout': 2500,
+    'pacman': 4500,
+    'tetris': 20000,
+    'dungeon-rpg': 2500,
+    'douane-express': 5000,
+    'tapper': 15000,
+    'paperboy': 15000,
+    'qbert': 15000,
+    'dig-dug': 15000,
+    'burgertime': 15000,
+    'joust': 15000,
+    'missile-command': 15000,
+    'pang': 15000,
+    'tempest': 15000,
+    'bubble-bobble': 25000,
+    'snow-bros': 25000,
+    'magma-slam': 25000,
+    'astro-vac': 25000,
     '2048': 32768
   };
 
@@ -139,15 +141,31 @@
   window.addEventListener('touchstart', markTrustedInput, { capture: true, passive: true });
 
   function hasRecentHumanInput() {
-    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 8500;
+    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 10000;
   }
 
-  async function ensureServerSession(gid) {
+  const sessionInitPromises = new Map();
+  async function ensureServerSession(gid, forceNew = false) {
     if (!gid || UNRANKED_GAMES.has(gid) || !privateScoreBridge || !privateScoreBridge.startGameSession) return null;
+    if (forceNew) {
+      sessionByGameId.delete(gid);
+      sessionInitPromises.delete(gid);
+    }
     if (sessionByGameId.has(gid)) return sessionByGameId.get(gid);
-    const sid = await privateScoreBridge.startGameSession(gid);
-    if (sid) sessionByGameId.set(gid, sid);
-    return sid;
+    if (sessionInitPromises.has(gid)) return sessionInitPromises.get(gid);
+    const p = privateScoreBridge.startGameSession(gid).then((sess) => {
+      sessionInitPromises.delete(gid);
+      if (sess && sess.session_id) {
+        sessionByGameId.set(gid, sess);
+        return sess;
+      }
+      return null;
+    }).catch(() => {
+      sessionInitPromises.delete(gid);
+      return null;
+    });
+    sessionInitPromises.set(gid, p);
+    return p;
   }
   let lastSubmitTimestamp = 0;
   let lastCheckpointTimestamp = 0;
@@ -193,9 +211,9 @@
     if (isTwoPlayerActive()) return;
 
     const elapsed = Date.now() - lastSubmitTimestamp;
-    if (elapsed < 1550) {
+    if (elapsed < 1250) {
       clearTimeout(scoreSubmitTimer);
-      scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1600 - elapsed);
+      scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1300 - elapsed);
       return;
     }
 
@@ -204,12 +222,15 @@
       lastSubmitTimestamp = Date.now();
       if (gameSlug === 'rc-racing' && pendingByGameId.size > 0) {
         const [targetGid, targetScore] = pendingByGameId.entries().next().value;
-        const sid = await ensureServerSession(targetGid);
-        const res = await privateScoreBridge.submitScore(targetGid, targetScore, sid);
+        const sess = await ensureServerSession(targetGid);
+        const res = await privateScoreBridge.submitScore(targetGid, targetScore, sess, true);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
-          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1350);
           return;
+        }
+        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session')) {
+          sessionByGameId.delete(targetGid);
         }
         if (pendingByGameId.get(targetGid) === targetScore) {
           pendingByGameId.delete(targetGid);
@@ -218,6 +239,8 @@
           const savedBest = typeof res.best_score === 'number' ? res.best_score : targetScore;
           trackCloudBest.set(targetGid, savedBest);
           if (targetGid === 'rc-racing') confirmedCloudScore = savedBest;
+          // Consomme l'ancienne session course et ouvre aussitôt une session fraîche pour la course suivante
+          ensureServerSession(targetGid, true);
           if (res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
             if (b) b.textContent = '★ NOUVEAU RECORD MONDIAL PERSO ENREGISTRÉ SUR CETTE CARTE !';
@@ -228,19 +251,23 @@
         }
         if (pendingByGameId.size > 0) {
           clearTimeout(scoreSubmitTimer);
-          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1350);
         }
       } else {
         const targetScore = pendingCloudScore;
-        const sid = await ensureServerSession(gameSlug);
-        const res = await privateScoreBridge.submitScore(gameSlug, targetScore, sid);
+        const sess = await ensureServerSession(gameSlug);
+        const res = await privateScoreBridge.submitScore(gameSlug, targetScore, sess, false);
         if (res && res.reason === 'cooldown') {
           clearTimeout(scoreSubmitTimer);
-          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1350);
           return;
         }
-        if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score >= targetScore))) {
-          confirmedCloudScore = typeof res.best_score === 'number' ? res.best_score : targetScore;
+        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session')) {
+          sessionByGameId.delete(gameSlug);
+        }
+        if (res && (res.saved || res.checkpoint || (typeof res.best_score === 'number' && res.best_score >= targetScore))) {
+          if (typeof res.best_score === 'number') confirmedCloudScore = res.best_score;
+          else if (res.saved) confirmedCloudScore = targetScore;
           if (pendingCloudScore === targetScore) pendingCloudScore = null;
           if (res.is_new_best) {
             const b = document.getElementById('arcCloudBestText');
@@ -256,7 +283,7 @@
       isSubmittingNow = false;
       if (pendingByGameId.size > 0 || (pendingCloudScore !== null && confirmedCloudScore !== null && gameSlug !== 'rc-racing' && pendingCloudScore > confirmedCloudScore)) {
         clearTimeout(scoreSubmitTimer);
-        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1650);
+        scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1350);
       }
     }
   }
@@ -302,15 +329,15 @@
           return;
         }
         lastObservedScore = numeric;
-      } else if (numeric > lastObservedScore + maxJump && lastObservedScore === 0) {
-        // Blocage d'une écriture localStorage directe falsifiée sans progression HUD correspondante
+      } else if (hasHudObserver && numeric > lastObservedScore + maxJump) {
+        // Bloque TOUTE écriture localStorage directe falsifiée ne correspondant pas au score HUD observé
         return;
       }
 
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
-      // Envoie aussi un point de passage toutes les ~7s pour prouver la progression continue côté serveur
-      const needCheckpoint = (Date.now() - lastCheckpointTimestamp >= 7000) && (numeric > lastCheckpointValue);
+      // Envoie aussi un point de passage toutes les ~6s pour prouver la progression continue côté serveur
+      const needCheckpoint = (Date.now() - lastCheckpointTimestamp >= 6000) && (numeric > lastCheckpointValue);
       if (!needCheckpoint && confirmedCloudScore !== null && numeric <= confirmedCloudScore && (pendingCloudScore === null || numeric <= pendingCloudScore)) {
         return;
       }
@@ -893,7 +920,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=18&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=19&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -1041,6 +1068,22 @@
         ['scoreEl'];
 
       let obsDebounce = null;
+      let rotateSessionPending = false;
+      function rotateRoundSessionSafely() {
+        if (!isLoggedInSync || rotateSessionPending) return;
+        rotateSessionPending = true;
+        const doRotate = () => {
+          rotateSessionPending = false;
+          ensureServerSession(gameSlug, true);
+        };
+        if (pendingCloudScore !== null && !domTamperLocked) {
+          clearTimeout(scoreSubmitTimer);
+          Promise.resolve(flushCloudScoreSubmit()).finally(doRotate);
+        } else {
+          doRotate();
+        }
+      }
+
       const readAndSubmit = () => {
         if (isTwoPlayerActive() || domTamperLocked) return;
         for (const id of watchedIds) {
@@ -1050,7 +1093,13 @@
           const val = parseInt(raw, 10);
           if (!Number.isFinite(val)) continue;
           if (val === 0) {
-            lastObservedScore = 0;
+            if (lastObservedScore > 0) {
+              // Nouvelle partie démarrée : envoie d'abord l'éventuel score final en attente puis ouvre une session fraîche
+              lastObservedScore = 0;
+              lastCheckpointValue = 0;
+              lastCheckpointTimestamp = 0;
+              rotateRoundSessionSafely();
+            }
             continue;
           }
           if (val > 0) {
@@ -1070,9 +1119,22 @@
       watchedIds.forEach((id) => {
         const el = document.getElementById(id);
         if (el) {
+          hasHudObserver = true;
           new MutationObserver(scheduleRead).observe(el, { childList: true, characterData: true, subtree: true });
         }
       });
+
+      const restartEl = document.getElementById('btnRestart');
+      if (restartEl) {
+        restartEl.addEventListener('click', () => {
+          if (lastObservedScore > 0 && !domTamperLocked) {
+            lastObservedScore = 0;
+            lastCheckpointValue = 0;
+            lastCheckpointTimestamp = 0;
+            rotateRoundSessionSafely();
+          }
+        });
+      }
     }
   };
   document.head.appendChild(authScript);

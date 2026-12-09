@@ -678,11 +678,11 @@
     }
   }
 
-  window.ArcadaAchievements = {
-    TIERS,
-    LIST,
+  window.ArcadaAchievements = Object.freeze({
+    TIERS: Object.freeze(TIERS),
+    LIST: Object.freeze(LIST),
     evaluatePlayer,
     showToast,
     checkAndNotifyCurrentUser
-  };
+  });
 })();

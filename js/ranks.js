@@ -179,7 +179,16 @@
     return pts[0];
   }
 
-  window.ArcadaRanks = {
+  TIERS.forEach((t) => Object.freeze(t));
+  Object.freeze(TIERS);
+  GLOBAL_TIERS.forEach((t) => Object.freeze(t));
+  Object.freeze(GLOBAL_TIERS);
+  Object.freeze(TIER_POINTS);
+  Object.freeze(GLOBAL_THRESHOLDS);
+  Object.values(GAME_THRESHOLDS).forEach((cfg) => { Object.freeze(cfg.t); Object.freeze(cfg); });
+  Object.freeze(GAME_THRESHOLDS);
+
+  window.ArcadaRanks = Object.freeze({
     TIERS,
     GLOBAL_TIERS,
     TIER_POINTS,
@@ -190,5 +199,5 @@
     computeGamePerfScore,
     computeGamePoints,
     createBadgeEl
-  };
+  });
 })();
