@@ -707,27 +707,25 @@ window.renderGameThumbnail = function (canvas, gameId) {
       jImg.addEventListener('load', () => drawPhoto(jImg), { once: true });
     }
   } else if (gameId === 'missile-command') {
+    // Capture authentique du vrai jeu Missile Command (assets/missile-command-card.png)
     const gm = ctx.createLinearGradient(0, 0, 0, H);
-    gm.addColorStop(0, '#05081a'); gm.addColorStop(0.7, '#1e1b4b'); gm.addColorStop(1, '#311b47');
+    gm.addColorStop(0, '#040714'); gm.addColorStop(0.7, '#111d45'); gm.addColorStop(1, '#1c2640');
     ctx.fillStyle = gm; ctx.fillRect(0, 0, W, H);
-    for (let i = 0; i < 40; i++) px((i * 71) % W, (i * 29) % 105, 2, 2, '#e2e8f0');
-    // Traînées de missiles ennemis
-    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(48, 0); ctx.lineTo(136, 78); ctx.moveTo(234, 0); ctx.lineTo(192, 92); ctx.moveTo(180, 0); ctx.lineTo(258, 128); ctx.stroke();
-    // Contre-missile cyan + explosions lumineuses
-    ctx.strokeStyle = '#38bdf8'; ctx.beginPath(); ctx.moveTo(160, 162); ctx.lineTo(136, 78); ctx.stroke();
-    ctx.fillStyle = 'rgba(250,204,21,0.3)'; ctx.beginPath(); ctx.arc(136, 78, 30, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(136, 78, 19, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fef9c3'; ctx.beginPath(); ctx.arc(136, 78, 10, 0, Math.PI * 2); ctx.fill();
-    // Viseur
-    ctx.strokeStyle = '#6ee71b'; ctx.lineWidth = 2;
-    ctx.strokeRect(182, 82, 20, 20); px(191, 76, 2, 32, '#6ee71b'); px(176, 91, 32, 2, '#6ee71b');
-    // Sol + 6 villes + 3 bases
-    px(0, 162, W, 28, '#4c1d95'); px(0, 162, W, 4, '#a855f7');
-    [42, 78, 114, 204, 240, 276].forEach(cx => {
-      px(cx - 10, 148, 8, 14, '#38bdf8'); px(cx - 2, 142, 8, 20, '#0ea5e9'); px(cx + 6, 150, 6, 12, '#7dd3fc');
-    });
-    [14, 160, 306].forEach(bx => { px(bx - 14, 154, 28, 10, '#facc15'); px(bx - 6, 148, 12, 8, '#fef08a'); });
+    const drawPhoto = (img) => {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, W, H);
+    };
+    if (!window.__ARCADA_MC_IMG) {
+      const img = new Image();
+      img.src = 'assets/missile-command-card.png?v=1';
+      window.__ARCADA_MC_IMG = img;
+    }
+    const mImg = window.__ARCADA_MC_IMG;
+    if (mImg.complete && mImg.naturalWidth > 0) {
+      drawPhoto(mImg);
+    } else {
+      mImg.addEventListener('load', () => drawPhoto(mImg), { once: true });
+    }
   } else if (gameId === 'tempest') {
     px(0, 0, W, H, '#040615');
     for (let i = 0; i < 40; i++) px((i * 83) % W, (i * 47) % H, 2, 2, '#94a3b8');

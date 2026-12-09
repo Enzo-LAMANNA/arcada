@@ -60,7 +60,7 @@
       </div>
       <div class="hud-item">
         <span class="hud-label">MISSILES</span>
-        <span class="hud-value" style="color: var(--orange)" id="ammoEl">30</span>
+        <span class="hud-value" style="color: var(--orange)" id="ammoEl">45</span>
       </div>
     </div>
 
@@ -115,6 +115,7 @@
       const AIM_MAX_Y = 432;
       const BEST_KEY = 'arcada_best_missile-command';
       const BONUS_CITY_STEP = 10000;
+      const MAX_BASE_AMMO = 15; // 15 missiles par silo (45 au total)
 
       // Matrice Bayer 4x4 pour tramage rétro authentique du ciel
       const BAYER4 = [
@@ -124,55 +125,55 @@
         [15, 7, 13, 5]
       ];
 
-      // 3 niveaux de difficulté influençant vitesse, rayon, IA et densité
+      // 3 niveaux de difficulté (démarrage adouci : moins de comètes au début + 45 missiles)
       const DIFFS = {
         easy: {
           label: 'FACILE',
-          enemySpd: 44,
-          waveSpdAdd: 6.2,
-          baseCount: 10,
+          enemySpd: 38,
+          waveSpdAdd: 6.0,
+          baseCount: 7,
           waveCountAdd: 2,
-          maxRadius: 51,
-          playerSpd: 560,
-          centerSpd: 720,
-          mirvChance: 0.14,
+          maxRadius: 54,
+          playerSpd: 580,
+          centerSpd: 740,
+          mirvChance: 0.12,
           bomberStart: 3,
           smartStart: 5,
           smartEvade: 0.78,
-          spawnMin: 0.92,
-          spawnMax: 1.85
+          spawnMin: 1.05,
+          spawnMax: 2.00
         },
         medium: {
           label: 'MOYEN',
-          enemySpd: 58,
-          waveSpdAdd: 8.2,
-          baseCount: 13,
+          enemySpd: 48,
+          waveSpdAdd: 7.8,
+          baseCount: 9,
           waveCountAdd: 3,
-          maxRadius: 43,
-          playerSpd: 525,
-          centerSpd: 680,
-          mirvChance: 0.25,
-          bomberStart: 2,
+          maxRadius: 47,
+          playerSpd: 545,
+          centerSpd: 700,
+          mirvChance: 0.18,
+          bomberStart: 3,
           smartStart: 4,
-          smartEvade: 1.08,
-          spawnMin: 0.70,
-          spawnMax: 1.48
+          smartEvade: 1.02,
+          spawnMin: 0.85,
+          spawnMax: 1.65
         },
         hard: {
           label: 'DIFFICILE',
-          enemySpd: 74,
-          waveSpdAdd: 10.2,
-          baseCount: 17,
-          waveCountAdd: 4,
-          maxRadius: 37,
-          playerSpd: 500,
-          centerSpd: 645,
-          mirvChance: 0.37,
+          enemySpd: 58,
+          waveSpdAdd: 9.5,
+          baseCount: 11,
+          waveCountAdd: 3,
+          maxRadius: 42,
+          playerSpd: 525,
+          centerSpd: 670,
+          mirvChance: 0.24,
           bomberStart: 2,
-          smartStart: 3,
-          smartEvade: 1.42,
-          spawnMin: 0.52,
-          spawnMax: 1.15
+          smartStart: 4,
+          smartEvade: 1.28,
+          spawnMin: 0.72,
+          spawnMax: 1.38
         }
       };
 
@@ -761,7 +762,7 @@
           launchY: def.launchY,
           isCenter: def.isCenter,
           alive: true,
-          ammo: 10,
+          ammo: MAX_BASE_AMMO,
           recoil: 0,
           muzzleFlash: 0,
           sparkTimer: 0.4 + Math.random() * 0.8
@@ -817,10 +818,10 @@
         waveMultiplier = Math.min(6, Math.ceil(wave / 2));
         const cfg = DIFFS[diff];
 
-        // Répare et recharge les 3 bases au début de chaque vague
+        // Répare et recharge les 3 bases au début de chaque vague (15 missiles/base)
         for (const b of bases) {
           b.alive = true;
-          b.ammo = 10;
+          b.ammo = MAX_BASE_AMMO;
           b.recoil = 0;
           b.muzzleFlash = 0;
         }
@@ -845,13 +846,15 @@
         const mirvProb = Math.min(0.62, cfg.mirvChance + (wave - 1) * 0.045);
 
         while (remaining > 0) {
-          // Salve de 2 à 5 missiles simultanés ou décalés
-          const maxSalvo = Math.min(remaining, 2 + Math.floor(Math.random() * (2 + Math.min(3, Math.floor(wave / 2)))));
+          // Salves plus légères en vague 1 (1 à 2 comètes) puis montée progressive
+          const maxSalvo = wave === 1
+            ? Math.min(remaining, 1 + Math.floor(Math.random() * 2))
+            : Math.min(remaining, 2 + Math.floor(Math.random() * (2 + Math.min(3, Math.floor(wave / 2)))));
           const salvoSize = Math.max(1, maxSalvo);
           const isHighSpeedBarrage = wave >= 3 && Math.random() < 0.22;
 
           for (let i = 0; i < salvoSize; i++) {
-            const allowMirv = (wave >= 2) || (diff === 'hard' && remaining <= 4);
+            const allowMirv = wave >= 2;
             const isMirv = allowMirv && Math.random() < mirvProb;
             spawnQueue.push({
               time: tCursor + i * (0.08 + Math.random() * 0.14),
@@ -2135,8 +2138,9 @@
           ctx.fillRect(bx - 2, 452, 4, 2);
         }
 
-        // Pyramide des 10 missiles dans la soute (de bas en haut ou haut en bas : sommet tiré en premier)
-        const startSlot = 10 - base.ammo;
+        // Pyramide visuelle des missiles dans la soute (adaptée à MAX_BASE_AMMO sans changer le design)
+        const shownSlots = base.ammo <= 0 ? 0 : Math.min(10, Math.max(1, Math.ceil((base.ammo / MAX_BASE_AMMO) * 10)));
+        const startSlot = 10 - shownSlots;
         for (let i = 0; i < 10; i++) {
           const slot = PYRAMID_SLOTS[i];
           const mx = Math.round(bx + slot.ox);
