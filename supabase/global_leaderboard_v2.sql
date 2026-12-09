@@ -30,13 +30,13 @@ CREATE POLICY game_rank_thresholds_select_all ON public.game_rank_thresholds
 INSERT INTO public.game_rank_thresholds
   (game_id, is_asc, t_bronze, t_argent, t_or, t_diamant, t_emeraude, t_champion, t_apex, t_arcadien)
 VALUES
-  -- 6 Circuits RC Racing (chronos 3 tours en centièmes — plus petit = meilleur)
-  ('rc-racing-stade8',   true,  10500,  9500,  8700,  8000,  7500,  7100,  6800,  6500),
-  ('rc-racing-desert',   true,  12500, 11300, 10300,  9500,  8900,  8450,  8100,  7800),
-  ('rc-racing-neoncity', true,  11200, 10100,  9200,  8450,  7900,  7450,  7100,  6800),
-  ('rc-racing-forest',   true,  11800, 10600,  9600,  8850,  8250,  7800,  7450,  7100),
-  ('rc-racing-clover',   true,  11000,  9900,  9000,  8300,  7750,  7300,  7000,  6700),
-  ('rc-racing-rainbow',  true,  13000, 11800, 10800,  9900,  9200,  8650,  8250,  7850),
+  -- 6 Circuits RC Racing (chronos 3 tours en centièmes — plus petit = meilleur, Arcadien très exigeant)
+  ('rc-racing-stade8',   true,  8800,  7800,  7000,  6300,  5700,  5200,  4800,  4450),
+  ('rc-racing-desert',   true,  10400, 9300,  8400,  7600,  6900,  6300,  5800,  5400),
+  ('rc-racing-neoncity', true,  9400,  8400,  7500,  6800,  6150,  5600,  5150,  4800),
+  ('rc-racing-forest',   true,  9800,  8800,  7900,  7150,  6500,  5900,  5450,  5050),
+  ('rc-racing-clover',   true,  9200,  8200,  7400,  6650,  6050,  5500,  5050,  4700),
+  ('rc-racing-rainbow',  true,  10800, 9600,  8600,  7800,  7100,  6450,  5950,  5500),
   -- 35 Mini-jeux classés (score le plus élevé gagne)
   ('flappy-bird',     false, 3,     8,     16,    30,    50,     80,     120,    155),
   ('snake',           false, 50,    120,   240,   420,   680,    1050,   1500,   1950),

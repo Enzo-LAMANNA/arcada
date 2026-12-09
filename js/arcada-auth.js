@@ -402,7 +402,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=20`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=21`); } catch (_) {}
       }
       if (!window.ArcadaAchievements) {
         try { await loadScriptOnce(`${root}js/achievements.js?v=5`); } catch (_) {}
