@@ -422,6 +422,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+#variable_conflict use_column
 DECLARE
   v_uid uuid := auth.uid();
 BEGIN
@@ -430,19 +431,19 @@ BEGIN
   END IF;
 
   -- Marque comme lus les MP reçus de ce joueur + les notifs MP associées
-  UPDATE public.chat_messages
+  UPDATE public.chat_messages cm
   SET is_read = true
-  WHERE channel = 'dm'
-    AND sender_id = p_other_user_id
-    AND recipient_id = v_uid
-    AND is_read = false;
+  WHERE cm.channel = 'dm'
+    AND cm.sender_id = p_other_user_id
+    AND cm.recipient_id = v_uid
+    AND cm.is_read = false;
 
-  UPDATE public.notifications
+  UPDATE public.notifications n
   SET is_read = true
-  WHERE user_id = v_uid
-    AND kind = 'dm'
-    AND ref_user_id = p_other_user_id
-    AND is_read = false;
+  WHERE n.user_id = v_uid
+    AND n.kind = 'dm'
+    AND n.ref_user_id = p_other_user_id
+    AND n.is_read = false;
 
   RETURN QUERY
   WITH recent AS (
@@ -458,7 +459,9 @@ BEGIN
     ORDER BY m.created_at DESC
     LIMIT LEAST(GREATEST(coalesce(p_limit, 80), 1), 150)
   )
-  SELECT * FROM recent ORDER BY created_at ASC;
+  SELECT r.id, r.sender_id, r.recipient_id, r.username, r.avatar_url, r.country_code, r.body, r.is_read, r.created_at
+  FROM recent r
+  ORDER BY r.created_at ASC;
 END;
 $$;
 

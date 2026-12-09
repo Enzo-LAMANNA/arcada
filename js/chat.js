@@ -10,6 +10,7 @@
   let globalMessages = [];
   let dmConversations = [];
   let dmMessages = [];
+  let isLoadingDm = false;
   let blockedSet = new Set();
   let allPlayers = [];
   let mentionMatches = [];
@@ -483,7 +484,12 @@
     const feed = document.createElement('div');
     feed.className = 'arc-chat-messages';
 
-    if (!dmMessages.length) {
+    if (isLoadingDm && !dmMessages.length) {
+      const emp = document.createElement('div');
+      emp.className = 'arc-chat-empty';
+      emp.textContent = 'Chargement des messages privés...';
+      feed.appendChild(emp);
+    } else if (!dmMessages.length) {
       const emp = document.createElement('div');
       emp.className = 'arc-chat-empty';
       emp.textContent = `Démarre ta conversation privée avec ${activePartner.username} !`;
@@ -558,10 +564,19 @@
 
   async function refreshDmThread() {
     if (!activePartner) return;
-    dmMessages = await window.ArcadaAuth.getDmMessages(activePartner.id, 80);
-    if (isOpen && activeTab === 'dm' && activePartner) {
+    const targetId = activePartner.id;
+    isLoadingDm = true;
+    if (isOpen && activeTab === 'dm' && activePartner && activePartner.id === targetId && !dmMessages.length) {
       renderDmThreadTab();
     }
+    const rows = await window.ArcadaAuth.getDmMessages(targetId, 80);
+    isLoadingDm = false;
+    if (!activePartner || activePartner.id !== targetId) return;
+    dmMessages = rows;
+    if (isOpen && activeTab === 'dm') {
+      renderDmThreadTab();
+    }
+    refreshDmConversations();
   }
 
   async function openDrawer() {
@@ -605,6 +620,8 @@
     }
     if (userObj.id === snap.user.id) return;
     activeTab = 'dm';
+    dmMessages = [];
+    isLoadingDm = true;
     activePartner = {
       id: userObj.id,
       username: userObj.username || 'Joueur',

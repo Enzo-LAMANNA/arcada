@@ -405,7 +405,7 @@
         try { await loadScriptOnce(`${root}js/achievements.js?v=4`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=1`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=2`).catch(() => {});
       }
 
       if (!isConfigured()) {
@@ -1991,13 +1991,38 @@
   async function getDmMessages(otherUserId, limit = 80) {
     await init();
     if (!state.configured || !client || !state.user || !otherUserId) return [];
+    const cleanOther = String(otherUserId).trim();
+    if (!/^[0-9a-f-]{36}$/i.test(cleanOther)) return [];
+
     const { data, error } = await client.rpc('get_dm_messages', {
-      p_other_user_id: otherUserId,
+      p_other_user_id: cleanOther,
       p_limit: limit
     });
-    if (error || !Array.isArray(data)) return [];
-    refreshUnreadSummary();
-    return data;
+    if (!error && Array.isArray(data)) {
+      refreshUnreadSummary();
+      return data;
+    }
+
+    // Fallback sécurisé via RLS strict (chat_messages_select_policy) si la RPC SQL a une ambiguïté de colonne
+    try {
+      const myId = String(state.user.id);
+      const safeLimit = Math.min(Math.max(Number(limit) || 80, 1), 150);
+      const pairFilter = `and(sender_id.eq.${myId},recipient_id.eq.${cleanOther}),and(sender_id.eq.${cleanOther},recipient_id.eq.${myId})`;
+      const { data: rows, error: selErr } = await client
+        .from('chat_messages')
+        .select('id, sender_id, recipient_id, body, is_read, created_at')
+        .eq('channel', 'dm')
+        .is('deleted_at', null)
+        .or(pairFilter)
+        .order('created_at', { ascending: false })
+        .limit(safeLimit);
+
+      if (selErr || !Array.isArray(rows)) return [];
+      markNotificationsRead({ kind: 'dm', refUserId: cleanOther }).catch(() => {});
+      return rows.slice().reverse();
+    } catch (_) {
+      return [];
+    }
   }
 
   async function deleteChatMessage(messageId) {
