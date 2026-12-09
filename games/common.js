@@ -1361,7 +1361,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=15';
+  accCss.href = '../../css/account.css?v=16';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -1498,7 +1498,7 @@
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
-      ptsEl.textContent = `+${Number(tierPts[idx]).toLocaleString('fr-FR')} PTS`;
+      ptsEl.textContent = idx === tiers.length - 1 ? 'PALIER MAX' : `PALIER ${idx + 1}/${tiers.length}`;
 
       const chkEl = document.createElement('span');
       chkEl.className = 'rank-target-check';
@@ -1583,7 +1583,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=21&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=22&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 

@@ -17,8 +17,11 @@
     { id: 'legende-puante', name: 'Légende puante', icon: '☣️', color: '#bef264', bg: 'linear-gradient(90deg, rgba(132,204,22,0.42), rgba(168,85,247,0.4), rgba(250,204,21,0.42))', border: '#a3e635' }
   ];
 
-  // Seuils Mondiaux [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien, Légende puante]
-  const GLOBAL_THRESHOLDS = [600, 2500, 6000, 12000, 22000, 35000, 50000, 1000000];
+  // Seuils Mondiaux par MOYENNE DES 5 MEILLEURES PLACES (plus petit = meilleur !)
+  // [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien, Légende puante (1.00 + 10× 1er)]
+  const GLOBAL_TOP_K = 5;
+  const GLOBAL_THRESHOLDS = [99, 5.8, 4.2, 3.0, 2.2, 1.6, 1.2, 1.0];
+  const GLOBAL_RANK_LABELS = ['1+ jeu', '≤ 5,80e', '≤ 4,20e', '≤ 3,00e', '≤ 2,20e', '≤ 1,60e', '≤ 1,20e', '1,00 + 10×🥇'];
   const TIER_POINTS = [100, 200, 350, 500, 700, 900, 1200];
 
   const GAME_THRESHOLDS = {
@@ -67,15 +70,25 @@
     'douane-express':  { asc: false, t: [800, 2200, 5000, 11000, 24000, 55000, 120000] }
   };
 
-  function getGlobalTier(globalScore, gamesPlayed) {
-    const sc = Number(globalScore || 0);
+  function getGlobalTier(avgBestRank, gamesPlayed, firstPlaces = 0) {
+    const avg = Number(avgBestRank || 0);
     const gp = Number(gamesPlayed || 0);
-    if (gp <= 0 || sc <= 0) return GLOBAL_TIERS[0];
-    let idx = 0;
-    for (let i = 0; i < GLOBAL_THRESHOLDS.length; i++) {
-      if (sc >= GLOBAL_THRESHOLDS[i]) idx = i + 1;
-    }
-    return GLOBAL_TIERS[Math.min(idx, GLOBAL_TIERS.length - 1)];
+    const fp = Number(firstPlaces || 0);
+    if (gp <= 0 || !Number.isFinite(avg) || avg <= 0) return GLOBAL_TIERS[0];
+    if (avg <= 1.0 && fp >= 10) return GLOBAL_TIERS[8]; // Légende puante
+    if (avg <= 1.2) return GLOBAL_TIERS[7];             // Arcadien
+    if (avg <= 1.6) return GLOBAL_TIERS[6];             // Champion
+    if (avg <= 2.2) return GLOBAL_TIERS[5];             // Émeraude
+    if (avg <= 3.0) return GLOBAL_TIERS[4];             // Diamant
+    if (avg <= 4.2) return GLOBAL_TIERS[3];             // Or
+    if (avg <= 5.8) return GLOBAL_TIERS[2];             // Argent
+    return GLOBAL_TIERS[1];                             // Bronze
+  }
+
+  function formatAvgPlace(avg) {
+    const n = Number(avg);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    return `${n.toFixed(2).replace('.', ',')}e`;
   }
 
   function getGameTier(gameId, score) {
@@ -185,16 +198,20 @@
   Object.freeze(GLOBAL_TIERS);
   Object.freeze(TIER_POINTS);
   Object.freeze(GLOBAL_THRESHOLDS);
+  Object.freeze(GLOBAL_RANK_LABELS);
   Object.values(GAME_THRESHOLDS).forEach((cfg) => { Object.freeze(cfg.t); Object.freeze(cfg); });
   Object.freeze(GAME_THRESHOLDS);
 
   window.ArcadaRanks = Object.freeze({
     TIERS,
     GLOBAL_TIERS,
+    GLOBAL_TOP_K,
+    GLOBAL_RANK_LABELS,
     TIER_POINTS,
     GAME_THRESHOLDS,
     GLOBAL_THRESHOLDS,
     getGlobalTier,
+    formatAvgPlace,
     getGameTier,
     computeGamePerfScore,
     computeGamePoints,

@@ -100,6 +100,11 @@
     }
 
     const globalScore = Number((globalRow && globalRow.global_score) || 0);
+    const avgBestRank = Number((globalRow && globalRow.avg_best_rank) || 0);
+    const globalTier = (window.ArcadaRanks && window.ArcadaRanks.getGlobalTier && globalRow)
+      ? window.ArcadaRanks.getGlobalTier(avgBestRank, globalRow.games_played, firstPlaces)
+      : { id: 'unranked' };
+    const globalTierOrder = TIER_ORDER[globalTier.id] || 0;
     const globalRank = Number((globalRow && globalRow.rank) || 0);
     const bio = profile && profile.bio ? String(profile.bio).trim() : '';
     const hasAvatar = Boolean(profile && profile.avatar_url && /^https:\/\//.test(profile.avatar_url));
@@ -124,6 +129,8 @@
       firstPlaces,
       podiums,
       globalScore,
+      avgBestRank,
+      globalTierOrder,
       globalRank,
       totalRankedPlayers,
       genresPlayedCount
@@ -193,8 +200,8 @@
       category: 'general',
       icon: '🏆',
       title: 'Légende Vivante',
-      desc: 'Atteindre 35 000 PTS au Classement Mondial (rang Champion).',
-      check: (c) => c.globalScore >= 35000
+      desc: 'Atteindre le rang Champion au Classement Mondial (moyenne Top 5 ≤ 1,60).',
+      check: (c) => c.globalTierOrder >= 6
     },
     {
       id: 'arc_global_arcadien',
@@ -202,8 +209,8 @@
       category: 'general',
       icon: '⚡',
       title: 'Dieu de la Borne',
-      desc: 'Atteindre 50 000 PTS au Classement Mondial (rang Arcadien).',
-      check: (c) => c.globalScore >= 50000
+      desc: 'Atteindre le rang Arcadien au Classement Mondial (moyenne Top 5 ≤ 1,20).',
+      check: (c) => c.globalTierOrder >= 7
     },
 
     // ---- 🥇 OR (Gros exploits) ----
@@ -258,8 +265,8 @@
       category: 'general',
       icon: '🔷',
       title: 'Élite Diamant',
-      desc: 'Atteindre 12 000 PTS au Classement Mondial.',
-      check: (c) => c.globalScore >= 12000
+      desc: 'Atteindre le rang Diamant au Classement Mondial (moyenne Top 5 ≤ 3,00).',
+      check: (c) => c.globalTierOrder >= 4
     },
     {
       id: 'or_fifty_k',
@@ -332,8 +339,8 @@
       category: 'general',
       icon: '📈',
       title: 'Joueur Confirmé',
-      desc: 'Atteindre 2 500 PTS au Classement Mondial (rang Argent).',
-      check: (c) => c.globalScore >= 2500
+      desc: 'Atteindre le rang Argent au Classement Mondial (moyenne Top 5 ≤ 5,80).',
+      check: (c) => c.globalTierOrder >= 2
     },
     {
       id: 'arg_global_or',
@@ -341,8 +348,8 @@
       category: 'general',
       icon: '🏅',
       title: 'Pilier d\'Arcada',
-      desc: 'Atteindre 6 000 PTS au Classement Mondial (rang Or).',
-      check: (c) => c.globalScore >= 6000
+      desc: 'Atteindre le rang Or au Classement Mondial (moyenne Top 5 ≤ 4,20).',
+      check: (c) => c.globalTierOrder >= 3
     },
     {
       id: 'arg_ten_k',
@@ -460,8 +467,8 @@
       category: 'general',
       icon: '🛡️',
       title: 'Entrée au Panthéon',
-      desc: 'Atteindre 600 PTS au Classement Mondial (rang Bronze).',
-      check: (c) => c.globalScore >= 600
+      desc: 'Apparaître au Classement Mondial (au moins 1 score classé — rang Bronze).',
+      check: (c) => c.globalTierOrder >= 1
     }
   ];
 
