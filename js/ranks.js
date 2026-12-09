@@ -1,4 +1,4 @@
-// Système des rangs Arcada (7 rangs par jeu + rang mondial ultime « Légende puante » à 1 000 000 PTS)
+// Système des rangs Arcada (7 rangs par jeu + rang mondial ultime « Légende puante »)
 (function () {
   const TIERS = [
     { id: 'unranked', name: 'Non classé', icon: '—',  color: '#94a3c4', bg: 'rgba(148,163,196,0.14)', border: '#475569' },
@@ -11,18 +11,20 @@
     { id: 'arcadien', name: 'Arcadien',   icon: '👑', color: '#fef08a', bg: 'linear-gradient(90deg, rgba(255,27,124,0.35), rgba(250,204,21,0.35), rgba(6,182,212,0.35))', border: '#facc15' }
   ];
 
-  // Rang exclusif au Classement Mondial : Légende puante (1 000 000 PTS)
+  // Rang exclusif au Classement Mondial : Légende puante (35 000+ PTS + 10× 1er)
   const GLOBAL_TIERS = [
     ...TIERS,
     { id: 'legende-puante', name: 'Légende puante', icon: '☣️', color: '#bef264', bg: 'linear-gradient(90deg, rgba(132,204,22,0.42), rgba(168,85,247,0.4), rgba(250,204,21,0.42))', border: '#a3e635' }
   ];
 
-  // Seuils Mondiaux par MOYENNE DES 5 MEILLEURES PLACES (plus petit = meilleur !)
-  // [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien, Légende puante (1.00 + 10× 1er)]
-  const GLOBAL_TOP_K = 5;
-  const GLOBAL_THRESHOLDS = [99, 5.8, 4.2, 3.0, 2.2, 1.6, 1.2, 1.0];
-  const GLOBAL_RANK_LABELS = ['1+ jeu', '≤ 5,80e', '≤ 4,20e', '≤ 3,00e', '≤ 2,20e', '≤ 1,60e', '≤ 1,20e', '1,00 + 10×🥇'];
+  // Seuils Mondiaux en POINTS (Score Mondial = Points de Place + Points de Rang + Bonus Parties)
+  // [Bronze, Argent, Or, Diamant, Émeraude, Champion, Arcadien, Légende puante (35 000+ & 10× 🥇)]
+  const GLOBAL_THRESHOLDS = [50, 1000, 2500, 5000, 9000, 15000, 24000, 35000];
+  const GLOBAL_RANK_LABELS = ['50+ pts', '1 000+ pts', '2 500+ pts', '5 000+ pts', '9 000+ pts', '15 000+ pts', '24 000+ pts', '35 000+ & 10×🥇'];
+  const PARTICIPATION_POINTS = 25;
   const TIER_POINTS = [100, 200, 350, 500, 700, 900, 1200];
+  const PLAY_POINTS_PER_ROUND = 10;
+  const PLAY_POINTS_CAP_PER_GAME = 100;
 
   const GAME_THRESHOLDS = {
     // Chronos RC Racing en centièmes (plus petit = meilleur !) — rang Arcadien très difficile !
@@ -70,25 +72,36 @@
     'douane-express':  { asc: false, t: [800, 2200, 5000, 11000, 24000, 55000, 120000] }
   };
 
-  function getGlobalTier(avgBestRank, gamesPlayed, firstPlaces = 0) {
-    const avg = Number(avgBestRank || 0);
-    const gp = Number(gamesPlayed || 0);
-    const fp = Number(firstPlaces || 0);
-    if (gp <= 0 || !Number.isFinite(avg) || avg <= 0) return GLOBAL_TIERS[0];
-    if (avg <= 1.0 && fp >= 10) return GLOBAL_TIERS[8]; // Légende puante
-    if (avg <= 1.2) return GLOBAL_TIERS[7];             // Arcadien
-    if (avg <= 1.6) return GLOBAL_TIERS[6];             // Champion
-    if (avg <= 2.2) return GLOBAL_TIERS[5];             // Émeraude
-    if (avg <= 3.0) return GLOBAL_TIERS[4];             // Diamant
-    if (avg <= 4.2) return GLOBAL_TIERS[3];             // Or
-    if (avg <= 5.8) return GLOBAL_TIERS[2];             // Argent
-    return GLOBAL_TIERS[1];                             // Bronze
+  function getPlacePoints(pos, playersCount) {
+    const p = Number(pos || 0);
+    const n = Number(playersCount || 0);
+    if (p <= 0 || n <= 0) return 0;
+    if (n <= 1) return 150; // 1er provisoire seul sur le jeu
+    if (p === 1) return 500;
+    if (p === 2) return 350;
+    if (p === 3) return 250;
+    if (p === 4) return 180;
+    if (p === 5) return 130;
+    if (p === 6) return 90;
+    if (p <= 10) return 50;
+    return 20;
   }
 
-  function formatAvgPlace(avg) {
-    const n = Number(avg);
-    if (!Number.isFinite(n) || n <= 0) return '—';
-    return `${n.toFixed(2).replace('.', ',')}e`;
+  function getPlayBonusPoints(playsCount) {
+    const cnt = Math.max(0, Math.floor(Number(playsCount) || 0));
+    return Math.min(PLAY_POINTS_CAP_PER_GAME, cnt * PLAY_POINTS_PER_ROUND);
+  }
+
+  function getGlobalTier(globalScore, gamesPlayed = 1, firstPlaces = 0) {
+    const sc = Number(globalScore || 0);
+    const gp = Number(gamesPlayed || 0);
+    const fp = Number(firstPlaces || 0);
+    if (gp <= 0 || !Number.isFinite(sc) || sc <= 0) return GLOBAL_TIERS[0];
+    if (sc >= GLOBAL_THRESHOLDS[7] && fp >= 10) return GLOBAL_TIERS[8]; // Légende puante
+    for (let i = 6; i >= 0; i--) {
+      if (sc >= GLOBAL_THRESHOLDS[i]) return GLOBAL_TIERS[i + 1];
+    }
+    return GLOBAL_TIERS[1]; // Bronze dès qu'au moins 1 jeu classé est joué
   }
 
   function getGameTier(gameId, score) {
@@ -156,40 +169,14 @@
     return vals[0];
   }
 
-  // Points Arcada gagnés sur un jeu selon ton rang (25 à 1 200 pts, interpolation fluide entre les paliers)
+  // Points de RANG gagnés sur un jeu (25 participation, puis 100 / 200 / 350 / 500 / 700 / 900 / 1 200 pts)
   function computeGamePoints(gameId, score) {
     const sc = Number(score);
     if (!Number.isFinite(sc) || sc <= 0) return 0;
-    const cfg = GAME_THRESHOLDS[gameId] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
-    const t = cfg.t;
-    const pts = TIER_POINTS; // [100, 200, 350, 500, 700, 900, 1200]
-
-    if (cfg.asc) {
-      if (sc <= t[6]) return pts[6];
-      if (sc >= t[0]) {
-        const ratio = Math.max(0.25, Math.min(1, t[0] / sc));
-        return Math.round(pts[0] * ratio);
-      }
-      for (let i = 0; i < 6; i++) {
-        if (sc <= t[i] && sc >= t[i + 1]) {
-          const frac = (t[i] - sc) / Math.max(1, t[i] - t[i + 1]);
-          return Math.round(pts[i] + frac * (pts[i + 1] - pts[i]));
-        }
-      }
-      return pts[0];
-    }
-
-    if (sc >= t[6]) return pts[6];
-    if (sc < t[0]) {
-      return Math.max(25, Math.round((sc / Math.max(1, t[0])) * (pts[0] - 5)));
-    }
-    for (let i = 0; i < 6; i++) {
-      if (sc >= t[i] && sc < t[i + 1]) {
-        const frac = (sc - t[i]) / Math.max(1, t[i + 1] - t[i]);
-        return Math.round(pts[i] + frac * (pts[i + 1] - pts[i]));
-      }
-    }
-    return pts[0];
+    const tier = getGameTier(gameId, sc);
+    const idx = TIERS.findIndex((t) => t.id === tier.id);
+    if (idx <= 0) return PARTICIPATION_POINTS;
+    return TIER_POINTS[Math.min(idx - 1, TIER_POINTS.length - 1)];
   }
 
   TIERS.forEach((t) => Object.freeze(t));
@@ -205,13 +192,16 @@
   window.ArcadaRanks = Object.freeze({
     TIERS,
     GLOBAL_TIERS,
-    GLOBAL_TOP_K,
     GLOBAL_RANK_LABELS,
+    PARTICIPATION_POINTS,
     TIER_POINTS,
+    PLAY_POINTS_PER_ROUND,
+    PLAY_POINTS_CAP_PER_GAME,
     GAME_THRESHOLDS,
     GLOBAL_THRESHOLDS,
+    getPlacePoints,
+    getPlayBonusPoints,
     getGlobalTier,
-    formatAvgPlace,
     getGameTier,
     computeGamePerfScore,
     computeGamePoints,

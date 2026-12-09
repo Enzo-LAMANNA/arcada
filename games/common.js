@@ -258,7 +258,7 @@
         if (pendingByGameId.get(targetGid) === targetScore) {
           pendingByGameId.delete(targetGid);
         }
-        if (res && (res.saved || (typeof res.best_score === 'number' && res.best_score <= targetScore))) {
+        if (res && (res.saved || res.checkpoint || (typeof res.best_score === 'number' && res.best_score <= targetScore))) {
           const savedBest = typeof res.best_score === 'number' ? res.best_score : targetScore;
           trackCloudBest.set(targetGid, savedBest);
           // Consomme l'ancienne session circuit et ouvre aussitôt une session fraîche pour la course suivante
@@ -347,7 +347,7 @@
       const trackGid = trackMatch ? `rc-racing-${trackMatch[1].toLowerCase()}` : (activeRankGameId && activeRankGameId.startsWith('rc-racing-') ? activeRankGameId : 'rc-racing-stade8');
       const prevTrackCloud = trackCloudBest.get(trackGid);
       const prevTrackPend = pendingByGameId.get(trackGid);
-      if ((prevTrackCloud === undefined || numeric < prevTrackCloud) && (prevTrackPend === undefined || numeric < prevTrackPend)) {
+      if (immediate || ((prevTrackCloud === undefined || numeric < prevTrackCloud) && (prevTrackPend === undefined || numeric < prevTrackPend))) {
         pendingByGameId.set(trackGid, numeric);
       }
     } else {
@@ -1361,7 +1361,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=16';
+  accCss.href = '../../css/account.css?v=17';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -1498,7 +1498,7 @@
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
-      ptsEl.textContent = idx === tiers.length - 1 ? 'PALIER MAX' : `PALIER ${idx + 1}/${tiers.length}`;
+      ptsEl.textContent = `+${Number(tierPts[idx]).toLocaleString('fr-FR')} PTS`;
 
       const chkEl = document.createElement('span');
       chkEl.className = 'rank-target-check';
@@ -1583,7 +1583,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=22&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=23&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 

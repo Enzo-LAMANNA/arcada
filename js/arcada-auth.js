@@ -399,10 +399,10 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=18`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=19`); } catch (_) {}
       }
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=3`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=4`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
         loadScriptOnce(`${root}js/chat.js?v=1`).catch(() => {});
@@ -1073,18 +1073,29 @@
     return data || [];
   }
 
-  // Classement mondial par MOYENNE DES 5 MEILLEURES PLACES :
-  // - Sur chaque jeu classé, on calcule la place exacte du joueur (1er, 2e, 3e...)
-  // - Sur un jeu disputé (≥ 2 joueurs) : place réelle ; sur un jeu en solo (1 joueur) : 2e provisoire
-  // - On fait la moyenne des 5 meilleures places (places manquantes complétées par une pénalité si < 5 jeux)
-  // - Essayer un nouveau jeu où on est moins bien classé ne fait JAMAIS baisser sa moyenne !
+  // Classement mondial par SCORE MONDIAL (en PTS — plus gros score = 1er !) :
+  // Score Mondial = Somme sur tous les jeux de (Points de Place + Points de Rang + Bonus Parties)
+  // - Points de Place : 1er = +500 (ou +150 seul), 2e = +350, 3e = +250, 4e = +180, 5e = +130, 6e = +90, 7e-10e = +50, 11e+ = +20
+  // - Points de Rang  : Participation = +25, Bronze = +100, Argent = +200, Or = +350, Diamant = +500, Émeraude = +700, Champion = +900, Arcadien = +1 200
+  // - Bonus Parties   : +10 pts par vraie partie effectuée (plafonné à +100 pts max par jeu anti-spam)
   async function getGlobalLeaderboard(limit = 200) {
     await init();
     if (!state.configured || !client) return [];
 
+    // Lecture souple de plays_count (avec repli automatique sur submissions_count si la migration SQL n'est pas encore lancée)
+    const scoresPromise = client
+      .from('scores')
+      .select('user_id, game_id, best_score, submissions_count, plays_count, updated_at')
+      .then((res) => {
+        if (res.error && /plays_count|42703|column/i.test(`${res.error.code || ''} ${res.error.message || ''}`)) {
+          return client.from('scores').select('user_id, game_id, best_score, submissions_count, updated_at');
+        }
+        return res;
+      });
+
     const reqs = [
       client.from('profiles').select('id, username, avatar_url, country_code, bio, created_at'),
-      client.from('scores').select('user_id, game_id, best_score, updated_at'),
+      scoresPromise,
       client.from('games_meta').select('game_id, is_ranked, sort_order, score_unit'),
       client.rpc('get_visible_user_ids_excluded').then((r) => r, () => ({ data: [] })),
       isCurrentUserAdmin()
@@ -1136,21 +1147,28 @@
 
       list.forEach((s, idx) => {
         const bestVal = Number(s.best_score);
+        const pos = idx + 1;
+        const playsCount = Math.max(1, Number(s.plays_count ?? s.submissions_count ?? 1));
+
         const rankPts = (window.ArcadaRanks && window.ArcadaRanks.computeGamePoints)
           ? window.ArcadaRanks.computeGamePoints(gameId, bestVal)
           : 100;
+        const placePts = (window.ArcadaRanks && window.ArcadaRanks.getPlacePoints)
+          ? window.ArcadaRanks.getPlacePoints(pos, n)
+          : (n <= 1 ? 150 : (pos === 1 ? 500 : pos === 2 ? 350 : pos === 3 ? 250 : 50));
+        const playBonus = (window.ArcadaRanks && window.ArcadaRanks.getPlayBonusPoints)
+          ? window.ArcadaRanks.getPlayBonusPoints(playsCount)
+          : Math.min(100, playsCount * 10);
 
-        let podiumBonus = 0;
-        if (n >= 2) {
-          if (idx === 0) podiumBonus = 150;
-          else if (idx === 1) podiumBonus = 75;
-          else if (idx === 2) podiumBonus = 30;
-        }
-        const gameTotalPts = rankPts + podiumBonus;
+        const gameTotalPts = rankPts + placePts + playBonus;
 
         if (!userAgg.has(s.user_id)) {
           userAgg.set(s.user_id, {
             totalPoints: 0,
+            totalPlacePts: 0,
+            totalRankPts: 0,
+            totalPlayBonus: 0,
+            totalPlays: 0,
             gamesPlayed: 0,
             firstPlaces: 0,
             podiums: 0,
@@ -1160,13 +1178,23 @@
           });
         }
         const entry = userAgg.get(s.user_id);
-        const pos = idx + 1;
-        const effectivePos = n >= 2 ? pos : 2;
         entry.totalPoints += gameTotalPts;
+        entry.totalPlacePts += placePts;
+        entry.totalRankPts += rankPts;
+        entry.totalPlayBonus += playBonus;
+        entry.totalPlays += playsCount;
         entry.gamesPlayed += 1;
         if (n >= 2 && idx === 0) entry.firstPlaces += 1;
         if (n >= 2 && idx <= 2) entry.podiums += 1;
-        entry.perGamePts[gameId] = { pts: gameTotalPts, rankPts, podiumBonus, pos, effectivePos, players: n };
+        entry.perGamePts[gameId] = {
+          pts: gameTotalPts,
+          rankPts,
+          placePts,
+          playBonus,
+          playsCount,
+          pos,
+          players: n
+        };
         entry.scoresList.push({
           game_id: gameId,
           best_score: bestVal,
@@ -1174,9 +1202,10 @@
           sort_order: m.sort_order || 'desc',
           pts: gameTotalPts,
           rankPts,
-          podiumBonus,
+          placePts,
+          playBonus,
+          plays_count: playsCount,
           pos,
-          effectivePos,
           players: n,
           updated_at: s.updated_at
         });
@@ -1186,29 +1215,13 @@
       });
     }
 
-    const TOP_K = (window.ArcadaRanks && window.ArcadaRanks.GLOBAL_TOP_K) || 5;
-    const activeRankedCount = userAgg.size;
-    const missingPenalty = Math.max(8, activeRankedCount + 1);
-
     const ranked = [];
     for (const p of profiles) {
       const agg = userAgg.get(p.id);
       const fRank = founderMap.get(p.id) || null;
       const banInfo = adminBanMap.get(p.id) || null;
       if (agg && agg.gamesPlayed > 0) {
-        // Trie les jeux du joueur de sa meilleure place vers la moins bonne
-        agg.scoresList.sort((a, b) =>
-          (a.effectivePos - b.effectivePos) ||
-          (b.players - a.players) ||
-          (a.pos - b.pos) ||
-          (b.pts - a.pts)
-        );
-        const topUsed = agg.scoresList.slice(0, TOP_K);
-        const sumUsed = topUsed.reduce((acc, item) => acc + item.effectivePos, 0);
-        const missingSlots = Math.max(0, TOP_K - topUsed.length);
-        const avgBestRank = Number(((sumUsed + missingSlots * missingPenalty) / TOP_K).toFixed(2));
-        const rawAvgPlayed = Number((topUsed.reduce((acc, item) => acc + item.pos, 0) / topUsed.length).toFixed(2));
-
+        agg.scoresList.sort((a, b) => (b.pts - a.pts) || (a.pos - b.pos) || (b.plays_count - a.plays_count));
         ranked.push({
           user_id: p.id,
           username: p.username,
@@ -1219,15 +1232,12 @@
           founder_rank: fRank,
           ban_info: banInfo,
           games_played: agg.gamesPlayed,
+          total_plays: agg.totalPlays,
           first_places: agg.firstPlaces,
           podiums: agg.podiums,
-          avg_best_rank: avgBestRank,
-          raw_avg_played: rawAvgPlayed,
-          best_places_used: topUsed.map((x) => ({ game_id: x.game_id, pos: x.pos, effectivePos: x.effectivePos, players: x.players })),
-          missing_slots: missingSlots,
-          missing_penalty: missingPenalty,
-          top_k: TOP_K,
-          raw_avg: Math.round(agg.totalPoints / agg.gamesPlayed),
+          total_place_pts: agg.totalPlacePts,
+          total_rank_pts: agg.totalRankPts,
+          total_play_bonus: agg.totalPlayBonus,
           global_score: agg.totalPoints,
           per_game_pts: agg.perGamePts,
           top_scores: agg.scoresList,
@@ -1244,15 +1254,12 @@
           founder_rank: fRank,
           ban_info: banInfo,
           games_played: 0,
+          total_plays: 0,
           first_places: 0,
           podiums: 0,
-          avg_best_rank: 0,
-          raw_avg_played: 0,
-          best_places_used: [],
-          missing_slots: TOP_K,
-          missing_penalty: missingPenalty,
-          top_k: TOP_K,
-          raw_avg: 0,
+          total_place_pts: 0,
+          total_rank_pts: 0,
+          total_play_bonus: 0,
           global_score: 0,
           per_game_pts: {},
           top_scores: [],
@@ -1262,14 +1269,10 @@
     }
 
     ranked.sort((a, b) => {
-      const aHas = a.games_played > 0 ? 1 : 0;
-      const bHas = b.games_played > 0 ? 1 : 0;
-      if (bHas !== aHas) return bHas - aHas;
-      if (aHas && a.avg_best_rank !== b.avg_best_rank) return a.avg_best_rank - b.avg_best_rank;
-      if (b.first_places !== a.first_places) return b.first_places - a.first_places;
-      if (b.podiums !== a.podiums) return b.podiums - a.podiums;
-      if (b.games_played !== a.games_played) return b.games_played - a.games_played;
       if (b.global_score !== a.global_score) return b.global_score - a.global_score;
+      if (b.first_places !== a.first_places) return b.first_places - a.first_places;
+      if (b.games_played !== a.games_played) return b.games_played - a.games_played;
+      if (b.total_plays !== a.total_plays) return b.total_plays - a.total_plays;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
 
