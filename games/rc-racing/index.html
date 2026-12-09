@@ -119,7 +119,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-mini">ARCADA <span>/ RC RACING</span></div>
-      <a href="../../index.html" class="topbar-nav">TABLEAU DE JEU</a>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
     </div>
   </header>
 
@@ -200,7 +200,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=20"></script>
+  <script src="../common.js?v=21"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -523,12 +523,13 @@
       const m = trackPoints.length;
       let bestD = Infinity, bestI = 0;
       if (hintIdx >= 0) {
-        for (let off = -22; off <= 30; off++) {
+        for (let off = -20; off <= 32; off++) {
           const i = (hintIdx + off + m) % m;
           const d = Math.hypot(x - trackPoints[i].x, y - trackPoints[i].y);
           if (d < bestD) { bestD = d; bestI = i; }
         }
-        if (bestD < ROAD_HALF * 2.8) return { dist: bestD, idx: bestI };
+        // Tolérance large pour rester sur la bonne branche d'un circuit qui se croise (ex. Grand Stade en 8)
+        if (bestD < ROAD_HALF * 5.0) return { dist: bestD, idx: bestI };
       }
       for (let i = 0; i < m; i++) {
         const d = Math.hypot(x - trackPoints[i].x, y - trackPoints[i].y);
@@ -766,7 +767,8 @@
       for (let i = 0; i < 8; i++) {
         const row = Math.floor(i / 2);
         const side = (i % 2 === 0 ? -1 : 1) * 36;
-        const idx = (startLineIdx - 3 - row * 3 + m) % m;
+        const gridOffset = -3 - row * 3;
+        const idx = (startLineIdx + gridOffset + m) % m;
         const p = trackPoints[idx];
         const ang = Math.atan2(p.ty, p.tx);
         const isHuman = i === 0 || (mode === '2P' && i === 1);
@@ -793,6 +795,8 @@
           boostTimer: 0,
           boostTrail: [],
           trackIdx: idx,
+          lapProgress: gridOffset,
+          subFrac: 0,
           nextCp: 0,
           lap: 1,
           wrongWay: false,
@@ -835,10 +839,9 @@
     }
 
     function getProgress(car) {
-      if (car.finished) return 100000 - car.finishTime;
-      const m = trackPoints.length;
-      const rel = (car.trackIdx - startLineIdx + m) % m;
-      return (car.lap - 1) * m * 2 + car.nextCp * (m / NUM_CHECKPOINTS) + rel * 0.5;
+      if (car.finished) return 10000000 - car.finishTime;
+      const m = trackPoints.length || 1;
+      return (car.lap - 1) * m + (car.lapProgress || 0) + (car.subFrac || 0);
     }
 
     function toKmh(spd) {
@@ -899,9 +902,21 @@
     function updateCar(car, dt) {
       const m = trackPoints.length;
       const tr = TRACKS[trackIdx];
+      const prevTrackIdx = car.trackIdx;
       const near = nearestTrackPoint(car.x, car.y, car.trackIdx);
-      car.trackIdx = near.idx;
-      const tp = trackPoints[near.idx];
+      let stepIdx = near.idx - prevTrackIdx;
+      if (stepIdx > m / 2) stepIdx -= m;
+      if (stepIdx < -m / 2) stepIdx += m;
+      // Empêche tout saut aberrant sur un croisement en 8
+      if (Math.abs(stepIdx) <= 45) {
+        car.trackIdx = near.idx;
+        car.lapProgress = (car.lapProgress || 0) + stepIdx;
+      }
+      const tp = trackPoints[car.trackIdx];
+      const tpNext = trackPoints[(car.trackIdx + 1) % m];
+      const segLen = Math.max(1, Math.hypot(tpNext.x - tp.x, tpNext.y - tp.y));
+      const proj = ((car.x - tp.x) * tp.tx + (car.y - tp.y) * tp.ty) / segLen;
+      car.subFrac = Math.max(-0.6, Math.min(0.6, proj));
 
       const headingDot = Math.cos(car.angle) * tp.tx + Math.sin(car.angle) * tp.ty;
       car.wrongWay = Boolean(car.human && headingDot < -0.32 && car.speed > 25);
@@ -1064,16 +1079,23 @@
         particles.push({ x: car.x, y: car.y, vx: (Math.random() - 0.5) * 45, vy: (Math.random() - 0.5) * 45, life: 0.32, maxLife: 0.32, color: dustCol });
       }
 
-      // Checkpoints obligatoires dans le bon sens (compte les tours aussi en Entraînement ∞)
-      if (headingDot > 0.08) {
+      // Checkpoints obligatoires dans le bon sens (validation par proximité OU progression spline continue pour ne jamais rater un virage large)
+      if (headingDot > -0.15) {
         if (car.nextCp < NUM_CHECKPOINTS) {
-          const cpPt = trackPoints[checkpoints[car.nextCp]];
-          if (Math.hypot(car.x - cpPt.x, car.y - cpPt.y) < ROAD_HALF + 56) car.nextCp++;
+          const cpTrackIdx = checkpoints[car.nextCp];
+          const cpPt = trackPoints[cpTrackIdx];
+          const cpRel = (cpTrackIdx - startLineIdx + m) % m;
+          const nearCp = Math.hypot(car.x - cpPt.x, car.y - cpPt.y) < ROAD_HALF + 140;
+          const passedCp = car.lapProgress >= cpRel && car.lapProgress <= cpRel + 80;
+          if (nearCp || passedCp) car.nextCp++;
         } else {
           const finishPt = trackPoints[startLineIdx];
-          if (Math.hypot(car.x - finishPt.x, car.y - finishPt.y) < ROAD_HALF + 48) {
+          const nearFinish = headingDot > 0.05 && car.lapProgress >= m - 26 && Math.hypot(car.x - finishPt.x, car.y - finishPt.y) < ROAD_HALF + 100;
+          const passedFinish = car.lapProgress >= m;
+          if (nearFinish || passedFinish) {
             car.nextCp = 0;
             car.lap++;
+            car.lapProgress -= m;
             if (totalLaps > 0 && car.lap > totalLaps && !car.finished) {
               car.finished = true;
               car.finishTime = raceTime;
@@ -1937,7 +1959,12 @@
               trackIdx,
               totalLaps,
               raceTime,
-              p1: p1 ? { x: p1.x, y: p1.y, angle: p1.angle, speed: p1.speed, lap: p1.lap, nextCp: p1.nextCp, trackIdx: p1.trackIdx } : null
+              cars: cars.map((c) => ({
+                x: c.x, y: c.y, angle: c.angle, speed: c.speed,
+                lap: c.lap, nextCp: c.nextCp, trackIdx: c.trackIdx,
+                lapProgress: c.lapProgress, subFrac: c.subFrac,
+                finished: c.finished, finishTime: c.finishTime
+              }))
             }
           };
         },
@@ -1958,7 +1985,23 @@
           resetRace(true);
           raceTime = Math.max(0, Number(st.raceTime) || 0);
           countdown = 1.6;
-          if (st.p1 && cars[0]) {
+          if (Array.isArray(st.cars)) {
+            st.cars.forEach((sc, idx) => {
+              const c = cars[idx];
+              if (!c || !sc) return;
+              c.x = Number(sc.x) || c.x;
+              c.y = Number(sc.y) || c.y;
+              c.angle = Number(sc.angle) || c.angle;
+              c.speed = idx === 0 ? 0 : (Number(sc.speed) || 0);
+              c.lap = Math.max(1, Number(sc.lap) || 1);
+              c.nextCp = Math.max(0, Number(sc.nextCp) || 0);
+              c.trackIdx = Math.max(0, Number(sc.trackIdx) || 0);
+              c.lapProgress = Number.isFinite(Number(sc.lapProgress)) ? Number(sc.lapProgress) : c.lapProgress;
+              c.subFrac = Number(sc.subFrac) || 0;
+              c.finished = Boolean(sc.finished);
+              c.finishTime = Number(sc.finishTime) || 0;
+            });
+          } else if (st.p1 && cars[0]) {
             cars[0].x = Number(st.p1.x) || cars[0].x;
             cars[0].y = Number(st.p1.y) || cars[0].y;
             cars[0].angle = Number(st.p1.angle) || cars[0].angle;

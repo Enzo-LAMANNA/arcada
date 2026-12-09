@@ -464,7 +464,7 @@
     const link = document.createElement('a');
     link.href = homeUrl;
     link.className = 'brand-mini';
-    link.title = 'Retour au Tableau de jeu Arcada';
+    link.title = 'Retour au mode Local Arcada';
     link.innerHTML = arcadeLogoSvg + '<div>' + brandMini.innerHTML + '</div>';
     brandMini.replaceWith(link);
   }
@@ -1381,7 +1381,12 @@
     const homeLink = document.createElement('a');
     homeLink.href = homeUrl;
     homeLink.className = 'nav-link active';
-    homeLink.textContent = 'TABLEAU DE JEU';
+    homeLink.textContent = 'LOCAL';
+
+    const onlineLink = document.createElement('a');
+    onlineLink.href = '../../online.html';
+    onlineLink.className = 'nav-link';
+    onlineLink.textContent = 'ONLINE';
 
     const lbLink = document.createElement('a');
     const initRcTrackForNav = gameSlug === 'rc-racing' ? String(params.get('track') || '').toLowerCase() : '';
@@ -1409,7 +1414,7 @@
     profileLink.className = 'nav-link';
     profileLink.textContent = 'PROFIL';
 
-    navBar.append(homeLink, lbLink, playersLink, succesLink, profileLink);
+    navBar.append(homeLink, onlineLink, lbLink, playersLink, succesLink, profileLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
