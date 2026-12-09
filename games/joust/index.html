@@ -60,7 +60,7 @@
     </div>
 
     <div class="game-stage">
-      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <canvas id="gameCanvas" width="1080" height="620"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">JOUST</h2>
         <p class="overlay-sub" id="overlaySub">Chevauche ton autruche volante ! Frappe les chevaliers ennemis avec ta lance PLUS HAUTE que la leur, ramasse leurs œufs avant l'éclosion et méfie-toi de la lave et du ptérodactyle.</p>
@@ -100,9 +100,10 @@
       const btnPause = document.getElementById('btnPause');
       const btnRestart = document.getElementById('btnRestart');
 
-      const W = canvas.width;   // 840
-      const H = canvas.height;  // 520
-      const LAVA_Y = 472;
+      const W = canvas.width;   // 1080
+      const H = canvas.height;  // 620
+      const LAVA_Y = 568;
+      const BRIDGE_Y = 540;
       const CEIL_Y = 24;
       const BEST_KEY = 'arcada_best_joust';
 
@@ -118,7 +119,7 @@
         cape: '#2563eb', capeDark: '#1e3a8a', plume: '#facc15', plumeHi: '#fef9c3', lanceTip: '#7dd3fc'
       };
 
-      // Paramètres par difficulté
+      // Paramètres par difficulté (démarrage plus aéré avec moins de mobs au début)
       const DIFFS = {
         easy: {
           label: 'FACILE',
@@ -128,10 +129,10 @@
           aiAggro: 0.65,
           hatchTime: 8.6,
           pteroTime: 48,
-          baseEnemies: 3,
+          baseEnemies: 2,
           trollPull: 120,
           trollReach: 92,
-          spawnInterval: 1.9
+          spawnInterval: 2.4
         },
         medium: {
           label: 'MOYEN',
@@ -141,10 +142,10 @@
           aiAggro: 1.0,
           hatchTime: 6.6,
           pteroTime: 35,
-          baseEnemies: 4,
+          baseEnemies: 2,
           trollPull: 155,
           trollReach: 108,
-          spawnInterval: 1.5
+          spawnInterval: 2.0
         },
         hard: {
           label: 'DIFFICILE',
@@ -154,10 +155,10 @@
           aiAggro: 1.38,
           hatchTime: 4.9,
           pteroTime: 25,
-          baseEnemies: 5,
+          baseEnemies: 3,
           trollPull: 190,
           trollReach: 122,
-          spawnInterval: 1.15
+          spawnInterval: 1.6
         }
       };
 
@@ -402,11 +403,11 @@
         // 1. Dégradé stratifié de la caverne volcanique avec dithering Bayer 4x4 (blocs 2px)
         const stops = [
           { y: 0, col: [7, 5, 16] },
-          { y: 120, col: [15, 9, 26] },
-          { y: 240, col: [26, 12, 29] },
-          { y: 345, col: [48, 16, 24] },
-          { y: 420, col: [84, 24, 16] },
-          { y: 476, col: [134, 38, 12] }
+          { y: 145, col: [15, 9, 26] },
+          { y: 290, col: [26, 12, 29] },
+          { y: 415, col: [48, 16, 24] },
+          { y: 505, col: [84, 24, 16] },
+          { y: 572, col: [134, 38, 12] }
         ];
 
         function rgbStr(col) {
@@ -429,10 +430,10 @@
           }
         }
 
-        // 2. Arches volcaniques lointaines et piliers en parallaxe profonde
+        // 2. Arches volcaniques lointaines et piliers en parallaxe profonde (1080px)
         const distantPillars = [
-          { x: 46, w: 62 }, { x: 186, w: 48 }, { x: 356, w: 74 },
-          { x: 520, w: 54 }, { x: 678, w: 66 }, { x: 786, w: 46 }
+          { x: 46, w: 66 }, { x: 202, w: 52 }, { x: 374, w: 74 },
+          { x: 546, w: 58 }, { x: 718, w: 68 }, { x: 886, w: 56 }, { x: 1014, w: 50 }
         ];
         for (const p of distantPillars) {
           // Silhouette principale
@@ -444,8 +445,8 @@
           c.fillStyle = '#0b0612';
           c.fillRect(p.x + p.w - 10, 18, 10, H - 62);
           // Reflet chaud de la lave sur le bas des piliers
-          for (let y = 310; y < LAVA_Y; y += 2) {
-            const glow = clamp((y - 310) / (LAVA_Y - 310), 0, 1);
+          for (let y = 390; y < LAVA_Y; y += 2) {
+            const glow = clamp((y - 390) / (LAVA_Y - 390), 0, 1);
             if (rng() < glow * 0.65) {
               c.fillStyle = glow > 0.68 ? '#9a3412' : '#521a14';
               c.fillRect(p.x + 2, y, 4, 2);
@@ -453,7 +454,7 @@
             }
           }
           // Rainures rocheuses
-          for (let y = 40; y < 440; y += 26) {
+          for (let y = 40; y < 530; y += 26) {
             c.fillStyle = '#090510';
             c.fillRect(p.x + 4, y + Math.floor(rng() * 8), p.w - 12, 2);
           }
@@ -480,9 +481,10 @@
 
         // 4. Cascades de magma lointaines (veines incrustées + métadonnées animées)
         lavaFalls = [
-          { x: 142, top: 82, w: 8 },
-          { x: 454, top: 64, w: 10 },
-          { x: 752, top: 96, w: 6 }
+          { x: 152, top: 82, w: 8 },
+          { x: 484, top: 64, w: 10 },
+          { x: 816, top: 96, w: 8 },
+          { x: 974, top: 76, w: 6 }
         ];
         for (const lf of lavaFalls) {
           // Crevasse sombre autour
@@ -498,14 +500,15 @@
           c.fillRect(lf.x + 2, lf.top + 4, Math.max(2, lf.w - 4), LAVA_Y - lf.top - 4);
         }
 
-        // 5. Colonnes de basalte au premier plan des parois (gauche et droite discrètes)
+        // 5. Colonnes de basalte au premier plan des parois (1080px)
         const rockCrests = [
-          { x: 0, h: 42 }, { x: 24, h: 32 }, { x: 48, h: 48 }, { x: 76, h: 28 },
-          { x: 108, h: 52 }, { x: 142, h: 26 }, { x: 174, h: 38 }, { x: 214, h: 46 },
-          { x: 254, h: 28 }, { x: 292, h: 44 }, { x: 332, h: 30 }, { x: 374, h: 50 },
-          { x: 416, h: 34 }, { x: 456, h: 46 }, { x: 498, h: 26 }, { x: 538, h: 44 },
-          { x: 580, h: 32 }, { x: 620, h: 54 }, { x: 662, h: 28 }, { x: 702, h: 42 },
-          { x: 742, h: 34 }, { x: 780, h: 48 }, { x: 816, h: 36 }
+          { x: 0, h: 42 }, { x: 28, h: 32 }, { x: 56, h: 48 }, { x: 88, h: 28 },
+          { x: 122, h: 52 }, { x: 156, h: 26 }, { x: 192, h: 38 }, { x: 230, h: 46 },
+          { x: 270, h: 28 }, { x: 310, h: 44 }, { x: 350, h: 30 }, { x: 392, h: 50 },
+          { x: 434, h: 34 }, { x: 476, h: 46 }, { x: 518, h: 26 }, { x: 560, h: 44 },
+          { x: 602, h: 32 }, { x: 644, h: 54 }, { x: 686, h: 28 }, { x: 728, h: 42 },
+          { x: 770, h: 34 }, { x: 812, h: 48 }, { x: 854, h: 36 }, { x: 896, h: 46 },
+          { x: 938, h: 30 }, { x: 980, h: 50 }, { x: 1020, h: 34 }, { x: 1054, h: 42 }
         ];
 
         // Plafond rocheux continu
@@ -540,9 +543,9 @@
         }
 
         // 6. Petits cristaux / veines chaudes dans les parois rocheuses du fond
-        for (let i = 0; i < 65; i++) {
+        for (let i = 0; i < 85; i++) {
           const gx = Math.floor(rng() * (W / 2)) * 2;
-          const gy = Math.floor(60 + rng() * 340) & ~1;
+          const gy = Math.floor(60 + rng() * 440) & ~1;
           c.fillStyle = rng() < 0.35 ? 'rgba(251, 146, 60, 0.22)' : 'rgba(139, 92, 246, 0.14)';
           c.fillRect(gx, gy, 2, 2);
         }
@@ -619,9 +622,9 @@
             const isBottomRim = dy >= toothH - 2;
             const isSubRim = dy >= toothH - 4;
             if (isBottomRim) {
-              c.fillStyle = plat.y > 320 ? '#fbbf24' : '#f97316';
+              c.fillStyle = plat.y > 400 ? '#fbbf24' : '#f97316';
             } else if (isSubRim) {
-              c.fillStyle = plat.y > 320 ? '#ea580c' : '#9a3412';
+              c.fillStyle = plat.y > 400 ? '#ea580c' : '#9a3412';
             } else {
               c.fillStyle = dy < 4 ? '#24192e' : '#3d1c1e';
             }
@@ -690,15 +693,15 @@
         platforms = [];
         spawnPads = [];
 
-        // Pont central au-dessus de la lave (toujours présent pour la stabilité)
-        const bridgePadX = 420;
-        const mainBridge = createPlatform(164, 446, 512, 22, { isBridge: true, padX: bridgePadX });
+        // Pont central élargi au-dessus de la lave (arène 1080 × 620 bien plus spacieuse !)
+        const bridgePadX = 540;
+        const mainBridge = createPlatform(210, BRIDGE_Y, 660, 22, { isBridge: true, padX: bridgePadX });
         platforms.push(mainBridge);
 
         // Sur la vague 1 : ponts latéraux intacts (brûlent dès la vague 2 !)
         if (waveNum === 1) {
-          platforms.push(createPlatform(0, 446, 164, 20, { isSideBridge: true }));
-          platforms.push(createPlatform(676, 446, 164, 20, { isSideBridge: true }));
+          platforms.push(createPlatform(0, BRIDGE_Y, 210, 20, { isSideBridge: true }));
+          platforms.push(createPlatform(870, BRIDGE_Y, 210, 20, { isSideBridge: true }));
         }
 
         // Choisir une variante d'architecture suspendue selon la vague
@@ -706,49 +709,49 @@
         const allowCrumble = waveNum >= 3;
 
         if (layoutIndex === 0) {
-          // Classique Joust : 2 wrap latéraux + îlot central haut + 2 îlots bas-milieu
-          platforms.push(createPlatform(0, 128, 118, 16));
-          platforms.push(createPlatform(722, 128, 118, 16));
+          // Classique Joust élargi : 2 wrap latéraux + îlot central haut + 2 îlots bas-milieu bien espacés
+          platforms.push(createPlatform(0, 152, 152, 16));
+          platforms.push(createPlatform(928, 152, 152, 16));
 
-          platforms.push(createPlatform(0, 266, 150, 16, { padX: 74 }));
-          platforms.push(createPlatform(690, 266, 150, 16, { padX: 766 }));
+          platforms.push(createPlatform(0, 320, 192, 16, { padX: 96 }));
+          platforms.push(createPlatform(888, 320, 192, 16, { padX: 984 }));
 
-          platforms.push(createPlatform(274, 144, 292, 18, { padX: 420 }));
-          platforms.push(createPlatform(178, 336, 168, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
-          platforms.push(createPlatform(494, 336, 168, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
+          platforms.push(createPlatform(356, 174, 368, 18, { padX: 540 }));
+          platforms.push(createPlatform(228, 404, 214, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
+          platforms.push(createPlatform(638, 404, 214, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
         } else if (layoutIndex === 1) {
-          // Enclume volcanique : plateforme centrale moyenne + ailes hautes + rebords latéraux
-          platforms.push(createPlatform(0, 150, 134, 16, { padX: 66 }));
-          platforms.push(createPlatform(706, 150, 134, 16, { padX: 774 }));
+          // Enclume volcanique élargie : plateforme centrale moyenne + ailes hautes + rebords latéraux
+          platforms.push(createPlatform(0, 180, 172, 16, { padX: 86 }));
+          platforms.push(createPlatform(908, 180, 172, 16, { padX: 994 }));
 
-          platforms.push(createPlatform(0, 310, 118, 16));
-          platforms.push(createPlatform(722, 310, 118, 16));
+          platforms.push(createPlatform(0, 372, 152, 16));
+          platforms.push(createPlatform(928, 372, 152, 16));
 
-          platforms.push(createPlatform(326, 236, 188, 18, { padX: 420 }));
-          platforms.push(createPlatform(190, 126, 146, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(504, 126, 146, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(246, 352, 348, 16, { crumble: waveNum >= 6 }));
+          platforms.push(createPlatform(420, 284, 240, 18, { padX: 540 }));
+          platforms.push(createPlatform(244, 150, 188, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(648, 150, 188, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(318, 424, 444, 16, { crumble: waveNum >= 6 }));
         } else if (layoutIndex === 2) {
-          // Escaliers de la caverne : asymétrie stratégique + passage wrap rapide
-          platforms.push(createPlatform(0, 212, 142, 16, { padX: 72 }));
-          platforms.push(createPlatform(698, 212, 142, 16, { padX: 768 }));
+          // Escaliers de la caverne élargis
+          platforms.push(createPlatform(0, 254, 182, 16, { padX: 92 }));
+          platforms.push(createPlatform(898, 254, 182, 16, { padX: 988 }));
 
-          platforms.push(createPlatform(216, 122, 184, 16, { padX: 308 }));
-          platforms.push(createPlatform(464, 174, 186, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(222, 286, 174, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(474, 344, 176, 16));
+          platforms.push(createPlatform(278, 148, 236, 16, { padX: 396 }));
+          platforms.push(createPlatform(596, 212, 238, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(286, 344, 224, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(608, 414, 226, 16));
         } else {
-          // Citadelle céleste : 3 étages rapides avec îlots friables centraux
-          platforms.push(createPlatform(0, 118, 126, 16));
-          platforms.push(createPlatform(714, 118, 126, 16));
+          // Citadelle céleste élargie
+          platforms.push(createPlatform(0, 142, 162, 16));
+          platforms.push(createPlatform(918, 142, 162, 16));
 
-          platforms.push(createPlatform(0, 286, 136, 16, { padX: 68 }));
-          platforms.push(createPlatform(704, 286, 136, 16, { padX: 772 }));
+          platforms.push(createPlatform(0, 344, 174, 16, { padX: 88 }));
+          platforms.push(createPlatform(906, 344, 174, 16, { padX: 992 }));
 
-          platforms.push(createPlatform(296, 124, 248, 16, { padX: 420 }));
-          platforms.push(createPlatform(172, 214, 132, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(536, 214, 132, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(344, 334, 152, 16, { crumble: waveNum >= 7 }));
+          platforms.push(createPlatform(380, 150, 320, 16, { padX: 540 }));
+          platforms.push(createPlatform(220, 258, 170, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(690, 258, 170, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(442, 402, 196, 16, { crumble: waveNum >= 7 }));
         }
 
         // Collecter les piédestaux de spawn depuis les plateformes
@@ -760,8 +763,8 @@
 
         // Initialiser les 2 trolls de lave (fosse gauche et fosse droite)
         lavaTrolls = [
-          createLavaTroll(82, 22, 150),
-          createLavaTroll(758, 690, 818)
+          createLavaTroll(105, 24, 194),
+          createLavaTroll(975, 886, 1056)
         ];
       }
 
@@ -828,7 +831,7 @@
           runPhase: 0,
           flapCd: rand(0.1, 0.3),
           aiTimer: rand(0.2, 0.8),
-          targetY: rand(90, 360),
+          targetY: rand(100, 440),
           spawnAnim: instantMount ? 0 : 0.85,
           speedMul: d.enemySpeedMul * waveBoost,
           grabbedBy: null,
@@ -876,7 +879,7 @@
         const speed = (220 + wave * 9) * DIFFS[diff].enemySpeedMul;
         return {
           x: fromLeft ? -40 : W + 40,
-          y: rand(80, 260),
+          y: rand(90, 320),
           vx: fromLeft ? speed : -speed,
           vy: 0,
           dir: fromLeft ? 1 : -1,
@@ -908,11 +911,11 @@
 
         // Si on passe à la vague 2, effet spectaculaire d'effondrement des ponts de lave latéraux !
         if (waveNum === 2) {
-          for (let i = 0; i < 34; i++) {
-            const sideX = i % 2 === 0 ? rand(10, 155) : rand(685, 830);
+          for (let i = 0; i < 38; i++) {
+            const sideX = i % 2 === 0 ? rand(10, 200) : rand(880, 1070);
             particles.push({
               x: sideX,
-              y: 448 + rand(-4, 14),
+              y: BRIDGE_Y + rand(-4, 14),
               vx: rand(-90, 90),
               vy: rand(-180, -30),
               size: rand(3, 6),
@@ -944,8 +947,8 @@
             setBanner(`VAGUE ${waveNum} — VAGUE D'ŒUFS !`, 'RAMASSE LES ŒUFS AVANT L\'ÉCLOSION', 2.6);
           }
         } else {
-          // Composition progressive des ennemis
-          const total = Math.min(12, d.baseEnemies + Math.floor((waveNum - 1) * 0.9));
+          // Composition progressive douce (moins de mobs au début)
+          const total = Math.min(12, d.baseEnemies + Math.floor((waveNum - 1) * 0.85));
           for (let i = 0; i < total; i++) {
             let typeKey = 'bounder';
             if (waveNum === 1) {
@@ -964,8 +967,8 @@
             }
             spawnQueue.push(typeKey);
           }
-          // Apparition immédiate des 2 premiers ennemis
-          spawnTimer = 0.25;
+          // Apparition plus douce au tout début de la vague
+          spawnTimer = waveNum === 1 ? 0.75 : 0.4;
           if (announce) {
             let sub = 'FRAPPE PLUS HAUT QUE TES RIVAUX !';
             if (waveNum === 2) sub = 'LES PONTS DE LAVE SE SONT EFFONDRÉS !';
@@ -980,7 +983,7 @@
         if (player && player.alive) {
           player.grabbedBy = null;
           if (player.y > LAVA_Y - 38) {
-            player.y = 420;
+            player.y = BRIDGE_Y - 26;
             player.vy = -120;
           }
           // Éviter le chevauchement avec une nouvelle plateforme
@@ -997,7 +1000,7 @@
       }
 
       function pickSafestPad(avoidEnemies = true) {
-        if (spawnPads.length === 0) return { x: W * 0.5, y: 446, glow: 0 };
+        if (spawnPads.length === 0) return { x: W * 0.5, y: BRIDGE_Y, glow: 0 };
         let best = spawnPads[0];
         let bestScore = -Infinity;
         for (const pad of spawnPads) {
@@ -1134,7 +1137,7 @@
         btnPause.classList.remove('active');
 
         startWave(1, autoStart);
-        const startPad = spawnPads[0] || { x: W * 0.5, y: 446, glow: 0 };
+        const startPad = spawnPads[0] || { x: W * 0.5, y: BRIDGE_Y, glow: 0 };
         startPad.glow = autoStart ? 1.0 : 0;
         player = createPlayer(startPad);
         if (!autoStart) {
@@ -1614,10 +1617,11 @@
       function updateEnemies(dt) {
         const d = DIFFS[diff];
 
-        // Spawning progressif de la file d'ennemis
+        // Spawning progressif de la file d'ennemis (moins de mobs simultanés au début)
+        const maxActive = wave === 1 ? 3 : (wave === 2 ? 4 : 7);
         if (spawnQueue.length > 0) {
           spawnTimer -= dt;
-          if (spawnTimer <= 0 && enemies.length < 7) {
+          if (spawnTimer <= 0 && enemies.length < maxActive) {
             const typeKey = spawnQueue.shift();
             const pad = pickSafestPad(false);
             pad.glow = 1.0;
@@ -2331,7 +2335,7 @@
           ctx.fillRect(gx * 2, gy * 2, gw * 2, gh * 2);
         };
 
-        const lowLavaGlow = p.y > 315;
+        const lowLavaGlow = p.y > 400;
         const bob = p.grounded && Math.abs(p.vx) > 20 ? (Math.floor(p.runPhase * 2) % 2 === 0 ? -1 : 0) : 0;
 
         // 1. Cape flottante derrière le chevalier
@@ -2459,7 +2463,7 @@
         }
 
         const sp = e.spec;
-        const lowLavaGlow = e.y > 315;
+        const lowLavaGlow = e.y > 400;
         const bob = e.grounded ? (Math.floor(e.runPhase * 2) % 2 === 0 ? -1 : 0) : 0;
 
         const px = (gx, gy, gw, gh, col) => {
@@ -2869,7 +2873,7 @@
             wave = Math.max(1, Number(st.wave) || 1);
             lives = Math.max(1, Math.min(5, Number(st.lives) || 3));
             startWave(wave, true);
-            const startPad = spawnPads[0] || { x: W * 0.5, y: 446, glow: 1 };
+            const startPad = spawnPads[0] || { x: W * 0.5, y: BRIDGE_Y, glow: 1 };
             player = createPlayer(startPad);
             updateHud();
           }
