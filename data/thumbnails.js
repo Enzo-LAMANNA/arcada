@@ -175,16 +175,23 @@ window.renderGameThumbnail = function (canvas, gameId) {
     // Voiture trafic
     px(96, 28, 40, 62, '#ff1b7c'); px(102, 52, 28, 16, '#090b1c'); px(100, 86, 8, 5, '#ef4444'); px(124, 86, 8, 5, '#ef4444');
   } else if (gameId === 'crossy-chicken') {
-    px(0, 0, W, 46, '#15803d'); px(0, 46, W, 62, '#1e293b'); px(0, 108, W, 38, '#0369a1'); px(0, 146, W, 44, '#166534');
-    for (let x = 10; x < W; x += 48) px(x, 75, 24, 4, '#facc15');
-    // Rondin sur rivière
-    px(108, 114, 96, 26, '#92400e'); px(112, 118, 88, 8, '#b45309');
-    // Camion
-    px(190, 52, 74, 28, '#ff1b7c'); px(244, 56, 16, 20, '#38bdf8');
-    // Poulet pixel art
-    px(142, 128, 28, 28, '#f8fafc'); px(146, 118, 18, 12, '#f8fafc');
-    px(150, 112, 10, 8, '#ef4444'); px(164, 124, 10, 6, '#f59e0b');
-    px(158, 122, 4, 4, '#090b1c'); px(146, 156, 6, 8, '#f59e0b'); px(160, 156, 6, 8, '#f59e0b');
+    // Capture authentique du vrai jeu Poulet Road (assets/crossy-chicken-card.png)
+    px(0, 0, W, 46, '#1d6b38'); px(0, 46, W, 62, '#1e2438'); px(0, 108, W, 38, '#0369a1'); px(0, 146, W, 44, '#1d6b38');
+    const drawPhoto = (img) => {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, W, H);
+    };
+    if (!window.__ARCADA_POULET_IMG) {
+      const img = new Image();
+      img.src = 'assets/crossy-chicken-card.png?v=1';
+      window.__ARCADA_POULET_IMG = img;
+    }
+    const pImg = window.__ARCADA_POULET_IMG;
+    if (pImg.complete && pImg.naturalWidth > 0) {
+      drawPhoto(pImg);
+    } else {
+      pImg.addEventListener('load', () => drawPhoto(pImg), { once: true });
+    }
   } else if (gameId === 'flappy-bird') {
     const g3 = ctx.createLinearGradient(0, 0, 0, H);
     g3.addColorStop(0, '#0f172a'); g3.addColorStop(1, '#1e3a8a');
