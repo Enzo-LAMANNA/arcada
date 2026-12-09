@@ -40,7 +40,7 @@
       let img = IMG_CACHE[gameId];
       if (!img) {
         img = new Image();
-        img.src = `assets/${gameId}-card.png?v=1`;
+        img.src = `assets/${gameId}-card.png?v=2`;
         IMG_CACHE[gameId] = img;
       }
       if (img.complete && img.naturalWidth > 0) {

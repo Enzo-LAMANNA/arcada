@@ -114,7 +114,7 @@
       <div class="ctrl-group">
         <span class="ctrl-group-label">VARIANTE :</span>
         <button type="button" id="btnClassic" class="ctrl-btn active">CLASSIQUE (7 PTS)</button>
-        <button type="button" id="btnSuper" class="ctrl-btn">SUPER PONG (10 PTS)</button>
+        <button type="button" id="btnSuper" class="ctrl-btn">SUPER PONG (7 PTS)</button>
       </div>
       <div class="ctrl-group">
         <span class="ctrl-group-label">MODE :</span>
@@ -152,7 +152,7 @@
       <div class="overlay" id="overlay">
         <span class="overlay-badge" id="overlayBadge">CLASSIQUE • PREMIER À 7 POINTS</span>
         <h2 class="overlay-title" id="overlayTitle">PONG</h2>
-        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Choisis CLASSIQUE (7 pts) ou SUPER PONG (10 pts avec 4 super pouvoirs) puis clique sur LANCER LA PARTIE.</p>
+        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Choisis CLASSIQUE (7 pts) ou SUPER PONG (7 pts avec 4 super pouvoirs) puis clique sur LANCER LA PARTIE.</p>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
     </div>
@@ -166,7 +166,7 @@
 
     <div class="keys-help">
       <span><strong>J1 :</strong> Z / S (ou ↑ / ↓ en 1J)</span>
-      <span id="p2Help"><strong>IA :</strong> Adversaire auto (niveau MAX)</span>
+      <span id="p2Help"><strong>IA :</strong> Adversaire auto (équilibré)</span>
       <span><strong>PAUSE :</strong> P</span>
       <span><strong>ENTRÉE :</strong> Rejouer</span>
     </div>
@@ -216,9 +216,9 @@
     const GIANT_PADDLE_H = 176;
     const BALL_SIZE = 14;
 
-    // Difficulté équilibrée : IA humaine et battable sans prédiction de trajectoire
+    // Difficulté équilibrée : compromis juste entre réactivité et marge d'erreur humaine
     const DIFFS = {
-      hard: { aiMax: 245, react: 3.8, ballBase: 440, ballStep: 22, ballCap: 760 }
+      hard: { aiMax: 345, react: 6.2, ballBase: 445, ballStep: 23, ballCap: 780 }
     };
     let diff = 'hard';
 
@@ -302,7 +302,7 @@
     };
     const POWER_KEYS = ['giant', 'turbo', 'shield', 'obstacle'];
 
-    let variant = 'classic'; // 'classic' (7 pts) | 'super' (10 pts)
+    let variant = 'classic'; // 'classic' (7 pts) | 'super' (7 pts)
     let mode = '1P';         // '1P' | '2P'
     let running = false;
     let paused = false;
@@ -365,7 +365,7 @@
     let particles = [];
 
     function getWinScore() {
-      return variant === 'super' ? 10 : 7;
+      return 7;
     }
 
     function pickRandomPalette() {
@@ -457,9 +457,9 @@
     }
 
     function rerollAiPlan() {
-      // Variation d'angle naturelle + imprécision humaine réaliste
-      aiState.aimOffset = (Math.random() * 2 - 1) * 0.68;
-      aiState.errorBias = (Math.random() * 2 - 1) * 52;
+      // Variation d'angle naturelle + petite imprécision humaine réaliste
+      aiState.aimOffset = (Math.random() * 2 - 1) * 0.58;
+      aiState.errorBias = (Math.random() * 2 - 1) * 26;
     }
 
     function findSafeCenterY(halfHeight) {
@@ -569,7 +569,7 @@
       btnMode2P.classList.toggle('active', mode === '2P');
       labelP2El.textContent = mode === '1P' ? 'IA' : 'JOUEUR 2';
       p2HelpEl.innerHTML = mode === '1P'
-        ? '<strong>IA :</strong> Adversaire auto (niveau MAX)'
+        ? '<strong>IA :</strong> Adversaire auto (équilibré)'
         : '<strong>J2 :</strong> Flèches ↑ / ↓';
       resetMatch(false);
     }
@@ -700,7 +700,7 @@
       }
     }
 
-    // ==================== IA HUMAINE SANS PRÉDICTION (BATTABLE) ====================
+    // ==================== IA ÉQUILIBRÉE (RÉACTIVE MAIS BATTABLE) ====================
     function updateAI(dt) {
       const cfg = DIFFS[diff];
       if (aiState.reactDelay > 0) {
@@ -710,19 +710,21 @@
 
       let targetCenter = H / 2;
       const ballCenterY = ball.y + BALL_SIZE / 2;
+      let speedMul = 1;
 
-      // ZÉRO prédiction : l'IA suit uniquement la hauteur actuelle de la balle une fois bien passée dans son camp
-      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * 0.56) {
-        const mistake = ball.turbo ? (aiState.errorBias * 2.1) : aiState.errorBias;
+      // L'IA réagit dès que la balle approche du milieu de terrain, avec une vitesse plafonnée et une légère marge d'erreur
+      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * 0.38) {
+        const mistake = ball.turbo ? (aiState.errorBias * 1.45) : aiState.errorBias;
         targetCenter = Math.max(WALL_T + 18, Math.min(H - WALL_T - 18, ballCenterY + aiState.aimOffset * (p2.h * 0.34) + mistake));
       } else {
-        targetCenter = H / 2 + Math.sin(animClock * 1.2) * 48;
+        targetCenter = H / 2 + Math.sin(animClock * 1.1) * 32;
+        speedMul = 0.65;
       }
 
       const desiredY = targetCenter - p2.h / 2;
       const deltaY = desiredY - p2.y;
-      if (Math.abs(deltaY) < 10) return;
-      const aiCap = ball.turbo ? cfg.aiMax * 0.68 : cfg.aiMax;
+      if (Math.abs(deltaY) < 6) return;
+      const aiCap = (ball.turbo ? cfg.aiMax * 0.78 : cfg.aiMax) * speedMul;
       const step = Math.max(-aiCap * dt, Math.min(aiCap * dt, deltaY * cfg.react * dt));
       p2.y += step;
     }
@@ -814,7 +816,7 @@
       ball.lastHitBy = side;
       paddle.flash = isTurboStrike ? 0.24 : 0.14;
       rerollAiPlan();
-      if (isLeft) aiState.reactDelay = Math.max(aiState.reactDelay, 0.12);
+      if (isLeft) aiState.reactDelay = Math.max(aiState.reactDelay, 0.06);
     }
 
     function checkWin() {

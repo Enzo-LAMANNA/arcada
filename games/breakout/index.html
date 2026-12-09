@@ -117,6 +117,28 @@
     let bricks = [];
     let particles = [];
 
+    const PADDLE_PALETTES = [
+      { dark: '#0e7490', main: '#06b6d4', light: '#67e8f9' }, // Cyan
+      { dark: '#9d174d', main: '#ff1b7c', light: '#fda4af' }, // Magenta
+      { dark: '#3f6212', main: '#84cc16', light: '#bef264' }, // Lime
+      { dark: '#a16207', main: '#facc15', light: '#fef08a' }, // Or
+      { dark: '#c2410c', main: '#f97316', light: '#fdba74' }, // Orange
+      { dark: '#6b21a8', main: '#a855f7', light: '#d8b4fe' }, // Violet
+      { dark: '#047857', main: '#10b981', light: '#6ee7b7' }, // Émeraude
+      { dark: '#0369a1', main: '#38bdf8', light: '#bae6fd' }, // Bleu ciel
+      { dark: '#9f1239', main: '#f43f5e', light: '#fecdd3' }, // Rubis
+      { dark: '#a21caf', main: '#e879f9', light: '#f5d0fe' }  // Fuchsia
+    ];
+    let paddleColorIdx = 0;
+
+    function randomizePaddleColor() {
+      let next = Math.floor(Math.random() * PADDLE_PALETTES.length);
+      if (next === paddleColorIdx) {
+        next = (next + 1 + Math.floor(Math.random() * (PADDLE_PALETTES.length - 1))) % PADDLE_PALETTES.length;
+      }
+      paddleColorIdx = next;
+    }
+
     function buildBricks() {
       bricks = [];
       const rows = Math.min(8, 5 + Math.floor((level - 1) / 2));
@@ -138,20 +160,32 @@
           else if (r === 1 && roll < 0.6) hp = 3;
           else if (r <= 3 && roll < 0.45) hp = 2;
 
-          // Bonus multi-balle ×2 ou ×3 sur certaines briques
-          let bonus = null;
-          const bRoll = Math.random();
-          if (bRoll < 0.08) bonus = 3;
-          else if (bRoll < 0.2) bonus = 2;
-
           bricks.push({
             x: startX + c * (bw + pad),
             y: 44 + r * (bh + pad),
             w: bw, h: bh,
             hp, maxHp: hp,
-            bonus,
-            color: hp === 5 ? '#94a3c4' : (bonus === 3 ? '#facc15' : (bonus === 2 ? '#06b6d4' : palette[r % palette.length]))
+            bonus: null,
+            color: hp === 5 ? '#94a3c4' : palette[r % palette.length]
           });
+        }
+      }
+
+      // Bonus multi-balle volontairement rares (1 à 2 par niveau, max 3 sur les très hauts niveaux)
+      const bonusCap = Math.min(3, Math.max(1, Math.round(bricks.length * 0.04)));
+      const candidates = bricks.map((_, idx) => idx);
+      for (let i = candidates.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = candidates[i]; candidates[i] = candidates[j]; candidates[j] = tmp;
+      }
+      let triplePlaced = false;
+      for (let k = 0; k < Math.min(bonusCap, candidates.length); k++) {
+        const br = bricks[candidates[k]];
+        const giveTriple = !triplePlaced && Math.random() < 0.28;
+        br.bonus = giveTriple ? 3 : 2;
+        if (giveTriple) triplePlaced = true;
+        if (br.hp < 5) {
+          br.color = br.bonus === 3 ? '#facc15' : '#06b6d4';
         }
       }
     }
@@ -176,7 +210,7 @@
 
     function multiplyBalls(factor, originX, originY) {
       const current = [...balls];
-      const maxBalls = 12;
+      const maxBalls = 8;
       for (const b of current) {
         if (b.stuck) continue;
         const spd = Math.hypot(b.vx, b.vy);
@@ -201,6 +235,7 @@
       score = 0; level = 1; lives = cfg.lives;
       paddle.w = cfg.padW;
       paddle.x = W / 2 - paddle.w / 2;
+      paddleColorIdx = 0;
       particles = [];
       gameOver = false; paused = false;
       scoreEl.textContent = '0'; levelEl.textContent = '1'; livesEl.textContent = String(lives);
@@ -292,6 +327,7 @@
               bricks.splice(i, 1);
               score += b.maxHp * 20;
               scoreEl.textContent = score;
+              randomizePaddleColor();
               if (bonus) {
                 spawnBurst(bx, by, '#facc15', 16);
                 multiplyBalls(bonus, bx, by);
@@ -365,10 +401,11 @@
       }
       ctx.textAlign = 'left';
 
-      // Raquette
-      ctx.fillStyle = '#0e7490'; ctx.fillRect(Math.round(paddle.x), paddle.y, paddle.w, paddle.h);
-      ctx.fillStyle = '#06b6d4'; ctx.fillRect(Math.round(paddle.x) + 3, paddle.y + 2, paddle.w - 6, paddle.h - 4);
-      ctx.fillStyle = '#67e8f9'; ctx.fillRect(Math.round(paddle.x) + 6, paddle.y + 3, paddle.w - 12, 4);
+      // Raquette (couleur aléatoire à chaque brique cassée)
+      const pCol = PADDLE_PALETTES[paddleColorIdx];
+      ctx.fillStyle = pCol.dark; ctx.fillRect(Math.round(paddle.x), paddle.y, paddle.w, paddle.h);
+      ctx.fillStyle = pCol.main; ctx.fillRect(Math.round(paddle.x) + 3, paddle.y + 2, paddle.w - 6, paddle.h - 4);
+      ctx.fillStyle = pCol.light; ctx.fillRect(Math.round(paddle.x) + 6, paddle.y + 3, paddle.w - 12, 4);
 
       // Balles
       for (const ball of balls) {

@@ -10,6 +10,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../common.css?v=17">
+  <style>
+    #gameCanvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
 </head>
 <body>
   <header class="topbar">
@@ -22,7 +28,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>DINO RUNNER</h1>
-      <p>Catégorie PLATEFORME — Saute les cactus et esquive les ptérodactyles</p>
+      <p>Catégorie PLATEFORME — Traverse 5 mondes préhistoriques : saute les obstacles et esquive les ptérodactyles !</p>
     </div>
 
     <div class="controls-bar">
@@ -71,354 +77,1210 @@
   <script src="../common.js?v=26"></script>
   <script>
     (function () {
-    const canvas = document.getElementById('gameCanvas');
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+      'use strict';
 
-    const scoreEl = document.getElementById('scoreEl');
-    const bestEl = document.getElementById('bestEl');
-    const overlay = document.getElementById('overlay');
-    const overlayTitle = document.getElementById('overlayTitle');
-    const overlaySub = document.getElementById('overlaySub');
-    const btnStart = document.getElementById('btnStart');
-    const btnPause = document.getElementById('btnPause');
-    const btnRestart = document.getElementById('btnRestart');
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
 
-    const W = canvas.width;
-    const H = canvas.height;
-    const GROUND_Y = 310;
-    const BEST_KEY = 'arcada_dino_best';
-    const DIFFS = {
-      easy: { spd: 320, spawnMin: 1.15, spawnMax: 1.85 },
-      medium: { spd: 400, spawnMin: 0.85, spawnMax: 1.5 },
-      hard: { spd: 510, spawnMin: 0.62, spawnMax: 1.15 }
-    };
+      const scoreEl = document.getElementById('scoreEl');
+      const bestEl = document.getElementById('bestEl');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
 
-    let diff = 'hard';
-    let best = Number(localStorage.getItem(BEST_KEY) || 0);
-    bestEl.textContent = best;
+      const W = canvas.width;
+      const H = canvas.height;
+      const GROUND_Y = 310;
+      const BEST_KEY = 'arcada_dino_best';
+      const BIOME_STEP = 300;
+      const DIFFS = {
+        easy: { spd: 320, spawnMin: 1.15, spawnMax: 1.85 },
+        medium: { spd: 400, spawnMin: 0.85, spawnMax: 1.5 },
+        hard: { spd: 510, spawnMin: 0.62, spawnMax: 1.15 }
+      };
 
-    const keys = {};
-    let dino = null;
-    let obstacles = [];
-    let shootingStars = [];
-    let meteorites = [];
-    let speed = 400;
-    let score = 0;
-    let groundX = 0;
-    let spawnTimer = 0.8;
-    let skyTimer = 1.2;
-    let running = false;
-    let paused = false;
-    let gameOver = false;
-    let lastTime = 0;
-    let animTime = 0;
-
-    function resetGame(startNow = false) {
-      dino = { x: 86, y: GROUND_Y - 56, w: 42, h: 56, vy: 0, grounded: true, ducking: false };
-      obstacles = [];
-      shootingStars = [];
-      meteorites = [];
-      speed = DIFFS[diff].spd;
-      score = 0;
-      spawnTimer = 0.9;
-      gameOver = false;
-      paused = false;
-      scoreEl.textContent = '0';
-      btnPause.textContent = 'PAUSE';
-
-      if (startNow) {
-        running = true;
-        overlay.classList.add('hidden');
-      } else {
-        running = false;
-        overlayTitle.textContent = 'DINO RUNNER';
-        overlaySub.textContent = 'Saute avec CLIC GAUCHE / ESPACE / ↑ et baisse-toi avec ↓.';
-        btnStart.textContent = 'COURIR !';
-        overlay.classList.remove('hidden');
-      }
-    }
-
-    let jumpBuffer = 0;
-
-    function jump() {
-      if (!running || paused || gameOver) return;
-      if (dino.grounded) {
-        dino.vy = -660;
-        dino.grounded = false;
-        jumpBuffer = 0;
-      } else {
-        // Tampon de saut 140ms : sauter juste avant d'atterrir déclenche le saut au 1er tick !
-        jumpBuffer = 0.14;
-      }
-    }
-
-    function togglePause() {
-      if (!running || gameOver) return;
-      paused = !paused;
-      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
-      overlayTitle.textContent = 'PAUSE';
-      overlaySub.textContent = 'Appuie sur P pour reprendre ou ENTRÉE pour rejouer.';
-      btnStart.textContent = 'REPRENDRE';
-      overlay.classList.toggle('hidden', !paused);
-    }
-
-    function update(dt) {
-      animTime += dt;
-      if (!running || paused || gameOver) return;
-
-      speed = Math.min(820, speed + 10 * dt);
-      groundX = (groundX + speed * dt) % 48;
-      score += speed * dt * 0.04;
-      scoreEl.textContent = Math.floor(score);
-
-      // Étoiles filantes et météorites aléatoires dans le ciel
-      skyTimer -= dt;
-      if (skyTimer <= 0) {
-        skyTimer = 1.4 + Math.random() * 2.2;
-        if (Math.random() < 0.6) {
-          shootingStars.push({ x: W + 20, y: 20 + Math.random() * 110, vx: -520, vy: 95, life: 1.4 });
-        } else {
-          meteorites.push({ x: 250 + Math.random() * (W - 150), y: -24, vx: -260, vy: 190, size: 14 + Math.random() * 10 });
-        }
-      }
-      for (let i = shootingStars.length - 1; i >= 0; i--) {
-        const st = shootingStars[i];
-        st.x += st.vx * dt; st.y += st.vy * dt; st.life -= dt;
-        if (st.life <= 0) shootingStars.splice(i, 1);
-      }
-      for (let i = meteorites.length - 1; i >= 0; i--) {
-        const mt = meteorites[i];
-        mt.x += mt.vx * dt; mt.y += mt.vy * dt;
-        if (mt.y > GROUND_Y) meteorites.splice(i, 1);
+      // ==================== MOTEUR PIXEL ART 16-BIT PUR ====================
+      function px(x, y, w, h, col) {
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
       }
 
-      if (jumpBuffer > 0) jumpBuffer = Math.max(0, jumpBuffer - dt);
-      if (dino.grounded && jumpBuffer > 0) {
-        dino.vy = -660;
-        dino.grounded = false;
-        jumpBuffer = 0;
-      }
-
-      dino.ducking = (keys['ArrowDown'] || keys['KeyS']) && dino.grounded;
-      dino.h = dino.ducking ? 34 : 56;
-      if (dino.grounded) dino.y = GROUND_Y - dino.h;
-
-      if (!dino.grounded) {
-        const grav = (keys['ArrowDown'] || keys['KeyS']) ? 2600 : 1780;
-        dino.vy += grav * dt;
-        dino.y += dino.vy * dt;
-        if (dino.y + dino.h >= GROUND_Y) {
-          dino.y = GROUND_Y - dino.h;
-          dino.vy = 0;
-          dino.grounded = true;
-          if (jumpBuffer > 0) {
-            dino.vy = -660;
-            dino.grounded = false;
-            jumpBuffer = 0;
+      function pxDisc(cx, cy, r, col, step = 2) {
+        ctx.fillStyle = col;
+        const rr = r * r;
+        const icx = Math.round(cx);
+        const icy = Math.round(cy);
+        for (let dy = -r; dy <= r; dy += step) {
+          for (let dx = -r; dx <= r; dx += step) {
+            if (dx * dx + dy * dy <= rr) {
+              ctx.fillRect(icx + dx, icy + dy, step, step);
+            }
           }
         }
       }
 
-      spawnTimer -= dt;
-      if (spawnTimer <= 0) {
-        const cfg = DIFFS[diff];
-        spawnTimer = cfg.spawnMin + Math.random() * (cfg.spawnMax - cfg.spawnMin);
-        const isBird = score > 80 && Math.random() < 0.34;
-        if (isBird) {
-          const high = Math.random() < 0.55;
-          obstacles.push({ type: 'bird', x: W + 30, y: high ? GROUND_Y - 72 : GROUND_Y - 40, w: 46, h: 28 });
-        } else {
-          const tall = Math.random() < 0.5;
-          obstacles.push({ type: 'cactus', x: W + 30, y: GROUND_Y - (tall ? 54 : 38), w: tall ? 30 : 24, h: tall ? 54 : 38 });
+      function compileSprite(rows, palette, scale = 2) {
+        const h = rows.length;
+        const w = rows[0].length;
+        const c = document.createElement('canvas');
+        c.width = w * scale;
+        c.height = h * scale;
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = false;
+        for (let y = 0; y < h; y++) {
+          const row = rows[y];
+          for (let x = 0; x < w; x++) {
+            const ch = row[x];
+            if (ch === '.' || ch === ' ') continue;
+            const col = palette[ch];
+            if (!col) continue;
+            g.fillStyle = col;
+            g.fillRect(x * scale, y * scale, scale, scale);
+          }
+        }
+        return c;
+      }
+
+      // ==================== SPRITES 16-BIT COMPILÉS ====================
+      // T-Rex (24x28 en scale 2 = 48x56 — contour sombre, écailles, ventre crème, crête dorsale, oeil expressif)
+      const DINO_PAL = {
+        k: '#0b141a', // contour noir bleuté
+        d: '#155e3b', // vert sombre (ombre)
+        m: '#22a854', // vert principal
+        l: '#5be36b', // vert clair (lumière)
+        h: '#bbf790', // reflet vif
+        c: '#f5e4b2', // ventre crème
+        s: '#d4b472', // ombre ventre
+        r: '#f97316', // crête dorsale orange
+        y: '#facc15', // pointe crête or
+        w: '#ffffff', // blanc oeil / dents
+        e: '#090d16', // pupille
+        x: '#ef4444'  // croix KO
+      };
+
+      const DINO_RUN_A_ROWS = [
+        '............kkkkkkkk....',
+        '...........kllllllllk...',
+        '..........kllhhllllllk..',
+        '.........kllweekllllllk.',
+        '.........kllwkkkllllllk.',
+        '........krllllllllllllk.',
+        '........kyllllmmmmmmmmk.',
+        '........krmmmmmmmmmmmk..',
+        '.......krmmmmmkwwwwkkk..',
+        '.......kymmmmmlkkkkk....',
+        '......krmmmmmlmkk.......',
+        '.....kymmmmmllmmk.......',
+        '....krmmmmmllmmck.......',
+        'k..kymmmmmmmmmmckk......',
+        'kk.krmmmmmmmmmcckdk.....',
+        'klkkmmmmmmmmmmcck.k.....',
+        'kllkmmmmmmmmmccsk.......',
+        '.kllmmmmmmmmmccsk.......',
+        '..kldmmmmmmmccsk........',
+        '...kddmmmmmmcssk........',
+        '....kdddmmddssk.........',
+        '.....kkdddddkk..........',
+        '......kddk.kdk..........',
+        '......kdk...kdk.........',
+        '.....kddk....kdk........',
+        '.....kdk.....kddk.......',
+        '....kddwk.....kdwk......',
+        '....kkkk.......kkk......'
+      ];
+
+      const DINO_RUN_B_ROWS = [
+        '............kkkkkkkk....',
+        '...........kllllllllk...',
+        '..........kllhhllllllk..',
+        '.........kllweekllllllk.',
+        '.........kllwkkkllllllk.',
+        '........krllllllllllllk.',
+        '........kyllllmmmmmmmmk.',
+        '........krmmmmmmmmmmmk..',
+        '.......krmmmmmkwwwwkkk..',
+        '.......kymmmmmlkkkkk....',
+        '......krmmmmmlmkk.......',
+        '.....kymmmmmllmmk.......',
+        '....krmmmmmllmmck.......',
+        'k..kymmmmmmmmmmckk......',
+        'kk.krmmmmmmmmmcckdk.....',
+        'klkkmmmmmmmmmmcck.k.....',
+        'kllkmmmmmmmmmccsk.......',
+        '.kllmmmmmmmmmccsk.......',
+        '..kldmmmmmmmccsk........',
+        '...kddmmmmmmcssk........',
+        '....kdddmmddssk.........',
+        '.....kkdddddkk..........',
+        '.......kddk.kddk........',
+        '.......kdk...kdk........',
+        '........kdk.kdk.........',
+        '........kddkkdk.........',
+        '........kdwkkdwk........',
+        '........kkk..kkk........'
+      ];
+
+      const DINO_JUMP_ROWS = [
+        '............kkkkkkkk....',
+        '...........kllllllllk...',
+        '..........kllhhllllllk..',
+        '.........kllweekllllllk.',
+        '.........kllwkkkllllllk.',
+        '........krllllllllllllk.',
+        '........kyllllmmmmmmmmk.',
+        '........krmmmmmmmmmmmk..',
+        '.......krmmmmmkwwwwkkk..',
+        '.......kymmmmmlkkkkk....',
+        '......krmmmmmlmkk.......',
+        '.....kymmmmmllmmk.......',
+        'k...krmmmmmllmmck.......',
+        'kk.kymmmmmmmmmmckk......',
+        'klkkrmmmmmmmmmcckdk.....',
+        '.kllmmmmmmmmmmcck.k.....',
+        '..kllmmmmmmmmccsk.......',
+        '...kldmmmmmmmccsk.......',
+        '....kddmmmmmccsk........',
+        '.....kdddmmddssk........',
+        '......kkdddddkk.........',
+        '.....kddk..kddk.........',
+        '....kddwk..kddwk........',
+        '....kkkk....kkkk........',
+        '........................',
+        '........................',
+        '........................',
+        '........................'
+      ];
+
+      const DINO_DEAD_ROWS = DINO_RUN_A_ROWS.map((r, idx) => {
+        if (idx === 3) return '.........kllxkxkllllllk.';
+        if (idx === 4) return '.........kllkxkkllllllk.';
+        return r;
+      });
+
+      // T-Rex baissé (28x17 en scale 2 = 56x34)
+      const DINO_DUCK_A_ROWS = [
+        '..................kkkkkkkk..',
+        '.................kllllllllk.',
+        '.....krk.kyk.krkkllhhllllllk',
+        'k...kmmmkmmmkmmmkllweekllllk',
+        'kk.kllllllllllllkllwkkkllllk',
+        'klkllmmmmmmmmmmmmllllllllllk',
+        'klllmmmmmmmmmmmmmmmmmmmmmmmk',
+        '.kllmmmmmmmmmmmmmmmkwwwwkkk.',
+        '..kldmmmmmmmmmcccsslkkkkk...',
+        '...kddmmmmmmccccsssk........',
+        '....kdddmmmmddssssk.........',
+        '......kkdddddkkk............',
+        '.......kddk..kdk............',
+        '......kddk....kdk...........',
+        '......kdk.....kddk..........',
+        '.....kddwk.....kdwk.........',
+        '.....kkkk.......kkk.........'
+      ];
+
+      const DINO_DUCK_B_ROWS = [
+        '..................kkkkkkkk..',
+        '.................kllllllllk.',
+        '.....krk.kyk.krkkllhhllllllk',
+        'k...kmmmkmmmkmmmkllweekllllk',
+        'kk.kllllllllllllkllwkkkllllk',
+        'klkllmmmmmmmmmmmmllllllllllk',
+        'klllmmmmmmmmmmmmmmmmmmmmmmmk',
+        '.kllmmmmmmmmmmmmmmmkwwwwkkk.',
+        '..kldmmmmmmmmmcccsslkkkkk...',
+        '...kddmmmmmmccccsssk........',
+        '....kdddmmmmddssssk.........',
+        '......kkdddddkkk............',
+        '........kddk.kddk...........',
+        '........kdk...kdk...........',
+        '.........kdk.kdk............',
+        '.........kdwkkdwk...........',
+        '.........kkk..kkk...........'
+      ];
+
+      // Cactus 16-bit (Grand 18x27 en scale 2 = 36x54, Petit 14x19 en scale 2 = 28x38)
+      const CACTUS_TALL_ROWS = [
+        '.......kffk.......',
+        '......kfyffk......',
+        '......kkllkk......',
+        '.....kllmmddk.....',
+        '.....klhmmddk.....',
+        '.kkk.klhmmddk.....',
+        'klhmkklhmmddk..kkk',
+        'klhmkklhmmddk.kmhk',
+        'klhmkklhmmddk.kmhk',
+        'klhmkklhmmddk.kmhk',
+        'klhmkklhmmddk.kmhk',
+        'klhmmlmhmmddk.kmhk',
+        '.kllmmmhmmddk.kmhk',
+        '..kkdmmhmmddmlmddk',
+        '....kkkhmmddmmmddk',
+        '.....klhmmddkkddk.',
+        '.....klhmmddk.kk..',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '.....klhmmddk.....',
+        '....kklhmmddkk....',
+        '....kkkkkkkkkk....'
+      ];
+
+      const CACTUS_SHORT_ROWS = [
+        '.....kffk.....',
+        '....kkllkk....',
+        '....klmddk....',
+        '.kk.klmddk....',
+        'klmkklmddk.kk.',
+        'klmkklmddkkmhk',
+        'klmkklmddkkmhk',
+        'klmmlhmddkkmhk',
+        '.kllmhmddmlmdk',
+        '..kkdhmddmmdk.',
+        '....klmddkkk..',
+        '....klmddk....',
+        '....klmddk....',
+        '....klmddk....',
+        '....klmddk....',
+        '....klmddk....',
+        '....klmddk....',
+        '...kklmddkk...',
+        '...kkkkkkkk...'
+      ];
+
+      // Cristal de glace 16-bit pour Toundra (18x27 et 14x19)
+      const ICE_TALL_ROWS = [
+        '........kk........',
+        '.......khhk.......',
+        '......khhllk......',
+        '.....khhllmmk.....',
+        '.....khlmmddk.....',
+        '..kk.khlmmddk.....',
+        '.khhkkhlmmddk..kk.',
+        '.khlmkhlmmddk.khhk',
+        'khlmmkhlmmddk.khlk',
+        'khlmdkhlmmddkkhlmk',
+        'khlmdkhlmmddkhlmdk',
+        'khlmdkhlmmddklmddk',
+        '.klmdkhlmmddkmddk.',
+        '..kmdkhlmmddmddk..',
+        '...kkdhlmmddmdk...',
+        '....kkhlmmdddk....',
+        '....khlmmmdddk....',
+        '....khlmmmdddk....',
+        '...khlmmmmddddk...',
+        '...khlmmmmddddk...',
+        '...khlmmmmddddk...',
+        '..khlmmmmmdddddk..',
+        '..khlmmmmmdddddk..',
+        '..khlmmmmmdddddk..',
+        '.khlmmmmmmddddddk.',
+        '.kdlmmmmmmddddddk.',
+        '.kkkkkkkkkkkkkkkk.'
+      ];
+
+      const ICE_SHORT_ROWS = [
+        '......kk......',
+        '.....khhk.....',
+        '....khhllk....',
+        '....khlmmk....',
+        '.kk.khlmdk....',
+        'khhkkhlmdk.kk.',
+        'khlmkhlmdkkhhk',
+        'klmdkhlmdkkhlk',
+        '.kmdkhlmdklmdk',
+        '..kkdhlmdmmdk.',
+        '...khlmmmddk..',
+        '...khlmmmddk..',
+        '..khlmmmmdddk.',
+        '..khlmmmmdddk.',
+        '.khlmmmmmddddk',
+        '.khlmmmmmddddk',
+        '.kdlmmmmmddddk',
+        'kkdlmmmmmddddk',
+        'kkkkkkkkkkkkkk'
+      ];
+
+      // Spire volcanique obsidienne & magma (18x27 et 14x19)
+      const MAGMA_TALL_ROWS = [
+        '.......kk.........',
+        '......kddk........',
+        '.....kdmmdk.......',
+        '.....kdffdk.......',
+        '....kdmffmdk......',
+        '..kkkdmmfmdk......',
+        '.kdmkkdmmfdk..kk..',
+        '.kdmdkdmmfdk.kddk.',
+        'kdmfdkdmmfdk.kdmdk',
+        'kdmfdkdmyfdkkdmmdk',
+        'kdmmdkdmyfdkdmfmdk',
+        'kdmmdkdmyfdkdmfdk.',
+        '.kdmdkdmyfddmfdk..',
+        '..kddkdmyfddmdk...',
+        '...kkkdmyfdddk....',
+        '....kkdmffdddk....',
+        '....kdmfffdddk....',
+        '...kdmffyfddddk...',
+        '...kdmffyfddddk...',
+        '...kdmfmyfddddk...',
+        '..kdmfmmyfdddddk..',
+        '..kdmmfmyfdddddk..',
+        '..kdmmfmyfmddddk..',
+        '.kdmmffmyffmddddk.',
+        '.kdmfffmfffmddddk.',
+        '.kddddddddddddddk.',
+        '.kkkkkkkkkkkkkkkk.'
+      ];
+
+      const MAGMA_SHORT_ROWS = [
+        '......kk......',
+        '.....kddk.....',
+        '....kdffdk....',
+        '....kdmfdk....',
+        '.kk.kdmyfk....',
+        'kddkkdmyfk.kk.',
+        'kdmdkdmyfkkddk',
+        'kdfdkdmyfkdmdk',
+        '.kddkdmyfdmfdk',
+        '..kkkdmyfdddk.',
+        '...kdmffddddk.',
+        '...kdmfyfddddk',
+        '..kdmfmyfddddk',
+        '..kdmmfyfmdddk',
+        '.kdmmffyffmddk',
+        '.kdmffmfffmddk',
+        '.kdddddddddddk',
+        'kkdddddddddddk',
+        'kkkkkkkkkkkkkk'
+      ];
+
+      // Ptérodactyle 16-bit (23x16 en scale 2 = 46x32)
+      const PTERO_UP_ROWS = [
+        '..........kkk..........',
+        '.........klllk.........',
+        '........kllmmk.........',
+        '.......kllmmmk.........',
+        '......kllmmmmk.........',
+        '.....kllmmmmmk....kk...',
+        '....kllmmmmmmk...kdk...',
+        '..kkllmmmmmmmk..kmmk...',
+        'kbbbwkmmmmmmmmkkmmmk...',
+        'kbbbbkmmmmmmmmmmmmmk...',
+        '.kkkkkdddmmmmmmmmmdk...',
+        '.....kddddddmmmmddk....',
+        '......kkddddddddkk.....',
+        '........kkkkkkkk.......',
+        '.......................',
+        '.......................'
+      ];
+
+      const PTERO_DOWN_ROWS = [
+        '.......................',
+        '.......................',
+        '.......................',
+        '..................kk...',
+        '.....kkkk........kdk...',
+        '..kkkllmmkk.....kmmk...',
+        'kbbbwkmmmmmkkkkkmmmk...',
+        'kbbbbkmmmmmmmmmmmmmk...',
+        '.kkkkkddmmmmmmmmmmmk...',
+        '......kllmmmmmmmmddk...',
+        '.......kllmmmmdddkk....',
+        '........kllmmmkk.......',
+        '.........kllmmk........',
+        '..........kllmk........',
+        '...........kllk........',
+        '............kk.........'
+      ];
+
+      // Compiles T-Rex sprites once
+      const SPR_DINO = {
+        runA: compileSprite(DINO_RUN_A_ROWS, DINO_PAL, 2),
+        runB: compileSprite(DINO_RUN_B_ROWS, DINO_PAL, 2),
+        jump: compileSprite(DINO_JUMP_ROWS, DINO_PAL, 2),
+        dead: compileSprite(DINO_DEAD_ROWS, DINO_PAL, 2),
+        duckA: compileSprite(DINO_DUCK_A_ROWS, DINO_PAL, 2),
+        duckB: compileSprite(DINO_DUCK_B_ROWS, DINO_PAL, 2)
+      };
+
+      // ==================== 5 BIOMES PIXEL ART DÉTAILLÉS ====================
+      const BIOMES = [
+        {
+          id: 'desert',
+          name: 'DÉSERT ENSOLEILLÉ',
+          badgeCol: '#facc15',
+          sky: ['#1e4e8c', '#2e72b8', '#4fa3d9', '#8fd3e8', '#f5dfa6'],
+          sun: { x: 750, y: 62, r: 28, core: '#fffbeb', mid: '#fde047', halo: '#f59e0b', type: 'sun' },
+          cloud: { top: '#ffffff', mid: '#e2ecf5', bot: '#9ab4cf' },
+          farCol: '#c47b47', farHi: '#e39f64', farSh: '#94532c', farStyle: 'mesas',
+          midCol: '#d99852', midHi: '#f0b975', midSh: '#a86932', midStyle: 'dunes',
+          groundTop: '#f5c77e', groundRim: '#fde6ad', groundMid: '#c98642', groundDeep: '#8c5223', groundSub: '#5e3415',
+          pebbleA: '#a36129', pebbleB: '#e8b36b',
+          dustCol: '#f5c77e',
+          stars: false, aurora: false, embers: false, snow: false,
+          obsStyle: 'cactus',
+          obsPal: { k: '#0c1f14', d: '#14532d', m: '#1f8a4c', l: '#4ade80', h: '#bbf7d0', f: '#f43f5e', y: '#fde047' },
+          pteroPal: { k: '#1c1008', d: '#7c2d12', m: '#c2410c', l: '#fb923c', b: '#facc15', w: '#ffffff' }
+        },
+        {
+          id: 'canyon',
+          name: 'CANYON CRÉPUSCULE',
+          badgeCol: '#fb923c',
+          sky: ['#240e36', '#5c1a47', '#a62c3b', '#e05a2b', '#f7b249'],
+          sun: { x: 690, y: 122, r: 34, core: '#fef9c3', mid: '#fb923c', halo: '#ea580c', type: 'sun' },
+          cloud: { top: '#fed7aa', mid: '#fb923c', bot: '#9a3412' },
+          farCol: '#6b2030', farHi: '#a33638', farSh: '#471222', farStyle: 'buttes',
+          midCol: '#8c2d23', midHi: '#c4492b', midSh: '#591a19', midStyle: 'canyon',
+          groundTop: '#d95b2b', groundRim: '#f79c4c', groundMid: '#9c361d', groundDeep: '#632016', groundSub: '#3d120f',
+          pebbleA: '#7a2515', pebbleB: '#e87d43',
+          dustCol: '#f97316',
+          stars: true, aurora: false, embers: false, snow: false,
+          obsStyle: 'cactus',
+          obsPal: { k: '#1a0c10', d: '#16422c', m: '#266b43', l: '#4ea864', h: '#fde047', f: '#fb7185', y: '#fef08a' },
+          pteroPal: { k: '#1c0912', d: '#6b1236', m: '#be185d', l: '#fb7185', b: '#fde047', w: '#ffffff' }
+        },
+        {
+          id: 'night',
+          name: 'NUIT DES PYRAMIDES',
+          badgeCol: '#a5b4fc',
+          sky: ['#050817', '#0b102b', '#131b45', '#1d265e', '#2c2f70'],
+          sun: { x: 760, y: 58, r: 24, core: '#f8fafc', mid: '#cbd5e1', halo: '#64748b', type: 'moon' },
+          cloud: { top: '#334173', mid: '#1e2852', bot: '#121836' },
+          farCol: '#1b224a', farHi: '#34417a', farSh: '#0f1330', farStyle: 'pyramids',
+          midCol: '#242b57', midHi: '#424e8a', midSh: '#151938', midStyle: 'dunes',
+          groundTop: '#4c578a', groundRim: '#94a3d4', groundMid: '#2a3059', groundDeep: '#191d3b', groundSub: '#0e1126',
+          pebbleA: '#1c2142', pebbleB: '#6d7ab8',
+          dustCol: '#94a3d4',
+          stars: true, aurora: false, embers: false, snow: false,
+          obsStyle: 'cactus',
+          obsPal: { k: '#060a14', d: '#0f3d42', m: '#15706e', l: '#2dd4bf', h: '#99f6e4', f: '#e879f9', y: '#fef08a' },
+          pteroPal: { k: '#09091c', d: '#3b1d70', m: '#7c3aed', l: '#c4b5fd', b: '#38bdf8', w: '#ffffff' }
+        },
+        {
+          id: 'tundra',
+          name: 'TOUNDRA GLACIALE',
+          badgeCol: '#67e8f9',
+          sky: ['#071426', '#0e2440', '#163b61', '#225982', '#3a7da6'],
+          sun: { x: 745, y: 60, r: 22, core: '#ecfeff', mid: '#bae6fd', halo: '#38bdf8', type: 'moon' },
+          cloud: { top: '#e0f2fe', mid: '#93c5fd', bot: '#3b82f6' },
+          farCol: '#1e4266', farHi: '#bae6fd', farSh: '#102740', farStyle: 'peaks',
+          midCol: '#173854', midHi: '#7dd3fc', midSh: '#0d2236', midStyle: 'pines',
+          groundTop: '#e0f2fe', groundRim: '#ffffff', groundMid: '#38bdf8', groundDeep: '#1d4e78', groundSub: '#0f2d4a',
+          pebbleA: '#163d61', pebbleB: '#bae6fd',
+          dustCol: '#e0f2fe',
+          stars: true, aurora: true, embers: false, snow: true,
+          obsStyle: 'ice',
+          obsPal: { k: '#071c2e', d: '#0369a1', m: '#0ea5e9', l: '#7dd3fc', h: '#ffffff' },
+          pteroPal: { k: '#061826', d: '#0c4a6e', m: '#0284c7', l: '#7dd3fc', b: '#fef08a', w: '#ffffff' }
+        },
+        {
+          id: 'volcano',
+          name: 'TERRES VOLCANIQUES',
+          badgeCol: '#ef4444',
+          sky: ['#170508', '#300b0f', '#571414', '#8a2315', '#c74818'],
+          sun: { x: 740, y: 74, r: 26, core: '#fef08a', mid: '#f97316', halo: '#dc2626', type: 'bloodmoon' },
+          cloud: { top: '#572828', mid: '#3b1818', bot: '#240d0d' },
+          farCol: '#361315', farHi: '#f97316', farSh: '#1c080a', farStyle: 'volcanoes',
+          midCol: '#471918', midHi: '#b91c1c', midSh: '#240b0b', midStyle: 'crags',
+          groundTop: '#572c26', groundRim: '#f97316', groundMid: '#361a18', groundDeep: '#1f0e0e', groundSub: '#120707',
+          pebbleA: '#ef4444', pebbleB: '#facc15',
+          dustCol: '#fb923c',
+          stars: false, aurora: false, embers: true, snow: false,
+          obsStyle: 'magma',
+          obsPal: { k: '#0c0506', d: '#2e1619', m: '#572d32', f: '#f97316', y: '#fef08a' },
+          pteroPal: { k: '#0f0506', d: '#450a0a', m: '#b91c1c', l: '#f97316', b: '#fde047', w: '#ffffff' }
+        }
+      ];
+
+      // Pré-compiler tous les sprites obstacles & ptéros par biome pour 60fps fluides
+      const BIOME_SPRITES = BIOMES.map((b) => {
+        const tallRows = b.obsStyle === 'ice' ? ICE_TALL_ROWS : (b.obsStyle === 'magma' ? MAGMA_TALL_ROWS : CACTUS_TALL_ROWS);
+        const shortRows = b.obsStyle === 'ice' ? ICE_SHORT_ROWS : (b.obsStyle === 'magma' ? MAGMA_SHORT_ROWS : CACTUS_SHORT_ROWS);
+        return {
+          obsTall: compileSprite(tallRows, b.obsPal, 2),
+          obsShort: compileSprite(shortRows, b.obsPal, 2),
+          pteroUp: compileSprite(PTERO_UP_ROWS, b.pteroPal, 2),
+          pteroDown: compileSprite(PTERO_DOWN_ROWS, b.pteroPal, 2)
+        };
+      });
+
+      let diff = 'hard';
+      let best = Number(localStorage.getItem(BEST_KEY) || 0);
+      bestEl.textContent = best;
+
+      const keys = {};
+      let dino = null;
+      let obstacles = [];
+      let shootingStars = [];
+      let meteorites = [];
+      let particles = [];
+      let ambientParticles = [];
+      let speed = 400;
+      let score = 0;
+      let groundX = 0;
+      let farX = 0;
+      let midX = 0;
+      let cloudX = 0;
+      let spawnTimer = 0.8;
+      let skyTimer = 1.6;
+      let running = false;
+      let paused = false;
+      let gameOver = false;
+      let lastTime = 0;
+      let animTime = 0;
+      let lastBiomeIdx = 0;
+      let biomeBannerTimer = 0;
+      let stepDustTimer = 0;
+      let jumpBuffer = 0;
+
+      // Particules d'ambiance (neige / braises) pré-peuplées
+      for (let i = 0; i < 36; i++) {
+        ambientParticles.push({
+          x: Math.random() * W,
+          y: Math.random() * GROUND_Y,
+          spd: 24 + Math.random() * 52,
+          sz: (i % 3 === 0) ? 4 : 2,
+          phase: Math.random() * 6.28
+        });
+      }
+
+      function getBiomeIdx() {
+        return Math.floor(Math.floor(score) / BIOME_STEP) % BIOMES.length;
+      }
+
+      function spawnDust(x, y, col, count = 6, spreadY = 30) {
+        for (let i = 0; i < count; i++) {
+          particles.push({
+            x: x + (Math.random() - 0.5) * 14,
+            y: y + (Math.random() - 0.5) * 6,
+            vx: -speed * 0.28 - Math.random() * 70,
+            vy: -25 - Math.random() * spreadY,
+            life: 0.24 + Math.random() * 0.22,
+            maxLife: 0.46,
+            sz: Math.random() < 0.5 ? 4 : 2,
+            col
+          });
         }
       }
 
-      for (let i = obstacles.length - 1; i >= 0; i--) {
-        const o = obstacles[i];
-        o.x -= speed * dt;
-        if (o.x + o.w < -40) { obstacles.splice(i, 1); continue; }
+      function resetGame(startNow = false) {
+        dino = { x: 86, y: GROUND_Y - 56, w: 42, h: 56, vy: 0, grounded: true, ducking: false };
+        obstacles = [];
+        shootingStars = [];
+        meteorites = [];
+        particles = [];
+        speed = DIFFS[diff].spd;
+        score = 0;
+        spawnTimer = 0.9;
+        lastBiomeIdx = 0;
+        biomeBannerTimer = startNow ? 2.2 : 0;
+        gameOver = false;
+        paused = false;
+        scoreEl.textContent = '0';
+        btnPause.textContent = 'PAUSE';
 
-        if (dino.x + 6 < o.x + o.w - 4 && dino.x + dino.w - 6 > o.x + 4 &&
-            dino.y + 4 < o.y + o.h - 4 && dino.y + dino.h - 4 > o.y + 4) {
-          gameOver = true;
+        if (startNow) {
+          running = true;
+          overlay.classList.add('hidden');
+        } else {
           running = false;
-          const sc = Math.floor(score);
-          if (sc > best) { best = sc; localStorage.setItem(BEST_KEY, String(best)); bestEl.textContent = best; }
-          overlayTitle.textContent = 'GAME OVER';
-          overlaySub.textContent = `Score : ${sc} — Record : ${best} • ENTRÉE pour rejouer`;
-          btnStart.textContent = 'REJOUER';
+          overlayTitle.textContent = 'DINO RUNNER';
+          overlaySub.textContent = 'Saute avec CLIC GAUCHE / ESPACE / ↑ et baisse-toi avec ↓. Nouveau décor tous les 300 pts !';
+          btnStart.textContent = 'COURIR !';
           overlay.classList.remove('hidden');
+        }
+      }
+
+      function jump() {
+        if (!running || paused || gameOver) return;
+        if (dino.grounded) {
+          dino.vy = -660;
+          dino.grounded = false;
+          jumpBuffer = 0;
+          spawnDust(dino.x + 18, GROUND_Y - 2, BIOMES[getBiomeIdx()].dustCol, 8, 55);
+        } else {
+          jumpBuffer = 0.14;
+        }
+      }
+
+      function togglePause() {
+        if (!running || gameOver) return;
+        paused = !paused;
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        overlayTitle.textContent = 'PAUSE';
+        overlaySub.textContent = 'Appuie sur P pour reprendre ou ENTRÉE pour rejouer.';
+        btnStart.textContent = 'REPRENDRE';
+        overlay.classList.toggle('hidden', !paused);
+      }
+
+      function update(dt) {
+        animTime += dt;
+        const bIdx = getBiomeIdx();
+        const biome = BIOMES[bIdx];
+
+        if (biomeBannerTimer > 0) biomeBannerTimer = Math.max(0, biomeBannerTimer - dt);
+
+        // Particules d'ambiance
+        for (const ap of ambientParticles) {
+          if (biome.snow) {
+            ap.y += ap.spd * dt;
+            ap.x -= (running && !paused && !gameOver ? speed * 0.25 : 22) * dt + Math.sin(animTime * 2 + ap.phase) * 14 * dt;
+            if (ap.y > GROUND_Y) { ap.y = -4; ap.x = Math.random() * W; }
+            if (ap.x < -6) ap.x = W + 4;
+          } else if (biome.embers) {
+            ap.y -= ap.spd * 0.85 * dt;
+            ap.x -= (running && !paused && !gameOver ? speed * 0.18 : 18) * dt + Math.cos(animTime * 3 + ap.phase) * 18 * dt;
+            if (ap.y < -6) { ap.y = GROUND_Y - 2; ap.x = Math.random() * W; }
+            if (ap.x < -6) ap.x = W + 4;
+          }
+        }
+
+        // Particules poussière
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 180 * dt;
+          p.life -= dt;
+          if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        if (!running || paused || gameOver) {
+          // Léger mouvement des nuages sur l'écran titre pour la vie
+          cloudX = (cloudX + 14 * dt) % 1200;
           return;
         }
-      }
-    }
 
-    function draw() {
-      const sc = Math.floor(score);
-      // Mode nuit entre 666 et 999 (puis retour normal à 1000 !)
-      const isNight = (sc % 1000) >= 666;
+        speed = Math.min(820, speed + 10 * dt);
+        groundX = (groundX + speed * dt) % 96;
+        farX = (farX + speed * 0.12 * dt) % 900;
+        midX = (midX + speed * 0.32 * dt) % 900;
+        cloudX = (cloudX + speed * 0.06 * dt) % 1200;
+        score += speed * dt * 0.04;
+        scoreEl.textContent = Math.floor(score);
 
-      if (isNight) {
-        const gNight = ctx.createLinearGradient(0, 0, 0, H);
-        gNight.addColorStop(0, '#04020a');
-        gNight.addColorStop(1, '#1a0616');
-        ctx.fillStyle = gNight;
-      } else {
-        const gDay = ctx.createLinearGradient(0, 0, 0, H);
-        gDay.addColorStop(0, '#101b3d');
-        gDay.addColorStop(1, '#1e3a6d');
-        ctx.fillStyle = gDay;
-      }
-      ctx.fillRect(0, 0, W, H);
+        const newBiomeIdx = getBiomeIdx();
+        if (newBiomeIdx !== lastBiomeIdx) {
+          lastBiomeIdx = newBiomeIdx;
+          biomeBannerTimer = 2.6;
+        }
 
-      // Étoiles scintillantes
-      for (let i = 0; i < 42; i++) {
-        const blink = Math.floor(animTime * 4 + i) % 3 === 0;
-        ctx.fillStyle = isNight ? (blink ? '#facc15' : '#e2e8f0') : 'rgba(226, 232, 240, 0.45)';
-        ctx.fillRect((i * 113 + 17) % W, (i * 47 + 11) % 200, i % 4 === 0 ? 3 : 2, i % 4 === 0 ? 3 : 2);
-      }
+        // Étoiles filantes (nuit / toundra / canyon) et météorites (volcan / nuit)
+        skyTimer -= dt;
+        if (skyTimer <= 0) {
+          skyTimer = 1.6 + Math.random() * 2.4;
+          if (biome.stars && Math.random() < 0.65) {
+            shootingStars.push({ x: W + 20, y: 18 + Math.random() * 95, vx: -500, vy: 85, life: 1.4 });
+          } else if (biome.embers || biome.id === 'night') {
+            meteorites.push({ x: 260 + Math.random() * (W - 160), y: -24, vx: -250, vy: 180, size: 12 + Math.random() * 8 });
+          }
+        }
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const st = shootingStars[i];
+          st.x += st.vx * dt; st.y += st.vy * dt; st.life -= dt;
+          if (st.life <= 0) shootingStars.splice(i, 1);
+        }
+        for (let i = meteorites.length - 1; i >= 0; i--) {
+          const mt = meteorites[i];
+          mt.x += mt.vx * dt; mt.y += mt.vy * dt;
+          if (mt.y > GROUND_Y) meteorites.splice(i, 1);
+        }
 
-      // Lune rouge sang en mode nuit (666-999) / Soleil-lune doré en mode normal
-      ctx.fillStyle = isNight ? '#ef4444' : '#fef08a';
-      ctx.fillRect(760, 34, 38, 38);
-      ctx.fillStyle = isNight ? '#fca5a5' : '#ffffff';
-      ctx.fillRect(766, 40, 12, 12);
+        if (jumpBuffer > 0) jumpBuffer = Math.max(0, jumpBuffer - dt);
+        if (dino.grounded && jumpBuffer > 0) {
+          dino.vy = -660;
+          dino.grounded = false;
+          jumpBuffer = 0;
+          spawnDust(dino.x + 18, GROUND_Y - 2, biome.dustCol, 8, 55);
+        }
 
-      // Étoiles filantes
-      for (const st of shootingStars) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(st.x), Math.round(st.y), 8, 3);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
-        ctx.fillRect(Math.round(st.x + 8), Math.round(st.y - 2), 26, 3);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-        ctx.fillRect(Math.round(st.x + 34), Math.round(st.y - 5), 24, 2);
-      }
+        dino.ducking = Boolean((keys['ArrowDown'] || keys['KeyS']) && dino.grounded);
+        dino.h = dino.ducking ? 34 : 56;
+        dino.w = dino.ducking ? 50 : 42;
+        if (dino.grounded) {
+          dino.y = GROUND_Y - dino.h;
+          stepDustTimer -= dt;
+          if (stepDustTimer <= 0) {
+            stepDustTimer = 0.14;
+            spawnDust(dino.x + 14, GROUND_Y - 2, biome.dustCol, 2, 20);
+          }
+        }
 
-      // Météorites aléatoires enflammées
-      for (const mt of meteorites) {
-        const mx = Math.round(mt.x), my = Math.round(mt.y), ms = Math.round(mt.size);
-        ctx.fillStyle = 'rgba(249, 115, 22, 0.45)';
-        ctx.fillRect(mx + ms, my - ms, ms * 1.4, ms);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(mx + 4, my - 4, ms, ms);
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(mx, my, ms, ms);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(mx + 3, my + 3, 5, 5);
-      }
+        if (!dino.grounded) {
+          const grav = (keys['ArrowDown'] || keys['KeyS']) ? 2600 : 1780;
+          dino.vy += grav * dt;
+          dino.y += dino.vy * dt;
+          if (dino.y + dino.h >= GROUND_Y) {
+            dino.y = GROUND_Y - dino.h;
+            dino.vy = 0;
+            dino.grounded = true;
+            spawnDust(dino.x + 20, GROUND_Y - 2, biome.dustCol, 6, 40);
+            if (jumpBuffer > 0) {
+              dino.vy = -660;
+              dino.grounded = false;
+              jumpBuffer = 0;
+            }
+          }
+        }
 
-      // Sol désert pixel art
-      ctx.fillStyle = isNight ? '#190a17' : '#1e244a';
-      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-      ctx.fillStyle = isNight ? '#ef4444' : '#60a5fa';
-      ctx.fillRect(0, GROUND_Y, W, 4);
-      ctx.fillStyle = '#334155';
-      for (let gx = -groundX; gx < W + 48; gx += 48) {
-        ctx.fillRect(Math.round(gx), GROUND_Y + 14, 18, 4);
-        ctx.fillRect(Math.round(gx + 22), GROUND_Y + 28, 12, 4);
-      }
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          const cfg = DIFFS[diff];
+          spawnTimer = cfg.spawnMin + Math.random() * (cfg.spawnMax - cfg.spawnMin);
+          const isBird = score > 80 && Math.random() < 0.34;
+          if (isBird) {
+            const high = Math.random() < 0.55;
+            obstacles.push({ type: 'bird', x: W + 30, y: high ? GROUND_Y - 72 : GROUND_Y - 40, w: 46, h: 28 });
+          } else {
+            const tall = Math.random() < 0.52;
+            const obsW = tall ? 30 : 24;
+            const obsH = tall ? 54 : 38;
+            obstacles.push({ type: 'cactus', tall, x: W + 30, y: GROUND_Y - obsH, w: obsW, h: obsH });
+          }
+        }
 
-      // Obstacles
-      const wingUp = Math.floor(animTime * 9) % 2 === 0;
-      for (const o of obstacles) {
-        const ox = Math.round(o.x);
-        if (o.type === 'cactus') {
-          ctx.fillStyle = '#be185d'; ctx.fillRect(ox + 8, o.y, 14, o.h);
-          ctx.fillStyle = '#ff1b7c'; ctx.fillRect(ox + 10, o.y + 2, 10, o.h - 2);
-          ctx.fillRect(ox, o.y + 14, 10, 8); ctx.fillRect(ox, o.y + 8, 6, 12);
-          ctx.fillRect(ox + 20, o.y + 18, 10, 8); ctx.fillRect(ox + 24, o.y + 12, 6, 12);
-        } else {
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillRect(ox + 6, o.y + 10, 34, 10);
-          ctx.fillRect(ox, o.y + 12, 10, 6);
-          ctx.fillStyle = '#7dd3fc';
-          ctx.fillRect(ox + 16, wingUp ? o.y : o.y + 18, 14, 10);
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          const o = obstacles[i];
+          o.x -= speed * dt;
+          if (o.x + o.w < -50) { obstacles.splice(i, 1); continue; }
+
+          if (dino.x + 7 < o.x + o.w - 4 && dino.x + dino.w - 7 > o.x + 4 &&
+              dino.y + 5 < o.y + o.h - 4 && dino.y + dino.h - 4 > o.y + 4) {
+            gameOver = true;
+            running = false;
+            const sc = Math.floor(score);
+            if (sc > best) { best = sc; localStorage.setItem(BEST_KEY, String(best)); bestEl.textContent = best; }
+            overlayTitle.textContent = 'GAME OVER';
+            overlaySub.textContent = `Score : ${sc} (${biome.name}) — Record : ${best} • ENTRÉE pour rejouer`;
+            btnStart.textContent = 'REJOUER';
+            overlay.classList.remove('hidden');
+            return;
+          }
         }
       }
 
-      // T-Rex pixel art animé
-      const dx = Math.round(dino.x);
-      const dy = Math.round(dino.y);
-      const leg = Math.floor(animTime * 14) % 2;
-
-      ctx.fillStyle = '#6ee71b';
-      if (dino.ducking) {
-        ctx.fillRect(dx, dy + 6, 46, 18);
-        ctx.fillRect(dx + 34, dy + 2, 18, 14);
-        ctx.fillStyle = '#090b1c'; ctx.fillRect(dx + 44, dy + 5, 4, 4);
-        ctx.fillStyle = '#22c55e';
-        ctx.fillRect(dx + 8, dy + 24, 8, leg ? 10 : 6);
-        ctx.fillRect(dx + 24, dy + 24, 8, leg ? 6 : 10);
-      } else {
-        ctx.fillRect(dx + 6, dy + 18, 26, 24);
-        ctx.fillRect(dx, dy + 24, 10, 12);
-        ctx.fillRect(dx + 16, dy, 26, 20);
-        ctx.fillStyle = '#bef264'; ctx.fillRect(dx + 18, dy + 2, 18, 6);
-        ctx.fillStyle = '#090b1c'; ctx.fillRect(dx + 32, dy + 5, 5, 5);
-        ctx.fillStyle = '#22c55e';
-        ctx.fillRect(dx + 10, dy + 42, 8, dino.grounded && leg ? 10 : 14);
-        ctx.fillRect(dx + 22, dy + 42, 8, dino.grounded && !leg ? 10 : 14);
+      // ==================== RENDU DES DÉCORS 16-BIT ====================
+      function drawSkyDithered(biome) {
+        const bands = biome.sky;
+        const bandH = Math.ceil(GROUND_Y / bands.length);
+        for (let i = 0; i < bands.length; i++) {
+          const y0 = i * bandH;
+          px(0, y0, W, bandH, bands[i]);
+          // Transition tramée damier pixel art entre deux bandes
+          if (i < bands.length - 1) {
+            const seamY = y0 + bandH - 8;
+            ctx.fillStyle = bands[i + 1];
+            for (let x = 0; x < W; x += 8) {
+              ctx.fillRect(x, seamY, 4, 4);
+              ctx.fillRect(x + 4, seamY + 4, 4, 4);
+            }
+          }
+        }
       }
-    }
 
-    function loop(ts) {
-      const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
-      lastTime = ts;
-      update(dt);
-      draw();
-      requestAnimationFrame(loop);
-    }
+      function drawStarsAndAurora(biome) {
+        if (biome.stars) {
+          for (let i = 0; i < 46; i++) {
+            const sx = (i * 137 + 23) % W;
+            const sy = (i * 43 + 11) % 165;
+            const twinkle = Math.floor(animTime * 3.5 + i) % 4;
+            if (twinkle === 0) continue;
+            const sz = (i % 5 === 0) ? 4 : 2;
+            px(sx, sy, sz, sz, twinkle === 1 ? '#fef08a' : '#e2e8f0');
+          }
+        }
 
-    window.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      keys[e.code] = true;
-      if (e.code === 'KeyP' && !e.repeat) { togglePause(); return; }
-      if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW')) jump();
-    });
-    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-    window.addEventListener('blur', () => {
-      for (const k in keys) keys[k] = false;
-      jumpBuffer = 0;
-    });
-    canvas.addEventListener('mousedown', (e) => { if (e.button === 0) jump(); });
+        if (biome.aurora) {
+          // Aurores boréales en rideaux pixel art ondulants
+          for (let x = 0; x < W; x += 8) {
+            const wave1 = Math.sin(x * 0.012 + animTime * 1.4) * 18;
+            const wave2 = Math.cos(x * 0.02 - animTime * 0.9) * 12;
+            const ay = 36 + Math.round(wave1 + wave2);
+            const ah = 26 + Math.round(Math.sin(x * 0.03 + animTime * 2) * 10);
+            ctx.globalAlpha = 0.24;
+            px(x, ay, 8, ah, '#34d399');
+            ctx.globalAlpha = 0.18;
+            px(x, ay + 12, 8, ah - 6, '#38bdf8');
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
 
-    document.querySelectorAll('[data-diff]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        diff = btn.dataset.diff;
-        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
-        resetGame(true);
+      function drawCelestial(biome) {
+        const s = biome.sun;
+        ctx.globalAlpha = 0.24;
+        pxDisc(s.x, s.y, s.r + 14, s.halo, 4);
+        ctx.globalAlpha = 0.45;
+        pxDisc(s.x, s.y, s.r + 6, s.mid, 2);
+        ctx.globalAlpha = 1;
+        pxDisc(s.x, s.y, s.r, s.mid, 2);
+        pxDisc(s.x - 4, s.y - 4, Math.floor(s.r * 0.72), s.core, 2);
+
+        if (s.type === 'moon') {
+          // Cratères pixel art
+          px(s.x + 4, s.y - 6, 6, 6, '#94a3b8');
+          px(s.x - 10, s.y + 4, 8, 6, '#94a3b8');
+          px(s.x + 8, s.y + 8, 4, 4, '#94a3b8');
+        } else if (s.type === 'bloodmoon') {
+          px(s.x - 8, s.y - 4, 8, 6, '#dc2626');
+          px(s.x + 6, s.y + 4, 6, 6, '#991b1b');
+        }
+      }
+
+      function drawClouds(biome) {
+        const c = biome.cloud;
+        const specs = [
+          { x: 90, y: 46, w: 68, h: 16 },
+          { x: 310, y: 72, w: 54, h: 14 },
+          { x: 540, y: 38, w: 80, h: 18 },
+          { x: 830, y: 66, w: 60, h: 14 },
+          { x: 1040, y: 48, w: 72, h: 16 }
+        ];
+        for (const sp of specs) {
+          let cx = sp.x - cloudX;
+          while (cx < -100) cx += 1200;
+          // Nuage 16-bit multicouche avec ombre dessous
+          px(cx + 12, sp.y - 8, sp.w - 24, 8, c.top);
+          px(cx + 4, sp.y, sp.w - 8, sp.h - 4, c.top);
+          px(cx, sp.y + 6, sp.w, sp.h - 6, c.mid);
+          px(cx + 4, sp.y + sp.h - 4, sp.w - 8, 4, c.bot);
+        }
+      }
+
+      function drawFarParallax(biome) {
+        const off = Math.round(farX);
+        for (let tile = -1; tile <= 1; tile++) {
+          const base = tile * 900 - off;
+          if (biome.farStyle === 'mesas') {
+            const mesas = [
+              { x: 40, w: 140, h: 76 }, { x: 240, w: 96, h: 52 },
+              { x: 430, w: 165, h: 88 }, { x: 680, w: 130, h: 64 }
+            ];
+            for (const m of mesas) {
+              const mx = base + m.x, my = GROUND_Y - m.h;
+              px(mx + 14, my, m.w - 28, m.h, biome.farCol);
+              px(mx + 4, my + 16, m.w - 8, m.h - 16, biome.farCol);
+              px(mx, my + 32, m.w, m.h - 32, biome.farCol);
+              px(mx + 14, my, m.w - 28, 6, biome.farHi);
+              px(mx + m.w - 26, my + 6, 22, m.h - 6, biome.farSh);
+            }
+          } else if (biome.farStyle === 'buttes') {
+            const buttes = [
+              { x: 30, w: 120, h: 92 }, { x: 200, w: 72, h: 112 },
+              { x: 380, w: 150, h: 84 }, { x: 610, w: 88, h: 106 }, { x: 750, w: 110, h: 70 }
+            ];
+            for (const m of buttes) {
+              const mx = base + m.x, my = GROUND_Y - m.h;
+              px(mx + 18, my, m.w - 36, m.h, biome.farCol);
+              px(mx + 8, my + 20, m.w - 16, m.h - 20, biome.farCol);
+              px(mx, my + 44, m.w, m.h - 44, biome.farCol);
+              px(mx + 18, my, 12, m.h, biome.farHi);
+              px(mx + m.w - 22, my + 20, 14, m.h - 20, biome.farSh);
+            }
+          } else if (biome.farStyle === 'pyramids') {
+            const pyrs = [
+              { x: 110, h: 116 }, { x: 360, h: 78 }, { x: 620, h: 130 }
+            ];
+            for (const p of pyrs) {
+              const step = 6;
+              for (let row = 0; row < p.h; row += step) {
+                const half = Math.round((row / p.h) * p.h * 0.95);
+                const y = GROUND_Y - p.h + row;
+                px(base + p.x - half, y, half, step, biome.farHi);
+                px(base + p.x, y, half, step, biome.farSh);
+              }
+            }
+          } else if (biome.farStyle === 'peaks') {
+            const peaks = [
+              { x: 90, h: 126 }, { x: 260, h: 96 }, { x: 470, h: 138 }, { x: 690, h: 108 }, { x: 840, h: 92 }
+            ];
+            for (const p of peaks) {
+              const step = 6;
+              for (let row = 0; row < p.h; row += step) {
+                const half = Math.round((row / p.h) * p.h * 0.85);
+                const y = GROUND_Y - p.h + row;
+                const isSnow = row < p.h * 0.34;
+                px(base + p.x - half, y, half, step, isSnow ? biome.farHi : biome.farCol);
+                px(base + p.x, y, half, step, isSnow ? '#7dd3fc' : biome.farSh);
+              }
+            }
+          } else if (biome.farStyle === 'volcanoes') {
+            const vols = [
+              { x: 150, h: 128 }, { x: 490, h: 142 }, { x: 790, h: 112 }
+            ];
+            for (const v of vols) {
+              const step = 6;
+              for (let row = 0; row < v.h; row += step) {
+                const half = 16 + Math.round((row / v.h) * v.h * 0.85);
+                const y = GROUND_Y - v.h + row;
+                px(base + v.x - half, y, half * 2, step, row % 12 === 0 ? biome.farSh : biome.farCol);
+              }
+              // Cratère et coulée de lave pixelisée
+              px(base + v.x - 14, GROUND_Y - v.h, 28, 6, '#fde047');
+              px(base + v.x - 8, GROUND_Y - v.h + 6, 8, 22, '#f97316');
+              px(base + v.x - 4, GROUND_Y - v.h + 24, 6, 26, '#ef4444');
+              // Panache de fumée
+              const drift = Math.round(Math.sin(animTime * 1.6 + v.x) * 8);
+              px(base + v.x - 12 + drift, GROUND_Y - v.h - 14, 24, 10, '#2e1619');
+              px(base + v.x - 20 + drift * 1.4, GROUND_Y - v.h - 26, 32, 10, '#1f0e10');
+            }
+          }
+        }
+      }
+
+      function drawMidParallax(biome) {
+        const off = Math.round(midX);
+        for (let tile = -1; tile <= 1; tile++) {
+          const base = tile * 900 - off;
+          // Collines / dunes ondulées en gradins pixel art
+          for (let x = 0; x < 900; x += 12) {
+            const h = Math.round(28 + Math.sin(x * 0.014) * 16 + Math.cos(x * 0.028) * 8);
+            px(base + x, GROUND_Y - h, 12, h, biome.midCol);
+            px(base + x, GROUND_Y - h, 12, 4, biome.midHi);
+            if (h > 36) px(base + x, GROUND_Y - h + 14, 12, h - 14, biome.midSh);
+          }
+
+          // Détails de silhouettes sur le plan médian
+          if (biome.midStyle === 'pines') {
+            for (let x = 32; x < 880; x += 74) {
+              const tx = base + x;
+              const ty = GROUND_Y - 26;
+              px(tx + 8, ty - 4, 6, 12, '#0b1e2e');
+              px(tx, ty - 12, 22, 8, '#103552');
+              px(tx + 3, ty - 22, 16, 10, '#15466b');
+              px(tx + 6, ty - 30, 10, 8, '#e0f2fe');
+            }
+          } else if (biome.midStyle === 'dunes') {
+            // Silhouettes de petits rochers et ruines lointaines
+            for (let x = 90; x < 860; x += 190) {
+              px(base + x, GROUND_Y - 38, 10, 16, biome.midSh);
+              px(base + x + 14, GROUND_Y - 32, 8, 12, biome.midSh);
+            }
+          } else if (biome.midStyle === 'crags') {
+            for (let x = 60; x < 860; x += 140) {
+              px(base + x, GROUND_Y - 46, 14, 24, biome.midSh);
+              px(base + x + 4, GROUND_Y - 54, 6, 10, biome.midHi);
+            }
+          }
+        }
+      }
+
+      function drawGround(biome) {
+        const gOff = Math.round(groundX);
+        // Couches géologiques du sol
+        px(0, GROUND_Y, W, 4, biome.groundRim);
+        px(0, GROUND_Y + 4, W, 10, biome.groundTop);
+        px(0, GROUND_Y + 14, W, 20, biome.groundMid);
+        px(0, GROUND_Y + 34, W, 22, biome.groundDeep);
+        px(0, GROUND_Y + 56, W, H - (GROUND_Y + 56), biome.groundSub);
+
+        // Motifs répétés qui défilent avec la vitesse du jeu
+        for (let gx = -gOff; gx < W + 96; gx += 96) {
+          // Bord crénelé de la croûte supérieure
+          px(gx + 10, GROUND_Y + 12, 16, 4, biome.groundTop);
+          px(gx + 54, GROUND_Y + 12, 22, 4, biome.groundTop);
+
+          // Petits cailloux / strates / fissures de lave
+          px(gx + 6, GROUND_Y + 20, 10, 4, biome.pebbleA);
+          px(gx + 26, GROUND_Y + 26, 6, 4, biome.pebbleB);
+          px(gx + 48, GROUND_Y + 19, 14, 4, biome.pebbleA);
+          px(gx + 74, GROUND_Y + 28, 8, 4, biome.pebbleB);
+
+          // Strates profondes / fossiles pixelisés
+          px(gx + 16, GROUND_Y + 42, 20, 4, biome.groundSub);
+          px(gx + 62, GROUND_Y + 46, 12, 6, biome.groundSub);
+          if (biome.embers) {
+            // Veines de magma pulsantes dans le sol volcanique
+            const pulse = (Math.floor(animTime * 4) & 1) ? '#facc15' : '#f97316';
+            px(gx + 34, GROUND_Y + 38, 12, 4, '#ef4444');
+            px(gx + 38, GROUND_Y + 38, 4, 4, pulse);
+          } else {
+            // Petit os / fossile discret dans la terre
+            px(gx + 36, GROUND_Y + 40, 10, 3, biome.pebbleB);
+            px(gx + 34, GROUND_Y + 39, 3, 5, biome.pebbleB);
+            px(gx + 45, GROUND_Y + 39, 3, 5, biome.pebbleB);
+          }
+
+          // Petites touffes d'herbe / cristaux sur le rebord du sol
+          if (biome.id === 'desert' || biome.id === 'canyon') {
+            px(gx + 20, GROUND_Y - 4, 4, 4, biome.obsPal.m);
+            px(gx + 24, GROUND_Y - 6, 4, 6, biome.obsPal.l);
+          } else if (biome.id === 'tundra') {
+            px(gx + 28, GROUND_Y + 14, 4, 8, '#bae6fd');
+            px(gx + 70, GROUND_Y + 14, 4, 6, '#e0f2fe');
+          }
+        }
+      }
+
+      function draw() {
+        const bIdx = getBiomeIdx();
+        const biome = BIOMES[bIdx];
+        const bSpr = BIOME_SPRITES[bIdx];
+
+        drawSkyDithered(biome);
+        drawStarsAndAurora(biome);
+        drawCelestial(biome);
+        drawClouds(biome);
+
+        // Étoiles filantes pixel art
+        for (const st of shootingStars) {
+          px(st.x, st.y, 8, 4, '#ffffff');
+          px(st.x + 8, st.y - 2, 20, 4, '#7dd3fc');
+          px(st.x + 28, st.y - 4, 18, 2, '#38bdf8');
+        }
+
+        // Météorites enflammées pixel art
+        for (const mt of meteorites) {
+          const mx = Math.round(mt.x), my = Math.round(mt.y), ms = Math.round(mt.size);
+          px(mx + ms, my - ms, Math.round(ms * 1.4), ms, '#ea580c');
+          px(mx + 4, my - 4, ms, ms, '#facc15');
+          px(mx, my, ms, ms, '#57281a');
+          px(mx + 3, my + 3, 4, 4, '#ef4444');
+        }
+
+        drawFarParallax(biome);
+        drawMidParallax(biome);
+        drawGround(biome);
+
+        // Particules d'ambiance (neige / braises)
+        if (biome.snow || biome.embers) {
+          for (const ap of ambientParticles) {
+            px(ap.x, ap.y, ap.sz, ap.sz, biome.snow ? '#ffffff' : (ap.sz > 2 ? '#facc15' : '#f97316'));
+          }
+        }
+
+        // Obstacles (sprites 16-bit pré-compilés par biome + ombre portée au sol)
+        const wingUp = Math.floor(animTime * 9) % 2 === 0;
+        for (const o of obstacles) {
+          const ox = Math.round(o.x);
+          const oy = Math.round(o.y);
+          if (o.type === 'cactus') {
+            const spr = o.tall ? bSpr.obsTall : bSpr.obsShort;
+            // Ombre pixelisée au sol
+            ctx.globalAlpha = 0.32;
+            px(ox - 2, GROUND_Y + 1, o.w + 4, 4, '#090b1c');
+            ctx.globalAlpha = 1;
+            ctx.drawImage(spr, ox - Math.round((spr.width - o.w) / 2), GROUND_Y - spr.height);
+          } else {
+            const spr = wingUp ? bSpr.pteroUp : bSpr.pteroDown;
+            ctx.globalAlpha = 0.22;
+            px(ox + 6, GROUND_Y + 2, 30, 4, '#090b1c');
+            ctx.globalAlpha = 1;
+            ctx.drawImage(spr, ox, oy - 2);
+          }
+        }
+
+        // Particules poussière / pas
+        for (const p of particles) {
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          px(p.x, p.y, p.sz, p.sz, p.col);
+        }
+        ctx.globalAlpha = 1;
+
+        // Ombre portée du T-Rex (rétrécit en sautant)
+        const jumpHeight = Math.max(0, (GROUND_Y - dino.h) - dino.y);
+        const shadowW = Math.max(16, Math.round((dino.ducking ? 46 : 36) - jumpHeight * 0.14));
+        ctx.globalAlpha = 0.35;
+        px(dino.x + Math.round((dino.w - shadowW) / 2), GROUND_Y + 1, shadowW, 5, '#090b1c');
+        ctx.globalAlpha = 1;
+
+        // T-Rex 16-bit animé
+        const leg = Math.floor(animTime * 14) % 2;
+        let dinoSpr = SPR_DINO.runA;
+        if (gameOver) dinoSpr = SPR_DINO.dead;
+        else if (dino.ducking) dinoSpr = leg ? SPR_DINO.duckA : SPR_DINO.duckB;
+        else if (!dino.grounded) dinoSpr = SPR_DINO.jump;
+        else dinoSpr = leg ? SPR_DINO.runA : SPR_DINO.runB;
+
+        ctx.drawImage(dinoSpr, Math.round(dino.x - 3), Math.round(dino.y));
+
+        // Badge biome discret en haut à gauche
+        px(12, 12, 184, 24, 'rgba(9, 11, 28, 0.72)');
+        px(12, 12, 4, 24, biome.badgeCol);
+        ctx.font = '700 10px Silkscreen, monospace';
+        ctx.fillStyle = biome.badgeCol;
+        ctx.fillText(biome.name, 22, 28);
+
+        // Bannière lors d'un changement de décor
+        if (biomeBannerTimer > 0 && running && !paused && !gameOver) {
+          ctx.globalAlpha = Math.min(1, biomeBannerTimer / 0.5);
+          px(W / 2 - 170, 20, 340, 36, 'rgba(9, 11, 28, 0.86)');
+          px(W / 2 - 170, 20, 340, 3, biome.badgeCol);
+          px(W / 2 - 170, 53, 340, 3, biome.badgeCol);
+          ctx.textAlign = 'center';
+          ctx.font = '700 13px Silkscreen, monospace';
+          ctx.fillStyle = biome.badgeCol;
+          ctx.fillText(`DÉCOR : ${biome.name}`, W / 2, 43);
+          ctx.textAlign = 'left';
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      function loop(ts) {
+        const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
+        lastTime = ts;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+        keys[e.code] = true;
+        if (e.code === 'KeyP' && !e.repeat) { togglePause(); return; }
+        if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW')) jump();
       });
-    });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+      window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+        jumpBuffer = 0;
+      });
+      canvas.addEventListener('mousedown', (e) => { if (e.button === 0) jump(); });
 
-    btnStart.addEventListener('click', () => {
-      if (gameOver) resetGame(true);
-      else if (paused) togglePause();
-      else { running = true; overlay.classList.add('hidden'); }
-    });
-    btnPause.addEventListener('click', togglePause);
-    btnRestart.addEventListener('click', () => resetGame(true));
-
-    resetGame(false);
-    if (window.ArcadaSave) {
-      window.ArcadaSave.register({
-        isPlaying: () => running && !gameOver && Math.floor(score) > 0,
-        capture: () => ({
-          score: Math.floor(score),
-          summary: `SCORE ${Math.floor(score).toLocaleString('fr-FR')} PTS`,
-          state: { score, speed }
-        }),
-        restore: (st) => {
-          if (!st) return;
+      document.querySelectorAll('[data-diff]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          diff = btn.dataset.diff;
+          document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
           resetGame(true);
-          score = Math.max(0, Number(st.score) || 0);
-          speed = Math.max(DIFFS[diff].spd, Math.min(820, Number(st.speed) || DIFFS[diff].spd));
-          scoreEl.textContent = String(Math.floor(score));
-          spawnTimer = 1.2;
-        }
+        });
       });
-    }
-    requestAnimationFrame(loop);
+
+      btnStart.addEventListener('click', () => {
+        if (gameOver) resetGame(true);
+        else if (paused) togglePause();
+        else { running = true; biomeBannerTimer = 2.2; overlay.classList.add('hidden'); }
+      });
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => resetGame(true));
+
+      resetGame(false);
+      if (window.ArcadaSave) {
+        window.ArcadaSave.register({
+          isPlaying: () => running && !gameOver && Math.floor(score) > 0,
+          capture: () => ({
+            score: Math.floor(score),
+            summary: `SCORE ${Math.floor(score).toLocaleString('fr-FR')} PTS`,
+            state: { score, speed }
+          }),
+          restore: (st) => {
+            if (!st) return;
+            resetGame(true);
+            score = Math.max(0, Number(st.score) || 0);
+            speed = Math.max(DIFFS[diff].spd, Math.min(820, Number(st.speed) || DIFFS[diff].spd));
+            lastBiomeIdx = getBiomeIdx();
+            scoreEl.textContent = String(Math.floor(score));
+            spawnTimer = 1.2;
+          }
+        });
+      }
+      requestAnimationFrame(loop);
     })();
   </script>
 </body>
