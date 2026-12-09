@@ -404,6 +404,9 @@
       if (!window.ArcadaAchievements) {
         try { await loadScriptOnce(`${root}js/achievements.js?v=2`); } catch (_) {}
       }
+      if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
+        loadScriptOnce(`${root}js/chat.js?v=1`).catch(() => {});
+      }
 
       if (!isConfigured()) {
         state = { configured: false, user: null, profile: null, isGuest: true };
@@ -443,10 +446,14 @@
         state.isGuest = !u;
         await fetchMyBanStatus();
         startPresence();
+        startChatRealtime();
+        refreshUnreadSummary();
         notify();
       });
 
       startPresence();
+      startChatRealtime();
+      refreshUnreadSummary();
       notify();
       if (state.user && window.ArcadaAchievements) {
         setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 900);
@@ -1714,6 +1721,13 @@
         if (adm) pill.appendChild(adm);
         const fnd = createFounderBadge(snap.profile.id, { compact: true });
         if (fnd) pill.appendChild(fnd);
+        const nDot = document.createElement('span');
+        nDot.className = 'arc-notif-dot' + (unreadSummary.total_unread > 0 ? ' is-visible' : '');
+        nDot.setAttribute('data-notif-dot', '1');
+        nDot.title = unreadSummary.total_unread > 0
+          ? `${unreadSummary.total_unread} notification${unreadSummary.total_unread > 1 ? 's' : ''} non lue${unreadSummary.total_unread > 1 ? 's' : ''}`
+          : '';
+        pill.appendChild(nDot);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
@@ -1723,6 +1737,7 @@
         logoutBtn.addEventListener('click', () => signOut());
 
         container.append(pill, logoutBtn);
+        syncNotifDotsInDOM();
       } else {
         const guestTag = document.createElement('span');
         guestTag.style.fontSize = '0.6rem';
@@ -1789,6 +1804,222 @@
     }
   }
 
+  // ==================== TCHAT MONDIAL, MP (@MENTIONS) & NOTIFICATIONS PROFIL ====================
+  let chatRealtimeChannel = null;
+  let chatRealtimeUid = null;
+  let unreadSummary = { total_unread: 0, unread_dms: 0, unread_mentions: 0 };
+  const unreadListeners = new Set();
+  const chatEventListeners = new Set();
+  let playersBasicCache = null;
+  let playersBasicFetchedAt = 0;
+
+  function syncNotifDotsInDOM() {
+    if (typeof document === 'undefined') return;
+    const count = Number(unreadSummary.total_unread || 0);
+    const hasNotif = Boolean(state.user && count > 0);
+    const label = hasNotif ? `${count} notification${count > 1 ? 's' : ''} non lue${count > 1 ? 's' : ''}` : '';
+
+    document.querySelectorAll('[data-notif-dot]').forEach((dot) => {
+      dot.classList.toggle('is-visible', hasNotif);
+      dot.title = label;
+    });
+
+    // Ajoute aussi un léger point de notification sur le lien PROFIL de la navbar
+    document.querySelectorAll('a.nav-link').forEach((link) => {
+      const href = String(link.getAttribute('href') || '');
+      if (!href.endsWith('profile.html')) return;
+      link.classList.add('nav-link-has-notif-slot');
+      let dot = link.querySelector('.arc-nav-notif-dot');
+      if (!dot) {
+        dot = document.createElement('span');
+        dot.className = 'arc-nav-notif-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        link.appendChild(dot);
+      }
+      dot.classList.toggle('is-visible', hasNotif);
+      if (hasNotif) link.title = `Profil (${label})`;
+    });
+  }
+
+  function notifyUnread() {
+    syncNotifDotsInDOM();
+    const snap = { ...unreadSummary };
+    unreadListeners.forEach((cb) => {
+      try { cb(snap); } catch (_) {}
+    });
+  }
+
+  async function refreshUnreadSummary() {
+    if (!state.configured || !client || !state.user) {
+      unreadSummary = { total_unread: 0, unread_dms: 0, unread_mentions: 0 };
+      notifyUnread();
+      return unreadSummary;
+    }
+    try {
+      const { data, error } = await client.rpc('get_unread_summary');
+      if (!error && data && typeof data === 'object') {
+        unreadSummary = {
+          total_unread: Number(data.total_unread || 0),
+          unread_dms: Number(data.unread_dms || 0),
+          unread_mentions: Number(data.unread_mentions || 0)
+        };
+        notifyUnread();
+      }
+    } catch (_) {}
+    return unreadSummary;
+  }
+
+  function startChatRealtime() {
+    if (!client || !state.configured || typeof client.channel !== 'function') return;
+    const uid = state.user ? String(state.user.id) : null;
+    if (chatRealtimeChannel && chatRealtimeUid === uid) return;
+
+    if (chatRealtimeChannel) {
+      try { client.removeChannel(chatRealtimeChannel); } catch (_) {}
+      chatRealtimeChannel = null;
+    }
+    chatRealtimeUid = uid;
+    if (!uid) return;
+
+    const ch = client.channel(`arcada-chat-live-${uid.slice(0, 8)}`);
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, (payload) => {
+      chatEventListeners.forEach((cb) => {
+        try { cb({ type: 'chat_message', payload }); } catch (_) {}
+      });
+    });
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, (payload) => {
+      refreshUnreadSummary();
+      chatEventListeners.forEach((cb) => {
+        try { cb({ type: 'notification', payload }); } catch (_) {}
+      });
+    });
+    ch.subscribe();
+    chatRealtimeChannel = ch;
+  }
+
+  async function getAllPlayersBasic(force = false) {
+    await init();
+    if (!state.configured || !client) return [];
+    if (!force && playersBasicCache && (Date.now() - playersBasicFetchedAt) < 45000) {
+      return playersBasicCache;
+    }
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('id, username, avatar_url, country_code')
+        .order('username', { ascending: true })
+        .limit(500);
+      if (!error && Array.isArray(data)) {
+        playersBasicCache = data;
+        playersBasicFetchedAt = Date.now();
+        return data;
+      }
+    } catch (_) {}
+    return playersBasicCache || [];
+  }
+
+  async function getGlobalChat(limit = 60) {
+    await init();
+    if (!state.configured || !client) return { rows: [], missingSchema: false };
+    const { data, error } = await client.rpc('get_global_chat', { p_limit: limit });
+    if (error) {
+      const missing = /PGRST202|does not exist/i.test(`${error.code || ''} ${error.message || ''}`);
+      return { rows: [], missingSchema: missing, error: error.message };
+    }
+    return { rows: Array.isArray(data) ? data : [], missingSchema: false };
+  }
+
+  async function sendChatMessage(channel, body, recipientId = null) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connecte-toi pour envoyer un message.');
+    const payload = {
+      p_channel: channel,
+      p_body: String(body || '').trim(),
+      p_recipient_id: recipientId || null
+    };
+    const { data, error } = await client.rpc('send_chat_message', payload);
+    if (error) throw new Error(error.message || 'Impossible d\'envoyer le message.');
+    return data;
+  }
+
+  async function getDmConversations() {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    const { data, error } = await client.rpc('get_dm_conversations');
+    if (error || !Array.isArray(data)) return [];
+    return data;
+  }
+
+  async function getDmMessages(otherUserId, limit = 80) {
+    await init();
+    if (!state.configured || !client || !state.user || !otherUserId) return [];
+    const { data, error } = await client.rpc('get_dm_messages', {
+      p_other_user_id: otherUserId,
+      p_limit: limit
+    });
+    if (error || !Array.isArray(data)) return [];
+    refreshUnreadSummary();
+    return data;
+  }
+
+  async function deleteChatMessage(messageId) {
+    await init();
+    if (!state.configured || !client || !state.user) return false;
+    const { data, error } = await client.rpc('delete_chat_message', { p_message_id: Number(messageId) });
+    return Boolean(!error && data);
+  }
+
+  async function toggleBlockUser(targetUserId) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+    const { data, error } = await client.rpc('toggle_block_user', { p_target_user_id: targetUserId });
+    if (error) throw new Error(error.message || 'Impossible de modifier le blocage.');
+    return data || { blocked: false };
+  }
+
+  async function getBlockedUsers() {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    const { data, error } = await client.rpc('get_blocked_users');
+    if (error || !Array.isArray(data)) return [];
+    return data.map((r) => r.blocked_id);
+  }
+
+  async function getMyNotifications(limit = 30) {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    const { data, error } = await client.rpc('get_my_notifications', { p_limit: limit });
+    if (error || !Array.isArray(data)) return [];
+    return data;
+  }
+
+  async function markNotificationsRead(opts = {}) {
+    await init();
+    if (!state.configured || !client || !state.user) return 0;
+    const { data, error } = await client.rpc('mark_notifications_read', {
+      p_notif_id: opts.notifId ?? null,
+      p_kind: opts.kind ?? null,
+      p_ref_user_id: opts.refUserId ?? null
+    });
+    await refreshUnreadSummary();
+    return error ? 0 : Number(data || 0);
+  }
+
+  function onUnreadChange(cb) {
+    if (typeof cb !== 'function') return () => {};
+    unreadListeners.add(cb);
+    try { cb({ ...unreadSummary }); } catch (_) {}
+    return () => unreadListeners.delete(cb);
+  }
+
+  function onRealtimeChatEvent(cb) {
+    if (typeof cb !== 'function') return () => {};
+    chatEventListeners.add(cb);
+    return () => chatEventListeners.delete(cb);
+  }
+
   // Remise sécurisée du pont de score & sauvegarde UNIQUEMENT à games/common.js (non exposé sur window.ArcadaAuth !)
   if (bridgeToken && typeof window[bridgeToken] === 'function') {
     try {
@@ -1833,6 +2064,19 @@
     getGlobalLeaderboard,
     getPlayerPublicCard,
     getLatestRecordDatesMap,
+    getAllPlayersBasic,
+    getGlobalChat,
+    sendChatMessage,
+    getDmConversations,
+    getDmMessages,
+    deleteChatMessage,
+    toggleBlockUser,
+    getBlockedUsers,
+    getMyNotifications,
+    markNotificationsRead,
+    refreshUnreadSummary,
+    onUnreadChange,
+    onRealtimeChatEvent,
     formatScore,
     formatDateOnly,
     isAdmin,

@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=11">
-  <link rel="stylesheet" href="css/account.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="css/account.css?v=15">
 </head>
 <body>
   <header class="navbar">
@@ -81,7 +81,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=17"></script>
   <script src="js/achievements.js?v=2"></script>
-  <script src="js/arcada-auth.js?v=20"></script>
+  <script src="js/arcada-auth.js?v=21"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   name: 'RC Racing — Grand Stade (en 8)',  url: 'games/rc-racing/index.html?track=stade8' },
@@ -593,6 +593,99 @@
       cardTrophies.el.addEventListener('click', () => { window.location.href = 'succes.html'; });
       statsRow.append(cardRank.el, cardTier.el, cardAvg.el, cardCount.el, cardTrophies.el);
 
+      // ==================== BOÎTE NOTIFICATIONS (MP & @MENTIONS) ====================
+      const notifPanel = document.createElement('section');
+      notifPanel.className = 'panel-card';
+      const notifHead = document.createElement('div');
+      notifHead.className = 'notif-panel-head';
+      const notifTitle = document.createElement('h2');
+      notifTitle.textContent = '🔔 MES NOTIFICATIONS';
+      const notifReadAllBtn = document.createElement('button');
+      notifReadAllBtn.type = 'button';
+      notifReadAllBtn.className = 'arc-btn';
+      notifReadAllBtn.style.fontSize = '0.58rem';
+      notifReadAllBtn.style.padding = '6px 10px';
+      notifReadAllBtn.textContent = 'TOUT MARQUER COMME LU';
+      notifHead.append(notifTitle, notifReadAllBtn);
+
+      const notifList = document.createElement('div');
+      notifList.className = 'notif-list';
+      notifList.innerHTML = '<span style="font-size:0.64rem;color:#94a3c4;">Chargement des notifications...</span>';
+      notifPanel.append(notifHead, notifList);
+
+      async function renderNotificationsPanel() {
+        if (!window.ArcadaAuth || typeof window.ArcadaAuth.getMyNotifications !== 'function') return;
+        const items = await window.ArcadaAuth.getMyNotifications(25);
+        notifList.textContent = '';
+        const unreadCnt = items.filter((n) => !n.is_read).length;
+        notifTitle.textContent = unreadCnt > 0 ? `🔔 MES NOTIFICATIONS (${unreadCnt} NON LUE${unreadCnt > 1 ? 'S' : ''})` : '🔔 MES NOTIFICATIONS';
+        notifReadAllBtn.style.display = unreadCnt > 0 ? '' : 'none';
+
+        if (!items.length) {
+          const emp = document.createElement('p');
+          emp.style.fontSize = '0.64rem';
+          emp.style.color = '#94a3c4';
+          emp.textContent = 'Aucune notification pour le moment. Les messages privés et les @mentions reçues apparaîtront ici.';
+          notifList.appendChild(emp);
+          return;
+        }
+
+        items.forEach((n) => {
+          const row = document.createElement('div');
+          row.className = 'notif-row' + (!n.is_read ? ' is-unread' : '');
+
+          const main = document.createElement('div');
+          main.className = 'notif-row-main';
+          if (n.actor_username) {
+            main.appendChild(window.ArcadaAuth.createAvatarEl({ username: n.actor_username, avatar_url: n.actor_avatar_url }));
+          }
+          const txt = document.createElement('div');
+          txt.className = 'notif-row-text';
+          const tEl = document.createElement('div');
+          tEl.className = 'notif-row-title';
+          tEl.textContent = (n.kind === 'dm' ? '✉ ' : (n.kind === 'mention' ? '@ ' : '🔔 ')) + (n.title || 'Notification');
+          const bEl = document.createElement('div');
+          bEl.className = 'notif-row-body';
+          bEl.textContent = n.body || '';
+          const dEl = document.createElement('div');
+          dEl.className = 'notif-row-time';
+          dEl.textContent = n.created_at ? new Date(n.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+          txt.append(tEl, bEl, dEl);
+          main.appendChild(txt);
+
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = 'arc-btn arc-btn-cyan';
+          openBtn.style.fontSize = '0.56rem';
+          openBtn.style.padding = '6px 10px';
+          openBtn.textContent = 'VOIR';
+          openBtn.addEventListener('click', async () => {
+            await window.ArcadaAuth.markNotificationsRead({ notifId: n.id });
+            renderNotificationsPanel();
+            if (window.ArcadaChat) {
+              if (n.kind === 'dm' && n.ref_user_id) {
+                window.ArcadaChat.openDm({
+                  id: n.ref_user_id,
+                  username: n.actor_username || 'Joueur',
+                  avatar_url: n.actor_avatar_url || null,
+                  country_code: n.actor_country_code || 'FR'
+                });
+              } else {
+                window.ArcadaChat.openGlobal();
+              }
+            }
+          });
+
+          row.append(main, openBtn);
+          notifList.appendChild(row);
+        });
+      }
+
+      notifReadAllBtn.addEventListener('click', async () => {
+        await window.ArcadaAuth.markNotificationsRead({});
+        renderNotificationsPanel();
+      });
+
       const scoresPanel = document.createElement('section');
       scoresPanel.className = 'panel-card';
       const scTitle = document.createElement('h2');
@@ -603,9 +696,16 @@
       scBody.style.color = '#94a3c4';
       scoresPanel.append(scTitle, scBody);
 
-      rightCol.append(statsRow, scoresPanel);
+      rightCol.append(statsRow, notifPanel, scoresPanel);
       grid.append(leftCol, rightCol);
       profileRoot.appendChild(grid);
+
+      renderNotificationsPanel();
+      if (window.ArcadaAuth.onRealtimeChatEvent) {
+        window.ArcadaAuth.onRealtimeChatEvent((ev) => {
+          if (ev && ev.type === 'notification') renderNotificationsPanel();
+        });
+      }
 
       const totalRankedGames = (window.ARCADA_GAMES || []).filter((g) => g.id !== 'horror-terminal').length || 36;
       const cardData = await window.ArcadaAuth.getPlayerPublicCard(prof.id);
