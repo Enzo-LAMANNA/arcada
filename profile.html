@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=15">
-  <link rel="stylesheet" href="css/account.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="css/account.css?v=22">
 </head>
 <body>
   <header class="navbar">
@@ -44,11 +44,12 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
-          <a href="index.html" class="nav-link">LOCAL</a>
+          <a href="local.html" class="nav-link">LOCAL</a>
           <a href="online.html" class="nav-link">ONLINE</a>
           <a href="leaderboard.html" class="nav-link">CLASSEMENT</a>
           <a href="leaderboard.html?tab=players" class="nav-link">JOUEURS</a>
           <a href="succes.html" class="nav-link">SUCCÈS</a>
+          <a href="suggestions.html" class="nav-link">SUGGESTIONS</a>
           <a href="profile.html" class="nav-link active">PROFIL</a>
         </nav>
         <div class="arc-status-group" id="navStatusSlot"></div>
@@ -65,7 +66,7 @@
       </div>
       <div class="arc-row-actions">
         <a href="leaderboard.html" class="arc-btn arc-btn-cyan">VOIR LE CLASSEMENT</a>
-        <a href="index.html" class="arc-btn">MODE LOCAL</a>
+        <a href="local.html" class="arc-btn">MODE LOCAL</a>
       </div>
     </section>
 
@@ -77,20 +78,21 @@
   </main>
 
   <script src="data/games.js?v=13"></script>
+  <script src="data/thumbnails.js?v=20"></script>
   <script src="config/supabase-config.js?v=6"></script>
   <script src="js/pixel-icons.js?v=1"></script>
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=22"></script>
   <script src="js/achievements.js?v=5"></script>
-  <script src="js/arcada-auth.js?v=27"></script>
+  <script src="js/arcada-auth.js?v=28"></script>
   <script>
     const RC_TRACK_ENTRIES = [
-      { id: 'rc-racing-stade8',   name: 'RC Racing — Grand Stade (en 8)',  url: 'games/rc-racing/index.html?track=stade8' },
-      { id: 'rc-racing-desert',   name: 'RC Racing — Désert Canyon',       url: 'games/rc-racing/index.html?track=desert' },
-      { id: 'rc-racing-neoncity', name: 'RC Racing — Néon City',           url: 'games/rc-racing/index.html?track=neoncity' },
-      { id: 'rc-racing-forest',   name: 'RC Racing — Forêt Rallye',        url: 'games/rc-racing/index.html?track=forest' },
-      { id: 'rc-racing-clover',   name: 'RC Racing — Arène Trèfle',        url: 'games/rc-racing/index.html?track=clover' },
-      { id: 'rc-racing-rainbow',  name: '★ RC Racing — Route Arc-en-Ciel', url: 'games/rc-racing/index.html?track=rainbow' }
+      { id: 'rc-racing-stade8',   thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Grand Stade (en 8)',  url: 'games/rc-racing/index.html?track=stade8' },
+      { id: 'rc-racing-desert',   thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Désert Canyon',       url: 'games/rc-racing/index.html?track=desert' },
+      { id: 'rc-racing-neoncity', thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Néon City',           url: 'games/rc-racing/index.html?track=neoncity' },
+      { id: 'rc-racing-forest',   thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Forêt Rallye',        url: 'games/rc-racing/index.html?track=forest' },
+      { id: 'rc-racing-clover',   thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Arène Trèfle',        url: 'games/rc-racing/index.html?track=clover' },
+      { id: 'rc-racing-rainbow',  thumbId: 'rc-racing', genreLabel: 'COURSE', name: '★ RC Racing — Route Arc-en-Ciel', url: 'games/rc-racing/index.html?track=rainbow' }
     ];
     const gamesById = new Map([
       ...(window.ARCADA_GAMES || []),
@@ -687,6 +689,10 @@
         renderNotificationsPanel();
       });
 
+      // Emplacement carte « MON JEU LE PLUS MAÎTRISÉ »
+      const bestGameSlot = document.createElement('div');
+      bestGameSlot.style.display = 'none';
+
       const scoresPanel = document.createElement('section');
       scoresPanel.className = 'panel-card';
       const scTitle = document.createElement('h2');
@@ -701,7 +707,7 @@
       scBody.style.color = '#94a3c4';
       scoresPanel.append(scTitle, scHint, scBody);
 
-      rightCol.append(statsRow, notifPanel, scoresPanel);
+      rightCol.append(statsRow, bestGameSlot, notifPanel, scoresPanel);
       grid.append(leftCol, rightCol);
       profileRoot.appendChild(grid);
 
@@ -756,6 +762,80 @@
           const ib = perPts[b.game_id] || { pts: 0, pos: 999 };
           return (ib.pts - ia.pts) || (ia.pos - ib.pos);
         });
+
+        // Carte mise en avant : MON JEU LE PLUS MAÎTRISÉ (#1 des performances du joueur)
+        const topScore = scores[0];
+        const topGame = topScore ? gamesById.get(topScore.game_id) : null;
+        if (topScore && topGame) {
+          const topInfo = perPts[topScore.game_id];
+          const topTier = window.ArcadaRanks.getGameTier(topScore.game_id, topScore.best_score);
+
+          bestGameSlot.style.display = '';
+          bestGameSlot.textContent = '';
+
+          const spot = document.createElement('section');
+          spot.className = 'best-game-spotlight';
+
+          const tWrap = document.createElement('div');
+          tWrap.className = 'best-game-thumb-wrap';
+          const tCanvas = document.createElement('canvas');
+          tCanvas.width = 320;
+          tCanvas.height = 190;
+          if (window.renderGameThumbnail) {
+            window.renderGameThumbnail(tCanvas, topGame.thumbId || topGame.id);
+          }
+          const crownTag = document.createElement('span');
+          crownTag.className = 'best-game-crown-tag';
+          crownTag.textContent = '★ #1 MON JEU FORT';
+          tWrap.append(tCanvas, crownTag);
+
+          const bInfo = document.createElement('div');
+          bInfo.className = 'best-game-info';
+
+          const eye = document.createElement('span');
+          eye.className = 'best-game-eyebrow';
+          eye.textContent = '★ MON JEU LE PLUS MAÎTRISÉ';
+
+          const tRow = document.createElement('div');
+          tRow.className = 'best-game-title-row';
+          const bTitle = document.createElement('h3');
+          bTitle.className = 'best-game-title';
+          bTitle.textContent = topGame.name.toUpperCase();
+          tRow.append(bTitle, window.ArcadaRanks.createBadgeEl(topTier));
+
+          const metrics = document.createElement('div');
+          metrics.className = 'best-game-metrics';
+          const mItems = [
+            { lbl: 'RECORD :', val: window.ArcadaAuth.formatScore(topScore.best_score, topScore.score_unit, topScore.sort_order) },
+            { lbl: 'CLASSEMENT :', val: topInfo ? `#${topInfo.pos}/${topInfo.players}` : '—' },
+            { lbl: 'POINTS :', val: topInfo ? `+${topInfo.pts.toLocaleString('fr-FR')} pts` : '—' }
+          ];
+          mItems.forEach((mi) => {
+            const pEl = document.createElement('span');
+            pEl.className = 'best-game-metric-pill';
+            pEl.append(document.createTextNode(mi.lbl + ' '));
+            const st = document.createElement('strong');
+            st.textContent = mi.val;
+            pEl.appendChild(st);
+            metrics.appendChild(pEl);
+          });
+
+          const acts = document.createElement('div');
+          acts.className = 'best-game-actions';
+          const playA = document.createElement('a');
+          playA.href = topGame.url;
+          playA.className = 'arc-btn arc-btn-green';
+          playA.textContent = 'JOUER À CE JEU ›';
+          const lbA = document.createElement('a');
+          lbA.href = `leaderboard.html?game=${encodeURIComponent(topGame.id)}`;
+          lbA.className = 'arc-btn';
+          lbA.textContent = 'VOIR SON CLASSEMENT';
+          acts.append(playA, lbA);
+
+          bInfo.append(eye, tRow, metrics, acts);
+          spot.append(tWrap, bInfo);
+          bestGameSlot.appendChild(spot);
+        }
         const wrap = document.createElement('div');
         wrap.className = 'lb-table-wrap';
         const tbl = document.createElement('table');

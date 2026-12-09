@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=15">
-  <link rel="stylesheet" href="css/account.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="css/account.css?v=22">
 </head>
 <body>
   <header class="navbar">
@@ -44,11 +44,12 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
-          <a href="index.html" class="nav-link">LOCAL</a>
+          <a href="local.html" class="nav-link">LOCAL</a>
           <a href="online.html" class="nav-link">ONLINE</a>
           <a href="leaderboard.html" class="nav-link active" id="navLbLink">CLASSEMENT</a>
           <a href="leaderboard.html?tab=players" class="nav-link" id="navPlayersLink">JOUEURS</a>
           <a href="succes.html" class="nav-link">SUCCÈS</a>
+          <a href="suggestions.html" class="nav-link">SUGGESTIONS</a>
           <a href="profile.html" class="nav-link">PROFIL</a>
         </nav>
         <div class="arc-status-group" id="navStatusSlot"></div>
@@ -170,7 +171,7 @@
                 style="width:210px;padding:7px 11px;font-size:0.72rem;"
               >
               <select id="gameSelect" class="arc-select" style="width:auto;min-width:240px;"></select>
-              <a id="playSelectedGameBtn" href="index.html" class="arc-btn arc-btn-green">JOUER</a>
+              <a id="playSelectedGameBtn" href="local.html" class="arc-btn arc-btn-green">JOUER</a>
             </div>
           </div>
 
@@ -361,7 +362,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=22"></script>
   <script src="js/achievements.js?v=5"></script>
-  <script src="js/arcada-auth.js?v=27"></script>
+  <script src="js/arcada-auth.js?v=28"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   parentId: 'rc-racing', shortLabel: '🏟 GRAND STADE (8)', thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=stade8',   description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -1017,6 +1018,74 @@
           const ib = perPts[b.game_id] || { pts: 0, pos: 999 };
           return (ib.pts - ia.pts) || (ia.pos - ib.pos);
         });
+
+        // Mise en avant : SON JEU LE PLUS MAÎTRISÉ (avec accès direct à la page du jeu)
+        const bestS = scores[0];
+        const bestG = bestS ? gamesById.get(bestS.game_id) : null;
+        if (bestS && bestG) {
+          const bInfo = perPts[bestS.game_id];
+          const bTier = window.ArcadaRanks.getGameTier(bestS.game_id, bestS.best_score);
+
+          const spot = document.createElement('div');
+          spot.className = 'best-game-spotlight is-compact';
+
+          const tWrap = document.createElement('div');
+          tWrap.className = 'best-game-thumb-wrap';
+          const tCanvas = document.createElement('canvas');
+          tCanvas.width = 320;
+          tCanvas.height = 190;
+          if (window.renderGameThumbnail) {
+            window.renderGameThumbnail(tCanvas, bestG.thumbId || bestG.id);
+          }
+          const crown = document.createElement('span');
+          crown.className = 'best-game-crown-tag';
+          crown.textContent = '★ JEU FORT #1';
+          tWrap.append(tCanvas, crown);
+
+          const bMeta = document.createElement('div');
+          bMeta.className = 'best-game-info';
+
+          const eye = document.createElement('span');
+          eye.className = 'best-game-eyebrow';
+          eye.textContent = '★ SON JEU LE PLUS MAÎTRISÉ';
+
+          const tRow = document.createElement('div');
+          tRow.className = 'best-game-title-row';
+          const bTitle = document.createElement('h3');
+          bTitle.className = 'best-game-title';
+          bTitle.textContent = bestG.name.toUpperCase();
+          tRow.append(bTitle, window.ArcadaRanks.createBadgeEl(bTier));
+
+          const metrics = document.createElement('div');
+          metrics.className = 'best-game-metrics';
+          [
+            { lbl: 'RECORD :', val: window.ArcadaAuth.formatScore(bestS.best_score, bestS.score_unit, bestS.sort_order) },
+            { lbl: 'PLACE :', val: bInfo ? `#${bInfo.pos}/${bInfo.players}` : '—' },
+            { lbl: 'POINTS :', val: bInfo ? `+${bInfo.pts.toLocaleString('fr-FR')} pts` : '—' }
+          ].forEach((mi) => {
+            const pEl = document.createElement('span');
+            pEl.className = 'best-game-metric-pill';
+            pEl.append(document.createTextNode(mi.lbl + ' '));
+            const st = document.createElement('strong');
+            st.textContent = mi.val;
+            pEl.appendChild(st);
+            metrics.appendChild(pEl);
+          });
+
+          const acts = document.createElement('div');
+          acts.className = 'best-game-actions';
+          const playLink = document.createElement('a');
+          playLink.href = bestG.url;
+          playLink.className = 'arc-btn arc-btn-green';
+          playLink.style.fontSize = '0.6rem';
+          playLink.style.padding = '7px 12px';
+          playLink.textContent = 'OUVRIR LA PAGE DU JEU ›';
+          acts.appendChild(playLink);
+
+          bMeta.append(eye, tRow, metrics, acts);
+          spot.append(tWrap, bMeta);
+          pcBody.appendChild(spot);
+        }
 
         const scoresSection = document.createElement('div');
         scoresSection.className = 'pc-scores-section';

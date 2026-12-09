@@ -18,7 +18,7 @@
   let unread = { total_unread: 0, unread_dms: 0, unread_mentions: 0 };
   let schemaMissing = false;
 
-  let fabBtn, fabBadge, drawerEl, onlineMiniVal, tabGlobalBtn, tabDmBtn, tabGlobalPill, tabDmPill;
+  let fabBtn, fabBadge, drawerEl, headTitleEl, onlineMiniVal, tabGlobalBtn, tabDmBtn, tabGlobalPill, tabDmPill;
   let bodyEl, composerEl, formEl, inputEl, sendBtn, errEl, charCountEl, suggestEl;
 
   function makeIcon(name, size = 14, fallback = '') {
@@ -38,6 +38,36 @@
     return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   }
 
+  function getDayKey(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatDayLabel(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const todayKey = getDayKey(now.toISOString());
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yestKey = getDayKey(yest.toISOString());
+    const k = getDayKey(iso);
+    if (k === todayKey) return "AUJOURD'HUI";
+    if (k === yestKey) return 'HIER';
+    return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
+  }
+
+  function createDaySeparator(iso) {
+    const sep = document.createElement('div');
+    sep.className = 'arc-chat-day-sep';
+    const lbl = document.createElement('span');
+    lbl.textContent = formatDayLabel(iso);
+    sep.appendChild(lbl);
+    return sep;
+  }
+
   function showError(msg) {
     if (!errEl) return;
     if (!msg) {
@@ -49,10 +79,25 @@
     errEl.classList.remove('hidden');
   }
 
-  // Rendu 100 % sûr (zéro innerHTML) avec mise en surbrillance des @mentions
-  function renderTextWithMentions(container, text, myUsername) {
+  // Rendu 100 % sûr (zéro innerHTML) avec support commande "/arcada <texte>" en multicolore + @mentions
+  function renderTextWithMentions(container, text, myUsername, enableMentions = true) {
     container.textContent = '';
-    const str = String(text || '');
+    const raw = String(text || '');
+    const rainbowMatch = raw.match(/^\/arcada\s+([\s\S]+)$/i);
+    const isRainbow = Boolean(rainbowMatch);
+    const str = isRainbow ? rainbowMatch[1] : raw;
+
+    const target = isRainbow ? document.createElement('span') : container;
+    if (isRainbow) {
+      target.className = 'arc-chat-rainbow-text';
+      container.appendChild(target);
+    }
+
+    if (!enableMentions) {
+      target.appendChild(document.createTextNode(str));
+      return;
+    }
+
     const re = /(^|\s)(@[a-zA-Z0-9_-]{3,20})/g;
     let lastIdx = 0;
     let match;
@@ -63,7 +108,7 @@
       const mention = match[2];
       const start = match.index + prefix.length;
       if (start > lastIdx) {
-        container.appendChild(document.createTextNode(str.slice(lastIdx, start)));
+        target.appendChild(document.createTextNode(str.slice(lastIdx, start)));
       }
       const chip = document.createElement('span');
       const uname = mention.slice(1);
@@ -72,11 +117,11 @@
       chip.textContent = mention;
       chip.title = `Cliquer pour mentionner ${mention}`;
       chip.addEventListener('click', () => insertMention(uname));
-      container.appendChild(chip);
+      target.appendChild(chip);
       lastIdx = start + mention.length;
     }
     if (lastIdx < str.length) {
-      container.appendChild(document.createTextNode(str.slice(lastIdx)));
+      target.appendChild(document.createTextNode(str.slice(lastIdx)));
     }
   }
 
@@ -208,7 +253,13 @@
       emp.textContent = 'Aucun message pour l\'instant. Sois le premier à dire bonjour dans le tchat mondial ! Utilise @pseudo pour parler à un joueur.';
       feed.appendChild(emp);
     } else {
+      let lastDayKey = '';
       globalMessages.forEach((m) => {
+        const dk = getDayKey(m.created_at);
+        if (dk && dk !== lastDayKey) {
+          feed.appendChild(createDaySeparator(m.created_at));
+          lastDayKey = dk;
+        }
         const isMine = Boolean(myId && m.sender_id === myId);
         const mentionedMe = Boolean(myId && Array.isArray(m.mentioned_user_ids) && m.mentioned_user_ids.includes(myId));
 
@@ -505,14 +556,20 @@
       emp.textContent = `Démarre ta conversation privée avec ${activePartner.username} !`;
       feed.appendChild(emp);
     } else {
+      let lastDayKey = '';
       dmMessages.forEach((m) => {
+        const dk = getDayKey(m.created_at);
+        if (dk && dk !== lastDayKey) {
+          feed.appendChild(createDaySeparator(m.created_at));
+          lastDayKey = dk;
+        }
         const mine = m.sender_id === myId;
         const row = document.createElement('div');
         row.className = 'arc-dm-bubble-row ' + (mine ? 'mine' : 'theirs');
 
         const bub = document.createElement('div');
         bub.className = 'arc-dm-bubble';
-        bub.textContent = m.body;
+        renderTextWithMentions(bub, m.body, '', false);
 
         const metaRow = document.createElement('span');
         metaRow.className = 'arc-dm-time';
@@ -546,14 +603,25 @@
 
   function renderDrawerContent() {
     if (!mounted) return;
-    tabGlobalBtn.classList.toggle('active', activeTab === 'global');
-    tabDmBtn.classList.toggle('active', activeTab === 'dm');
+    const isGlobal = activeTab === 'global';
+    tabGlobalBtn.classList.toggle('active', isGlobal);
+    tabDmBtn.classList.toggle('active', !isGlobal);
+    drawerEl.classList.toggle('mode-global', isGlobal);
+    drawerEl.classList.toggle('mode-dm', !isGlobal);
+    if (headTitleEl) {
+      headTitleEl.textContent = '';
+      if (isGlobal) {
+        headTitleEl.append(makeIcon('chat-globe', 15, '🌍'), document.createTextNode('TCHAT PUBLIC (MONDIAL)'));
+      } else {
+        headTitleEl.append(makeIcon('chat-envelope', 15, '🔒'), document.createTextNode(activePartner ? `PRIVÉ • ${activePartner.username.toUpperCase()}` : 'MESSAGES PRIVÉS (MP)'));
+      }
+    }
     showError('');
     hideMentionSuggest();
     if (inputEl) inputEl.disabled = false;
     if (sendBtn) sendBtn.disabled = false;
 
-    if (activeTab === 'global') {
+    if (isGlobal) {
       renderGlobalTab();
     } else if (activePartner) {
       renderDmThreadTab();
@@ -680,11 +748,11 @@
 
     const titleWrap = document.createElement('div');
     titleWrap.className = 'arc-chat-head-title';
-    const tTxt = document.createElement('span');
-    tTxt.style.display = 'inline-flex';
-    tTxt.style.alignItems = 'center';
-    tTxt.style.gap = '6px';
-    tTxt.append(makeIcon('chat-bubble', 15, '💬'), document.createTextNode('TCHAT ARCADA'));
+    headTitleEl = document.createElement('span');
+    headTitleEl.style.display = 'inline-flex';
+    headTitleEl.style.alignItems = 'center';
+    headTitleEl.style.gap = '6px';
+    headTitleEl.append(makeIcon('chat-globe', 15, '🌍'), document.createTextNode('TCHAT PUBLIC (MONDIAL)'));
     const onPill = document.createElement('span');
     onPill.className = 'arc-chat-online-mini';
     const onDot = document.createElement('span');
@@ -692,7 +760,7 @@
     onlineMiniVal = document.createElement('span');
     onlineMiniVal.textContent = '1';
     onPill.append(onDot, onlineMiniVal);
-    titleWrap.append(tTxt, onPill);
+    titleWrap.append(headTitleEl, onPill);
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -766,7 +834,7 @@
     const hintRow = document.createElement('div');
     hintRow.className = 'arc-chat-hint-row';
     const hintLeft = document.createElement('span');
-    hintLeft.textContent = 'Tape @pseudo pour notifier un joueur';
+    hintLeft.textContent = '@pseudo pour notifier • /arcada texte en arc-en-ciel';
     charCountEl = document.createElement('span');
     charCountEl.textContent = '0/300';
     hintRow.append(hintLeft, charCountEl);

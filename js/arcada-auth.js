@@ -21,55 +21,8 @@
   const MAX_RAW_UPLOAD_BYTES = 6 * 1024 * 1024; // 6 Mo brut avant redimensionnement canvas
   const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 
-  // Filtre anti-gros-mots / insultes (FR + EN + leetspeak, miroir exact du serveur PostgreSQL)
-  const PROFANE_WORDS = [
-    'connard', 'connasse', 'salope', 'salopard', 'putain', 'pute', 'encule', 'enculer',
-    'fdp', 'filsdepute', 'ntm', 'niquetamere', 'nique', 'niker', 'batard', 'batar',
-    'merde', 'merdeux', 'couille', 'couillon', 'bite', 'bites', 'chatte', 'chier',
-    'chiant', 'branleur', 'branleuse', 'branlette', 'pd', 'pede', 'pedale', 'tapette',
-    'gouine', 'negre', 'negro', 'bougnoule', 'bicot', 'youpin', 'feuj', 'chintok',
-    'bamboula', 'raton', 'salejuif', 'salearabe', 'salenoir', 'hitler', 'nazi', 'nazie',
-    'shoah', 'gestapo', 'kuklux', 'kkk', 'viol', 'violeur', 'pedophile', 'pedo',
-    'suceur', 'suceuse', 'sodomie', 'sodomite', 'tarlouze', 'fiotte', 'bouffon',
-    'trouduc', 'trouducul', 'cul', 'bordel', 'foutre', 'fouteur', 'grossepute',
-    'petasse', 'pouffiasse', 'garce', 'clochard', 'mongolien', 'triso', 'attarde',
-    'debile', 'cretin', 'imbe', 'enfoire', 'ordure', 'fumier', 'crevard', 'raclure',
-    'zob', 'zobi', 'zebi', 'zizi', 'teub', 'teube', 'chibre', 'quequette', 'nichon',
-    'seins', 'porn', 'porno', 'xnxx', 'xvideos', 'onlyfans', 'sex', 'sexe',
-    'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'bitch', 'asshole',
-    'bastard', 'dick', 'cock', 'pussy', 'cunt', 'whore', 'slut', 'faggot', 'fag',
-    'nigger', 'nigga', 'retard', 'retarded', 'rape', 'rapist', 'penis', 'vagina',
-    'boobs', 'tits', 'blowjob', 'handjob', 'cum', 'jizz', 'wanker', 'twat', 'prick',
-    'kys', 'killurself', 'suicide'
-  ];
-
-  function isUsernameProfane(username) {
-    if (!username) return false;
-    const norm = String(username)
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/0/g, 'o')
-      .replace(/1/g, 'i')
-      .replace(/3/g, 'e')
-      .replace(/4/g, 'a')
-      .replace(/5/g, 's')
-      .replace(/7/g, 't')
-      .replace(/8/g, 'b')
-      .replace(/@/g, 'a')
-      .replace(/\$/g, 's');
-    const compact = norm.replace(/[^a-z]/g, '').replace(/(.)\1{2,}/g, '$1');
-
-    for (const w of PROFANE_WORDS) {
-      if (w.length <= 3) {
-        if (compact === w || new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(norm)) {
-          return true;
-        }
-      } else if (compact.includes(w)) {
-        return true;
-      }
-    }
+  // Blocage des gros mots désactivé à la demande de l'administrateur
+  function isUsernameProfane() {
     return false;
   }
 
@@ -408,7 +361,7 @@
         try { await loadScriptOnce(`${root}js/achievements.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=4`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=8`).catch(() => {});
       }
 
       if (!isConfigured()) {
@@ -2194,6 +2147,52 @@
     return () => chatEventListeners.delete(cb);
   }
 
+  // ==================== BOÎTE À SUGGESTIONS (AJOUT / SUPPRESSION JOUEUR + RÉPONSE ADMIN) ====================
+  async function getSuggestions(limit = 60) {
+    await init();
+    if (!state.configured || !client) return { rows: [], missingSchema: false };
+    const { data, error } = await client.rpc('get_suggestions', { p_limit: limit });
+    if (error) {
+      const missing = /PGRST202|does not exist/i.test(`${error.code || ''} ${error.message || ''}`);
+      return { rows: [], missingSchema: missing, error: error.message };
+    }
+    return { rows: Array.isArray(data) ? data : [], missingSchema: false };
+  }
+
+  async function createSuggestion(title, body) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connecte-toi pour envoyer une suggestion.');
+    const t = String(title || '').trim();
+    const b = String(body || '').trim();
+    if (t.length < 4 || t.length > 80) throw new Error('Le titre doit contenir entre 4 et 80 caractères.');
+    if (b.length < 15 || b.length > 500) throw new Error('L\'explication doit contenir entre 15 et 500 caractères.');
+    const { data, error } = await client.rpc('create_suggestion', { p_title: t, p_body: b });
+    if (error) throw new Error(error.message || 'Impossible d\'envoyer la suggestion.');
+    return data;
+  }
+
+  async function deleteSuggestion(suggestionId) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+    const { data, error } = await client.rpc('delete_suggestion', { p_id: Number(suggestionId) });
+    if (error) throw new Error(error.message || 'Impossible de supprimer cette suggestion.');
+    return Boolean(data);
+  }
+
+  async function adminReplySuggestion(suggestionId, replyText) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Réservé à l\'administrateur Arcada.');
+    const { data, error } = await client.rpc('admin_reply_suggestion', {
+      p_id: Number(suggestionId),
+      p_reply: String(replyText || '').trim()
+    });
+    if (error) throw new Error(error.message || 'Impossible d\'enregistrer la réponse admin.');
+    return Boolean(data);
+  }
+
   // ==================== JEUX FAVORIS (LOCAL + SYNCHRO CLOUD SUPABASE) ====================
   const favListeners = new Set();
   let favSet = new Set();
@@ -2338,6 +2337,10 @@
     refreshUnreadSummary,
     onUnreadChange,
     onRealtimeChatEvent,
+    getSuggestions,
+    createSuggestion,
+    deleteSuggestion,
+    adminReplySuggestion,
     getFavorites,
     toggleFavorite,
     isFavorite,

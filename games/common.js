@@ -10,7 +10,7 @@
   const gameSlug = slugMatch ? slugMatch[1].toLowerCase() : (pathParts.length >= 2 ? pathParts[pathParts.length - 2] : '');
 
   const backLink = document.querySelector('[data-home-link]');
-  const homeUrl = backLink ? backLink.getAttribute('href') : '../../index.html';
+  const homeUrl = backLink ? backLink.getAttribute('href') : '../../local.html';
   const disableH = document.body && document.body.dataset.disableHShortcut === 'true';
   const allowDuo = !(document.body && document.body.dataset.noDuo === 'true');
 
@@ -1362,7 +1362,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=21';
+  accCss.href = '../../css/account.css?v=22';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -1410,12 +1410,17 @@
     succesLink.className = 'nav-link';
     succesLink.textContent = 'SUCCÈS';
 
+    const suggLink = document.createElement('a');
+    suggLink.href = '../../suggestions.html';
+    suggLink.className = 'nav-link';
+    suggLink.textContent = 'SUGGESTIONS';
+
     const profileLink = document.createElement('a');
     profileLink.href = '../../profile.html';
     profileLink.className = 'nav-link';
     profileLink.textContent = 'PROFIL';
 
-    navBar.append(homeLink, onlineLink, lbLink, playersLink, succesLink, profileLink);
+    navBar.append(homeLink, onlineLink, lbLink, playersLink, succesLink, suggLink, profileLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
@@ -1588,7 +1593,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=27&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=28&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
