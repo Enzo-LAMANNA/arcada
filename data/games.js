@@ -61,7 +61,7 @@ window.ARCADA_GAMES = [
     accent: 'pink',
     url: 'games/jetpack-joyride/index.html',
     defaultRating: 4.9,
-    description: 'Évade-toi du labo en jetpack ! Lasers, scientifiques paniqués, Gros Robot, Gravité et Flappy.'
+    description: 'Défonce le mur du labo en jetpack ! Aquarium, serre nature, pièces +5, gadgets et scientifiques en panique.'
   },
   {
     id: 'joust',

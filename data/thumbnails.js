@@ -353,48 +353,156 @@ window.renderGameThumbnail = function (canvas, gameId) {
     ctx.fillStyle = '#ef4444'; ctx.fillText('VOID.EXE // CODE?', 160, 144);
     ctx.textAlign = 'left';
   } else if (gameId === 'jetpack-joyride') {
-    // JETPACK ÉVASION — Pixel art simple, propre et reposant pour les yeux
-    px(0, 0, W, H, '#1e293b');
-    // Panneaux de mur labo calmes
-    for (let x = 0; x < W; x += 64) {
-      px(x + 4, 24, 56, 124, '#273549');
-      px(x + 6, 26, 52, 4, '#334155');
+    // JETPACK ÉVASION — 100 % pixel art réaliste : mur brisé au départ, baie aquarium avec poissons, héros détaillé, pièces +5 & bots (bière + panique)
+    px(0, 0, W, H, '#0f172a');
+    // Plafond & poutrelles métalliques
+    px(0, 0, W, 18, '#1e293b'); px(0, 16, W, 3, '#475569'); px(0, 19, W, 2, '#020617');
+    for (let x = 8; x < W; x += 44) { px(x, 4, 24, 6, '#334155'); px(x + 8, 12, 8, 3, '#38bdf8'); }
+
+    // Fond gauche : paroi béton du labo (avant la brèche)
+    px(0, 21, 74, 131, '#263248');
+    for (let y = 24; y < 148; y += 16) {
+      px(0, y, 70, 2, '#1e293b');
+      for (let x = (y % 32 ? 8 : 0); x < 64; x += 24) px(x, y, 2, 16, '#1e293b');
     }
-    // Fenêtre sobre sur le ciel nocturne
-    px(184, 38, 96, 56, '#0f172a');
-    px(184, 38, 96, 4, '#64748b'); px(184, 90, 96, 4, '#64748b');
-    px(184, 38, 4, 56, '#64748b'); px(276, 38, 4, 56, '#64748b');
-    px(200, 50, 3, 3, '#fef08a'); px(246, 58, 3, 3, '#cbd5e1'); px(224, 72, 2, 2, '#93c5fd');
-    // Plafond & sol métal avec bande sécurité
-    px(0, 0, W, 20, '#0f172a'); px(0, 18, W, 4, '#475569');
-    px(0, 152, W, 38, '#0f172a'); px(0, 152, W, 6, '#334155');
-    for (let x = 0; x < W; x += 24) px(x, 158, 12, 4, '#f59e0b');
-    // Zapper pixel art simple & lisible
-    px(222, 62, 14, 10, '#f59e0b'); px(225, 65, 8, 4, '#fef08a');
-    px(222, 128, 14, 10, '#f59e0b'); px(225, 131, 8, 4, '#fef08a');
-    px(226, 72, 6, 56, '#ef4444'); px(228, 72, 2, 56, '#fef9c3');
-    // Pièces d'or pixel art en arc
-    [[128, 64], [148, 56], [168, 64]].forEach(([cx, cy]) => {
-      px(cx + 2, cy, 10, 14, '#ca8a04'); px(cx, cy + 2, 14, 10, '#facc15');
-      px(cx + 4, cy + 3, 4, 6, '#fef9c3');
+    // Panneau DANGER sur le mur du labo
+    px(10, 34, 34, 14, '#f59e0b'); px(12, 36, 30, 10, '#1e293b'); px(16, 39, 22, 4, '#f59e0b');
+
+    // Grande baie AQUARIUM pixel art à droite du mur cassé
+    px(74, 21, 246, 131, '#1e293b');
+    // Cadre acier de l'aquarium + rivets
+    px(84, 26, 226, 118, '#475569');
+    px(88, 30, 218, 110, '#072a40');
+    // Eau en strates pixelisées (zéro dégradé vectoriel)
+    px(88, 30, 218, 22, '#0e5a7a');
+    px(88, 52, 218, 24, '#0b4a68');
+    px(88, 76, 218, 26, '#083a55');
+    px(88, 102, 218, 24, '#062c44');
+    // Sable au fond de l'aquarium
+    px(88, 126, 218, 14, '#9a7b4f'); px(88, 126, 218, 4, '#c2a06c');
+    // Rayons de lumière pixelisés en escalier
+    for (let i = 0; i < 6; i++) {
+      px(136 + i * 6, 30 + i * 16, 18, 16, 'rgba(125,211,252,0.14)');
+      px(214 + i * 5, 30 + i * 16, 14, 16, 'rgba(125,211,252,0.12)');
+    }
+    // Algues vertes & coraux pixel art
+    const drawKelp = (kx, h) => {
+      for (let i = 0; i < h; i++) {
+        px(kx + ((i % 2) ? 2 : 0), 124 - i * 8, 5, 8, i % 2 ? '#16a34a' : '#22c55e');
+      }
+    };
+    drawKelp(102, 6); drawKelp(116, 4); drawKelp(274, 7); drawKelp(288, 5);
+    // Corail rose/orange
+    px(154, 116, 8, 10, '#f43f5e'); px(150, 112, 4, 8, '#fb7185'); px(162, 110, 4, 10, '#fb7185');
+    px(236, 118, 10, 8, '#f97316'); px(238, 112, 6, 6, '#fb923c');
+    // Poissons pixel art dans l'aquarium
+    // Poisson-clown orange
+    px(184, 52, 18, 10, '#f97316'); px(188, 50, 10, 14, '#f97316');
+    px(191, 51, 3, 12, '#ffffff'); px(198, 53, 2, 8, '#ffffff');
+    px(202, 54, 4, 6, '#ea580c'); px(206, 52, 3, 10, '#f97316'); // queue
+    px(186, 54, 2, 2, '#020617'); // œil
+    // Poisson bleu/jaune
+    px(238, 78, 16, 8, '#38bdf8'); px(242, 76, 8, 12, '#0ea5e9');
+    px(234, 79, 4, 6, '#facc15'); px(254, 78, 4, 8, '#0284c7');
+    px(240, 80, 2, 2, '#020617');
+    // Bulles d'air pixelisées
+    [[110, 68], [114, 54], [108, 40], [278, 60], [282, 44], [218, 96]].forEach(([bx, by]) => {
+      px(bx, by, 4, 4, '#bae6fd'); px(bx + 1, by + 1, 2, 2, '#ffffff');
     });
-    // Héros pixel art simple et mignon avec jetpack + flamme
-    const hx = 68, hy = 72;
-    // Flamme pixelisée
-    px(hx - 14, hy + 28, 12, 12, '#f97316'); px(hx - 12, hy + 28, 8, 20, '#facc15'); px(hx - 10, hy + 28, 4, 8, '#ffffff');
-    // Jetpack
-    px(hx - 14, hy + 8, 12, 20, '#64748b'); px(hx - 12, hy + 10, 6, 14, '#94a3b8');
-    // Corps & combinaison orange
-    px(hx, hy + 10, 18, 22, '#ea580c'); px(hx + 3, hy + 12, 12, 14, '#fb923c');
-    // Jambes
-    px(hx + 2, hy + 32, 6, 10, '#1e3a8a'); px(hx + 10, hy + 30, 6, 10, '#1d4ed8');
-    // Tête + visière cyan
-    px(hx + 1, hy - 6, 16, 16, '#fed7aa'); px(hx, hy - 8, 18, 6, '#334155');
-    px(hx + 9, hy - 2, 10, 6, '#38bdf8'); px(hx + 12, hy - 1, 5, 2, '#e0f2fe');
-    // Petit scientifique pixel art au sol
-    px(158, 128, 12, 24, '#f8fafc'); px(160, 118, 8, 10, '#fed7aa'); px(162, 121, 5, 3, '#0f172a');
-    ctx.font = '700 12px Silkscreen, monospace'; ctx.fillStyle = '#fef08a';
-    ctx.fillText('JETPACK ÉVASION', 14, 178);
+    // Reflets diagonaux sur la vitre + montants métalliques
+    px(172, 26, 6, 118, '#475569'); px(174, 26, 2, 118, '#64748b');
+
+    // BRÈCHE DU MUR CASSÉ (animation d'intro figée en pleine action !)
+    px(54, 56, 26, 54, '#020617');
+    px(58, 60, 20, 46, '#1e293b');
+    // Bords dentelés du mur explosé
+    px(52, 54, 10, 6, '#475569'); px(62, 52, 12, 8, '#64748b');
+    px(50, 104, 12, 8, '#475569'); px(62, 108, 12, 6, '#64748b');
+    // Éclats de béton & étincelles qui volent
+    [[82, 46, 8, 6, '#64748b'], [96, 58, 6, 6, '#94a3b8'], [88, 104, 7, 5, '#475569'],
+     [106, 42, 5, 4, '#cbd5e1'], [76, 114, 6, 6, '#64748b'], [114, 96, 4, 4, '#facc15'],
+     [94, 72, 4, 4, '#f97316'], [102, 84, 3, 3, '#fef08a']].forEach(([dx, dy, dw, dh, dc]) => {
+      px(dx, dy, dw, dh, dc);
+    });
+
+    // Sol industriel + bande jaune/noir
+    px(0, 152, W, 38, '#0f172a'); px(0, 152, W, 5, '#334155');
+    for (let x = 0; x < W; x += 20) {
+      px(x, 157, 10, 4, '#facc15');
+      px(x + 10, 157, 10, 4, '#1e293b');
+    }
+
+    // Zapper électrique à droite (bien séparé des pièces)
+    px(282, 46, 14, 10, '#f59e0b'); px(285, 48, 8, 4, '#fef08a');
+    px(282, 102, 14, 10, '#f59e0b'); px(285, 104, 8, 4, '#fef08a');
+    px(286, 56, 6, 46, '#ef4444'); px(288, 56, 2, 46, '#fef9c3');
+    px(283, 68, 3, 3, '#fde047'); px(292, 82, 3, 3, '#fde047');
+
+    // Pièces d'or pixel art en arc (+5)
+    [[148, 66], [170, 56], [192, 56], [214, 66]].forEach(([cx, cy]) => {
+      px(cx + 2, cy, 10, 14, '#a16207');
+      px(cx, cy + 2, 14, 10, '#facc15');
+      px(cx + 2, cy + 2, 10, 10, '#fde047');
+      px(cx + 4, cy + 4, 3, 5, '#fef9c3');
+    });
+
+    // HÉROS ÉVADÉ pixel art détaillé en plein vol avec bandeau rouge & jetpack
+    const hx = 78, hy = 68;
+    // Flamme & fumée du jetpack vers le bas-gauche
+    px(hx - 20, hy + 28, 12, 10, '#ef4444');
+    px(hx - 16, hy + 24, 12, 18, '#f97316');
+    px(hx - 13, hy + 24, 7, 13, '#facc15');
+    px(hx - 11, hy + 24, 4, 7, '#ffffff');
+    px(hx - 26, hy + 38, 6, 5, '#94a3b8'); px(hx - 32, hy + 44, 5, 4, '#64748b');
+    // Jetpack double réacteur argent/bleu
+    px(hx - 15, hy + 6, 13, 20, '#334155');
+    px(hx - 13, hy + 8, 9, 14, '#94a3b8');
+    px(hx - 11, hy + 10, 4, 8, '#38bdf8');
+    px(hx - 14, hy + 24, 11, 3, '#475569');
+    // Jambes & bottes
+    px(hx + 1, hy + 28, 7, 11, '#1e3a8a'); px(hx + 10, hy + 26, 7, 11, '#1d4ed8');
+    px(hx, hy + 37, 9, 4, '#0f172a'); px(hx + 10, hy + 35, 9, 4, '#0f172a');
+    // Combinaison d'évadé orange ombrée + ceinture
+    px(hx, hy + 8, 18, 21, '#c2410c');
+    px(hx + 2, hy + 10, 14, 14, '#f97316');
+    px(hx + 4, hy + 11, 6, 8, '#fb923c');
+    px(hx, hy + 24, 18, 4, '#1e293b'); px(hx + 7, hy + 24, 4, 4, '#facc15');
+    // Bras tendu vers l'avant
+    px(hx + 16, hy + 12, 8, 5, '#ea580c'); px(hx + 22, hy + 12, 4, 5, '#fed7aa');
+    // Tête + bandeau rouge flottant + lunettes
+    px(hx + 2, hy - 8, 15, 16, '#fed7aa');
+    px(hx + 1, hy - 10, 17, 5, '#334155'); // cheveux
+    px(hx + 1, hy - 6, 16, 4, '#ef4444'); // bandeau rouge
+    px(hx - 8, hy - 6, 9, 3, '#ef4444'); px(hx - 12, hy - 4, 5, 2, '#dc2626'); // queues du bandeau
+    px(hx + 10, hy - 3, 9, 5, '#0ea5e9'); px(hx + 12, hy - 2, 5, 2, '#e0f2fe'); // visière
+
+    // BOT 1 AU SOL : Scientifique paniqué qui court les bras en l'air
+    const b1x = 152, b1y = 126;
+    px(b1x + 3, b1y - 8, 8, 8, '#fed7aa'); px(b1x + 2, b1y - 10, 10, 3, '#94a3b8');
+    px(b1x + 8, b1y - 5, 2, 2, '#020617');
+    px(b1x + 2, b1y, 10, 18, '#f8fafc'); px(b1x + 4, b1y + 2, 4, 12, '#cbd5e1');
+    px(b1x - 3, b1y - 5, 5, 7, '#f8fafc'); px(b1x + 12, b1y - 5, 5, 7, '#f8fafc'); // bras en l'air
+    px(b1x + 2, b1y + 18, 4, 8, '#1e293b'); px(b1x + 8, b1y + 18, 4, 8, '#334155');
+    px(b1x + 14, b1y - 12, 3, 5, '#38bdf8'); // goutte de sueur
+
+    // BOT 2 AU SOL : Scientifique posé sur une caisse en train de boire sa bière !
+    const b2x = 228, b2y = 130;
+    // Caisse en bois
+    px(b2x - 2, b2y + 10, 20, 12, '#78350f'); px(b2x, b2y + 12, 16, 8, '#92400e');
+    // Bot assis
+    px(b2x + 3, b2y - 8, 8, 8, '#fed7aa'); px(b2x + 2, b2y - 10, 10, 3, '#475569');
+    px(b2x + 4, b2y - 5, 2, 2, '#020617');
+    px(b2x + 2, b2y, 11, 14, '#f8fafc');
+    px(b2x - 2, b2y + 12, 7, 10, '#1e293b'); // jambes assises
+    // Chope de bière dorée avec mousse blanche !
+    px(b2x - 6, b2y + 1, 7, 9, '#f59e0b');
+    px(b2x - 6, b2y - 2, 7, 3, '#ffffff'); // mousse
+    px(b2x - 8, b2y + 3, 2, 5, '#cbd5e1'); // anse
+
+    // Bandeau titre lisible en bas
+    ctx.font = '700 12px Silkscreen, monospace';
+    ctx.fillStyle = '#020617'; ctx.fillText('JETPACK ÉVASION', 15, 179);
+    ctx.fillStyle = '#fef08a'; ctx.fillText('JETPACK ÉVASION', 14, 178);
   } else if (gameId === 'rc-racing') {
     // Circuit pixel art + Voiture BLEUE + Voiture ROUGE + COUPE dorée au centre !
     px(0, 0, W, H, '#0f291c');
