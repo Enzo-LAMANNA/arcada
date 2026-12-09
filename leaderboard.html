@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=14">
-  <link rel="stylesheet" href="css/account.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="css/account.css?v=21">
 </head>
 <body>
   <header class="navbar">
@@ -264,9 +264,9 @@
     </div>
   </main>
 
-  <!-- Modale fiche publique complète d'un joueur -->
+  <!-- Modale fiche publique complète d'un joueur (affichage large sans scroll horizontal) -->
   <div class="arc-modal-backdrop hidden" id="playerCardModal">
-    <div class="arc-modal" style="max-width:740px;">
+    <div class="arc-modal arc-modal-player">
       <div class="arc-modal-head">
         <h2 class="arc-modal-title" id="pcTitle">PROFIL JOUEUR</h2>
         <button type="button" class="arc-modal-close" id="pcClose">✕</button>
@@ -361,7 +361,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=22"></script>
   <script src="js/achievements.js?v=5"></script>
-  <script src="js/arcada-auth.js?v=26"></script>
+  <script src="js/arcada-auth.js?v=27"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   parentId: 'rc-racing', shortLabel: '🏟 GRAND STADE (8)', thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=stade8',   description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -471,45 +471,139 @@
       container.innerHTML = '';
       const tiers = tiersList || window.ArcadaRanks.TIERS.slice(1); // 8 rangs : Bronze -> Apex -> Arcadien
       const tierPts = window.ArcadaRanks.TIER_POINTS || [5000, 9000, 14000, 19000, 25000, 30000, 35000, 40000];
-      tiers.forEach((t, i) => {
-        const card = document.createElement('div');
-        card.className = `tier-card tier-${t.id}`;
+      const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+      const eliteTags = {
+        champion: 'ÉLITE VI',
+        apex: 'MAÎTRE VII',
+        arcadien: '★ RANG ULTIME VIII ★'
+      };
+      const eliteDescs = {
+        champion: 'SOMMET COMPÉTITIF',
+        apex: 'PUISSANCE INCANDESCENTE',
+        arcadien: 'LE SOMMET ABSOLU D\'ARCADA'
+      };
 
-        const icon = document.createElement('span');
-        icon.className = 'tier-card-icon';
+      const formatThreshold = (i) => {
+        const thr = thresholds[i];
+        if (customLabels && customLabels[i]) return customLabels[i];
+        if (asc) return `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`;
+        return `${Number(thr).toLocaleString('fr-FR')}${unit ? ' ' + unit : '+'}`;
+      };
+
+      const wrap = document.createElement('div');
+      wrap.className = 'tier-ladder';
+
+      // PALIER 1 → 5 : Rail de progression connecté (Bronze → Émeraude)
+      const baseRail = document.createElement('div');
+      baseRail.className = 'tier-ladder-base';
+
+      const baseTrack = document.createElement('div');
+      baseTrack.className = 'tier-rail-track';
+      baseRail.appendChild(baseTrack);
+
+      const baseTiers = tiers.slice(0, 5);
+      baseTiers.forEach((t, i) => {
+        const node = document.createElement('div');
+        node.className = `tier-node tier-${t.id}`;
+        node.style.setProperty('--tier-idx', String(i));
+
+        const stepPill = document.createElement('span');
+        stepPill.className = 'tier-node-step';
+        stepPill.textContent = roman[i] || String(i + 1);
+
+        const medallion = document.createElement('span');
+        medallion.className = 'tier-node-medallion';
         if (window.ArcadaRanks.createTierIconEl) {
-          icon.appendChild(window.ArcadaRanks.createTierIconEl(t, 18));
+          medallion.appendChild(window.ArcadaRanks.createTierIconEl(t, 20));
         } else {
-          icon.textContent = t.icon;
+          medallion.textContent = t.icon;
         }
 
         const name = document.createElement('span');
-        name.className = 'tier-card-name';
+        name.className = 'tier-node-name';
         name.textContent = t.name.toUpperCase();
 
-        const div = document.createElement('span');
-        div.className = 'tier-card-divider';
-
         const val = document.createElement('span');
-        val.className = 'tier-card-val';
-        const thr = thresholds[i];
-        if (customLabels && customLabels[i]) {
-          val.textContent = customLabels[i];
-        } else if (asc) {
-          val.textContent = `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`;
-        } else {
-          val.textContent = `${Number(thr).toLocaleString('fr-FR')}${unit ? ' ' + unit : '+'}`;
-        }
+        val.className = 'tier-node-val';
+        val.textContent = formatThreshold(i);
 
-        card.append(icon, name, div, val);
+        node.append(stepPill, medallion, name, val);
         if (showTierPts && tierPts[i] !== undefined) {
           const sub = document.createElement('span');
-          sub.className = 'tier-card-sub';
+          sub.className = 'tier-node-sub';
           sub.textContent = `+${Number(tierPts[i]).toLocaleString('fr-FR')} PTS`;
-          card.appendChild(sub);
+          node.appendChild(sub);
         }
-        container.appendChild(card);
+        baseRail.appendChild(node);
       });
+
+      // PALIER 6 → 8 : Vitrine Élite & Ultime (Champion, Apex, Arcadien)
+      const eliteHead = document.createElement('div');
+      eliteHead.className = 'tier-elite-divider';
+      eliteHead.innerHTML = '<span class="tier-elite-line"></span><span class="tier-elite-heading">★ LES 3 RANGS D\'ÉLITE — PRESTIGE ULTIME ★</span><span class="tier-elite-line"></span>';
+
+      const eliteRow = document.createElement('div');
+      eliteRow.className = 'tier-ladder-elite';
+
+      const eliteTiers = tiers.slice(5);
+      eliteTiers.forEach((t, offset) => {
+        const idx = 5 + offset;
+        const card = document.createElement('div');
+        card.className = `tier-elite-card tier-${t.id}`;
+
+        const sparks = document.createElement('span');
+        sparks.className = 'tier-elite-sparks';
+        sparks.setAttribute('aria-hidden', 'true');
+        card.appendChild(sparks);
+
+        const topRow = document.createElement('div');
+        topRow.className = 'tier-elite-top';
+        const ribbon = document.createElement('span');
+        ribbon.className = 'tier-elite-ribbon';
+        ribbon.textContent = eliteTags[t.id] || `ÉLITE ${roman[idx] || idx + 1}`;
+        topRow.appendChild(ribbon);
+
+        const mainRow = document.createElement('div');
+        mainRow.className = 'tier-elite-main';
+
+        const crest = document.createElement('div');
+        crest.className = 'tier-elite-crest';
+        if (window.ArcadaRanks.createTierIconEl) {
+          crest.appendChild(window.ArcadaRanks.createTierIconEl(t, t.id === 'arcadien' ? 28 : 24));
+        } else {
+          crest.textContent = t.icon;
+        }
+
+        const texts = document.createElement('div');
+        texts.className = 'tier-elite-texts';
+        const nm = document.createElement('span');
+        nm.className = 'tier-elite-name';
+        nm.textContent = t.name.toUpperCase();
+        const desc = document.createElement('span');
+        desc.className = 'tier-elite-desc';
+        desc.textContent = eliteDescs[t.id] || '';
+        texts.append(nm, desc);
+        mainRow.append(crest, texts);
+
+        const foot = document.createElement('div');
+        foot.className = 'tier-elite-foot';
+        const val = document.createElement('span');
+        val.className = 'tier-elite-val';
+        val.textContent = formatThreshold(idx);
+        foot.appendChild(val);
+        if (showTierPts && tierPts[idx] !== undefined) {
+          const pts = document.createElement('span');
+          pts.className = 'tier-elite-pts';
+          pts.textContent = `+${Number(tierPts[idx]).toLocaleString('fr-FR')} PTS`;
+          foot.appendChild(pts);
+        }
+
+        card.append(topRow, mainRow, foot);
+        eliteRow.appendChild(card);
+      });
+
+      wrap.append(baseRail, eliteHead, eliteRow);
+      container.appendChild(wrap);
     }
 
     const globalTiersOnly = (window.ArcadaRanks.GLOBAL_TIERS || window.ArcadaRanks.TIERS).slice(1);
@@ -587,49 +681,39 @@
       const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(p.id, { detailed: true });
       if (fnd) pcTitle.appendChild(fnd);
 
-      const top = document.createElement('div');
-      top.style.display = 'flex';
-      top.style.gap = '14px';
-      top.style.alignItems = 'center';
-      top.style.marginBottom = '14px';
-      top.appendChild(window.ArcadaAuth.createAvatarEl(p, 'arc-avatar-md'));
+      const heroCard = document.createElement('div');
+      heroCard.className = 'pc-hero-card';
+
+      const heroLeft = document.createElement('div');
+      heroLeft.className = 'pc-hero-left';
+      heroLeft.appendChild(window.ArcadaAuth.createAvatarEl(p, 'arc-avatar-lg pc-hero-avatar'));
 
       const info = document.createElement('div');
-      info.style.display = 'flex';
-      info.style.flexDirection = 'column';
-      info.style.gap = '6px';
-
-      const bio = document.createElement('p');
-      bio.style.fontSize = '0.68rem';
-      bio.style.color = '#e2e8f0';
-      bio.style.lineHeight = '1.5';
-      bio.textContent = p.bio ? p.bio : 'Aucune biographie renseignée.';
+      info.className = 'pc-hero-info';
 
       const gRow = document.createElement('div');
-      gRow.style.display = 'flex';
-      gRow.style.alignItems = 'center';
-      gRow.style.gap = '8px';
-      gRow.style.flexWrap = 'wrap';
+      gRow.className = 'pc-hero-rank-row';
       const gTier = data.global
         ? window.ArcadaRanks.getGlobalTier(data.global.global_score, data.global.games_played, data.global.first_places)
         : window.ArcadaRanks.TIERS[0];
       gRow.appendChild(window.ArcadaRanks.createBadgeEl(gTier));
       const gTxt = document.createElement('span');
-      gTxt.style.fontSize = '0.64rem';
-      gTxt.style.color = '#38bdf8';
+      gTxt.className = 'pc-hero-rank-txt';
       gTxt.textContent = data.global
         ? `Place mondiale #${data.global.rank}${data.global.first_places > 0 ? ` • ${data.global.first_places}× 🥇` : ''}`
         : 'Pas encore classé';
       gRow.appendChild(gTxt);
 
+      const bio = document.createElement('p');
+      bio.className = 'pc-hero-bio';
+      bio.textContent = p.bio ? p.bio : 'Aucune biographie renseignée.';
+
       const joinedEl = document.createElement('span');
-      joinedEl.style.fontSize = '0.6rem';
-      joinedEl.style.color = '#94a3c4';
+      joinedEl.className = 'pc-hero-joined';
       joinedEl.textContent = `Membre depuis le ${window.ArcadaAuth.formatDateOnly(p.created_at)}`;
 
-      info.append(bio, gRow, joinedEl);
-      top.appendChild(info);
-      pcBody.appendChild(top);
+      info.append(gRow, bio, joinedEl);
+      heroLeft.appendChild(info);
 
       // Résumé chiffré complet visible sur la fiche joueur (Score, Jeux, Parties totales)
       const pcStats = document.createElement('div');
@@ -653,7 +737,9 @@
         box.append(l, v);
         pcStats.appendChild(box);
       });
-      pcBody.appendChild(pcStats);
+
+      heroCard.append(heroLeft, pcStats);
+      pcBody.appendChild(heroCard);
 
       // Boutons tchat rapide (MP privé & @mention) pour discuter avec ce joueur
       const curSnap = window.ArcadaAuth.getState();
@@ -931,51 +1017,71 @@
           const ib = perPts[b.game_id] || { pts: 0, pos: 999 };
           return (ib.pts - ia.pts) || (ia.pos - ib.pos);
         });
-        const tbl = document.createElement('table');
-        tbl.className = 'lb-table';
-        tbl.innerHTML = canModerate
-          ? '<thead><tr><th>JEU</th><th>PLACE</th><th>RANG</th><th>RECORD</th><th>PARTIES</th><th>POINTS</th><th>ADMIN</th></tr></thead>'
-          : '<thead><tr><th>JEU</th><th>PLACE</th><th>RANG</th><th>RECORD</th><th>PARTIES</th><th>POINTS</th></tr></thead>';
-        const tb = document.createElement('tbody');
+
+        const scoresSection = document.createElement('div');
+        scoresSection.className = 'pc-scores-section';
+
+        const secTitle = document.createElement('div');
+        secTitle.className = 'pc-scores-section-title';
+        secTitle.textContent = `RECORDS & PERFORMANCES (${scores.length} JEU${scores.length > 1 ? 'X' : ''})`;
+        scoresSection.appendChild(secTitle);
+
+        const listEl = document.createElement('div');
+        listEl.className = 'pc-scores-list' + (canModerate ? ' has-admin' : '');
+
+        const headRow = document.createElement('div');
+        headRow.className = 'pc-scores-head';
+        ['JEU', 'PLACE', 'RANG', 'RECORD', 'PARTIES', 'POINTS'].concat(canModerate ? [''] : []).forEach((colLbl) => {
+          const c = document.createElement('span');
+          c.textContent = colLbl;
+          headRow.appendChild(c);
+        });
+        listEl.appendChild(headRow);
+
         scores.forEach((s) => {
           const g = gamesById.get(s.game_id);
-          const tr = document.createElement('tr');
-          const td1 = document.createElement('td');
-          td1.textContent = g ? g.name : s.game_id;
           const infoPts = perPts[s.game_id];
-          const tdPos = document.createElement('td');
-          tdPos.style.whiteSpace = 'nowrap';
-          tdPos.style.color = infoPts && infoPts.pos === 1 && infoPts.players >= 2 ? '#facc15' : '#38bdf8';
-          tdPos.style.fontWeight = '700';
-          tdPos.textContent = infoPts
+          const rowEl = document.createElement('div');
+          rowEl.className = 'pc-score-row';
+
+          const colGame = document.createElement('div');
+          colGame.className = 'pc-sc-game';
+          colGame.textContent = g ? g.name : s.game_id;
+
+          const colPos = document.createElement('div');
+          colPos.className = 'pc-sc-pos';
+          colPos.style.color = infoPts && infoPts.pos === 1 && infoPts.players >= 2 ? '#facc15' : '#38bdf8';
+          colPos.textContent = infoPts
             ? `#${infoPts.pos}/${infoPts.players}${infoPts.players >= 2 ? (infoPts.pos === 1 ? ' 🥇' : infoPts.pos === 2 ? ' 🥈' : infoPts.pos === 3 ? ' 🥉' : '') : ''}`
             : '—';
-          const tdTier = document.createElement('td');
-          tdTier.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(s.game_id, s.best_score)));
-          const td2 = document.createElement('td');
-          td2.style.color = '#facc15';
-          td2.style.fontWeight = '700';
-          td2.style.whiteSpace = 'nowrap';
-          td2.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
-          const tdPlays = document.createElement('td');
-          tdPlays.style.color = '#cbd5e1';
-          tdPlays.style.whiteSpace = 'nowrap';
-          tdPlays.textContent = String(infoPts ? infoPts.playsCount : 1);
-          const tdPts = document.createElement('td');
-          tdPts.style.color = '#4ade80';
-          tdPts.style.fontWeight = '700';
-          tdPts.style.whiteSpace = 'nowrap';
+
+          const colTier = document.createElement('div');
+          colTier.className = 'pc-sc-tier';
+          colTier.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(s.game_id, s.best_score)));
+
+          const colRec = document.createElement('div');
+          colRec.className = 'pc-sc-rec';
+          colRec.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
+
+          const colPlays = document.createElement('div');
+          colPlays.className = 'pc-sc-plays';
+          colPlays.textContent = `${infoPts ? infoPts.playsCount : 1}`;
+
+          const colPts = document.createElement('div');
+          colPts.className = 'pc-sc-pts';
           if (infoPts) {
-            tdPts.textContent = `+${infoPts.pts.toLocaleString('fr-FR')} pts`;
+            colPts.textContent = `+${infoPts.pts.toLocaleString('fr-FR')} pts`;
             const popPct = Math.round((infoPts.popCoeff || 1) * 100);
             const wPct = Math.round((infoPts.weightMult || 1) * 100);
-            tdPts.title = `Perf +${(infoPts.perfPts || 0).toLocaleString('fr-FR')} • Rang +${(infoPts.rankPts || 0).toLocaleString('fr-FR')} • Pop ${popPct}% • Poids mondial ${wPct}%`;
+            colPts.title = `Perf +${(infoPts.perfPts || 0).toLocaleString('fr-FR')} • Rang +${(infoPts.rankPts || 0).toLocaleString('fr-FR')} • Pop ${popPct}% • Poids mondial ${wPct}%`;
           } else {
-            tdPts.textContent = '—';
+            colPts.textContent = '—';
           }
-          tr.append(td1, tdPos, tdTier, td2, tdPlays, tdPts);
+
+          rowEl.append(colGame, colPos, colTier, colRec, colPlays, colPts);
           if (canModerate) {
-            const tdAdm = document.createElement('td');
+            const colAdm = document.createElement('div');
+            colAdm.className = 'pc-sc-adm';
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'score-del-btn';
@@ -993,13 +1099,14 @@
                 delBtn.disabled = false;
               }
             });
-            tdAdm.appendChild(delBtn);
-            tr.appendChild(tdAdm);
+            colAdm.appendChild(delBtn);
+            rowEl.appendChild(colAdm);
           }
-          tb.appendChild(tr);
+          listEl.appendChild(rowEl);
         });
-        tbl.appendChild(tb);
-        pcBody.appendChild(tbl);
+
+        scoresSection.appendChild(listEl);
+        pcBody.appendChild(scoresSection);
       } else {
         const empty = document.createElement('p');
         empty.style.fontSize = '0.7rem';
@@ -1036,7 +1143,9 @@
       const frag = document.createDocumentFragment();
       rows.forEach((r, idx) => {
         const tr = document.createElement('tr');
-        tr.className = `arcade-row-${idx % 5}` + (myId && r.user_id === myId ? ' is-me' : '');
+        const rkNum = Number(r.rank);
+        const topCls = rkNum <= 3 ? ` is-top-${rkNum}` : '';
+        tr.className = `arcade-row-${idx % 5}${topCls}` + (myId && r.user_id === myId ? ' is-me' : '');
 
         const tdR = document.createElement('td');
         tdR.appendChild(makeRankPosition(Number(r.rank)));
@@ -1114,7 +1223,9 @@
       const frag = document.createDocumentFragment();
       list.forEach((r, idx) => {
         const tr = document.createElement('tr');
-        tr.className = `arcade-row-${idx % 5}` + (myId && r.user_id === myId ? ' is-me' : '');
+        const rkNum = Number(r.rank);
+        const topCls = rkNum <= 3 ? ` is-top-${rkNum}` : '';
+        tr.className = `arcade-row-${idx % 5}${topCls}` + (myId && r.user_id === myId ? ' is-me' : '');
 
         const tdP = document.createElement('td');
         tdP.appendChild(makePlayerCell(r));
@@ -1273,7 +1384,9 @@
       const frag = document.createDocumentFragment();
       rows.forEach((r, idx) => {
         const tr = document.createElement('tr');
-        tr.className = `arcade-row-${idx % 5}` + (myId && r.user_id === myId ? ' is-me' : '');
+        const rkNum = Number(r.rank);
+        const topCls = rkNum <= 3 ? ` is-top-${rkNum}` : '';
+        tr.className = `arcade-row-${idx % 5}${topCls}` + (myId && r.user_id === myId ? ' is-me' : '');
 
         const tdR = document.createElement('td');
         tdR.appendChild(makeRankPosition(Number(r.rank)));

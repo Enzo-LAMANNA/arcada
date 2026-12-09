@@ -1330,16 +1330,119 @@
     return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
+  function createPixelStarSvg(size, fill, stroke) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('arc-px-icon');
+    const rects = [
+      [5, 0, 2, 2, stroke], [5, 2, 2, 2, fill],
+      [4, 3, 4, 2, fill], [0, 4, 12, 2, fill],
+      [1, 5, 10, 2, fill], [2, 6, 8, 2, fill],
+      [3, 7, 6, 2, fill], [2, 8, 3, 2, fill],
+      [7, 8, 3, 2, fill], [1, 10, 2, 2, stroke],
+      [9, 10, 2, 2, stroke], [5, 4, 2, 2, '#ffffff']
+    ];
+    rects.forEach(([x, y, w, h, c]) => {
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      r.setAttribute('x', String(x));
+      r.setAttribute('y', String(y));
+      r.setAttribute('width', String(w));
+      r.setAttribute('height', String(h));
+      r.setAttribute('fill', c);
+      svg.appendChild(r);
+    });
+    return svg;
+  }
+
+  let activeBadgePopover = null;
+  function closeBadgePopover() {
+    if (activeBadgePopover) {
+      activeBadgePopover.remove();
+      activeBadgePopover = null;
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', () => closeBadgePopover());
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeBadgePopover();
+    });
+  }
+
+  function showBadgePopover(anchorEl, { variant, title, subtitle, rankTag }) {
+    const alreadyForSame = activeBadgePopover && activeBadgePopover._anchor === anchorEl;
+    closeBadgePopover();
+    if (alreadyForSame) return;
+
+    const pop = document.createElement('div');
+    pop.className = `arc-badge-popover arc-badge-popover-${variant || 'pioneer'}`;
+    pop.setAttribute('role', 'dialog');
+    pop._anchor = anchorEl;
+    pop.addEventListener('click', (ev) => ev.stopPropagation());
+
+    const head = document.createElement('div');
+    head.className = 'arc-badge-popover-head';
+    if (rankTag) {
+      const tag = document.createElement('span');
+      tag.className = 'arc-badge-popover-tag';
+      tag.textContent = rankTag;
+      head.appendChild(tag);
+    }
+    const titleEl = document.createElement('strong');
+    titleEl.className = 'arc-badge-popover-title';
+    titleEl.textContent = title;
+    head.appendChild(titleEl);
+
+    const subEl = document.createElement('p');
+    subEl.className = 'arc-badge-popover-sub';
+    subEl.textContent = subtitle;
+
+    pop.append(head, subEl);
+    document.body.appendChild(pop);
+    activeBadgePopover = pop;
+
+    const rect = anchorEl.getBoundingClientRect();
+    const popRect = pop.getBoundingClientRect();
+    let left = rect.left + rect.width / 2 - popRect.width / 2;
+    let top = rect.bottom + 8;
+    if (left < 10) left = 10;
+    if (left + popRect.width > window.innerWidth - 10) {
+      left = Math.max(10, window.innerWidth - popRect.width - 10);
+    }
+    if (top + popRect.height > window.innerHeight - 10) {
+      top = Math.max(10, rect.top - popRect.height - 8);
+    }
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
   function isAdmin(username) {
     return ADMIN_USERNAMES.has(String(username || '').trim().toLowerCase());
   }
 
-  function createAdminBadge(username) {
+  function createAdminBadge(username, options = {}) {
     if (!isAdmin(username)) return null;
-    const badge = document.createElement('span');
-    badge.className = 'admin-badge';
-    badge.title = 'Administrateur Arcada';
-    badge.textContent = '★ ADMIN';
+    // Étoile multicolore animée (prisme arc-en-ciel) pour identifier instantanément l'admin
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.className = 'admin-star-badge' + (options.compact ? ' admin-star-compact' : '');
+    badge.title = '★ Administrateur Arcada';
+    badge.setAttribute('aria-label', 'Administrateur Arcada');
+    badge.appendChild(createPixelStarSvg(options.compact ? 12 : 13, '#ffffff', '#fef08a'));
+    badge.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      showBadgePopover(badge, {
+        variant: 'admin',
+        rankTag: '★ ADMIN',
+        title: 'ADMINISTRATEUR ARCADA',
+        subtitle: 'Créateur et administrateur officiel de la plateforme Arcada.'
+      });
+    });
     return badge;
   }
 
@@ -1351,17 +1454,25 @@
   function createFounderBadge(userId, options = {}) {
     const rank = getFounderRank(userId);
     if (!rank || rank > 10) return null;
-    const badge = document.createElement('span');
-    badge.className = 'founder-badge' + (options.compact ? ' founder-badge-compact' : '');
-    badge.title = `Pionnier #${rank}/10 — Fait partie des 10 premiers joueurs à avoir rejoint Arcada`;
-    if (options.compact) {
-      badge.textContent = `⚜ #${rank}`;
-    } else if (options.detailed) {
-      badge.textContent = `⚜ PIONNIER #${rank}/10`;
-    } else {
-      badge.textContent = `⚜ PIONNIER #${rank}`;
-    }
-    return badge;
+    // Petite étoile dorée cliquable : révèle le rang Pionnier exact au clic
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'founder-star-btn' + (options.compact ? ' founder-star-compact' : '');
+    btn.title = `Pionnier #${rank}/10 (cliquer pour voir le rang)`;
+    btn.setAttribute('aria-label', `Badge Pionnier #${rank} sur 10`);
+    btn.appendChild(createPixelStarSvg(options.compact ? 11 : 12, '#facc15', '#fde047'));
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const ord = rank === 1 ? '1er inscrit' : `${rank}e inscrit`;
+      showBadgePopover(btn, {
+        variant: 'pioneer',
+        rankTag: `★ #${rank} / 10`,
+        title: `PIONNIER #${rank}`,
+        subtitle: `Membre fondateur d'Arcada (${ord} parmi les 10 premiers joueurs de la plateforme).`
+      });
+    });
+    return btn;
   }
 
   function createFlagEl(countryCode, size = 'sm') {
@@ -1750,16 +1861,15 @@
         const pill = document.createElement('a');
         pill.href = `${root}profile.html`;
         pill.className = 'nav-user-pill';
-        pill.title = 'Ouvrir mon profil Arcada';
+        pill.title = 'Ouvrir mon profil Arcada (cliquer pour voir tous les détails)';
         pill.appendChild(createAvatarEl(snap.profile));
         pill.appendChild(createFlagEl(snap.profile.country_code, 'sm'));
         const nameSpan = document.createElement('span');
         nameSpan.textContent = snap.profile.username;
         pill.appendChild(nameSpan);
-        const adm = createAdminBadge(snap.profile.username);
+        // Barre du haut épurée : PP + drapeau + nom uniquement (juste l'étoile multicolore pour l'admin)
+        const adm = createAdminBadge(snap.profile.username, { compact: true });
         if (adm) pill.appendChild(adm);
-        const fnd = createFounderBadge(snap.profile.id, { compact: true });
-        if (fnd) pill.appendChild(fnd);
         const nDot = document.createElement('span');
         nDot.className = 'arc-notif-dot' + (unreadSummary.total_unread > 0 ? ' is-visible' : '');
         nDot.setAttribute('data-notif-dot', '1');
