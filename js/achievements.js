@@ -31,7 +31,7 @@
     sport:      ['pong']
   };
 
-  const TIER_ORDER = { unranked: 0, bronze: 1, argent: 2, or: 3, diamant: 4, emeraude: 5, champion: 6, arcadien: 7, 'legende-puante': 8 };
+  const TIER_ORDER = { unranked: 0, bronze: 1, argent: 2, or: 3, diamant: 4, emeraude: 5, champion: 6, apex: 7, arcadien: 8 };
 
   function normalizeBaseGameId(gid) {
     if (!gid) return '';
@@ -55,7 +55,7 @@
     const baseGamesSet = new Set();
     let maxDescScore = 0;
     let hasUnrankedScore = false;
-    const gameTierCounts = { bronze: 0, argent: 0, or: 0, diamant: 0, emeraude: 0, champion: 0, arcadien: 0 };
+    const gameTierCounts = { bronze: 0, argent: 0, or: 0, diamant: 0, emeraude: 0, champion: 0, apex: 0, arcadien: 0 };
 
     rawScores.forEach((s) => {
       if (!s || !s.game_id || s.game_id === 'horror-terminal') return;
@@ -83,7 +83,8 @@
         if (ord >= 4) gameTierCounts.diamant++;
         if (ord >= 5) gameTierCounts.emeraude++;
         if (ord >= 6) gameTierCounts.champion++;
-        if (ord >= 7) gameTierCounts.arcadien++;
+        if (ord >= 7) gameTierCounts.apex++;
+        if (ord >= 8) gameTierCounts.arcadien++;
       }
     });
 
@@ -200,7 +201,7 @@
       category: 'general',
       icon: '🏆',
       title: 'Légende Vivante',
-      desc: 'Atteindre le rang Champion au Classement Mondial (15 000+ PTS).',
+      desc: 'Atteindre le rang Champion au Classement Mondial (420 000+ PTS).',
       check: (c) => c.globalTierOrder >= 6
     },
     {
@@ -209,8 +210,8 @@
       category: 'general',
       icon: '⚡',
       title: 'Dieu de la Borne',
-      desc: 'Atteindre le rang Arcadien au Classement Mondial (24 000+ PTS).',
-      check: (c) => c.globalTierOrder >= 7
+      desc: 'Atteindre le rang Arcadien au Classement Mondial (600 000+ PTS & 10× 🥇).',
+      check: (c) => c.globalTierOrder >= 8
     },
 
     // ---- 🥇 OR (Gros exploits) ----
@@ -265,7 +266,7 @@
       category: 'general',
       icon: '🔷',
       title: 'Élite Diamant',
-      desc: 'Atteindre le rang Diamant au Classement Mondial (5 000+ PTS).',
+      desc: 'Atteindre le rang Diamant au Classement Mondial (200 000+ PTS).',
       check: (c) => c.globalTierOrder >= 4
     },
     {
@@ -339,7 +340,7 @@
       category: 'general',
       icon: '📈',
       title: 'Joueur Confirmé',
-      desc: 'Atteindre le rang Argent au Classement Mondial (1 000+ PTS).',
+      desc: 'Atteindre le rang Argent au Classement Mondial (50 000+ PTS).',
       check: (c) => c.globalTierOrder >= 2
     },
     {
@@ -348,7 +349,7 @@
       category: 'general',
       icon: '🏅',
       title: 'Pilier d\'Arcada',
-      desc: 'Atteindre le rang Or au Classement Mondial (2 500+ PTS).',
+      desc: 'Atteindre le rang Or au Classement Mondial (120 000+ PTS).',
       check: (c) => c.globalTierOrder >= 3
     },
     {

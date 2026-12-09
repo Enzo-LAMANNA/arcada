@@ -1216,6 +1216,7 @@
 
   function syncFullscreenUI() {
     const active = isFullscreenActive();
+    document.body.classList.toggle('is-fullscreen', active);
     if (fsStageBtn) {
       fsStageBtn.innerHTML = active ? exitIcon : enterIcon;
       fsStageBtn.title = active ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)';
@@ -1361,7 +1362,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=18';
+  accCss.href = '../../css/account.css?v=19';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -1471,8 +1472,8 @@
     const grid = document.createElement('div');
     grid.className = 'rank-targets-grid';
 
-    const tiers = window.ArcadaRanks.TIERS.slice(1); // Bronze .. Arcadien
-    const tierPts = window.ArcadaRanks.TIER_POINTS || [100, 200, 350, 500, 700, 900, 1200];
+    const tiers = window.ArcadaRanks.TIERS.slice(1); // Bronze .. Apex .. Arcadien
+    const tierPts = window.ArcadaRanks.TIER_POINTS || [5000, 9000, 14000, 19000, 25000, 30000, 35000, 40000];
     const cardRefs = tiers.map((t, idx) => {
       const thr = cfg.t[idx];
       const card = document.createElement('div');
@@ -1480,7 +1481,11 @@
 
       const iconEl = document.createElement('span');
       iconEl.className = 'rank-target-icon';
-      iconEl.textContent = t.icon;
+      if (window.ArcadaRanks.createTierIconEl) {
+        iconEl.appendChild(window.ArcadaRanks.createTierIconEl(t, 16));
+      } else {
+        iconEl.textContent = t.icon;
+      }
 
       const nameEl = document.createElement('span');
       nameEl.className = 'rank-target-name';
@@ -1583,7 +1588,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=24&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=25&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 

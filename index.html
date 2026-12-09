@@ -27,8 +27,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=12">
-  <link rel="stylesheet" href="css/account.css?v=18">
+  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="css/account.css?v=19">
 </head>
 <body>
   <!-- Barre de navigation supérieure -->
@@ -175,6 +175,40 @@
               <span class="genre-count" data-genre-count="all">37</span>
             </span>
             <span class="genre-desc">Tout le catalogue</span>
+          </span>
+        </button>
+
+        <button type="button" class="genre-card accent-pink" data-filter="favorites" role="tab" aria-selected="false">
+          <span class="genre-icon">
+            <svg viewBox="0 0 12 12" fill="none" shape-rendering="crispEdges" aria-hidden="true">
+              <rect x="2" y="1" width="3" height="1" fill="#2b0612"/>
+              <rect x="7" y="1" width="3" height="1" fill="#2b0612"/>
+              <rect x="1" y="2" width="1" height="4" fill="#2b0612"/>
+              <rect x="10" y="2" width="1" height="4" fill="#2b0612"/>
+              <rect x="5" y="2" width="2" height="1" fill="#2b0612"/>
+              <rect x="2" y="6" width="1" height="2" fill="#2b0612"/>
+              <rect x="9" y="6" width="1" height="2" fill="#2b0612"/>
+              <rect x="3" y="8" width="1" height="1" fill="#2b0612"/>
+              <rect x="8" y="8" width="1" height="1" fill="#2b0612"/>
+              <rect x="4" y="9" width="1" height="1" fill="#2b0612"/>
+              <rect x="7" y="9" width="1" height="1" fill="#2b0612"/>
+              <rect x="5" y="10" width="2" height="1" fill="#2b0612"/>
+              <rect x="2" y="2" width="3" height="4" fill="#ff1b7c"/>
+              <rect x="7" y="2" width="3" height="4" fill="#f43f5e"/>
+              <rect x="5" y="3" width="2" height="6" fill="#e11d48"/>
+              <rect x="3" y="6" width="6" height="2" fill="#e11d48"/>
+              <rect x="4" y="8" width="4" height="1" fill="#be123c"/>
+              <rect x="5" y="9" width="2" height="1" fill="#9f1239"/>
+              <rect x="2" y="2" width="2" height="2" fill="#fda4af"/>
+              <rect x="3" y="3" width="1" height="1" fill="#ffffff"/>
+            </svg>
+          </span>
+          <span class="genre-info">
+            <span class="genre-head-row">
+              <span class="genre-title">FAVORIS</span>
+              <span class="genre-count" data-genre-count="favorites">0</span>
+            </span>
+            <span class="genre-desc">Tes jeux préférés</span>
           </span>
         </button>
 
@@ -387,6 +421,7 @@
 
   <script src="data/games.js?v=11"></script>
   <script src="data/thumbnails.js?v=12"></script>
+  <script src="js/pixel-icons.js?v=1"></script>
   <script>
     const games = window.ARCADA_GAMES || [];
     const searchInput = document.getElementById('searchInput');
@@ -397,6 +432,30 @@
     const catalogSection = document.getElementById('catalogSection');
 
     let activeGenre = 'all';
+    let favoriteIds = new Set();
+
+    function setFavBtnVisual(btn, isFav) {
+      btn.classList.toggle('is-fav', isFav);
+      btn.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+      btn.title = isFav ? 'Retirer des favoris' : 'Ajouter aux favoris';
+      btn.textContent = '';
+      if (window.ArcadaIcons && window.ArcadaIcons.has('heart-on')) {
+        btn.appendChild(window.ArcadaIcons.create(isFav ? 'heart-on' : 'heart-off', 16));
+      } else {
+        btn.textContent = isFav ? '♥' : '♡';
+      }
+    }
+
+    function syncFavoritesUI(idsList) {
+      favoriteIds = new Set(Array.isArray(idsList) ? idsList : []);
+      const favCountEl = document.querySelector('[data-genre-count="favorites"]');
+      if (favCountEl) favCountEl.textContent = String(favoriteIds.size);
+      cardsById.forEach((card, gid) => {
+        const b = card.querySelector('.fav-toggle-btn');
+        if (b) setFavBtnVisual(b, favoriteIds.has(gid));
+      });
+      if (activeGenre === 'favorites') renderGamesList();
+    }
 
     function normalizeText(str) {
       return str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -428,17 +487,33 @@
         card.dataset.genre = game.genre;
         card.dataset.normName = normalizeText(game.name);
         card.innerHTML = `
-          <a href="${game.url}" class="catalog-thumb" aria-label="Jouer à ${game.name}">
-            ${game.topRated ? '<span class="top-rated-badge">★ TOP</span>' : ''}
-            <span class="game-tag tag-${game.accent} thumb-tag">${game.genreLabel}</span>
-            <canvas class="thumb-canvas" data-thumb="${game.id}"></canvas>
-          </a>
+          <div class="catalog-thumb-wrap">
+            <a href="${game.url}" class="catalog-thumb" aria-label="Jouer à ${game.name}">
+              ${game.topRated ? '<span class="top-rated-badge">★ TOP</span>' : ''}
+              <span class="game-tag tag-${game.accent} thumb-tag">${game.genreLabel}</span>
+              <canvas class="thumb-canvas" data-thumb="${game.id}"></canvas>
+            </a>
+            <button type="button" class="fav-toggle-btn" data-fav-game="${game.id}" aria-label="Ajouter ${game.name} aux favoris"></button>
+          </div>
           <div class="catalog-body">
             <h3 class="catalog-title" title="${game.name}">${game.topRated ? '★ ' : ''}${game.name}</h3>
             <p class="catalog-desc" title="${game.description}">${game.description}</p>
             <a href="${game.url}" class="btn-play-game btn-${game.accent}">JOUER &rsaquo;</a>
           </div>
         `;
+        const favBtn = card.querySelector('.fav-toggle-btn');
+        setFavBtnVisual(favBtn, favoriteIds.has(game.id));
+        favBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (window.ArcadaAuth && typeof window.ArcadaAuth.toggleFavorite === 'function') {
+            window.ArcadaAuth.toggleFavorite(game.id);
+          } else {
+            if (favoriteIds.has(game.id)) favoriteIds.delete(game.id);
+            else favoriteIds.add(game.id);
+            syncFavoritesUI([...favoriteIds]);
+          }
+        });
         const canvas = card.querySelector('.thumb-canvas');
         if (thumbObserver) {
           thumbObserver.observe(canvas);
@@ -463,8 +538,10 @@
       games.forEach((game) => {
         const card = cardsById.get(game.id);
         if (!card) return;
-        const matches = (activeGenre === 'all' || game.genre === activeGenre) &&
-                        (!query || card.dataset.normName.startsWith(query));
+        const genreMatch = activeGenre === 'all'
+          ? true
+          : (activeGenre === 'favorites' ? favoriteIds.has(game.id) : game.genre === activeGenre);
+        const matches = genreMatch && (!query || card.dataset.normName.startsWith(query));
         card.style.display = matches ? '' : 'none';
         if (matches) {
           visibleCount++;
@@ -481,6 +558,8 @@
         catalogHeading.textContent = `RÉSULTATS POUR « ${raw} » (${visibleCount})`;
       } else if (activeGenre === 'all') {
         catalogHeading.textContent = `TOUS LES JEUX DISPONIBLES (${visibleCount})`;
+      } else if (activeGenre === 'favorites') {
+        catalogHeading.textContent = `MES JEUX FAVORIS (${visibleCount})`;
       } else {
         const label = firstVisibleGame ? firstVisibleGame.genreLabel : activeGenre.toUpperCase();
         catalogHeading.textContent = `CATÉGORIE : ${label} (${visibleCount})`;
@@ -488,7 +567,9 @@
 
       resetFilterBtn.classList.toggle('hidden', activeGenre === 'all' && !query);
       if (visibleCount === 0) {
-        emptyStateEl.textContent = `Aucun jeu ne commence par « ${raw} ».`;
+        emptyStateEl.textContent = activeGenre === 'favorites'
+          ? 'Aucun jeu en favori pour le moment. Clique sur le cœur en haut d\'une carte de jeu pour l\'ajouter !'
+          : `Aucun jeu ne commence par « ${raw} ».`;
         emptyStateEl.classList.remove('hidden');
       } else {
         emptyStateEl.classList.add('hidden');
@@ -596,13 +677,16 @@
   </script>
   <script src="config/supabase-config.js?v=6"></script>
   <script src="js/countries.js?v=8"></script>
-  <script src="js/ranks.js?v=19"></script>
-  <script src="js/achievements.js?v=4"></script>
-  <script src="js/arcada-auth.js?v=24"></script>
+  <script src="js/ranks.js?v=20"></script>
+  <script src="js/achievements.js?v=5"></script>
+  <script src="js/arcada-auth.js?v=25"></script>
   <script>
     if (window.ArcadaAuth) {
       window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
       window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
+      window.ArcadaAuth.onFavoritesChange(syncFavoritesUI);
+      window.ArcadaAuth.onChange(() => window.ArcadaAuth.getFavorites(true));
+      window.ArcadaAuth.getFavorites(true);
     }
   </script>
 </body>

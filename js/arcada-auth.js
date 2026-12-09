@@ -395,17 +395,20 @@
       if (!window.ARCADA_SUPABASE_CONFIG) {
         try { await loadScriptOnce(`${root}config/supabase-config.js?v=6`); } catch (_) {}
       }
+      if (!window.ArcadaIcons) {
+        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=1`); } catch (_) {}
+      }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=19`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=20`); } catch (_) {}
       }
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=4`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=2`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=3`).catch(() => {});
       }
 
       if (!isConfigured()) {
@@ -1073,16 +1076,18 @@
     return data || [];
   }
 
-  // Classement mondial par SCORE MONDIAL (en PTS — plus gros score = 1er !) :
-  // Score Mondial = Somme sur tous les jeux de (Points de Place + Points de Rang + Bonus Parties)
-  // - Points de Place : 1er = +500 (ou +150 seul), 2e = +350, 3e = +250, 4e = +180, 5e = +130, 6e = +90, 7e-10e = +50, 11e+ = +20
-  // - Points de Rang  : Participation = +25, Bronze = +100, Argent = +200, Or = +350, Diamant = +500, Émeraude = +700, Champion = +900, Arcadien = +1 200
-  // - Bonus Parties   : +10 pts par vraie partie effectuée (plafonné à +100 pts max par jeu anti-spam)
+  // Classement mondial V2 (100 000 PTS max par jeu & pondération décroissante 0,85) :
+  // - Performance vs WR (60 000 PTS max) : POWER(score / WR, 2) * 60000 (ou WR / score pour chronos)
+  // - Rang du jeu (40 000 PTS max)       : Participation 2k, Bronze 5k, Argent 9k, Or 14k, Diamant 19k, Émeraude 25k, Champion 30k, Apex 35k, Arcadien 40k
+  // - Coefficient Popularité             : LEAST(1.0, N / 5.0)
+  // - Score du jeu                       : ROUND((perf_pts + rank_pts) * coeff_pop)
+  // - Score Mondial Total                : ROUND(SUM(G_i * 0.85^(i-1))) trié décroissant
+  // (Le compteur de parties est conservé uniquement pour les profils et js/achievements.js)
   async function getGlobalLeaderboard(limit = 200) {
     await init();
     if (!state.configured || !client) return [];
 
-    // Lecture souple de plays_count (avec repli automatique sur submissions_count si la migration SQL n'est pas encore lancée)
+    // Lecture souple de plays_count (avec repli automatique sur submissions_count si besoin)
     const scoresPromise = client
       .from('scores')
       .select('user_id, game_id, best_score, submissions_count, plays_count, updated_at')
@@ -1128,6 +1133,7 @@
       if (m && !m.is_ranked) continue;
       if (s.game_id === 'horror-terminal' || s.game_id === 'rc-racing') continue;
       if (!profMap.has(s.user_id)) continue;
+      if (Number(s.best_score) <= 0) continue;
       if (!byGame.has(s.game_id)) byGame.set(s.game_id, []);
       byGame.get(s.game_id).push(s);
     }
@@ -1144,30 +1150,19 @@
       });
 
       const n = list.length;
+      const wrScore = n > 0 ? Number(list[0].best_score) : 0;
 
       list.forEach((s, idx) => {
         const bestVal = Number(s.best_score);
         const pos = idx + 1;
         const playsCount = Math.max(1, Number(s.plays_count ?? s.submissions_count ?? 1));
 
-        const rankPts = (window.ArcadaRanks && window.ArcadaRanks.computeGamePoints)
-          ? window.ArcadaRanks.computeGamePoints(gameId, bestVal)
-          : 100;
-        const placePts = (window.ArcadaRanks && window.ArcadaRanks.getPlacePoints)
-          ? window.ArcadaRanks.getPlacePoints(pos, n)
-          : (n <= 1 ? 150 : (pos === 1 ? 500 : pos === 2 ? 350 : pos === 3 ? 250 : 50));
-        const playBonus = (window.ArcadaRanks && window.ArcadaRanks.getPlayBonusPoints)
-          ? window.ArcadaRanks.getPlayBonusPoints(playsCount)
-          : Math.min(100, playsCount * 10);
-
-        const gameTotalPts = rankPts + placePts + playBonus;
+        const calc = (window.ArcadaRanks && window.ArcadaRanks.computeGameWeightedPoints)
+          ? window.ArcadaRanks.computeGameWeightedPoints(gameId, bestVal, wrScore, n, isAsc)
+          : { pts: 0, perfPts: 0, rankPts: 2000, popCoeff: Math.min(1, n / 5) };
 
         if (!userAgg.has(s.user_id)) {
           userAgg.set(s.user_id, {
-            totalPoints: 0,
-            totalPlacePts: 0,
-            totalRankPts: 0,
-            totalPlayBonus: 0,
             totalPlays: 0,
             gamesPlayed: 0,
             firstPlaces: 0,
@@ -1178,19 +1173,16 @@
           });
         }
         const entry = userAgg.get(s.user_id);
-        entry.totalPoints += gameTotalPts;
-        entry.totalPlacePts += placePts;
-        entry.totalRankPts += rankPts;
-        entry.totalPlayBonus += playBonus;
         entry.totalPlays += playsCount;
         entry.gamesPlayed += 1;
         if (n >= 2 && idx === 0) entry.firstPlaces += 1;
         if (n >= 2 && idx <= 2) entry.podiums += 1;
         entry.perGamePts[gameId] = {
-          pts: gameTotalPts,
-          rankPts,
-          placePts,
-          playBonus,
+          pts: calc.pts,
+          perfPts: calc.perfPts,
+          rankPts: calc.rankPts,
+          popCoeff: calc.popCoeff,
+          wrScore,
           playsCount,
           pos,
           players: n
@@ -1200,10 +1192,11 @@
           best_score: bestVal,
           score_unit: m.score_unit || 'pts',
           sort_order: m.sort_order || 'desc',
-          pts: gameTotalPts,
-          rankPts,
-          placePts,
-          playBonus,
+          pts: calc.pts,
+          perfPts: calc.perfPts,
+          rankPts: calc.rankPts,
+          popCoeff: calc.popCoeff,
+          wrScore,
           plays_count: playsCount,
           pos,
           players: n,
@@ -1215,13 +1208,29 @@
       });
     }
 
+    const decay = (window.ArcadaRanks && window.ArcadaRanks.DECAY_FACTOR) || 0.85;
     const ranked = [];
     for (const p of profiles) {
       const agg = userAgg.get(p.id);
       const fRank = founderMap.get(p.id) || null;
       const banInfo = adminBanMap.get(p.id) || null;
       if (agg && agg.gamesPlayed > 0) {
-        agg.scoresList.sort((a, b) => (b.pts - a.pts) || (a.pos - b.pos) || (b.plays_count - a.plays_count));
+        agg.scoresList.sort((a, b) => (b.pts - a.pts) || (a.pos - b.pos) || String(a.game_id).localeCompare(String(b.game_id)));
+        let weightedSum = 0;
+        agg.scoresList.forEach((item, i) => {
+          const mult = Math.pow(decay, i);
+          const contrib = Math.round(item.pts * mult);
+          item.weightMult = mult;
+          item.weightedPts = contrib;
+          if (agg.perGamePts[item.game_id]) {
+            agg.perGamePts[item.game_id].weightMult = mult;
+            agg.perGamePts[item.game_id].weightedPts = contrib;
+            agg.perGamePts[item.game_id].weightRank = i + 1;
+          }
+          weightedSum += item.pts * mult;
+        });
+        const globalScore = Math.round(weightedSum);
+
         ranked.push({
           user_id: p.id,
           username: p.username,
@@ -1235,10 +1244,7 @@
           total_plays: agg.totalPlays,
           first_places: agg.firstPlaces,
           podiums: agg.podiums,
-          total_place_pts: agg.totalPlacePts,
-          total_rank_pts: agg.totalRankPts,
-          total_play_bonus: agg.totalPlayBonus,
-          global_score: agg.totalPoints,
+          global_score: globalScore,
           per_game_pts: agg.perGamePts,
           top_scores: agg.scoresList,
           last_record_date: agg.latestDate
@@ -1257,9 +1263,6 @@
           total_plays: 0,
           first_places: 0,
           podiums: 0,
-          total_place_pts: 0,
-          total_rank_pts: 0,
-          total_play_bonus: 0,
           global_score: 0,
           per_game_pts: {},
           top_scores: [],
@@ -1268,11 +1271,10 @@
       }
     }
 
+    // Départage exact : global_score DESC, first_places DESC, created_at ASC
     ranked.sort((a, b) => {
       if (b.global_score !== a.global_score) return b.global_score - a.global_score;
       if (b.first_places !== a.first_places) return b.first_places - a.first_places;
-      if (b.games_played !== a.games_played) return b.games_played - a.games_played;
-      if (b.total_plays !== a.total_plays) return b.total_plays - a.total_plays;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
 
@@ -2082,6 +2084,93 @@
     return () => chatEventListeners.delete(cb);
   }
 
+  // ==================== JEUX FAVORIS (LOCAL + SYNCHRO CLOUD SUPABASE) ====================
+  const favListeners = new Set();
+  let favSet = new Set();
+  let favLoadedUid = '__none__';
+
+  function getFavStorageKey() {
+    const uid = state.user ? String(state.user.id) : 'guest';
+    return `arcada_favorites_${uid}`;
+  }
+
+  function readLocalFavorites() {
+    try {
+      const raw = window.localStorage.getItem(getFavStorageKey());
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && /^[a-z0-9-]{2,40}$/.test(x)) : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function saveLocalFavorites(setObj) {
+    try {
+      window.localStorage.setItem(getFavStorageKey(), JSON.stringify([...setObj]));
+    } catch (_) {}
+  }
+
+  function notifyFavorites() {
+    const arr = [...favSet];
+    favListeners.forEach((cb) => {
+      try { cb(arr); } catch (_) {}
+    });
+  }
+
+  async function getFavorites(force = false) {
+    await init();
+    const uid = state.user ? String(state.user.id) : 'guest';
+    if (!force && favLoadedUid === uid) return [...favSet];
+
+    const localSet = readLocalFavorites();
+    favSet = new Set(localSet);
+    favLoadedUid = uid;
+
+    if (state.configured && client && state.user) {
+      try {
+        const { data, error } = await client.rpc('get_my_favorites');
+        if (!error && Array.isArray(data)) {
+          const cloudIds = data.map((r) => String(r.game_id || '').trim()).filter(Boolean);
+          favSet = new Set(cloudIds);
+          saveLocalFavorites(favSet);
+        }
+      } catch (_) {}
+    }
+    notifyFavorites();
+    return [...favSet];
+  }
+
+  function isFavorite(gameId) {
+    return favSet.has(String(gameId || '').trim().toLowerCase());
+  }
+
+  async function toggleFavorite(gameId) {
+    await init();
+    const gid = String(gameId || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,40}$/.test(gid)) return { ok: false, favorited: false };
+    if (favLoadedUid !== (state.user ? String(state.user.id) : 'guest')) {
+      favSet = readLocalFavorites();
+      favLoadedUid = state.user ? String(state.user.id) : 'guest';
+    }
+    const nextFav = !favSet.has(gid);
+    if (nextFav) favSet.add(gid);
+    else favSet.delete(gid);
+    saveLocalFavorites(favSet);
+    notifyFavorites();
+
+    if (state.configured && client && state.user) {
+      client.rpc('toggle_favorite_game', { p_game_id: gid }).catch(() => {});
+    }
+    return { ok: true, favorited: nextFav, game_id: gid };
+  }
+
+  function onFavoritesChange(cb) {
+    if (typeof cb !== 'function') return () => {};
+    favListeners.add(cb);
+    try { cb([...favSet]); } catch (_) {}
+    return () => favListeners.delete(cb);
+  }
+
   // Remise sécurisée du pont de score & sauvegarde UNIQUEMENT à games/common.js (non exposé sur window.ArcadaAuth !)
   if (bridgeToken && typeof window[bridgeToken] === 'function') {
     try {
@@ -2139,6 +2228,10 @@
     refreshUnreadSummary,
     onUnreadChange,
     onRealtimeChatEvent,
+    getFavorites,
+    toggleFavorite,
+    isFavorite,
+    onFavoritesChange,
     formatScore,
     formatDateOnly,
     isAdmin,
