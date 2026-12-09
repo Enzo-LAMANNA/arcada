@@ -917,6 +917,9 @@ AS $$
   );
 $$;
 
+-- Recharge immédiatement le cache d'API PostgREST pour que les nouveaux boutons Admin marchent aussitôt !
+NOTIFY pgrst, 'reload schema';
+
 -- ============================================================================
 -- ÉTAPE 6 : RAPPORT DE CONTRÔLE (AFFICHE LES ÉVENTUELS AUTRES SCORES ABERRANTS)
 -- ============================================================================
