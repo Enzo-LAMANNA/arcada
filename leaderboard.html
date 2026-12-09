@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=11">
-  <link rel="stylesheet" href="css/account.css?v=12">
+  <link rel="stylesheet" href="css/account.css?v=13">
 </head>
 <body>
   <header class="navbar">
@@ -202,6 +202,9 @@
             </div>
           </div>
 
+          <!-- Sélecteur de cartes / circuits (affiché automatiquement sur les jeux multi-maps comme RC Racing) -->
+          <div class="lb-map-tabs hidden" id="lbMapTabs" role="tablist" aria-label="Choisir une carte"></div>
+
           <div class="tier-legend tier-legend-game" id="gameTierLegend" style="margin:10px 0 12px;"></div>
 
           <div class="lb-table-wrap">
@@ -299,19 +302,29 @@
   <script src="js/arcada-auth.js?v=19"></script>
   <script>
     const RC_TRACK_ENTRIES = [
-      { id: 'rc-racing-stade8',   thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
-      { id: 'rc-racing-desert',   thumbId: 'rc-racing', name: 'RC Racing — Désert Canyon',       genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Course tout-terrain en Buggy Baja au milieu des cactus et canyons.' },
-      { id: 'rc-racing-neoncity', thumbId: 'rc-racing', name: 'RC Racing — Néon City',           genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Tracé urbain nocturne en Supercar Cyber Néon.' },
-      { id: 'rc-racing-forest',   thumbId: 'rc-racing', name: 'RC Racing — Forêt Rallye',        genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Rallye forestier sinueux en 4x4 Turbo avec public au bord.' },
-      { id: 'rc-racing-clover',   thumbId: 'rc-racing', name: 'RC Racing — Arène Trèfle',        genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'Circuit en trèfle à 3 feuilles en Muscle Car GT.' },
-      { id: 'rc-racing-rainbow',  thumbId: 'rc-racing', name: '★ RC Racing — Route Arc-en-Ciel', genreLabel: 'COURSE', url: 'games/rc-racing/index.html', description: 'La course ultime la plus longue et difficile dans l\'espace avec accélérateurs !' }
+      { id: 'rc-racing-stade8',   parentId: 'rc-racing', shortLabel: '🏟 GRAND STADE (8)', thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=stade8',   description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
+      { id: 'rc-racing-desert',   parentId: 'rc-racing', shortLabel: '🏜 DÉSERT CANYON',   thumbId: 'rc-racing', name: 'RC Racing — Désert Canyon',       genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=desert',   description: 'Course tout-terrain en Buggy Baja au milieu des cactus et canyons.' },
+      { id: 'rc-racing-neoncity', parentId: 'rc-racing', shortLabel: '🌃 NÉON CITY',       thumbId: 'rc-racing', name: 'RC Racing — Néon City',           genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=neoncity', description: 'Tracé urbain nocturne en Supercar Cyber Néon.' },
+      { id: 'rc-racing-forest',   parentId: 'rc-racing', shortLabel: '🌲 FORÊT RALLYE',    thumbId: 'rc-racing', name: 'RC Racing — Forêt Rallye',        genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=forest',   description: 'Rallye forestier sinueux en 4x4 Turbo avec public au bord.' },
+      { id: 'rc-racing-clover',   parentId: 'rc-racing', shortLabel: '🍀 ARÈNE TRÈFLE',    thumbId: 'rc-racing', name: 'RC Racing — Arène Trèfle',        genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=clover',   description: 'Circuit en trèfle à 3 feuilles en Muscle Car GT.' },
+      { id: 'rc-racing-rainbow',  parentId: 'rc-racing', shortLabel: '🌈 ARC-EN-CIEL',     thumbId: 'rc-racing', name: '★ RC Racing — Route Arc-en-Ciel', genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=rainbow',  description: 'La course ultime la plus longue et difficile dans l\'espace avec accélérateurs !' }
     ];
-    const rankedGames = [
-      ...(window.ARCADA_GAMES || []).filter((g) => g.id !== 'horror-terminal'),
-      ...RC_TRACK_ENTRIES
-    ];
+    const MULTI_MAP_GROUPS = {
+      'rc-racing': [
+        { id: 'rc-racing', shortLabel: '🏆 GLOBAL RC RACING' },
+        ...RC_TRACK_ENTRIES.map((t) => ({ id: t.id, shortLabel: t.shortLabel }))
+      ]
+    };
+    const baseRankedGames = (window.ARCADA_GAMES || []).filter((g) => g.id !== 'horror-terminal');
+    const rankedGames = [];
+    baseRankedGames.forEach((g) => {
+      rankedGames.push(g);
+      if (g.id === 'rc-racing') {
+        RC_TRACK_ENTRIES.forEach((t) => rankedGames.push(t));
+      }
+    });
     const gamesById = new Map(rankedGames.map((g) => [g.id, g]));
-    document.getElementById('rankedGamesCountEl').textContent = String(rankedGames.length);
+    document.getElementById('rankedGamesCountEl').textContent = String(baseRankedGames.length);
 
     window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
     window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
@@ -353,6 +366,33 @@
     const configWarning = document.getElementById('configWarning');
     const globalTierLegend = document.getElementById('globalTierLegend');
     const gameTierLegend = document.getElementById('gameTierLegend');
+    const lbMapTabs = document.getElementById('lbMapTabs');
+
+    function renderMapTabs(gameId) {
+      if (!lbMapTabs) return;
+      const g = gamesById.get(gameId);
+      const groupKey = (g && g.parentId) ? g.parentId : gameId;
+      const tabs = MULTI_MAP_GROUPS[groupKey];
+      if (!tabs || !tabs.length) {
+        lbMapTabs.classList.add('hidden');
+        lbMapTabs.innerHTML = '';
+        return;
+      }
+      lbMapTabs.classList.remove('hidden');
+      lbMapTabs.innerHTML = '';
+      const lbl = document.createElement('span');
+      lbl.className = 'lb-map-tabs-label';
+      lbl.textContent = 'CLASSEMENT PAR CIRCUIT :';
+      lbMapTabs.appendChild(lbl);
+      tabs.forEach((t) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'lb-map-tab' + (t.id === gameId ? ' active' : '');
+        b.textContent = t.shortLabel;
+        b.addEventListener('click', () => loadGameLeaderboard(t.id));
+        lbMapTabs.appendChild(b);
+      });
+    }
 
     const pcModal = document.getElementById('playerCardModal');
     const pcTitle = document.getElementById('pcTitle');
@@ -363,7 +403,9 @@
     rankedGames.forEach((g) => {
       const opt = document.createElement('option');
       opt.value = g.id;
-      opt.textContent = `${g.name} (${g.genreLabel})`;
+      opt.textContent = g.parentId
+        ? `   ↳ ${g.name.replace(/^★?\s*RC Racing\s*—\s*/i, 'Circuit : ')}`
+        : `${g.name} (${g.genreLabel})`;
       gameSelect.appendChild(opt);
     });
 
@@ -630,7 +672,7 @@
             unbanBtn.disabled = true;
             try {
               await window.ArcadaAuth.adminSetBan(p.id, 'none', null, '');
-              await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+              await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameLeaderboard(activeGameObj.id) : Promise.resolve()]);
               openPlayerCard(p.id);
             } catch (err) {
               const al = document.createElement('div');
@@ -730,7 +772,7 @@
           banBtn.disabled = true;
           try {
             await window.ArcadaAuth.adminSetBan(p.id, dbType, hours, reasonIn.value);
-            await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+            await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameLeaderboard(activeGameObj.id) : Promise.resolve()]);
             openPlayerCard(p.id);
           } catch (err) {
             const al = document.createElement('div');
@@ -753,7 +795,7 @@
           wipeBtn.disabled = true;
           try {
             await window.ArcadaAuth.adminResetUserScores(p.id);
-            await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+            await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameLeaderboard(activeGameObj.id) : Promise.resolve()]);
             openPlayerCard(p.id);
           } catch (err) {
             const al = document.createElement('div');
@@ -825,7 +867,7 @@
               delBtn.disabled = true;
               try {
                 await window.ArcadaAuth.adminDeleteScore(p.id, s.game_id);
-                await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameBoard(activeGameObj) : Promise.resolve()]);
+                await Promise.all([loadGlobal(), loadPlayersDirectory(), loadPioneersHall(), activeGameObj ? loadGameLeaderboard(activeGameObj.id) : Promise.resolve()]);
                 openPlayerCard(p.id);
               } catch (err) {
                 alert(err.message);
@@ -1196,6 +1238,8 @@
       if (lbGameName) lbGameName.textContent = g.name.toUpperCase();
       if (lbGameTag) lbGameTag.textContent = g.genreLabel || 'ARCADE';
       if (lbGameDesc) lbGameDesc.textContent = g.description || '';
+
+      renderMapTabs(g.id);
 
       const cfg = window.ArcadaRanks.GAME_THRESHOLDS[g.id] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
       renderLegend(gameTierLegend, cfg.t, cfg.asc, '', true);

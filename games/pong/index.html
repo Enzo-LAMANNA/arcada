@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
   <style>
     .hud-score-wrap {
       display: inline-flex;
@@ -176,7 +176,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
     const canvas = document.getElementById('pongCanvas');
@@ -216,9 +216,9 @@
     const GIANT_PADDLE_H = 176;
     const BALL_SIZE = 14;
 
-    // Difficulté équilibrée : IA réactive mais vraiment battable avec des angles et de la vitesse
+    // Difficulté équilibrée : IA humaine et battable sans prédiction de trajectoire
     const DIFFS = {
-      hard: { aiMax: 295, react: 4.6, ballBase: 450, ballStep: 24, ballCap: 790 }
+      hard: { aiMax: 245, react: 3.8, ballBase: 440, ballStep: 22, ballCap: 760 }
     };
     let diff = 'hard';
 
@@ -457,9 +457,9 @@
     }
 
     function rerollAiPlan() {
-      // Variation d'angle naturelle + imprécision humaine réaliste (parfois légèrement en retard sur un gros angle)
-      aiState.aimOffset = (Math.random() * 2 - 1) * 0.65;
-      aiState.errorBias = (Math.random() * 2 - 1) * 44;
+      // Variation d'angle naturelle + imprécision humaine réaliste
+      aiState.aimOffset = (Math.random() * 2 - 1) * 0.68;
+      aiState.errorBias = (Math.random() * 2 - 1) * 52;
     }
 
     function findSafeCenterY(halfHeight) {
@@ -700,7 +700,7 @@
       }
     }
 
-    // ==================== IA ÉQUILIBRÉE ET HUMAINE (BATTABLE) ====================
+    // ==================== IA HUMAINE SANS PRÉDICTION (BATTABLE) ====================
     function updateAI(dt) {
       const cfg = DIFFS[diff];
       if (aiState.reactDelay > 0) {
@@ -711,20 +711,18 @@
       let targetCenter = H / 2;
       const ballCenterY = ball.y + BALL_SIZE / 2;
 
-      // L'IA ne commence à suivre la balle qu'une fois passée le milieu du terrain
-      // avec une très faible anticipation et une marge d'erreur humaine
-      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * 0.48) {
-        const shortLead = Math.max(WALL_T + 18, Math.min(H - WALL_T - 18, ballCenterY + ball.vy * 0.06));
-        const mistake = ball.turbo ? (aiState.errorBias * 2.0) : aiState.errorBias;
-        targetCenter = shortLead + aiState.aimOffset * (p2.h * 0.36) + mistake;
+      // ZÉRO prédiction : l'IA suit uniquement la hauteur actuelle de la balle une fois bien passée dans son camp
+      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * 0.56) {
+        const mistake = ball.turbo ? (aiState.errorBias * 2.1) : aiState.errorBias;
+        targetCenter = Math.max(WALL_T + 18, Math.min(H - WALL_T - 18, ballCenterY + aiState.aimOffset * (p2.h * 0.34) + mistake));
       } else {
-        targetCenter = H / 2 + Math.sin(animClock * 1.4) * 42;
+        targetCenter = H / 2 + Math.sin(animClock * 1.2) * 48;
       }
 
       const desiredY = targetCenter - p2.h / 2;
       const deltaY = desiredY - p2.y;
-      if (Math.abs(deltaY) < 8) return;
-      const aiCap = ball.turbo ? cfg.aiMax * 0.74 : cfg.aiMax;
+      if (Math.abs(deltaY) < 10) return;
+      const aiCap = ball.turbo ? cfg.aiMax * 0.68 : cfg.aiMax;
       const step = Math.max(-aiCap * dt, Math.min(aiCap * dt, deltaY * cfg.react * dt));
       p2.y += step;
     }
@@ -816,6 +814,7 @@
       ball.lastHitBy = side;
       paddle.flash = isTurboStrike ? 0.24 : 0.14;
       rerollAiPlan();
+      if (isLeft) aiState.reactDelay = Math.max(aiState.reactDelay, 0.12);
     }
 
     function checkWin() {
@@ -937,14 +936,18 @@
         }
       }
 
-      // Déplacement des raquettes
-      const p1Up = keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']);
-      const p1Down = keys['KeyS'] || (mode === '1P' && keys['ArrowDown']);
-      p1.vy = ((p1Down ? 1 : 0) - (p1Up ? 1 : 0)) * p1.speed;
+      // Déplacement des raquettes (priorité dernière touche pressée = 0 délai au changement de sens)
+      const p1Up = Boolean(keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']));
+      const p1Down = Boolean(keys['KeyS'] || (mode === '1P' && keys['ArrowDown']));
+      const p1Dir = (p1Up && p1Down) ? lastVertP1 : (p1Down ? 1 : (p1Up ? -1 : 0));
+      p1.vy = p1Dir * p1.speed;
       p1.y += p1.vy * dt;
 
       if (mode === '2P') {
-        p2.vy = ((keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0)) * p2.speed;
+        const p2Up = Boolean(keys['ArrowUp']);
+        const p2Down = Boolean(keys['ArrowDown']);
+        const p2Dir = (p2Up && p2Down) ? lastVertP2 : (p2Down ? 1 : (p2Up ? -1 : 0));
+        p2.vy = p2Dir * p2.speed;
         p2.y += p2.vy * dt;
       } else {
         updateAI(dt);
@@ -994,12 +997,12 @@
         if (ball.y <= WALL_T) {
           ball.y = WALL_T;
           ball.vy = Math.abs(ball.vy);
-          if (ball.vx > 0) aiState.reactDelay = 0.145;
+          if (ball.vx > 0) aiState.reactDelay = 0.185;
           spawnSparks(ball.x + BALL_SIZE / 2, WALL_T + 2, ball.turbo ? '#facc15' : '#7dd3fc', 7, 0.85);
         } else if (ball.y + BALL_SIZE >= H - WALL_T) {
           ball.y = H - WALL_T - BALL_SIZE;
           ball.vy = -Math.abs(ball.vy);
-          if (ball.vx > 0) aiState.reactDelay = 0.145;
+          if (ball.vx > 0) aiState.reactDelay = 0.185;
           spawnSparks(ball.x + BALL_SIZE / 2, H - WALL_T - 2, ball.turbo ? '#facc15' : '#7dd3fc', 7, 0.85);
         }
 
@@ -1576,13 +1579,24 @@
     }
 
     // Raccourcis jeu uniquement (Enter, KeyH, KeyR, KeyF gérés par common.js)
+    let lastVertP1 = 0;
+    let lastVertP2 = 0;
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.code === 'KeyW' || e.code === 'KeyZ') lastVertP1 = -1;
+      else if (e.code === 'KeyS') lastVertP1 = 1;
+      else if (e.code === 'ArrowUp') { lastVertP2 = -1; if (mode === '1P') lastVertP1 = -1; }
+      else if (e.code === 'ArrowDown') { lastVertP2 = 1; if (mode === '1P') lastVertP1 = 1; }
       keys[e.code] = true;
-      if (e.code === 'KeyP') togglePause();
+      if (e.code === 'KeyP' && !e.repeat) togglePause();
     });
     window.addEventListener('keyup', (e) => {
       keys[e.code] = false;
+    });
+    window.addEventListener('blur', () => {
+      for (const k in keys) keys[k] = false;
+      lastVertP1 = 0;
+      lastVertP2 = 0;
     });
 
     btnStart.addEventListener('click', () => {

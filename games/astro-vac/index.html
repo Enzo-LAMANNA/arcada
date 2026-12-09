@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
   <style>
     .hud-tank {
       color: var(--cyan);
@@ -111,7 +111,7 @@
 
   <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
       'use strict';
@@ -1085,11 +1085,9 @@
         if (player.boostVacTimer > 0) player.boostVacTimer = Math.max(0, player.boostVacTimer - dt);
 
         const moveSpeed = player.speedTimer > 0 ? 315 : 238;
-        const accel = player.onGround ? 1900 : 1250;
-
-        let moveDir = 0;
-        if (keys.left) moveDir -= 1;
-        if (keys.right) moveDir += 1;
+        const moveDir = (keys.left && keys.right) ? lastHorizDir : (keys.right ? 1 : (keys.left ? -1 : 0));
+        const isReversing = moveDir !== 0 && Math.sign(player.vx) === -moveDir;
+        const accel = (player.onGround ? 2800 : 1950) * (isReversing ? 1.85 : 1);
 
         if (moveDir !== 0) {
           player.facing = moveDir;
@@ -2351,8 +2349,9 @@
         'Space', 'ShiftRight', 'Numpad0', 'KeyE', 'ControlRight'
       ]);
 
+      let lastHorizDir = 0;
       window.addEventListener('keydown', (e) => {
-        if (e.code === 'KeyP') {
+        if (e.code === 'KeyP' && !e.repeat) {
           e.preventDefault();
           togglePause();
           return;
@@ -2360,8 +2359,8 @@
         if (GAME_KEYS.has(e.code)) {
           e.preventDefault();
         }
-        if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') keys.left = true;
-        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') { keys.left = true; lastHorizDir = -1; }
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = true; lastHorizDir = 1; }
         if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') keys.up = true;
         if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
         if (

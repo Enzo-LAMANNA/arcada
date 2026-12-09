@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -55,8 +55,8 @@
       </div>
     </div>
 
-    <div class="game-stage" style="max-width: 860px;">
-      <canvas id="gameCanvas" width="680" height="560"></canvas>
+    <div class="game-stage" style="max-width: 920px;">
+      <canvas id="gameCanvas" width="700" height="616"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">TETRIS NEON</h2>
         <p class="overlay-sub" id="overlaySub">← / → déplacer • ↑ tourner • ↓ accélérer • ESPACE chute directe • C garder en réserve (HOLD).</p>
@@ -78,7 +78,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -96,9 +96,9 @@
     const btnPause = document.getElementById('btnPause');
     const btnRestart = document.getElementById('btnRestart');
 
-    const COLS = 14;
-    const ROWS = 20;
-    const BLOCK = 26;
+    const COLS = 16;
+    const ROWS = 24;
+    const BLOCK = 24;
     const BOARD_W = COLS * BLOCK;
     const BOARD_H = ROWS * BLOCK;
     const BOARD_X = Math.floor((canvas.width - BOARD_W) / 2);
@@ -115,7 +115,7 @@
     ];
 
     const DIFFS = { easy: 0.82, medium: 0.58, hard: 0.34 };
-    const bgStars = Array.from({ length: 48 }, () => ({ x: Math.floor(Math.random() * 680), y: Math.floor(Math.random() * 560), s: Math.random() < 0.7 ? 2 : 3 }));
+    const bgStars = Array.from({ length: 56 }, () => ({ x: Math.floor(Math.random() * 700), y: Math.floor(Math.random() * 616), s: Math.random() < 0.7 ? 2 : 3 }));
 
     let diff = 'hard';
     let board = [];
@@ -339,14 +339,14 @@
       if (held.left || held.right) {
         moveDelay -= dt;
         if (moveDelay <= 0) {
-          const dir = held.left ? -1 : 1;
+          const dir = (held.left && held.right) ? lastHorizDir : (held.left ? -1 : 1);
           if (!collides(piece.m, piece.x + dir, piece.y)) piece.x += dir;
-          moveDelay = 0.045;
+          moveDelay = 0.036;
         }
       }
       if (held.down) {
         downDelay -= dt;
-        if (downDelay <= 0) { dropStep(); score += 1; scoreEl.textContent = score; downDelay = 0.04; }
+        if (downDelay <= 0) { dropStep(); score += 1; scoreEl.textContent = score; downDelay = 0.035; }
       }
 
       dropTimer += dt;
@@ -481,16 +481,24 @@
       requestAnimationFrame(loop);
     }
 
+    let lastHorizDir = 1;
     window.addEventListener('keydown', (e) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
-      if (e.code === 'KeyP') { togglePause(); return; }
+      if (e.code === 'KeyP' && !e.repeat) { togglePause(); return; }
       if (!running || paused || gameOver || flashTimer > 0) return;
       if ((e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') && !held.left) {
-        held.left = true; if (!collides(piece.m, piece.x - 1, piece.y)) piece.x--; moveDelay = 0.11;
+        held.left = true; lastHorizDir = -1;
+        if (!collides(piece.m, piece.x - 1, piece.y)) piece.x--;
+        moveDelay = 0.095;
       } else if ((e.code === 'ArrowRight' || e.code === 'KeyD') && !held.right) {
-        held.right = true; if (!collides(piece.m, piece.x + 1, piece.y)) piece.x++; moveDelay = 0.11;
-      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') held.down = true;
-      else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { if (!e.repeat) tryRotate(); }
+        held.right = true; lastHorizDir = 1;
+        if (!collides(piece.m, piece.x + 1, piece.y)) piece.x++;
+        moveDelay = 0.095;
+      } else if ((e.code === 'ArrowDown' || e.code === 'KeyS') && !held.down) {
+        held.down = true;
+        dropStep(); score += 1; scoreEl.textContent = score;
+        downDelay = 0.045;
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { if (!e.repeat) tryRotate(); }
       else if (e.code === 'Space') { if (!e.repeat) hardDrop(); }
       else if (e.code === 'KeyC') { if (!e.repeat) doHold(); }
     });

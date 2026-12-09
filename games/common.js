@@ -4,8 +4,10 @@
   const duoTheme = params.get('theme'); // 'blue' | 'red' | null
   const isDuoChild = Boolean(duoPlayer);
 
-  const pathParts = window.location.pathname.replace(/\\/g, '/').split('/');
-  const gameSlug = pathParts.length >= 2 ? pathParts[pathParts.length - 2] : '';
+  const normPath = window.location.pathname.replace(/\\/g, '/');
+  const slugMatch = normPath.match(/\/games\/([a-z0-9-]+)(?:\/|$)/i);
+  const pathParts = normPath.split('/');
+  const gameSlug = slugMatch ? slugMatch[1].toLowerCase() : (pathParts.length >= 2 ? pathParts[pathParts.length - 2] : '');
 
   const backLink = document.querySelector('[data-home-link]');
   const homeUrl = backLink ? backLink.getAttribute('href') : '../../index.html';
@@ -112,7 +114,7 @@
     'pacman': 4500,
     'tetris': 20000,
     'dungeon-rpg': 2500,
-    'douane-express': 5000,
+    'douane-express': 6000,
     'tapper': 15000,
     'paperboy': 15000,
     'qbert': 15000,
@@ -139,9 +141,21 @@
   window.addEventListener('pointerdown', markTrustedInput, { capture: true, passive: true });
   window.addEventListener('mousedown', markTrustedInput, { capture: true, passive: true });
   window.addEventListener('touchstart', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('click', markTrustedInput, { capture: true, passive: true });
+
+  // Empêche globalement tout défilement/latence navigateur sur les 4 flèches directionnelles dans tous les jeux
+  window.addEventListener('keydown', (ev) => {
+    if (ev.code !== 'ArrowUp' && ev.code !== 'ArrowDown' && ev.code !== 'ArrowLeft' && ev.code !== 'ArrowRight') return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const modal = document.getElementById('arcAuthModal');
+    if (modal && !modal.classList.contains('hidden')) return;
+    const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    ev.preventDefault();
+  }, { capture: true });
 
   function hasRecentHumanInput() {
-    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 10000;
+    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 45000;
   }
 
   const sessionInitPromises = new Map();
@@ -262,8 +276,20 @@
           scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1350);
           return;
         }
-        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session')) {
+        if (res && res.reason === 'too_fast') {
+          clearTimeout(scoreSubmitTimer);
+          scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 2100);
+          return;
+        }
+        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session' || res.reason === 'signed_session_required' || res.reason === 'invalid_token')) {
           sessionByGameId.delete(gameSlug);
+          ensureServerSession(gameSlug, true).then((fresh) => {
+            if (fresh && pendingCloudScore !== null) {
+              clearTimeout(scoreSubmitTimer);
+              scoreSubmitTimer = setTimeout(flushCloudScoreSubmit, 1400);
+            }
+          });
+          return;
         }
         if (res && (res.saved || res.checkpoint || (typeof res.best_score === 'number' && res.best_score >= targetScore))) {
           if (typeof res.best_score === 'number') confirmedCloudScore = res.best_score;
@@ -710,7 +736,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=12';
+  accCss.href = '../../css/account.css?v=13';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -1092,16 +1118,17 @@
           const raw = String(el.textContent || '').replace(/[^0-9]/g, '');
           const val = parseInt(raw, 10);
           if (!Number.isFinite(val)) continue;
-          if (val === 0) {
-            if (lastObservedScore > 0) {
-              // Nouvelle partie démarrée : envoie d'abord l'éventuel score final en attente puis ouvre une session fraîche
-              lastObservedScore = 0;
-              lastCheckpointValue = 0;
-              lastCheckpointTimestamp = 0;
-              rotateRoundSessionSafely();
-            }
+          const isResetToStart = (val === 0 && lastObservedScore > 0) ||
+            (gameSlug === 'platformer' && val === 1 && lastObservedScore > 1);
+          if (isResetToStart) {
+            // Nouvelle partie démarrée : envoie d'abord l'éventuel score final en attente puis ouvre une session fraîche
+            lastObservedScore = val === 1 ? 1 : 0;
+            lastCheckpointValue = 0;
+            lastCheckpointTimestamp = 0;
+            rotateRoundSessionSafely();
             continue;
           }
+          if (val === 0) continue;
           if (val > 0) {
             queueCloudScoreSubmit(val, id, true);
           }

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -68,7 +68,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -139,11 +139,17 @@
       }
     }
 
+    let jumpBuffer = 0;
+
     function jump() {
       if (!running || paused || gameOver) return;
       if (dino.grounded) {
         dino.vy = -660;
         dino.grounded = false;
+        jumpBuffer = 0;
+      } else {
+        // Tampon de saut 140ms : sauter juste avant d'atterrir déclenche le saut au 1er tick !
+        jumpBuffer = 0.14;
       }
     }
 
@@ -187,6 +193,13 @@
         if (mt.y > GROUND_Y) meteorites.splice(i, 1);
       }
 
+      if (jumpBuffer > 0) jumpBuffer = Math.max(0, jumpBuffer - dt);
+      if (dino.grounded && jumpBuffer > 0) {
+        dino.vy = -660;
+        dino.grounded = false;
+        jumpBuffer = 0;
+      }
+
       dino.ducking = (keys['ArrowDown'] || keys['KeyS']) && dino.grounded;
       dino.h = dino.ducking ? 34 : 56;
       if (dino.grounded) dino.y = GROUND_Y - dino.h;
@@ -199,6 +212,11 @@
           dino.y = GROUND_Y - dino.h;
           dino.vy = 0;
           dino.grounded = true;
+          if (jumpBuffer > 0) {
+            dino.vy = -660;
+            dino.grounded = false;
+            jumpBuffer = 0;
+          }
         }
       }
 
@@ -353,12 +371,16 @@
     }
 
     window.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       keys[e.code] = true;
-      if (e.code === 'KeyP') { togglePause(); return; }
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') jump();
+      if (e.code === 'KeyP' && !e.repeat) { togglePause(); return; }
+      if (!e.repeat && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW')) jump();
     });
     window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    window.addEventListener('blur', () => {
+      for (const k in keys) keys[k] = false;
+      jumpBuffer = 0;
+    });
     canvas.addEventListener('mousedown', (e) => { if (e.button === 0) jump(); });
 
     document.querySelectorAll('[data-diff]').forEach(btn => {

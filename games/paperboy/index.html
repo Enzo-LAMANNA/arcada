@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -79,7 +79,7 @@
 
   <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
       'use strict';
@@ -1809,13 +1809,11 @@
           player.speed += (targetSpd - player.speed) * Math.min(1, dt * 6.5);
           player.screenDs += (targetScreenDs - player.screenDs) * Math.min(1, dt * 4.5);
 
-          // Déplacement latéral
-          let latInput = 0;
-          if (keys.left) latInput -= 1;
-          if (keys.right) latInput += 1;
+          // Déplacement latéral (priorité dernière touche = 0 délai au changement de direction)
+          const latInput = (keys.left && keys.right) ? lastHorizDir : (keys.right ? 1 : (keys.left ? -1 : 0));
           const latSpd = player.z > 2 ? cfg.latSpeed * 0.72 : cfg.latSpeed;
           player.u += latInput * latSpd * dt;
-          player.lean += (latInput - player.lean) * Math.min(1, dt * 12);
+          player.lean += (latInput - player.lean) * Math.min(1, dt * 16);
 
           const minU = inBonusCourse ? 4 : -34;
           const maxU = inBonusCourse ? 280 : 292;
@@ -3621,9 +3619,10 @@
       }
 
       // ==================== ÉVÉNEMENTS CLAVIER, SOURIS & BOUTONS ====================
+      let lastHorizDir = 0;
       function setKey(code, pressed) {
-        if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA') keys.left = pressed;
-        if (code === 'ArrowRight' || code === 'KeyD') keys.right = pressed;
+        if (code === 'ArrowLeft' || code === 'KeyQ' || code === 'KeyA') { keys.left = pressed; if (pressed) lastHorizDir = -1; }
+        if (code === 'ArrowRight' || code === 'KeyD') { keys.right = pressed; if (pressed) lastHorizDir = 1; }
         if (code === 'ArrowUp' || code === 'KeyZ' || code === 'KeyW') keys.up = pressed;
         if (code === 'ArrowDown' || code === 'KeyS') keys.down = pressed;
       }

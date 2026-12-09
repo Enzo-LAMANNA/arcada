@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -76,7 +76,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -244,8 +244,10 @@
       }
       if (!running || paused || gameOver) return;
 
-      if (keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']) paddle.x -= 560 * dt;
-      if (keys['ArrowRight'] || keys['KeyD']) paddle.x += 560 * dt;
+      const goL = Boolean(keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']);
+      const goR = Boolean(keys['ArrowRight'] || keys['KeyD']);
+      const hDir = (goL && goR) ? lastHorizDir : (goR ? 1 : (goL ? -1 : 0));
+      paddle.x += hDir * 640 * dt;
       paddle.x = Math.max(10, Math.min(W - paddle.w - 10, paddle.x));
 
       for (let bi = balls.length - 1; bi >= 0; bi--) {
@@ -397,13 +399,20 @@
     });
     canvas.addEventListener('mousedown', (e) => { if (e.button === 0) launchStuckBalls(); });
 
+    let lastHorizDir = 0;
     window.addEventListener('keydown', (e) => {
-      if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') lastHorizDir = -1;
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') lastHorizDir = 1;
       keys[e.code] = true;
-      if (e.code === 'Space') launchStuckBalls();
-      if (e.code === 'KeyP') togglePause();
+      if (e.code === 'Space' && !e.repeat) launchStuckBalls();
+      if (e.code === 'KeyP' && !e.repeat) togglePause();
     });
     window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    window.addEventListener('blur', () => {
+      for (const k in keys) keys[k] = false;
+      lastHorizDir = 0;
+    });
 
     document.querySelectorAll('[data-diff]').forEach(btn => {
       btn.addEventListener('click', () => {

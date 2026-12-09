@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
   <style>
     .hud-hidden {
       display: none !important;
@@ -124,7 +124,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -627,7 +627,7 @@
       return true;
     }
 
-    // IA fluide, naturelle (lignes droites propres sans zigzag bizarre) et réellement piégeable !
+    // IA fluide, trajectoires droites propres (zéro zigzag / zéro mouvement saccadé) et réellement piégeable !
     function chooseAIDirection(aiSnake, playerSnake) {
       const head = aiSnake.body[0];
       const d = aiSnake.dir;
@@ -637,12 +637,12 @@
         { x: d.y, y: -d.x }        // Gauche
       ];
 
-      // Temps de réaction humain : si le joueur coupe devant son nez, 52 % de chance que l'IA s'y écrase !
+      // Temps de réaction humain : si le joueur coupe devant son nez, 50 % de chance que l'IA s'y écrase !
       const straightX = head.x + d.x;
       const straightY = head.y + d.y;
       if (playerSnake && playerSnake.alive) {
         const playerDirectlyAhead = playerSnake.body.some(s => s.x === straightX && s.y === straightY);
-        if (playerDirectlyAhead && Math.random() < 0.52) {
+        if (playerDirectlyAhead && Math.random() < 0.50) {
           return d;
         }
       }
@@ -658,28 +658,52 @@
         }
       }
 
-      // Fruit le plus proche
-      let targetFruit = null;
-      let minDist = Infinity;
-      for (const f of fruits) {
-        const dist = Math.abs(f.x - head.x) + Math.abs(f.y - head.y);
-        if (dist < minDist) {
-          minDist = dist;
-          targetFruit = f;
+      const isSafeCell = (cx, cy) =>
+        cx >= 0 && cx < COLS && cy >= 0 && cy < ROWS && !blocked.has(keyOf(cx, cy));
+      const isSafe = (dirObj) => isSafeCell(head.x + dirObj.x, head.y + dirObj.y);
+
+      // Verrouille un fruit cible jusqu'à ce qu'il soit mangé (évite les hésitations saccadées entre 2 fruits)
+      if (!aiSnake.aiTarget || !fruits.includes(aiSnake.aiTarget)) {
+        let nearest = null;
+        let minDist = Infinity;
+        for (const f of fruits) {
+          const dist = Math.abs(f.x - head.x) + Math.abs(f.y - head.y);
+          if (dist < minDist) {
+            minDist = dist;
+            nearest = f;
+          }
+        }
+        aiSnake.aiTarget = nearest;
+      }
+      const targetFruit = aiSnake.aiTarget;
+
+      // Compte l'espace libre autour d'une case candidate (évite les allers-retours en cul-de-sac)
+      const freeNeighbors = (cx, cy) => {
+        let cnt = 0;
+        if (isSafeCell(cx + 1, cy)) cnt++;
+        if (isSafeCell(cx - 1, cy)) cnt++;
+        if (isSafeCell(cx, cy + 1)) cnt++;
+        if (isSafeCell(cx, cy - 1)) cnt++;
+        return cnt;
+      };
+
+      // Anti-saccade : après un virage, garde la ligne droite au moins 2 cases tant que c'est sûr (sauf si le fruit est juste sur le côté !)
+      if (aiSnake.aiTurnCooldown > 0) {
+        aiSnake.aiTurnCooldown--;
+        const alignedOnSide = targetFruit && (
+          (d.x !== 0 && targetFruit.x === head.x) ||
+          (d.y !== 0 && targetFruit.y === head.y)
+        );
+        if (!alignedOnSide && isSafe(d) && freeNeighbors(straightX, straightY) >= 1) {
+          return d;
         }
       }
 
-      const isSafe = (dirObj) => {
-        const nx = head.x + dirObj.x;
-        const ny = head.y + dirObj.y;
-        return nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !blocked.has(keyOf(nx, ny));
-      };
-
-      // Préférence forte pour continuer en ligne droite propre si ça rapproche du fruit (évite les zigzags bizarres !)
+      // Si continuer tout droit rapproche du fruit ET reste sûr, continue en ligne droite propre
       if (targetFruit && isSafe(d)) {
         const curDist = Math.abs(targetFruit.x - head.x) + Math.abs(targetFruit.y - head.y);
         const nxtDist = Math.abs(targetFruit.x - straightX) + Math.abs(targetFruit.y - straightY);
-        if (nxtDist < curDist) {
+        if (nxtDist < curDist && freeNeighbors(straightX, straightY) >= 1) {
           return d;
         }
       }
@@ -693,16 +717,20 @@
         hasSafeMove = true;
         const nx = head.x + cand.x;
         const ny = head.y + cand.y;
-        let moveScore = 0;
+        let moveScore = freeNeighbors(nx, ny) * 3.5;
 
         if (targetFruit) {
           const dist = Math.abs(targetFruit.x - nx) + Math.abs(targetFruit.y - ny);
           moveScore -= dist * 4.0;
+          // Bonus pour s'aligner proprement sur la ligne ou la colonne du fruit (trajectoire en L propre, pas d'escalier)
+          if (nx === targetFruit.x || ny === targetFruit.y) {
+            moveScore += 2.2;
+          }
         }
 
-        // Inertie naturelle vers l'avant (trajectoire fluide, zéro changement erratique)
+        // Forte inertie vers l'avant pour une glisse fluide et naturelle
         if (cand.x === d.x && cand.y === d.y) {
-          moveScore += 2.6;
+          moveScore += 5.0;
         }
 
         if (moveScore > bestScore) {
@@ -711,7 +739,11 @@
         }
       }
 
-      return hasSafeMove ? bestDir : d;
+      const chosen = hasSafeMove ? bestDir : d;
+      if (chosen.x !== d.x || chosen.y !== d.y) {
+        aiSnake.aiTurnCooldown = 2;
+      }
+      return chosen;
     }
 
     function updateModeUI() {
@@ -841,7 +873,7 @@
       if (!snakeObj || !snakeObj.alive) return;
       const last = snakeObj.queue.length > 0 ? snakeObj.queue[snakeObj.queue.length - 1] : snakeObj.dir;
       if ((nx === -last.x && ny === -last.y) || (nx === last.x && ny === last.y)) return;
-      if (snakeObj.queue.length < 2) {
+      if (snakeObj.queue.length < 3) {
         snakeObj.queue.push({ x: nx, y: ny });
       }
     }
@@ -1590,10 +1622,18 @@
         if (i > 0) {
           const nx = positions[i - 1].x;
           const ny = positions[i - 1].y;
-          const mx = Math.round((x + nx) / 2);
-          const my = Math.round((y + ny) / 2);
           const bp = (i === len - 1 && len > 2) ? 4 : 2;
-          ctx.fillRect(mx + bp, my + bp, TILE - bp * 2, TILE - bp * 2);
+          // Jointure exacte sur le coude en virage à 90° (zéro coupure diagonale / zéro saccade visuelle)
+          if (Math.abs(x - nx) > 1 && Math.abs(y - ny) > 1) {
+            const pivot = snakeObj.body[i];
+            const pxCorner = OFFSET_X + pivot.x * TILE;
+            const pyCorner = OFFSET_Y + pivot.y * TILE;
+            ctx.fillRect(pxCorner + bp, pyCorner + bp, TILE - bp * 2, TILE - bp * 2);
+          } else {
+            const mx = Math.round((x + nx) / 2);
+            const my = Math.round((y + ny) / 2);
+            ctx.fillRect(mx + bp, my + bp, TILE - bp * 2, TILE - bp * 2);
+          }
         }
 
         if (i === 0) {
@@ -1623,14 +1663,21 @@
         const isTail = i === len - 1 && len > 2;
         const segColor = (i % 2 === 0) ? skin.body1 : skin.body2;
 
-        // Pont entre segments
+        // Pont entre segments (coude propre dans les virages 90°)
         const nx = positions[i - 1].x;
         const ny = positions[i - 1].y;
-        const mx = Math.round((x + nx) / 2);
-        const my = Math.round((y + ny) / 2);
         const innerBp = isTail ? 6 : 4;
         ctx.fillStyle = segColor;
-        ctx.fillRect(mx + innerBp, my + innerBp, TILE - innerBp * 2, TILE - innerBp * 2);
+        if (Math.abs(x - nx) > 1 && Math.abs(y - ny) > 1) {
+          const pivot = snakeObj.body[i];
+          const pxCorner = OFFSET_X + pivot.x * TILE;
+          const pyCorner = OFFSET_Y + pivot.y * TILE;
+          ctx.fillRect(pxCorner + innerBp, pyCorner + innerBp, TILE - innerBp * 2, TILE - innerBp * 2);
+        } else {
+          const mx = Math.round((x + nx) / 2);
+          const my = Math.round((y + ny) / 2);
+          ctx.fillRect(mx + innerBp, my + innerBp, TILE - innerBp * 2, TILE - innerBp * 2);
+        }
 
         if (isTail) {
           // Queue effilée remplie

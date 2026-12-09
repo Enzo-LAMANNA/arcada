@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -82,7 +82,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (() => {
       'use strict';
@@ -2390,12 +2390,11 @@
           player.blinkTimer = 2.2 + Math.random() * 2.8;
         }
 
-        // Mouvement horizontal fluide
+        // Mouvement horizontal fluide (priorité dernière touche + demi-tour nerveux)
         const maxSpeed = player.speedTimer > 0 ? 318 : 242;
-        const accel = player.onGround ? 2400 : 1750;
-        let moveDir = 0;
-        if (keys.left) moveDir -= 1;
-        if (keys.right) moveDir += 1;
+        const moveDir = (keys.left && keys.right) ? lastHorizDir : (keys.right ? 1 : (keys.left ? -1 : 0));
+        const isReversing = moveDir !== 0 && Math.sign(player.vx) === -moveDir;
+        const accel = (player.onGround ? 3200 : 2300) * (isReversing ? 1.8 : 1);
 
         if (moveDir !== 0) {
           player.dir = moveDir;
@@ -3659,8 +3658,10 @@
 
         if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') {
           keys.left = true;
+          lastHorizDir = -1;
         } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
           keys.right = true;
+          lastHorizDir = 1;
         } else if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') {
           if (!keys.jump) player.jumpBuffer = 0.12;
           keys.jump = true;
@@ -3685,6 +3686,7 @@
         }
       });
 
+      let lastHorizDir = 0;
       window.addEventListener('blur', () => {
         keys.left = false;
         keys.right = false;
@@ -3692,6 +3694,7 @@
         keys.down = false;
         keys.fire = false;
         mouseFire = false;
+        lastHorizDir = 0;
       });
 
       canvas.addEventListener('mousedown', (e) => {

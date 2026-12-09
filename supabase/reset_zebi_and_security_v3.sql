@@ -335,7 +335,7 @@ INSERT INTO public.games_meta (
   ('roboulon',           true,  'desc', 'niv',   1,     5000,     3,  1.5,    4,     15),
   ('platformer',         true,  'desc', 'niv',   1,     5000,     3,  1.5,    4,     15),
   ('dungeon-rpg',        true,  'desc', 'pts',   1,     1000000,  3,  500,    400,   10000),
-  ('douane-express',     true,  'desc', 'pts',   1,     2000000,  3,  850,    700,   14000),
+  ('douane-express',     true,  'desc', 'pts',   1,     2000000,  2,  850,    700,   14000),
   ('tapper',             true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
   ('paperboy',           true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),
   ('qbert',              true,  'desc', 'pts',   1,     10000000, 3,  2000,   1800,  28000),

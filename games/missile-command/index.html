@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
   <style>
     #gameCanvas.aim-active {
       cursor: none;
@@ -85,7 +85,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
       'use strict';
@@ -1349,13 +1349,13 @@
         if (redFlash > 0) redFlash = Math.max(0, redFlash - dt * 1.6);
         if (emptyWarnTimer > 0) emptyWarnTimer = Math.max(0, emptyWarnTimer - dt);
 
-        // Déplacement fluide du viseur au clavier (Flèches + ZQSD/WASD simultanément)
-        let moveX = 0;
-        let moveY = 0;
-        if (keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']) moveX -= 1;
-        if (keys['ArrowRight'] || keys['KeyD']) moveX += 1;
-        if (keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW']) moveY -= 1;
-        if (keys['ArrowDown'] || keys['KeyS']) moveY += 1;
+        // Déplacement fluide du viseur au clavier (priorité dernière touche = 0 délai)
+        const goL = Boolean(keys['ArrowLeft'] || keys['KeyQ'] || keys['KeyA']);
+        const goR = Boolean(keys['ArrowRight'] || keys['KeyD']);
+        const goU = Boolean(keys['ArrowUp'] || keys['KeyZ'] || keys['KeyW']);
+        const goD = Boolean(keys['ArrowDown'] || keys['KeyS']);
+        const moveX = (goL && goR) ? lastHorizDir : (goR ? 1 : (goL ? -1 : 0));
+        const moveY = (goU && goD) ? lastVertDir : (goD ? 1 : (goU ? -1 : 0));
         if (moveX !== 0 || moveY !== 0) {
           const len = Math.hypot(moveX, moveY);
           aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, aimX + (moveX / len) * AIM_KEY_SPEED * dt));
@@ -2813,10 +2813,16 @@
         fireAt(aimX, aimY);
       });
 
+      let lastHorizDir = 0;
+      let lastVertDir = 0;
       window.addEventListener('keydown', (e) => {
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
           e.preventDefault();
         }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') lastHorizDir = -1;
+        else if (e.code === 'ArrowRight' || e.code === 'KeyD') lastHorizDir = 1;
+        else if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') lastVertDir = -1;
+        else if (e.code === 'ArrowDown' || e.code === 'KeyS') lastVertDir = 1;
         const wasDown = Boolean(keys[e.code]);
         keys[e.code] = true;
 

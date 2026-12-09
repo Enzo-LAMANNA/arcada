@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=12">
+  <link rel="stylesheet" href="../common.css?v=13">
   <style>
     .rpg-log {
       width: 100%;
@@ -90,7 +90,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=17"></script>
+  <script src="../common.js?v=18"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -374,8 +374,16 @@
 
     function update(dt) {
       animTime += dt;
-      hero.vx += (hero.x * TILE - hero.vx) * Math.min(1, 18 * dt);
-      hero.vy += (hero.y * TILE - hero.vy) * Math.min(1, 18 * dt);
+      if (running && !gameOver && heldDirStack.length > 0) {
+        holdRepeatTimer -= dt;
+        if (holdRepeatTimer <= 0) {
+          const d = heldDirStack[heldDirStack.length - 1];
+          moveHero(d.dx, d.dy);
+          holdRepeatTimer = 0.088;
+        }
+      }
+      hero.vx += (hero.x * TILE - hero.vx) * Math.min(1, 24 * dt);
+      hero.vy += (hero.y * TILE - hero.vy) * Math.min(1, 24 * dt);
       hero.lungeX *= Math.pow(0.001, dt);
       hero.lungeY *= Math.pow(0.001, dt);
       if (hero.hurtFlash > 0) hero.hurtFlash = Math.max(0, hero.hurtFlash - dt);
@@ -482,12 +490,39 @@
       requestAnimationFrame(loop);
     }
 
+    const heldDirStack = [];
+    let holdRepeatTimer = 0;
+    function codeToHeroDir(code) {
+      if (code === 'ArrowUp' || code === 'KeyW' || code === 'KeyZ') return { code, dx: 0, dy: -1 };
+      if (code === 'ArrowDown' || code === 'KeyS') return { code, dx: 0, dy: 1 };
+      if (code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyQ') return { code, dx: -1, dy: 0 };
+      if (code === 'ArrowRight' || code === 'KeyD') return { code, dx: 1, dy: 0 };
+      return null;
+    }
+
     window.addEventListener('keydown', (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') moveHero(0, -1);
-      if (e.code === 'ArrowDown' || e.code === 'KeyS') moveHero(0, 1);
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') moveHero(-1, 0);
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') moveHero(1, 0);
+      if (e.repeat) return;
+      const d = codeToHeroDir(e.code);
+      if (d) {
+        for (let i = heldDirStack.length - 1; i >= 0; i--) {
+          if (heldDirStack[i].dx === d.dx && heldDirStack[i].dy === d.dy) heldDirStack.splice(i, 1);
+        }
+        heldDirStack.push(d);
+        moveHero(d.dx, d.dy);
+        holdRepeatTimer = 0.135;
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      const d = codeToHeroDir(e.code);
+      if (!d) return;
+      for (let i = heldDirStack.length - 1; i >= 0; i--) {
+        if (heldDirStack[i].dx === d.dx && heldDirStack[i].dy === d.dy) heldDirStack.splice(i, 1);
+      }
+    });
+    window.addEventListener('blur', () => {
+      heldDirStack.length = 0;
+      holdRepeatTimer = 0;
     });
 
     document.querySelectorAll('[data-diff]').forEach(btn => {
