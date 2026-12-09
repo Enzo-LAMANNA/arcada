@@ -395,20 +395,56 @@
         [15, 7, 13, 5]
       ];
 
-      function buildVolcanicBackdrop() {
+      const MAP_THEMES = [
+        {
+          name: 'CAVERNE DE MAGMA',
+          stops: [[7,5,16],[15,9,26],[26,12,29],[48,16,24],[84,24,16],[134,38,12]],
+          pillar: '#120a1c', pillarHi: '#1b1129', pillarDark: '#0b0612',
+          arch: '#130b1f', archHi: '#241636', crystal: 'rgba(139, 92, 246, 0.16)', seed: 821982
+        },
+        {
+          name: 'GROTTE D\'OBSIDIENNE',
+          stops: [[4,10,24],[8,18,38],[14,28,48],[28,32,46],[64,34,26],[120,42,16]],
+          pillar: '#091426', pillarHi: '#132440', pillarDark: '#050b16',
+          arch: '#0a162b', archHi: '#1c355c', crystal: 'rgba(56, 189, 248, 0.24)', seed: 419204
+        },
+        {
+          name: 'FORTERESSE POURPRE',
+          stops: [[18,5,20],[32,10,34],[48,14,42],[74,18,38],[102,26,22],[142,40,14]],
+          pillar: '#1e0a24', pillarHi: '#301238', pillarDark: '#120516',
+          arch: '#210b26', archHi: '#42194c', crystal: 'rgba(232, 121, 249, 0.24)', seed: 912771
+        },
+        {
+          name: 'ABYSSE D\'ÉMERAUDE',
+          stops: [[4,16,14],[8,28,24],[14,40,30],[32,42,26],[72,38,18],[124,44,14]],
+          pillar: '#081c19', pillarHi: '#10302b', pillarDark: '#04100e',
+          arch: '#09201c', archHi: '#16453c', crystal: 'rgba(74, 222, 128, 0.24)', seed: 635118
+        },
+        {
+          name: 'CRATÈRE DORÉ',
+          stops: [[18,12,6],[32,20,10],[48,28,14],[76,38,16],[112,52,18],[154,64,16]],
+          pillar: '#1f140a', pillarHi: '#332212', pillarDark: '#120b05',
+          arch: '#24170c', archHi: '#4a3118', crystal: 'rgba(250, 204, 21, 0.24)', seed: 287419
+        },
+        {
+          name: 'ENFER CRAMOISI',
+          stops: [[20,4,8],[38,8,14],[62,12,18],[94,18,18],[126,28,14],[164,44,12]],
+          pillar: '#24080e', pillarHi: '#3b0e17', pillarDark: '#140407',
+          arch: '#290910', archHi: '#521520', crystal: 'rgba(248, 113, 113, 0.24)', seed: 551903
+        }
+      ];
+      let currentMapThemeIdx = 0;
+
+      function buildVolcanicBackdrop(themeIdx = 0) {
+        currentMapThemeIdx = ((themeIdx % MAP_THEMES.length) + MAP_THEMES.length) % MAP_THEMES.length;
+        const theme = MAP_THEMES[currentMapThemeIdx];
         const c = bgCtx;
-        const rng = mulberry32(821982);
+        const rng = mulberry32(theme.seed);
         c.clearRect(0, 0, W, H);
 
         // 1. Dégradé stratifié de la caverne volcanique avec dithering Bayer 4x4 (blocs 2px)
-        const stops = [
-          { y: 0, col: [7, 5, 16] },
-          { y: 145, col: [15, 9, 26] },
-          { y: 290, col: [26, 12, 29] },
-          { y: 415, col: [48, 16, 24] },
-          { y: 505, col: [84, 24, 16] },
-          { y: 572, col: [134, 38, 12] }
-        ];
+        const stopYs = [0, 145, 290, 415, 505, 572];
+        const stops = stopYs.map((y, i) => ({ y, col: theme.stops[i] }));
 
         function rgbStr(col) {
           return `rgb(${col[0]},${col[1]},${col[2]})`;
@@ -430,19 +466,20 @@
           }
         }
 
-        // 2. Arches volcaniques lointaines et piliers en parallaxe profonde (1080px)
+        // 2. Arches volcaniques lointaines et piliers en parallaxe profonde (1080px, variés par map)
+        const pShift = (currentMapThemeIdx * 28) % 84;
         const distantPillars = [
-          { x: 46, w: 66 }, { x: 202, w: 52 }, { x: 374, w: 74 },
-          { x: 546, w: 58 }, { x: 718, w: 68 }, { x: 886, w: 56 }, { x: 1014, w: 50 }
+          { x: 36 + pShift * 0.4, w: 66 }, { x: 196 + pShift * 0.3, w: 52 }, { x: 368 + pShift * 0.3, w: 74 },
+          { x: 540 + pShift * 0.3, w: 58 }, { x: 712 + pShift * 0.3, w: 68 }, { x: 880 + pShift * 0.2, w: 56 }, { x: 1012, w: 50 }
         ];
         for (const p of distantPillars) {
           // Silhouette principale
-          c.fillStyle = '#120a1c';
+          c.fillStyle = theme.pillar;
           c.fillRect(p.x, 12, p.w, H - 52);
           // Facettes basaltiques hexagonales verticales
-          c.fillStyle = '#1b1129';
+          c.fillStyle = theme.pillarHi;
           c.fillRect(p.x + 6, 18, Math.floor(p.w * 0.32), H - 62);
-          c.fillStyle = '#0b0612';
+          c.fillStyle = theme.pillarDark;
           c.fillRect(p.x + p.w - 10, 18, 10, H - 62);
           // Reflet chaud de la lave sur le bas des piliers
           for (let y = 390; y < LAVA_Y; y += 2) {
@@ -455,13 +492,13 @@
           }
           // Rainures rocheuses
           for (let y = 40; y < 530; y += 26) {
-            c.fillStyle = '#090510';
+            c.fillStyle = theme.pillarDark;
             c.fillRect(p.x + 4, y + Math.floor(rng() * 8), p.w - 12, 2);
           }
         }
 
         // 3. Arches de cathédrale volcanique reliant les piliers
-        c.fillStyle = '#140c1f';
+        c.fillStyle = theme.arch;
         for (let i = 0; i < distantPillars.length - 1; i++) {
           const p1 = distantPillars[i];
           const p2 = distantPillars[i + 1];
@@ -470,9 +507,9 @@
           for (let x = p1.x + p1.w - 4; x < p2.x + 4; x += 4) {
             const nx = (x - midX) / Math.max(1, span);
             const archH = Math.floor(24 + nx * nx * 64);
-            c.fillStyle = '#130b1f';
+            c.fillStyle = theme.arch;
             c.fillRect(x, 0, 4, archH);
-            c.fillStyle = '#241636';
+            c.fillStyle = theme.archHi;
             c.fillRect(x, archH - 4, 4, 2);
             c.fillStyle = '#5c2015';
             c.fillRect(x, archH - 2, 4, 2);
@@ -546,7 +583,7 @@
         for (let i = 0; i < 85; i++) {
           const gx = Math.floor(rng() * (W / 2)) * 2;
           const gy = Math.floor(60 + rng() * 440) & ~1;
-          c.fillStyle = rng() < 0.35 ? 'rgba(251, 146, 60, 0.22)' : 'rgba(139, 92, 246, 0.14)';
+          c.fillStyle = rng() < 0.35 ? 'rgba(251, 146, 60, 0.22)' : theme.crystal;
           c.fillRect(gx, gy, 2, 2);
         }
       }
@@ -689,27 +726,42 @@
         return plat;
       }
 
+      const LAYOUT_NAMES = [
+        'ARÈNE CLASSIQUE',
+        'L\'ENCLUME',
+        'ESCALIERS DE FEU',
+        'LA CITADELLE',
+        'LE COLISÉE',
+        'LES CIMES'
+      ];
+      let currentLayoutName = LAYOUT_NAMES[0];
+
       function buildWaveArena(waveNum) {
         platforms = [];
         spawnPads = [];
 
-        // Pont central élargi au-dessus de la lave (arène 1080 × 620 bien plus spacieuse !)
+        // Change de décor ET de disposition de plateformes À CHAQUE VAGUE !
+        const layoutIndex = (waveNum - 1) % 6;
+        currentLayoutName = LAYOUT_NAMES[layoutIndex];
+        buildVolcanicBackdrop(layoutIndex);
+
+        // Pont central au-dessus de la lave (largeur adaptée selon la map)
         const bridgePadX = 540;
-        const mainBridge = createPlatform(210, BRIDGE_Y, 660, 22, { isBridge: true, padX: bridgePadX });
+        const bridgeW = layoutIndex === 4 ? 500 : (layoutIndex === 5 ? 540 : 660);
+        const bridgeX = Math.round((W - bridgeW) / 2);
+        const mainBridge = createPlatform(bridgeX, BRIDGE_Y, bridgeW, 22, { isBridge: true, padX: bridgePadX });
         platforms.push(mainBridge);
 
         // Sur la vague 1 : ponts latéraux intacts (brûlent dès la vague 2 !)
         if (waveNum === 1) {
-          platforms.push(createPlatform(0, BRIDGE_Y, 210, 20, { isSideBridge: true }));
-          platforms.push(createPlatform(870, BRIDGE_Y, 210, 20, { isSideBridge: true }));
+          platforms.push(createPlatform(0, BRIDGE_Y, bridgeX, 20, { isSideBridge: true }));
+          platforms.push(createPlatform(bridgeX + bridgeW, BRIDGE_Y, W - (bridgeX + bridgeW), 20, { isSideBridge: true }));
         }
 
-        // Choisir une variante d'architecture suspendue selon la vague
-        const layoutIndex = waveNum <= 2 ? 0 : ((waveNum - 1) % 4);
         const allowCrumble = waveNum >= 3;
 
         if (layoutIndex === 0) {
-          // Classique Joust élargi : 2 wrap latéraux + îlot central haut + 2 îlots bas-milieu bien espacés
+          // 1. Arène Classique : 2 wrap latéraux + îlot central haut + 2 îlots bas-milieu
           platforms.push(createPlatform(0, 152, 152, 16));
           platforms.push(createPlatform(928, 152, 152, 16));
 
@@ -720,7 +772,7 @@
           platforms.push(createPlatform(228, 404, 214, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
           platforms.push(createPlatform(638, 404, 214, 16, { crumble: allowCrumble && waveNum % 2 === 1 }));
         } else if (layoutIndex === 1) {
-          // Enclume volcanique élargie : plateforme centrale moyenne + ailes hautes + rebords latéraux
+          // 2. L'Enclume : plateforme centrale moyenne + ailes hautes + grande barre basse
           platforms.push(createPlatform(0, 180, 172, 16, { padX: 86 }));
           platforms.push(createPlatform(908, 180, 172, 16, { padX: 994 }));
 
@@ -732,16 +784,16 @@
           platforms.push(createPlatform(648, 150, 188, 16, { crumble: allowCrumble }));
           platforms.push(createPlatform(318, 424, 444, 16, { crumble: waveNum >= 6 }));
         } else if (layoutIndex === 2) {
-          // Escaliers de la caverne élargis
+          // 3. Escaliers de Feu : étages asymétriques en diagonale + wraps rapides
           platforms.push(createPlatform(0, 254, 182, 16, { padX: 92 }));
           platforms.push(createPlatform(898, 254, 182, 16, { padX: 988 }));
 
-          platforms.push(createPlatform(278, 148, 236, 16, { padX: 396 }));
-          platforms.push(createPlatform(596, 212, 238, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(286, 344, 224, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(608, 414, 226, 16));
-        } else {
-          // Citadelle céleste élargie
+          platforms.push(createPlatform(258, 146, 242, 16, { padX: 378 }));
+          platforms.push(createPlatform(596, 212, 244, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(276, 344, 230, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(604, 418, 232, 16));
+        } else if (layoutIndex === 3) {
+          // 4. La Citadelle : 3 étages rapides avec îlots centraux
           platforms.push(createPlatform(0, 142, 162, 16));
           platforms.push(createPlatform(918, 142, 162, 16));
 
@@ -749,9 +801,32 @@
           platforms.push(createPlatform(906, 344, 174, 16, { padX: 992 }));
 
           platforms.push(createPlatform(380, 150, 320, 16, { padX: 540 }));
-          platforms.push(createPlatform(220, 258, 170, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(690, 258, 170, 16, { crumble: allowCrumble }));
-          platforms.push(createPlatform(442, 402, 196, 16, { crumble: waveNum >= 7 }));
+          platforms.push(createPlatform(214, 266, 176, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(690, 266, 176, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(434, 404, 212, 16, { crumble: waveNum >= 7 }));
+        } else if (layoutIndex === 4) {
+          // 5. Le Colisée : grandes tribunes latérales + arène centrale ouverte + ponts hauts en X
+          platforms.push(createPlatform(0, 216, 236, 18, { padX: 118 }));
+          platforms.push(createPlatform(844, 216, 236, 18, { padX: 962 }));
+
+          platforms.push(createPlatform(310, 136, 190, 16, { padX: 405 }));
+          platforms.push(createPlatform(580, 136, 190, 16, { padX: 675 }));
+
+          platforms.push(createPlatform(172, 396, 200, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(708, 396, 200, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(454, 306, 172, 16, { crumble: allowCrumble }));
+        } else {
+          // 6. Les Cimes : 4 pics suspendus décalés + grandes passerelles latérales
+          platforms.push(createPlatform(0, 148, 184, 16, { padX: 92 }));
+          platforms.push(createPlatform(896, 148, 184, 16, { padX: 988 }));
+
+          platforms.push(createPlatform(0, 390, 156, 16));
+          platforms.push(createPlatform(924, 390, 156, 16));
+
+          platforms.push(createPlatform(230, 248, 172, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(678, 248, 172, 16, { crumble: allowCrumble }));
+          platforms.push(createPlatform(426, 166, 228, 18, { padX: 540 }));
+          platforms.push(createPlatform(390, 366, 300, 16));
         }
 
         // Collecter les piédestaux de spawn depuis les plateformes
@@ -763,8 +838,8 @@
 
         // Initialiser les 2 trolls de lave (fosse gauche et fosse droite)
         lavaTrolls = [
-          createLavaTroll(105, 24, 194),
-          createLavaTroll(975, 886, 1056)
+          createLavaTroll(Math.round(bridgeX * 0.5), 24, Math.max(80, bridgeX - 16)),
+          createLavaTroll(Math.round(W - bridgeX * 0.5), Math.min(W - 80, bridgeX + bridgeW + 16), W - 24)
         ];
       }
 
@@ -944,7 +1019,7 @@
             eggs.push(eg);
           }
           if (announce) {
-            setBanner(`VAGUE ${waveNum} — VAGUE D'ŒUFS !`, 'RAMASSE LES ŒUFS AVANT L\'ÉCLOSION', 2.6);
+            setBanner(`VAGUE ${waveNum} — ${currentLayoutName}`, 'VAGUE D\'ŒUFS : RAMASSE-LES AVANT L\'ÉCLOSION !', 2.6);
           }
         } else {
           // Composition dynamique adaptée à la grande arène 1080 × 620
@@ -970,12 +1045,13 @@
           // Apparition rapide dès le lancement de la vague
           spawnTimer = 0.2;
           if (announce) {
-            let sub = 'FRAPPE PLUS HAUT QUE TES RIVAUX !';
-            if (waveNum === 2) sub = 'LES PONTS DE LAVE SE SONT EFFONDRÉS !';
-            else if (waveNum === 3) sub = 'ROCHES FRIABLES & CHASSEURS EN APPROCHE';
-            else if (waveNum === 4) sub = 'LES SHADOW LORDS ENTRENT EN SCÈNE !';
-            else if (waveNum > 5) sub = 'SURVIS À LA HORDE VOLCANIQUE !';
-            setBanner(`VAGUE ${waveNum}`, sub, 2.3);
+            const themeName = MAP_THEMES[currentMapThemeIdx].name;
+            let sub = `${themeName} • FRAPPE PLUS HAUT QUE TES RIVAUX !`;
+            if (waveNum === 2) sub = `${themeName} • LES PONTS DE LAVE SE SONT EFFONDRÉS !`;
+            else if (waveNum === 3) sub = `${themeName} • ROCHES FRIABLES & CHASSEURS !`;
+            else if (waveNum === 4) sub = `${themeName} • LES SHADOW LORDS ENTRENT EN SCÈNE !`;
+            else if (waveNum > 5) sub = `${themeName} • SURVIS À LA HORDE VOLCANIQUE !`;
+            setBanner(`VAGUE ${waveNum} — ${currentLayoutName}`, sub, 2.4);
           }
         }
 
