@@ -687,25 +687,25 @@ window.renderGameThumbnail = function (canvas, gameId) {
     // M. Saucisse en bas
     px(84, 134, 16, 26, '#ef4444'); px(80, 140, 24, 12, '#facc15'); px(87, 138, 4, 4, '#fff'); px(93, 138, 4, 4, '#fff');
   } else if (gameId === 'joust') {
+    // Capture authentique du vrai jeu Joust (assets/joust-card.png)
     const gj = ctx.createLinearGradient(0, 0, 0, H);
     gj.addColorStop(0, '#12081a'); gj.addColorStop(0.75, '#3b0d14'); gj.addColorStop(1, '#ea580c');
     ctx.fillStyle = gj; ctx.fillRect(0, 0, W, H);
-    // Fosse de lave bouillonnante
-    px(0, 162, W, 28, '#ea580c'); px(0, 162, W, 8, '#facc15');
-    [34, 108, 198, 272].forEach(x => px(x, 158, 14, 6, '#fef08a'));
-    // Plateformes rocheuses
-    px(18, 118, 110, 16, '#57534e'); px(18, 118, 110, 5, '#a8a29e');
-    px(192, 108, 110, 16, '#57534e'); px(192, 108, 110, 5, '#a8a29e');
-    // Chevalier joueur sur autruche (plus haut à gauche)
-    px(64, 58, 28, 16, '#facc15'); px(86, 44, 8, 18, '#fef08a'); px(92, 44, 8, 6, '#f59e0b');
-    px(70, 44, 16, 16, '#38bdf8'); px(74, 38, 10, 8, '#e0f2fe');
-    px(86, 52, 42, 4, '#f8fafc'); // lance
-    // Chevalier ennemi rouge (plus bas à droite)
-    px(214, 72, 28, 16, '#22c55e'); px(208, 60, 8, 16, '#4ade80');
-    px(218, 58, 16, 16, '#ef4444'); px(220, 52, 10, 8, '#fca5a5');
-    px(178, 66, 42, 4, '#fda4af');
-    // Étincelles au choc
-    px(148, 54, 10, 10, '#fef08a'); px(140, 46, 6, 6, '#f97316'); px(162, 62, 6, 6, '#facc15');
+    const drawPhoto = (img) => {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, W, H);
+    };
+    if (!window.__ARCADA_JOUST_IMG) {
+      const img = new Image();
+      img.src = 'assets/joust-card.png?v=1';
+      window.__ARCADA_JOUST_IMG = img;
+    }
+    const jImg = window.__ARCADA_JOUST_IMG;
+    if (jImg.complete && jImg.naturalWidth > 0) {
+      drawPhoto(jImg);
+    } else {
+      jImg.addEventListener('load', () => drawPhoto(jImg), { once: true });
+    }
   } else if (gameId === 'missile-command') {
     const gm = ctx.createLinearGradient(0, 0, 0, H);
     gm.addColorStop(0, '#05081a'); gm.addColorStop(0.7, '#1e1b4b'); gm.addColorStop(1, '#311b47');
