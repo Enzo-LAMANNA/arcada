@@ -5,6 +5,10 @@
 -- 100 % IDEMPOTENT & ZERO-TRUST (SECURITY DEFINER + RLS STRICT)
 -- ============================================================================
 
+-- 0. Compteur de parties (requis par le Classement Mondial V2)
+ALTER TABLE public.scores
+  ADD COLUMN IF NOT EXISTS plays_count int NOT NULL DEFAULT 1;
+
 -- 1. Active VOID.EXE comme jeu classé (score = nombre de codes trouvés de 1 à 25)
 INSERT INTO public.games_meta (
   game_id, is_ranked, sort_order, score_unit,

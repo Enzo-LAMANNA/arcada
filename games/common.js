@@ -1448,7 +1448,7 @@
   }
 
   // Rappel clair : en Mode Duo, les scores ne sont pas comptabilisés
-  if (controlsBar && !UNRANKED_GAMES.has(gameSlug) && !noDuo) {
+  if (controlsBar && !UNRANKED_GAMES.has(gameSlug) && allowDuo) {
     const duoNote = document.createElement('p');
     duoNote.className = 'duo-note-strip';
     duoNote.textContent = 'ℹ Les scores sont comptabilisés uniquement en Mode Solo (en Mode Duo / 2 joueurs, les scores ne sont pas enregistrés).';
