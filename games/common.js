@@ -23,7 +23,7 @@
   const rawSetItem = Storage.prototype.setItem;
 
   function isSystemStorageKey(k) {
-    return typeof k === 'string' && (k.startsWith('sb-') || k.startsWith('supabase.'));
+    return typeof k === 'string' && (k.startsWith('sb-') || k.startsWith('supabase.') || k === 'arcada_void_found');
   }
 
   function isTwoPlayerActive() {
@@ -1685,6 +1685,17 @@
             txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(bestVal, unit, sort)}`;
           } else if (gameSlug === 'rc-racing') {
             txt.textContent = `CIRCUIT (${activeRcTrackName}) — Aucun chrono mondial enregistré sur ce circuit.`;
+          }
+          if (gameSlug === 'horror-terminal') {
+            const scEl = document.getElementById('scoreEl');
+            const localCnt = scEl ? parseInt(String(scEl.textContent || '').replace(/[^0-9]/g, ''), 10) : 0;
+            if (Number.isFinite(localCnt) && localCnt > 0 && (bestVal === null || localCnt > bestVal)) {
+              lastObservedScore = Math.max(lastObservedScore, localCnt);
+              updateLiveRankScore(localCnt);
+              if (trustedInputCount < 1) trustedInputCount = 1;
+              lastTrustedInputAt = Date.now();
+              queueCloudScoreSubmit(localCnt, 'void_sync', false, true);
+            }
           }
           if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
         });

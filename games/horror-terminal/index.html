@@ -349,7 +349,7 @@
     &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
   </a>
 
-  <script src="../common.js?v=33"></script>
+  <script src="../common.js?v=34"></script>
   <script>
     (function () {
     const canvas = document.getElementById('horrorCanvas');
@@ -461,14 +461,26 @@
     let lastCloudSyncUserId = null;
 
     function loadLocalFound() {
+      const ingest = (raw) => {
+        try {
+          const saved = JSON.parse(raw || '[]');
+          if (Array.isArray(saved)) {
+            saved.forEach((c) => {
+              const s = String(c);
+              if (ALL_VALID_CODES.has(s)) foundCodes.add(s);
+              else if (ALL_SECRET_CODES.has(s)) foundSecrets.add(s);
+            });
+          }
+        } catch (_) {}
+      };
       try {
-        const saved = JSON.parse(localStorage.getItem(VOID_STORAGE_KEY) || '[]');
-        if (Array.isArray(saved)) {
-          saved.forEach((c) => {
-            const s = String(c);
-            if (ALL_VALID_CODES.has(s)) foundCodes.add(s);
-            else if (ALL_SECRET_CODES.has(s)) foundSecrets.add(s);
-          });
+        ingest(localStorage.getItem(VOID_STORAGE_KEY));
+        // Récupère aussi d'éventuels anciens codes enregistrés sous une clé préfixée par compte
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.endsWith('_arcada_void_found')) {
+            ingest(localStorage.getItem(k));
+          }
         }
       } catch (_) {}
     }
