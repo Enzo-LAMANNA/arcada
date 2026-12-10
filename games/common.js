@@ -1376,7 +1376,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=22';
+  accCss.href = '../../css/account.css?v=24';
   document.head.appendChild(accCss);
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
@@ -1419,11 +1419,6 @@
     lbLink.textContent = 'CLASSEMENT';
     topbarLbLink = lbLink;
 
-    const playersLink = document.createElement('a');
-    playersLink.href = '../../leaderboard.html?tab=players';
-    playersLink.className = 'nav-link';
-    playersLink.textContent = 'JOUEURS';
-
     const succesLink = document.createElement('a');
     succesLink.href = '../../succes.html';
     succesLink.className = 'nav-link';
@@ -1439,7 +1434,7 @@
     profileLink.className = 'nav-link';
     profileLink.textContent = 'PROFIL';
 
-    navBar.append(homeLink, onlineLink, shopLink, lbLink, playersLink, succesLink, suggLink, profileLink);
+    navBar.append(homeLink, onlineLink, shopLink, lbLink, succesLink, suggLink, profileLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
@@ -1612,7 +1607,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=28&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=29&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 

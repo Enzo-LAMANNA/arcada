@@ -1002,7 +1002,7 @@
     regPill.title = 'Voir tous les joueurs inscrits sur Arcada';
     const regLbl = document.createElement('span');
     regLbl.className = 'arc-pill-lbl';
-    regLbl.textContent = 'JOUEURS INSCRITS';
+    regLbl.textContent = 'INSCRITS';
     const regVal = document.createElement('strong');
     regVal.className = 'arc-pill-val';
     regVal.textContent = totalPlayersCache !== null ? totalPlayersCache.toLocaleString('fr-FR') : '—';
@@ -1834,8 +1834,21 @@
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
         logoutBtn.className = 'arc-btn arc-btn-logout';
-        logoutBtn.textContent = 'DÉCONNEXION';
-        logoutBtn.title = 'Se déconnecter de ton compte';
+        logoutBtn.title = 'Déconnexion';
+        logoutBtn.setAttribute('aria-label', 'Se déconnecter de ton compte');
+        logoutBtn.innerHTML =
+          '<svg class="arc-logout-icon" viewBox="0 0 16 16" fill="none" shape-rendering="crispEdges" aria-hidden="true">' +
+          '<rect x="2" y="2" width="6" height="2" fill="currentColor"/>' +
+          '<rect x="2" y="4" width="2" height="8" fill="currentColor"/>' +
+          '<rect x="2" y="12" width="6" height="2" fill="currentColor"/>' +
+          '<rect x="6" y="7" width="8" height="2" fill="currentColor"/>' +
+          '<rect x="11" y="6" width="2" height="1" fill="currentColor"/>' +
+          '<rect x="10" y="5" width="2" height="1" fill="currentColor"/>' +
+          '<rect x="9" y="4" width="2" height="1" fill="currentColor"/>' +
+          '<rect x="11" y="9" width="2" height="1" fill="currentColor"/>' +
+          '<rect x="10" y="10" width="2" height="1" fill="currentColor"/>' +
+          '<rect x="9" y="11" width="2" height="1" fill="currentColor"/>' +
+          '</svg>';
         logoutBtn.addEventListener('click', () => signOut());
 
         container.append(pill, logoutBtn);
