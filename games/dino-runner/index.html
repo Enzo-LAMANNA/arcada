@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Dino Runner — Arcada</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -64,7 +64,8 @@
 
     <div class="keys-help">
       <span><strong>SAUTER :</strong> CLIC GAUCHE, ESPACE ou ↑</span>
-      <span><strong>SE BAISSER :</strong> ↓ ou S</span>
+      <span><strong>OISEAUX EN HAUTEUR :</strong> baisse-toi avec ↓ ou S</span>
+      <button type="button" class="ctrl-btn" id="dinoDuck">Se baisser</button>
       <span><strong>PAUSE :</strong> P</span>
       <span><strong>ENTRÉE :</strong> Rejouer</span>
     </div>
@@ -74,17 +75,31 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=34"></script>
+  <script src="../common.js?v=35"></script>
   <script>
     (function () {
       'use strict';
 
       const canvas = document.getElementById('gameCanvas');
-      const ctx = canvas.getContext('2d');
+      const mainCtx = canvas.getContext('2d');
+      const previousBackground = document.createElement('canvas');
+      previousBackground.width = canvas.width;
+      previousBackground.height = canvas.height;
+      const previousCtx = previousBackground.getContext('2d');
+      let ctx = mainCtx;
       ctx.imageSmoothingEnabled = false;
 
       const scoreEl = document.getElementById('scoreEl');
       const bestEl = document.getElementById('bestEl');
+      const duckButton = document.getElementById('dinoDuck');
+      let touchDuck = false;
+      duckButton.style.touchAction = 'none';
+      duckButton.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        duckButton.setPointerCapture(event.pointerId);
+        touchDuck = true;
+      });
+      duckButton.addEventListener('lostpointercapture', () => { touchDuck = false; });
       const overlay = document.getElementById('overlay');
       const overlayTitle = document.getElementById('overlayTitle');
       const overlaySub = document.getElementById('overlaySub');
@@ -614,6 +629,11 @@
       let diff = 'hard';
       let best = Number(localStorage.getItem(BEST_KEY) || 0);
       bestEl.textContent = best;
+      window.addEventListener('arcada-cloud-best', ({ detail }) => {
+        if (detail.gameId !== 'dino-runner' || detail.best <= best) return;
+        best = detail.best;
+        bestEl.textContent = String(best);
+      });
 
       const keys = {};
       let dino = null;
@@ -637,6 +657,9 @@
       let animTime = 0;
       let lastBiomeIdx = 0;
       let biomeBannerTimer = 0;
+      const BIOME_FADE_SECONDS = 1.4;
+      let previousBiomeIdx = 0;
+      let biomeFade = 0;
       let stepDustTimer = 0;
       let jumpBuffer = 0;
 
@@ -680,6 +703,7 @@
         score = 0;
         spawnTimer = 0.9;
         lastBiomeIdx = 0;
+        biomeFade = 0;
         biomeBannerTimer = startNow ? 2.2 : 0;
         gameOver = false;
         paused = false;
@@ -726,6 +750,7 @@
         const biome = BIOMES[bIdx];
 
         if (biomeBannerTimer > 0) biomeBannerTimer = Math.max(0, biomeBannerTimer - dt);
+        biomeFade = Math.max(0, biomeFade - dt);
 
         // Particules d'ambiance
         for (const ap of ambientParticles) {
@@ -768,6 +793,8 @@
 
         const newBiomeIdx = getBiomeIdx();
         if (newBiomeIdx !== lastBiomeIdx) {
+          previousBiomeIdx = lastBiomeIdx;
+          biomeFade = BIOME_FADE_SECONDS;
           lastBiomeIdx = newBiomeIdx;
           biomeBannerTimer = 2.6;
         }
@@ -801,7 +828,7 @@
           spawnDust(dino.x + 18, GROUND_Y - 2, biome.dustCol, 8, 55);
         }
 
-        dino.ducking = Boolean((keys['ArrowDown'] || keys['KeyS']) && dino.grounded);
+        dino.ducking = Boolean((keys['ArrowDown'] || keys['KeyS'] || touchDuck) && dino.grounded);
         dino.h = dino.ducking ? 34 : 56;
         dino.w = dino.ducking ? 50 : 42;
         if (dino.grounded) {
@@ -837,7 +864,7 @@
           const isBird = score > 80 && Math.random() < 0.34;
           if (isBird) {
             const high = Math.random() < 0.55;
-            obstacles.push({ type: 'bird', x: W + 30, y: high ? GROUND_Y - 72 : GROUND_Y - 40, w: 46, h: 28 });
+            obstacles.push({ type: 'bird', x: W + 30, y: high ? GROUND_Y - 66 : GROUND_Y - 34, w: 46, h: 28 });
           } else {
             const tall = Math.random() < 0.52;
             const obsW = tall ? 30 : 24;
@@ -1119,11 +1146,7 @@
         }
       }
 
-      function draw() {
-        const bIdx = getBiomeIdx();
-        const biome = BIOMES[bIdx];
-        const bSpr = BIOME_SPRITES[bIdx];
-
+      function drawBackground(biome) {
         drawSkyDithered(biome);
         drawStarsAndAurora(biome);
         drawCelestial(biome);
@@ -1154,6 +1177,23 @@
           for (const ap of ambientParticles) {
             px(ap.x, ap.y, ap.sz, ap.sz, biome.snow ? '#ffffff' : (ap.sz > 2 ? '#facc15' : '#f97316'));
           }
+        }
+      }
+
+      function draw() {
+        const bIdx = getBiomeIdx();
+        const biome = BIOMES[bIdx];
+        const bSpr = BIOME_SPRITES[bIdx];
+
+        drawBackground(biome);
+        if (biomeFade > 0) {
+          ctx = previousCtx;
+          drawBackground(BIOMES[previousBiomeIdx]);
+          ctx = mainCtx;
+          ctx.save();
+          ctx.globalAlpha = biomeFade / BIOME_FADE_SECONDS;
+          ctx.drawImage(previousBackground, 0, 0);
+          ctx.restore();
         }
 
         // Obstacles (sprites 16-bit pré-compilés par biome + ombre portée au sol)

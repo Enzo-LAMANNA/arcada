@@ -471,7 +471,9 @@
     });
 
     if (error) {
-      if (/already registered/i.test(error.message)) {
+      const duplicate = error.code === 'user_already_exists' || /already registered/i.test(error.message);
+      const recheck = duplicate ? null : await client.rpc('check_username_available', { p_username: cleanUser });
+      if (duplicate || (recheck && !recheck.error && recheck.data === false)) {
         throw new Error('Ce pseudo est déjà utilisé.');
       }
       throw new Error(error.message || 'Impossible de créer le compte.');
@@ -860,15 +862,8 @@
     const cleanGid = String(gameId || '').trim();
     if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return null;
     try {
-      let { data, error } = await client.rpc('start_signed_game_session', { p_game_id: cleanGid });
-      // Transition atomique : fallback doux si SQL v3 n'est pas encore exécuté côté Supabase
-      if (error && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
-        ({ data, error } = await client.rpc('start_game_session', { p_game_id: cleanGid }));
-        if (error || !data) return null;
-        const sid = typeof data === 'string' ? data : (data.session_id || null);
-        return sid ? { session_id: sid, session_token: null } : null;
-      }
-      if (error || !data || data.error || !data.session_id) return null;
+      const { data, error } = await client.rpc('start_signed_game_session', { p_game_id: cleanGid });
+      if (error || !data || data.error || !data.session_id || !data.session_token) return null;
       return {
         session_id: String(data.session_id),
         session_token: data.session_token ? String(data.session_token) : null
@@ -887,32 +882,17 @@
     if (!Number.isFinite(cleanScore) || cleanScore <= 0) {
       return { saved: false, reason: 'invalid' };
     }
-    const sid = sessionInfo && typeof sessionInfo === 'object' ? sessionInfo.session_id : sessionInfo;
-    const stok = sessionInfo && typeof sessionInfo === 'object' ? sessionInfo.session_token : null;
-
-    const payload = {
+    const { session_id: sid, session_token: token } = sessionInfo || {};
+    if (!/^[0-9a-f-]{36}$/i.test(sid || '') || !/^[0-9a-f]{32,128}$/i.test(token || '')) {
+      return { saved: false, reason: 'signed_session_required' };
+    }
+    const { data, error } = await client.rpc('submit_score', {
       p_game_id: String(gameId),
-      p_score: cleanScore
-    };
-    if (sid && /^[0-9a-f-]{36}$/i.test(String(sid))) {
-      payload.p_session_id = String(sid);
-    }
-    if (stok && /^[0-9a-f]{32,128}$/i.test(String(stok))) {
-      payload.p_session_token = String(stok);
-      payload.p_is_final = Boolean(isFinal);
-    }
-
-    let { data, error } = await client.rpc('submit_score', payload);
-    // Transition atomique : rétrocompatibilité douce si SQL v3 pas encore exécuté
-    if (error && payload.p_session_token && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
-      delete payload.p_session_token;
-      delete payload.p_is_final;
-      ({ data, error } = await client.rpc('submit_score', payload));
-    }
-    if (error && payload.p_session_id && /PGRST202|function.*does not exist/i.test(`${error.code || ''} ${error.message || ''}`)) {
-      delete payload.p_session_id;
-      ({ data, error } = await client.rpc('submit_score', payload));
-    }
+      p_score: cleanScore,
+      p_session_id: sid,
+      p_session_token: token,
+      p_is_final: Boolean(isFinal)
+    });
     if (error) return { saved: false, reason: error.message };
     return data || { saved: false };
   }
@@ -2301,11 +2281,27 @@
     } catch (_) {}
   }
 
+  async function rcOnlineRequest(procedure, params) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise pour le mode en ligne.');
+    const { data, error } = await client.rpc(procedure, params);
+    if (error && error.code === 'PGRST202') throw new Error('Le mode en ligne attend son activation sur Supabase.');
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
   window.ArcadaAuth = Object.freeze({
     init,
     ready: init,
     isConfigured,
     getState,
+    rcOnlineFriends: (action, username = null) => rcOnlineRequest('rc_online_friends', { p_action: action, p_username: username }),
+    rcOnlineLobby: (action, code = null, track = null) => rcOnlineRequest('rc_online_lobby', { p_action: action, p_code: code, p_track: track }),
+    rcOnlineTick: (code, startAt, car) => rcOnlineRequest('rc_online_tick', {
+      p_code: code, p_start_at: startAt, p_x: car.x, p_y: car.y,
+      p_angle: Math.atan2(Math.sin(car.angle), Math.cos(car.angle)), p_finished: car.finished
+    }),
     onChange(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);

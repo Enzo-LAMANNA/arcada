@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Jetpack Évasion — Arcada</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -81,7 +81,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=34"></script>
+  <script src="../common.js?v=35"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -116,6 +116,11 @@
     let diff = 'hard';
     let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
     bestEl.textContent = String(bestScore);
+    window.addEventListener('arcada-cloud-best', ({ detail }) => {
+      if (detail.gameId !== 'jetpack-joyride' || detail.best <= bestScore) return;
+      bestScore = detail.best;
+      bestEl.textContent = String(bestScore);
+    });
 
     // ==================== PRIMITIVES PIXEL ART HAUTE PRÉCISION (100 % fillRect) ====================
     function px(x, y, w, h, color) {
@@ -1326,6 +1331,28 @@
       const pCy = player.y + player.h / 2;
       const pRad = 13;
 
+      // ---- CAPSULES GADGETS ----
+      for (let i = capsules.length - 1; i >= 0; i--) {
+        const cap = capsules[i];
+        cap.x -= movePx;
+        cap.phase += dt * 4.5;
+        cap.y = cap.baseY + Math.sin(cap.phase) * 12;
+        if (Math.hypot(pCx - cap.x, pCy - cap.y) < 34) {
+          zappers.length = 0;
+          missiles.length = 0;
+          lasers.length = 0;
+          player.vehicle = cap.kind;
+          player.gravDir = 1; player.invuln = 1.2;
+          updatePowerHud();
+          const labels = { mech: 'MÉCA-ROUGE !', gravity: 'ANTI-GRAVITÉ !', drone: 'DRONE-AIGLE !', shield: 'BOUCLIER + AIMANT !' };
+          addNotice(cap.x, cap.y - 18, labels[cap.kind] || 'GADGET !', '#4ade80');
+          spawnParticles(cap.x, cap.y, 18, ['#4ade80', '#38bdf8', '#facc15', '#ffffff'], 60, 210, 140, 5, true);
+          capsules.splice(i, 1);
+          continue;
+        }
+        if (cap.x < -60) capsules.splice(i, 1);
+      }
+
       for (let i = zappers.length - 1; i >= 0; i--) {
         const z = zappers[i];
         z.x1 -= movePx; z.x2 -= movePx;
@@ -1377,6 +1404,8 @@
         }
       }
 
+      if (gameOver) return;
+
       // ---- PIÈCES (+5) ----
       for (let i = coins.length - 1; i >= 0; i--) {
         const c = coins[i];
@@ -1398,25 +1427,6 @@
           continue;
         }
         if (c.x < -40) coins.splice(i, 1);
-      }
-
-      // ---- CAPSULES GADGETS ----
-      for (let i = capsules.length - 1; i >= 0; i--) {
-        const cap = capsules[i];
-        cap.x -= movePx;
-        cap.phase += dt * 4.5;
-        cap.y = cap.baseY + Math.sin(cap.phase) * 12;
-        if (Math.hypot(pCx - cap.x, pCy - cap.y) < 34) {
-          player.vehicle = cap.kind;
-          player.gravDir = 1; player.invuln = 0.65;
-          updatePowerHud();
-          const labels = { mech: 'MÉCA-ROUGE !', gravity: 'ANTI-GRAVITÉ !', drone: 'DRONE-AIGLE !', shield: 'BOUCLIER + AIMANT !' };
-          addNotice(cap.x, cap.y - 18, labels[cap.kind] || 'GADGET !', '#4ade80');
-          spawnParticles(cap.x, cap.y, 18, ['#4ade80', '#38bdf8', '#facc15', '#ffffff'], 60, 210, 140, 5, true);
-          capsules.splice(i, 1);
-          continue;
-        }
-        if (cap.x < -60) capsules.splice(i, 1);
       }
 
       // ---- BOTS EN BAS ----

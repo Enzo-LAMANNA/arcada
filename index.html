@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Arcada — Plateforme de mini-jeux arcade 2D</title>
   <meta name="description" content="Arcada (Arcada Game) : plateforme de mini-jeux arcade 2D pixel art gratuits en ligne, jouables seul ou en Mode Duo.">
   <meta name="keywords" content="arcada, Arcada, arcada game, Arcada game, arcada jeux, mini-jeux en ligne, jeux arcade 2d, pixel art, jeux gratuits navigateur, rc racing, dig dug, qbert, burgertime, joust, missile command, tempest, paperboy, tapper, bubble bobble, pang">
@@ -135,7 +135,7 @@
         <p class="hero-subtitle">Explore les jeux par genre et trouve ton prochain coup de cœur !</p>
 
         <div class="search-wrapper">
-          <form class="search-bar" onsubmit="return false;" role="search">
+          <form class="search-bar" role="search">
             <input type="text" id="searchInput" class="search-input" placeholder="Rechercher un jeu..." aria-label="Rechercher un jeu" autocomplete="off">
             <button type="button" class="search-btn" aria-label="Rechercher">
               <svg width="18" height="18" viewBox="0 0 16 16" fill="none" shape-rendering="crispEdges">
@@ -428,6 +428,7 @@
   <script>
     const games = window.ARCADA_GAMES || [];
     const searchInput = document.getElementById('searchInput');
+    searchInput.form.addEventListener('submit', (event) => event.preventDefault());
     const searchDropdown = document.getElementById('searchDropdown');
     const gamesGrid = document.getElementById('gamesGrid');
     const catalogHeading = document.getElementById('catalogHeading');
@@ -499,24 +500,40 @@
             <span class="cart-led" aria-hidden="true"></span>
             <span class="cart-ridges" aria-hidden="true"><span></span><span></span><span></span></span>
             <span class="cart-slot-num">NO.${String(idx + 1).padStart(2, '0')}</span>
-            <span class="game-tag tag-${game.accent} cart-genre-pill">${game.genreLabel}</span>
-            <button type="button" class="fav-toggle-btn cart-fav-btn" data-fav-game="${game.id}" aria-label="Ajouter ${game.name} aux favoris"></button>
+            <span class="game-tag cart-genre-pill"></span>
+            <button type="button" class="fav-toggle-btn cart-fav-btn"></button>
           </div>
           <div class="cart-inner">
             <div class="catalog-thumb-wrap">
-              <a href="${game.url}" class="catalog-thumb" aria-label="Jouer à ${game.name}">
+              <a class="catalog-thumb">
                 ${game.topRated ? '<span class="top-rated-badge">★ TOP</span>' : ''}
-                <canvas class="thumb-canvas" data-thumb="${game.id}"></canvas>
+                <canvas class="thumb-canvas"></canvas>
               </a>
             </div>
             <div class="catalog-body">
-              <h3 class="catalog-title" title="${game.name}">${game.topRated ? '★ ' : ''}${game.name}</h3>
-              <p class="catalog-desc" title="${game.description}">${game.description}</p>
-              <a href="${game.url}" class="btn-play-game btn-${game.accent}">JOUER ▶</a>
+              <h3 class="catalog-title"></h3>
+              <p class="catalog-desc"></p>
+              <a class="btn-play-game">JOUER ▶</a>
             </div>
           </div>
         `;
+        const genre = card.querySelector('.game-tag');
+        genre.className += ' tag-' + game.accent;
+        genre.textContent = game.genreLabel;
+        const thumb = card.querySelector('.catalog-thumb');
+        const play = card.querySelector('.btn-play-game');
+        if (/^games\/[a-z0-9-]+\/index\.html$/.test(game.url)) thumb.href = play.href = game.url;
+        thumb.setAttribute('aria-label', 'Jouer à ' + game.name);
+        thumb.querySelector('canvas').dataset.thumb = game.id;
+        play.className += ' btn-' + game.accent;
+        const title = card.querySelector('.catalog-title');
+        title.title = game.name;
+        title.textContent = (game.topRated ? '★ ' : '') + game.name;
+        const description = card.querySelector('.catalog-desc');
+        description.title = description.textContent = game.description;
         const favBtn = card.querySelector('.fav-toggle-btn');
+        favBtn.dataset.favGame = game.id;
+        favBtn.setAttribute('aria-label', 'Ajouter ' + game.name + ' aux favoris');
         setFavBtnVisual(favBtn, favoriteIds.has(game.id));
         favBtn.addEventListener('click', (ev) => {
           ev.preventDefault();
@@ -747,9 +764,9 @@
   </script>
   <script src="config/supabase-config.js?v=6"></script>
   <script src="js/countries.js?v=8"></script>
-  <script src="js/ranks.js?v=23"></script>
+  <script src="js/ranks.js?v=24"></script>
   <script src="js/achievements.js?v=6"></script>
-  <script src="js/arcada-auth.js?v=30"></script>
+  <script src="js/arcada-auth.js?v=31"></script>
   <script>
     if (window.ArcadaAuth) {
       window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
