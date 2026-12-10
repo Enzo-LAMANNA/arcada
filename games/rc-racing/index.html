@@ -4,13 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>RC Racing — Arcada</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../common.css?v=18">
   <style>
+    .controls-bar[hidden], #circuitPicker[hidden], #btnStart[hidden], #rcOnlinePanel[hidden] { display: none !important; }
+    #rcOnlinePanel { margin: 0 0 1rem; text-align: center; }
+    #rcOnlineStatus { margin-bottom: .6rem; }
     .circuit-picker {
       display: flex;
       flex-wrap: wrap;
@@ -156,6 +159,10 @@
       <p>Catégorie COURSE — 8 pilotes • 6 circuits uniques • Route Arc-en-Ciel spatiale • Chrono au centième</p>
     </div>
 
+    <div id="rcOnlinePanel" hidden>
+      <p id="rcOnlineStatus" role="status">Connexion à la course…</p>
+      <a class="ctrl-btn" href="../../online.html?retour=1">Retour au salon</a>
+    </div>
     <div class="controls-bar">
       <button type="button" id="btnMode1P" class="ctrl-btn active">1J (VS 7 IA)</button>
       <button type="button" id="btnMode2P" class="ctrl-btn">2 ÉCRANS (DUEL)</button>
@@ -227,7 +234,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=34"></script>
+  <script src="../common.js?v=35"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -382,6 +389,16 @@
     };
 
     const keys = {};
+    const onlineParams = new URLSearchParams(location.search);
+    const onlineMode = onlineParams.has('salon');
+    const onlineCode = (onlineParams.get('salon') || '').toUpperCase();
+    const onlineStatus = document.getElementById('rcOnlineStatus');
+    let onlineSlot = 0;
+    let onlineGoAt = 0;
+    let onlineStartAt = null;
+    let onlinePollTimer;
+    let onlineName = '';
+    let onlinePeers = [];
     let mode = '1P';
     let diff = 'hard';
     let totalLaps = 3; // 3 = Classé, 0 = Entraînement (∞)
@@ -767,6 +784,105 @@
       }
     }
 
+    function clearOnlineRace(message) {
+      clearTimeout(onlinePollTimer);
+      onlineStartAt = null;
+      onlinePeers = [];
+      running = false;
+      raceOver = true;
+      overlayTitle.textContent = 'COURSE EN LIGNE';
+      overlaySub.textContent = message;
+      overlay.classList.remove('hidden');
+      onlineStatus.textContent = message;
+    }
+
+    async function pollOnlineRace() {
+      if (!onlineStartAt) return;
+      try {
+        const players = await window.ArcadaAuth.rcOnlineTick(onlineCode, onlineStartAt, cars[0]);
+        if (!players) {
+          clearOnlineRace('La course est terminée ou le salon est fermé.');
+          return;
+        }
+        const previousPeers = new Map(onlinePeers.map((peer) => [peer.username, peer]));
+        onlinePeers = players
+          .filter((player) => !player.self && player.connected && player.x !== null)
+          .map((player) => {
+            const previous = previousPeers.get(player.username);
+            return {
+              ...player,
+              displayX: previous?.displayX ?? player.x,
+              displayY: previous?.displayY ?? player.y,
+              displayAngle: previous?.displayAngle ?? player.angle
+            };
+          });
+        const arrived = players.filter((player) => player.finished_at);
+        const results = arrived.map((player, index) => {
+          const time = (Date.parse(player.finished_at) - Date.parse(onlineStartAt)) / 1000;
+          return (index + 1) + '. ' + player.username + ' — ' + formatChrono(time);
+        });
+        onlineStatus.textContent = results.length
+          ? 'Arrivées · ' + results.join(' · ')
+          : players.length + ' pilotes dans le salon';
+        if (players.every((player) => player.finished_at)) return;
+        if (performance.now() > onlineGoAt + 600000) {
+          clearOnlineRace('Temps maximum de la course atteint.');
+          return;
+        }
+      } catch (_) {
+        onlineStatus.textContent = 'Connexion interrompue, reconnexion…';
+      }
+      onlinePollTimer = setTimeout(pollOnlineRace, 250);
+    }
+
+    async function joinOnlineRace() {
+      try {
+        if (!/^[0-9A-F]{10}$/.test(onlineCode)) throw new Error('Code de salon invalide.');
+        const before = performance.now();
+        const room = await window.ArcadaAuth.rcOnlineLobby('status', onlineCode);
+        const after = performance.now();
+        if (!room?.start_at) throw new Error('Aucune course active dans ce salon.');
+        const slot = room.players.findIndex((player) => player.self);
+        const circuit = TRACKS.findIndex((track) => track.id === room.track);
+        if (slot < 0 || circuit < 0) throw new Error('Course indisponible.');
+        if (room.players[slot].finished) throw new Error('Tu as déjà terminé cette course.');
+        onlineSlot = slot;
+        trackIdx = circuit;
+        onlineStartAt = room.start_at;
+        onlineGoAt = (before + after) / 2 + Date.parse(room.start_at) - Date.parse(room.server_time);
+        if (performance.now() > onlineGoAt + 600000) throw new Error('Cette course est terminée.');
+        onlineName = room.players[slot].username;
+        totalLaps = 3;
+        resetRace(true);
+        countdown = Math.max(0, (onlineGoAt - performance.now()) / 1000);
+        onlineStatus.textContent = TRACKS[trackIdx].name + ' · Course non classée';
+        pollOnlineRace();
+      } catch (error) {
+        clearOnlineRace(error.message);
+      }
+    }
+
+    function drawOnlineCars() {
+      for (const peer of onlinePeers) {
+        ctx.save();
+        ctx.translate(peer.displayX, peer.displayY);
+        ctx.rotate(peer.displayAngle);
+        ctx.globalAlpha = 0.75;
+        ctx.fillStyle = '#090c20';
+        ctx.fillRect(-18, -10, 36, 20);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(-16, -8, 32, 16);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(6, -7, 7, 14);
+        ctx.restore();
+        ctx.font = '12px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff';
+        ctx.fillText(peer.username, peer.displayX, peer.displayY - 20);
+        ctx.textAlign = 'left';
+      }
+    }
+
     function resetRace(startNow = false) {
       const tr = TRACKS[trackIdx];
       trackPoints = buildSmoothChaikinTrack(tr.raw);
@@ -789,11 +905,12 @@
       hudP2.style.color = activePvpPair.p2.main;
       loadBestTime();
 
-      const p1Label = getP1DisplayName();
+      const p1Label = onlineMode ? onlineName : getP1DisplayName();
       cars = [];
-      for (let i = 0; i < 8; i++) {
-        const row = Math.floor(i / 2);
-        const side = (i % 2 === 0 ? -1 : 1) * 36;
+      for (let i = 0; i < (onlineMode ? 1 : 8); i++) {
+        const slot = onlineMode ? onlineSlot : i;
+        const row = Math.floor(slot / 2);
+        const side = (slot % 2 === 0 ? -1 : 1) * 36;
         const gridOffset = -3 - row * 3;
         const idx = (startLineIdx + gridOffset + m) % m;
         const p = trackPoints[idx];
@@ -892,7 +1009,7 @@
 
       const p1Rank = cars[0].rankPos;
       const lapStr = (c) => totalLaps === 0 ? `T${c.lap} (∞)` : `T${Math.min(totalLaps, c.lap)}/${totalLaps}`;
-      hudP1.textContent = `${p1Rank === 1 ? '1ER' : p1Rank + 'E'}/8 • ${lapStr(cars[0])}`;
+      hudP1.textContent = onlineMode ? lapStr(cars[0]) : `${p1Rank === 1 ? '1ER' : p1Rank + 'E'}/8 • ${lapStr(cars[0])}`;
       if (mode === '2P') {
         const p2Rank = cars[1].rankPos;
         hudP2.textContent = `${p2Rank === 1 ? '1ER' : p2Rank + 'E'}/8 • ${lapStr(cars[1])}`;
@@ -1141,6 +1258,13 @@
 
     function update(dt) {
       animTime += dt;
+      const blend = 1 - Math.exp(-12 * dt);
+      for (const peer of onlinePeers) {
+        peer.displayX += (peer.x - peer.displayX) * blend;
+        peer.displayY += (peer.y - peer.displayY) * blend;
+        const delta = peer.angle - peer.displayAngle;
+        peer.displayAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * blend;
+      }
       for (let i = particles.length - 1; i >= 0; i--) {
         particles[i].x += particles[i].vx * dt; particles[i].y += particles[i].vy * dt; particles[i].life -= dt;
         if (particles[i].life <= 0) particles.splice(i, 1);
@@ -1148,7 +1272,10 @@
 
       if (paused) return;
       if (!running && !raceOver) return;
-      if (countdown > 0 && !raceOver) { countdown = Math.max(0, countdown - dt); return; }
+      if (countdown > 0 && !raceOver) {
+        countdown = onlineMode ? Math.max(0, (onlineGoAt - performance.now()) / 1000) : Math.max(0, countdown - dt);
+        return;
+      }
 
       if (!raceOver) {
         raceTime += dt;
@@ -1185,6 +1312,13 @@
           const tr = TRACKS[trackIdx];
           const bestHumanTime = mode === '2P' ? Math.min(cars[0].finishTime, cars[1].finishTime) : cars[0].finishTime;
           let isNewRecord = false;
+
+          if (onlineMode) {
+            overlayTitle.textContent = 'COURSE TERMINÉE';
+            overlaySub.textContent = 'Chrono local : ' + formatChrono(bestHumanTime);
+            overlay.classList.remove('hidden');
+            return;
+          }
 
           if (mode === '1P') {
             const prevBest = Number(localStorage.getItem(bestKey()) || 0);
@@ -1838,11 +1972,12 @@
         }
       }
 
+      if (onlineMode) drawOnlineCars();
       for (const c of cars) drawDetailedCar(c, tr.vehicle);
       ctx.restore();
 
       // UI embarquée : Classement live (haut gauche), Compteur à aiguille + Prochain virage (bas gauche), Minimap (bas droite)
-      if (mode === '1P' || viewX === 0) {
+      if (!onlineMode && (mode === '1P' || viewX === 0)) {
         drawLiveStandings(viewX, viewY);
       }
       drawSpeedometerAndTurn(car, viewX, viewY, viewH);
@@ -1905,7 +2040,7 @@
       if (running && countdown > 0) {
         ctx.fillStyle = 'rgba(7, 9, 23, 0.45)'; ctx.fillRect(0, 0, W, H);
         ctx.font = '700 58px Silkscreen, monospace'; ctx.textAlign = 'center';
-        const txt = countdown > 1.7 ? '3' : (countdown > 0.9 ? '2' : (countdown > 0.2 ? '1' : 'GO !'));
+        const txt = onlineMode && countdown > 3 ? String(Math.ceil(countdown)) : countdown > 1.7 ? '3' : (countdown > 0.9 ? '2' : (countdown > 0.2 ? '1' : 'GO !'));
         ctx.fillStyle = txt === 'GO !' ? '#6ee71b' : '#facc15';
         ctx.fillText(txt, W / 2, H / 2 + 18);
         ctx.textAlign = 'left';
@@ -1922,7 +2057,7 @@
     }
 
     function togglePause() {
-      if (!running || raceOver) return;
+      if (onlineMode || !running || raceOver) return;
       paused = !paused;
       btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
     }
@@ -1971,9 +2106,9 @@
 
     btnMode1P.addEventListener('click', () => { mode = '1P'; btnMode1P.classList.add('active'); btnMode2P.classList.remove('active'); resetRace(false); });
     btnMode2P.addEventListener('click', () => { mode = '2P'; btnMode2P.classList.add('active'); btnMode1P.classList.remove('active'); resetRace(false); });
-    btnStart.addEventListener('click', () => resetRace(true));
+    btnStart.addEventListener('click', () => { if (!onlineMode) resetRace(true); });
     btnPause.addEventListener('click', togglePause);
-    btnRestart.addEventListener('click', () => resetRace(true));
+    btnRestart.addEventListener('click', () => { if (!onlineMode) resetRace(true); });
 
     const urlTrackParam = new URLSearchParams(window.location.search).get('track');
     if (urlTrackParam) {
@@ -1987,7 +2122,17 @@
     }
 
     resetRace(false);
-    if (window.ArcadaSave) {
+    if (onlineMode) {
+      document.querySelector('.controls-bar').hidden = true;
+      document.getElementById('circuitPicker').hidden = true;
+      document.getElementById('rcOnlinePanel').hidden = false;
+      btnStart.hidden = true;
+      overlayTitle.textContent = 'COURSE EN LIGNE';
+      overlaySub.textContent = 'Connexion au salon…';
+      if (window.ArcadaAuth) joinOnlineRace();
+      else window.addEventListener('arcada-online-auth-loaded', joinOnlineRace, { once: true });
+    }
+    if (!onlineMode && window.ArcadaSave) {
       window.ArcadaSave.register({
         isPlaying: () => running && !raceOver && mode === '1P',
         capture: () => {
