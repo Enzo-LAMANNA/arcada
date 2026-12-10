@@ -35,7 +35,7 @@
     '600 000+ & 10× 🥇'
   ];
 
-  // 41 classements recalibrés selon la mécanique réelle de chaque jeu (8 paliers : Bronze -> Arcadien)
+  // 42 classements recalibrés selon la mécanique réelle de chaque jeu (8 paliers : Bronze -> Arcadien)
   const GAME_THRESHOLDS = {
     // 6 Circuits RC Racing (chronos 3 tours en centièmes — calibrés sur les vrais chronos en jeu)
     'rc-racing':          { asc: true,  t: [8600,  7800,  7200,  6700,  6250,  5900,  5650,  5400] },
@@ -46,7 +46,8 @@
     'rc-racing-clover':   { asc: true,  t: [9000,  8200,  7550,  7000,  6550,  6200,  5900,  5650] },
     'rc-racing-rainbow':  { asc: true,  t: [11000, 10000, 9200,  8600,  8100,  7700,  7400,  7100] },
 
-    // 35 Mini-jeux classés (score le plus élevé gagne)
+    // 36 Mini-jeux classés (score le plus élevé gagne)
+    'horror-terminal': { asc: false, t: [1,     3,     6,     10,    14,     18,     22,     25] },
     'flappy-bird':     { asc: false, t: [3,     8,     16,    30,    50,     80,     120,    155] },
     'snake':           { asc: false, t: [50,    120,   240,   420,   680,    1050,   1500,   1950] },
     'crossy-chicken':  { asc: false, t: [30,    70,    130,   220,   340,    500,    700,    900] },

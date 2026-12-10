@@ -286,7 +286,7 @@
     <div class="hud-bar" style="max-width: 960px;">
       <div class="hud-item">
         <span class="hud-label">CODES DÉCOUVERTS</span>
-        <span class="hud-value" style="color: #ef4444;" id="foundCountEl">0 / 25</span>
+        <span class="hud-value" style="color: #ef4444;" id="foundCountEl"><span id="scoreEl">0</span> / 25</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">SIGNAL ACTIF</span>
@@ -349,7 +349,7 @@
     &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
   </a>
 
-  <script src="../common.js?v=30"></script>
+  <script src="../common.js?v=31"></script>
   <script>
     (function () {
     const canvas = document.getElementById('horrorCanvas');
@@ -367,6 +367,7 @@
     const btnStart = document.getElementById('btnStart');
     const overlay = document.getElementById('overlay');
     const foundCountEl = document.getElementById('foundCountEl');
+    const scoreEl = document.getElementById('scoreEl');
     const activeCodeEl = document.getElementById('activeCodeEl');
     const foundListEl = document.getElementById('foundListEl');
 
@@ -452,23 +453,48 @@
       return loadedImages[code];
     }
 
-    // Progression des codes découverts (localStorage)
+    // Progression persistante des codes découverts (localStorage + synchronisation cloud Supabase)
+    // Conservée même après déconnexion, rafraîchissement ou changement d'appareil.
+    const VOID_STORAGE_KEY = 'arcada_void_found';
     let foundCodes = new Set();
     let foundSecrets = new Set();
-    try {
-      const saved = JSON.parse(localStorage.getItem('arcada_void_found') || '[]');
-      if (Array.isArray(saved)) {
-        saved.forEach((c) => {
-          const s = String(c);
-          if (ALL_VALID_CODES.has(s)) foundCodes.add(s);
-          else if (ALL_SECRET_CODES.has(s)) foundSecrets.add(s);
-        });
-      }
-    } catch (_) {}
+    let lastCloudSyncUserId = null;
 
-    function saveAndRenderFound() {
-      try { localStorage.setItem('arcada_void_found', JSON.stringify([...foundCodes, ...foundSecrets])); } catch (_) {}
-      foundCountEl.textContent = `${foundCodes.size} / ${TOTAL_CODES}`;
+    function loadLocalFound() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(VOID_STORAGE_KEY) || '[]');
+        if (Array.isArray(saved)) {
+          saved.forEach((c) => {
+            const s = String(c);
+            if (ALL_VALID_CODES.has(s)) foundCodes.add(s);
+            else if (ALL_SECRET_CODES.has(s)) foundSecrets.add(s);
+          });
+        }
+      } catch (_) {}
+    }
+    loadLocalFound();
+
+    function persistCloudFound() {
+      if (!window.ArcadaAuth || !window.ArcadaAuth.saveGameState) return;
+      const snap = window.ArcadaAuth.getState ? window.ArcadaAuth.getState() : null;
+      if (!snap || !snap.user) return;
+      const payload = {
+        found: [...foundCodes].sort((a, b) => Number(a) - Number(b)),
+        secrets: [...foundSecrets].sort((a, b) => Number(a) - Number(b))
+      };
+      window.ArcadaAuth.saveGameState(
+        'horror-terminal',
+        payload,
+        `${foundCodes.size} / ${TOTAL_CODES} codes`,
+        foundCodes.size
+      ).catch(() => {});
+    }
+
+    function saveAndRenderFound(syncCloud = true) {
+      try { localStorage.setItem(VOID_STORAGE_KEY, JSON.stringify([...foundCodes, ...foundSecrets])); } catch (_) {}
+      if (scoreEl) scoreEl.textContent = String(foundCodes.size);
+      else if (foundCountEl) foundCountEl.textContent = `${foundCodes.size} / ${TOTAL_CODES}`;
+      if (syncCloud) persistCloudFound();
       if (foundCodes.size === 0 && foundSecrets.size === 0) {
         foundListEl.textContent = 'Aucun code découvert pour l\'instant.';
         return;
@@ -501,6 +527,69 @@
         foundListEl.appendChild(btn);
       });
     }
+
+    async function syncVoidFromCloud(snap) {
+      // À la déconnexion, on conserve intégralement les codes locaux déjà trouvés
+      if (!snap || !snap.user || !window.ArcadaAuth || !window.ArcadaAuth.loadGameState) {
+        lastCloudSyncUserId = null;
+        return;
+      }
+      const uid = String(snap.user.id);
+      if (lastCloudSyncUserId === uid) return;
+      lastCloudSyncUserId = uid;
+
+      try {
+        const prevCount = foundCodes.size;
+        const prevSecCount = foundSecrets.size;
+        const cloud = await window.ArcadaAuth.loadGameState('horror-terminal');
+        let cloudHasMore = false;
+        let cloudCount = 0;
+        if (cloud && cloud.found && cloud.state_json && typeof cloud.state_json === 'object') {
+          const cf = Array.isArray(cloud.state_json.found) ? cloud.state_json.found : [];
+          const cs = Array.isArray(cloud.state_json.secrets) ? cloud.state_json.secrets : [];
+          cloudCount = cf.filter((c) => ALL_VALID_CODES.has(String(c))).length;
+          cf.forEach((c) => {
+            const s = String(c);
+            if (ALL_VALID_CODES.has(s) && !foundCodes.has(s)) {
+              foundCodes.add(s);
+              cloudHasMore = true;
+            }
+          });
+          cs.forEach((c) => {
+            const s = String(c);
+            if (ALL_SECRET_CODES.has(s) && !foundSecrets.has(s)) {
+              foundSecrets.add(s);
+              cloudHasMore = true;
+            }
+          });
+        }
+        const needCloudPush = foundCodes.size > cloudCount || (foundSecrets.size > 0 && !cloud);
+        if (cloudHasMore || foundCodes.size !== prevCount || foundSecrets.size !== prevSecCount) {
+          saveAndRenderFound(needCloudPush);
+        } else if (needCloudPush) {
+          persistCloudFound();
+        }
+        if (foundCodes.size > 0) {
+          window.dispatchEvent(new CustomEvent('arcada-void-sync', { detail: { count: foundCodes.size } }));
+        }
+      } catch (_) {}
+    }
+
+    (function hookAuthSync() {
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries++;
+        if (window.ArcadaAuth && window.ArcadaAuth.ready) {
+          clearInterval(timer);
+          if (window.ArcadaAuth.onChange) {
+            window.ArcadaAuth.onChange((snap) => syncVoidFromCloud(snap));
+          }
+          window.ArcadaAuth.ready().then((snap) => syncVoidFromCloud(snap));
+        } else if (tries > 100) {
+          clearInterval(timer);
+        }
+      }, 100);
+    })();
 
     const eyePairs67 = Array.from({ length: 9 }, (_, i) => ({
       x: 90 + (i % 3) * 340 + ((i * 37) % 60 - 30),
@@ -606,7 +695,7 @@
         scene = code;
         getSceneImage(code);
         foundSecrets.add(code);
-        saveAndRenderFound();
+        saveAndRenderFound(true);
         lastGuessDist = null;
         lastUnknownHint = null;
         activeCodeEl.textContent = `★ #${code}`;
@@ -621,7 +710,7 @@
         getSceneImage(code);
         foundCodes.add(code);
         if (lockedScanTarget === Number(code)) lockedScanTarget = null;
-        saveAndRenderFound();
+        saveAndRenderFound(true);
         lastGuessDist = null;
         lastUnknownHint = null;
         activeCodeEl.textContent = `#${code}`;
@@ -635,7 +724,7 @@
         scene = code;
         foundCodes.add(code);
         if (lockedScanTarget === Number(code)) lockedScanTarget = null;
-        saveAndRenderFound();
+        saveAndRenderFound(true);
         lastGuessDist = null;
         lastUnknownHint = null;
         activeCodeEl.textContent = `#${code}`;
@@ -1544,7 +1633,7 @@
       codeInput.focus();
     });
 
-    saveAndRenderFound();
+    saveAndRenderFound(false);
     requestAnimationFrame(loop);
     })();
   </script>

@@ -72,7 +72,8 @@ VALUES
   ('snow-bros',       false, 3500,  10000, 24000, 50000, 95000,  165000, 260000, 335000),
   ('magma-slam',      false, 3500,  10000, 24000, 50000, 95000,  165000, 260000, 335000),
   ('astro-vac',       false, 3000,  8500,  20000, 42000, 80000,  140000, 220000, 285000),
-  ('douane-express',  false, 800,   2200,  5000,  10000, 18000,  30000,  46000,  60000)
+  ('douane-express',  false, 800,   2200,  5000,  10000, 18000,  30000,  46000,  60000),
+  ('horror-terminal', false, 1,     3,     6,     10,    14,     18,     22,     25)
 ON CONFLICT (game_id) DO UPDATE SET
   is_asc     = EXCLUDED.is_asc,
   t_bronze   = EXCLUDED.t_bronze,
@@ -162,7 +163,7 @@ AS $$
     JOIN visible_profiles vp ON vp.id = s.user_id
     JOIN public.games_meta gm ON gm.game_id = s.game_id
     WHERE gm.is_ranked = true
-      AND s.game_id NOT IN ('horror-terminal', 'rc-racing')
+      AND s.game_id <> 'rc-racing'
       AND s.best_score > 0
   ),
   game_stats AS (

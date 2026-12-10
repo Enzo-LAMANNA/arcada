@@ -18,7 +18,7 @@
     'checkers', '2048', 'burgertime', 'bubble-bobble', 'snow-bros',
     'magma-slam', 'astro-vac', 'flappy-bird', 'platformer', 'dino-runner',
     'dungeon-rpg', 'pong', 'breakout', 'paperboy', 'turbo-dash',
-    'douane-express'
+    'douane-express', 'horror-terminal'
   ];
 
   const GENRE_GROUPS = {
@@ -58,7 +58,7 @@
     const gameTierCounts = { bronze: 0, argent: 0, or: 0, diamant: 0, emeraude: 0, champion: 0, apex: 0, arcadien: 0 };
 
     rawScores.forEach((s) => {
-      if (!s || !s.game_id || s.game_id === 'horror-terminal') return;
+      if (!s || !s.game_id) return;
       const val = Number(s.best_score || 0);
       if (!Number.isFinite(val) || val <= 0) return;
       scoreMap.set(s.game_id, val);
@@ -147,7 +147,7 @@
       category: 'general',
       icon: '🌍',
       title: 'Tour du Monde Arcade',
-      desc: 'Vous avez joué à tous les jeux au moins une fois (score sur les 36 jeux classés).',
+      desc: 'Vous avez joué à tous les jeux au moins une fois (score sur les 37 jeux classés).',
       check: (c) => c.baseGamesCount >= RANKED_BASE_GAMES.length
     },
     {
@@ -473,7 +473,7 @@
     }
   ];
 
-  // ---- 1 TROPHÉE DÉDIÉ POUR CHACUN DES 36 MINI-JEUX CLASSÉS ----
+  // ---- 1 TROPHÉE DÉDIÉ POUR CHACUN DES 37 MINI-JEUX CLASSÉS ----
   const GAME_TROPHY_SPECS = [
     ['rc-racing',       'argent', '🏎️', 'Pilote Officiel',         'Terminer une course RC Racing sous 01:30.00.',           9000,  true],
     ['space-invaders',  'argent', '👾', 'Défenseur Galactique',    'Atteindre 2 500 pts dans Space Invaders.',               2500,  false],
@@ -510,7 +510,8 @@
     ['breakout',        'argent', '🧱', 'Démolisseur',             'Casser les briques jusqu\'à 2 500 pts.',                 2500,  false],
     ['paperboy',        'argent', '📰', 'Livreur Turbo',           'Distribuer les journaux jusqu\'à 5 000 pts.',            5000,  false],
     ['turbo-dash',      'argent', '💨', 'Vitesse Lumière',         'Filer dans le trafic jusqu\'à 2 000 pts.',               2000,  false],
-    ['douane-express',  'argent', '🛂', 'Inspecteur Impitoyable',  'Contrôler la frontière jusqu\'à 2 500 pts.',             2500,  false]
+    ['douane-express',  'argent', '🛂', 'Inspecteur Impitoyable',  'Contrôler la frontière jusqu\'à 2 500 pts.',             2500,  false],
+    ['horror-terminal', 'or',     '👁️', 'Explorateur du Vide',     'Découvrir 15 codes secrets dans VOID.EXE.',              15,    false]
   ];
 
   const GAME_TROPHIES = GAME_TROPHY_SPECS.map(([gameId, tier, icon, title, desc, target, isAsc]) => ({

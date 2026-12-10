@@ -128,7 +128,8 @@
     'snow-bros': 25000,
     'magma-slam': 25000,
     'astro-vac': 25000,
-    '2048': 32768
+    '2048': 32768,
+    'horror-terminal': 25
   };
 
   function markTrustedInput(ev) {
@@ -192,7 +193,7 @@
   let scoreSubmitTimer = null;
   let rankPanelUpdater = null;
   let rankRafPending = false;
-  const UNRANKED_GAMES = new Set(['horror-terminal']);
+  const UNRANKED_GAMES = new Set();
 
   function updateLiveRankScore(numericVal) {
     if (!Number.isFinite(numericVal) || numericVal <= 0) return;
@@ -1447,7 +1448,7 @@
   }
 
   // Rappel clair : en Mode Duo, les scores ne sont pas comptabilisés
-  if (controlsBar && !UNRANKED_GAMES.has(gameSlug)) {
+  if (controlsBar && !UNRANKED_GAMES.has(gameSlug) && !noDuo) {
     const duoNote = document.createElement('p');
     duoNote.className = 'duo-note-strip';
     duoNote.textContent = 'ℹ Les scores sont comptabilisés uniquement en Mode Solo (en Mode Duo / 2 joueurs, les scores ne sont pas enregistrés).';
@@ -1518,7 +1519,9 @@
       scEl.className = 'rank-target-score';
       scEl.textContent = cfg.asc
         ? `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`
-        : `${Number(thr).toLocaleString('fr-FR')}+`;
+        : (rankId === 'horror-terminal'
+          ? (thr === 25 ? '25 / 25' : `${thr} ${thr > 1 ? 'codes' : 'code'}`)
+          : `${Number(thr).toLocaleString('fr-FR')}+`);
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
@@ -1597,7 +1600,9 @@
           val.style.color = '#facc15';
           val.textContent = cfg.asc
             ? `≤ ${window.ArcadaAuth.formatScore(nxtThr, 'cs', 'asc')}`
-            : `${Number(nxtThr).toLocaleString('fr-FR')}`;
+            : (activeRankGameId === 'horror-terminal'
+              ? (nxtThr === 25 ? '25 / 25' : `${nxtThr} ${nxtThr > 1 ? 'codes' : 'code'}`)
+              : `${Number(nxtThr).toLocaleString('fr-FR')}`);
           nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
         }
       }
@@ -1607,7 +1612,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=29&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=30&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
 
@@ -1667,14 +1672,14 @@
               trackCloudBest.set(targetGid, bestVal);
             } else {
               confirmedCloudScore = bestVal;
-              if (gameSlug === 'chess' || gameSlug === 'checkers') {
+              if (gameSlug === 'chess' || gameSlug === 'checkers' || gameSlug === 'horror-terminal') {
                 lastObservedScore = Math.max(lastObservedScore, bestVal);
                 lastCheckpointValue = Math.max(lastCheckpointValue, bestVal);
               }
             }
             window.dispatchEvent(new CustomEvent('arcada-cloud-best', { detail: { gameId: targetGid, best: bestVal } }));
             updateLiveRankScore(bestVal);
-            const unit = gameSlug === 'rc-racing' ? 'cs' : ((gameSlug === 'chess' || gameSlug === 'checkers') ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'm' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts'))));
+            const unit = gameSlug === 'rc-racing' ? 'cs' : (gameSlug === 'horror-terminal' ? 'codes' : ((gameSlug === 'chess' || gameSlug === 'checkers') ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'm' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts')))));
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
             const labelScope = gameSlug === 'rc-racing' ? `CIRCUIT (${activeRcTrackName})` : 'RECORD MONDIAL PERSO';
             txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(bestVal, unit, sort)}`;
@@ -1836,12 +1841,33 @@
         const el = document.getElementById(id);
         if (el) {
           hasHudObserver = true;
+          if (gameSlug === 'horror-terminal') {
+            const initVal = parseInt(String(el.textContent || '').replace(/[^0-9]/g, ''), 10);
+            if (Number.isFinite(initVal) && initVal > 0) {
+              lastObservedScore = Math.max(lastObservedScore, initVal);
+              updateLiveRankScore(initVal);
+            }
+          }
           new MutationObserver(scheduleRead).observe(el, { childList: true, characterData: true, subtree: true });
         }
       });
 
+      if (gameSlug === 'horror-terminal') {
+        window.addEventListener('arcada-void-sync', (ev) => {
+          const cnt = Number(ev && ev.detail && ev.detail.count);
+          if (!Number.isFinite(cnt) || cnt <= 0) return;
+          lastObservedScore = Math.max(lastObservedScore, cnt);
+          updateLiveRankScore(cnt);
+          if (isLoggedInSync && (confirmedCloudScore === null || cnt > confirmedCloudScore)) {
+            if (trustedInputCount < 1) trustedInputCount = 1;
+            lastTrustedInputAt = Date.now();
+            queueCloudScoreSubmit(cnt, 'void_sync', false, true);
+          }
+        });
+      }
+
       const restartEl = document.getElementById('btnRestart');
-      if (restartEl) {
+      if (restartEl && gameSlug !== 'horror-terminal') {
         restartEl.addEventListener('click', () => {
           if (lastObservedScore > 0 && !domTamperLocked) {
             lastObservedScore = 0;

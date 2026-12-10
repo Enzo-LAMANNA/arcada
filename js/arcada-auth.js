@@ -355,10 +355,10 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=22`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=23`); } catch (_) {}
       }
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=5`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=6`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
         loadScriptOnce(`${root}js/chat.js?v=8`).catch(() => {});
@@ -1084,7 +1084,7 @@
     for (const s of scores) {
       const m = metaMap.get(s.game_id);
       if (m && !m.is_ranked) continue;
-      if (s.game_id === 'horror-terminal' || s.game_id === 'rc-racing') continue;
+      if (s.game_id === 'rc-racing') continue;
       if (!profMap.has(s.user_id)) continue;
       if (Number(s.best_score) <= 0) continue;
       if (!byGame.has(s.game_id)) byGame.set(s.game_id, []);
@@ -1452,6 +1452,7 @@
     if (unit === 'niv') return `Niv. ${formatted}`;
     if (unit === 'série') return `${formatted} mots`;
     if (unit === 'vict') return `${formatted} vict.`;
+    if (unit === 'codes') return `${formatted} ${n > 1 ? 'codes' : 'code'}`;
     return `${formatted} pts`;
   }
 
