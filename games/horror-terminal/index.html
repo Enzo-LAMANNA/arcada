@@ -148,12 +148,88 @@
       background-color: #991b1b;
     }
 
+    .code-scan {
+      background-color: #111827;
+      color: #93c5fd;
+      border: 1px solid #3b82f6;
+      padding: 11px 16px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: 'Silkscreen', monospace;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .code-scan:hover {
+      background-color: #1e3a8a;
+      color: #ffffff;
+      border-color: #60a5fa;
+    }
+
     .horror-msg {
       width: 100%;
       text-align: center;
       font-size: 0.74rem;
       color: #9ca3af;
       min-height: 20px;
+    }
+
+    .radar-strip {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px 14px;
+      padding: 8px 12px;
+      background: #04050a;
+      border: 1px solid #261624;
+      border-radius: 7px;
+      font-size: 0.68rem;
+      color: #94a3b8;
+    }
+
+    .radar-label {
+      color: #64748b;
+      letter-spacing: 0.05em;
+    }
+
+    .radar-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 18px;
+    }
+
+    .radar-bar {
+      width: 7px;
+      background: #1e2436;
+      border: 1px solid #2c344d;
+      transition: background-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .radar-bar:nth-child(1) { height: 6px; }
+    .radar-bar:nth-child(2) { height: 8px; }
+    .radar-bar:nth-child(3) { height: 10px; }
+    .radar-bar:nth-child(4) { height: 12px; }
+    .radar-bar:nth-child(5) { height: 15px; }
+    .radar-bar:nth-child(6) { height: 18px; }
+
+    .radar-status {
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 3px 9px;
+      border-radius: 4px;
+      border: 1px solid #2c344d;
+      background: rgba(15, 23, 42, 0.7);
+      color: #94a3b8;
+    }
+
+    .radar-trend {
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
     }
 
     .found-strip {
@@ -241,7 +317,21 @@
     <form class="code-panel" id="codeForm">
       <input type="text" id="codeInput" class="code-input" placeholder="CODE (1-1000)..." maxlength="12" autocomplete="off" aria-label="Entrer un code">
       <button type="submit" class="code-submit">EXÉCUTER</button>
+      <button type="button" id="btnScanHint" class="code-scan" title="Scanner une zone approximative pour un code non découvert">INDICE ZONE</button>
       <div class="horror-msg" id="horrorMsg">En attente d'une séquence entre 1 et 1000...</div>
+      <div class="radar-strip" id="radarStrip" aria-live="polite">
+        <span class="radar-label">RADAR SIGNAL :</span>
+        <span class="radar-bars" id="radarBars" aria-hidden="true">
+          <span class="radar-bar"></span>
+          <span class="radar-bar"></span>
+          <span class="radar-bar"></span>
+          <span class="radar-bar"></span>
+          <span class="radar-bar"></span>
+          <span class="radar-bar"></span>
+        </span>
+        <span class="radar-status" id="radarStatus">EN ATTENTE</span>
+        <span class="radar-trend" id="radarTrend"></span>
+      </div>
     </form>
 
     <div class="found-strip" id="foundStrip">
@@ -269,6 +359,10 @@
     const codeForm = document.getElementById('codeForm');
     const codeInput = document.getElementById('codeInput');
     const horrorMsg = document.getElementById('horrorMsg');
+    const btnScanHint = document.getElementById('btnScanHint');
+    const radarBarsEl = document.getElementById('radarBars');
+    const radarStatusEl = document.getElementById('radarStatus');
+    const radarTrendEl = document.getElementById('radarTrend');
     const btnRestart = document.getElementById('btnRestart');
     const btnStart = document.getElementById('btnStart');
     const overlay = document.getElementById('overlay');
@@ -419,6 +513,76 @@
       spd: 220 + (i % 5) * 45
     }));
 
+    let lastGuessDist = null;
+    let lastUnknownHint = null;
+    let lockedScanTarget = null;
+
+    function getUndiscoveredNumericCodes() {
+      const out = [];
+      ALL_VALID_CODES.forEach((c) => {
+        if (!foundCodes.has(c)) out.push(Number(c));
+      });
+      return out.sort((a, b) => a - b);
+    }
+
+    function evaluateProximity(num) {
+      const remaining = getUndiscoveredNumericCodes();
+      if (remaining.length === 0) {
+        return {
+          allFound: true,
+          label: 'COMPLET',
+          desc: 'LES 25 FRÉQUENCES PRINCIPALES SONT DÉJÀ DÉCOUVERTES !',
+          color: '#4ade80',
+          bars: 6,
+          dist: 0
+        };
+      }
+      let minDist = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = Math.abs(num - remaining[i]);
+        if (d < minDist) minDist = d;
+      }
+      if (minDist <= 3) {
+        return { allFound: false, label: 'BRÛLANT', desc: 'SIGNAL CRITIQUE — TU ES TOUT PRÈS !', color: '#ff2e2e', bars: 6, dist: minDist };
+      }
+      if (minDist <= 10) {
+        return { allFound: false, label: 'TRÈS PROCHE', desc: 'INTERFÉRENCE FORTE — PRESQUE DESSUS...', color: '#f97316', bars: 5, dist: minDist };
+      }
+      if (minDist <= 25) {
+        return { allFound: false, label: 'PROCHE', desc: 'SIGNAL CAPTÉ — TU APPROCHES D\'UN CODE.', color: '#facc15', bars: 4, dist: minDist };
+      }
+      if (minDist <= 55) {
+        return { allFound: false, label: 'TIÈDE', desc: 'ÉCHO LÉGER DANS LE BRUIT DE FOND.', color: '#38bdf8', bars: 3, dist: minDist };
+      }
+      if (minDist <= 110) {
+        return { allFound: false, label: 'LOIN', desc: 'SIGNAL FAIBLE — CHERCHE AILLEURS.', color: '#818cf8', bars: 2, dist: minDist };
+      }
+      return { allFound: false, label: 'TRÈS LOIN', desc: 'SILENCE RADIO — TRÈS LOIN DE TOUT CODE.', color: '#64748b', bars: 1, dist: minDist };
+    }
+
+    function updateRadarUI(info, trendText, trendColor) {
+      if (!radarBarsEl || !radarStatusEl || !radarTrendEl) return;
+      const bars = radarBarsEl.querySelectorAll('.radar-bar');
+      const count = info ? info.bars : 0;
+      const col = info ? info.color : '#64748b';
+      bars.forEach((b, idx) => {
+        if (idx < count) {
+          b.style.backgroundColor = col;
+          b.style.borderColor = col;
+          b.style.boxShadow = `0 0 8px ${col}`;
+        } else {
+          b.style.backgroundColor = '#1e2436';
+          b.style.borderColor = '#2c344d';
+          b.style.boxShadow = 'none';
+        }
+      });
+      radarStatusEl.textContent = info ? info.label : 'EN ATTENTE';
+      radarStatusEl.style.color = info ? col : '#94a3b8';
+      radarStatusEl.style.borderColor = info ? col : '#2c344d';
+      radarTrendEl.textContent = trendText || '';
+      radarTrendEl.style.color = trendColor || '#94a3b8';
+    }
+
     function triggerCode(raw) {
       if (!entered) {
         entered = true;
@@ -429,9 +593,12 @@
 
       if (code === '') {
         scene = 'idle';
+        lastGuessDist = null;
+        lastUnknownHint = null;
         activeCodeEl.textContent = 'AUCUN';
         horrorMsg.style.color = '#9ca3af';
         horrorMsg.textContent = 'En attente d\'une séquence entre 1 et 1000...';
+        updateRadarUI(null, '', '');
         return;
       }
 
@@ -440,9 +607,12 @@
         getSceneImage(code);
         foundSecrets.add(code);
         saveAndRenderFound();
+        lastGuessDist = null;
+        lastUnknownHint = null;
         activeCodeEl.textContent = `★ #${code}`;
         horrorMsg.style.color = SECRET_SCENES[code].color;
         horrorMsg.textContent = SECRET_SCENES[code].msg;
+        updateRadarUI({ label: 'SOUVENIR', color: SECRET_SCENES[code].color, bars: 6 }, '★ FRÉQUENCE CACHÉE', SECRET_SCENES[code].color);
         return;
       }
 
@@ -450,27 +620,80 @@
         scene = code;
         getSceneImage(code);
         foundCodes.add(code);
+        if (lockedScanTarget === Number(code)) lockedScanTarget = null;
         saveAndRenderFound();
+        lastGuessDist = null;
+        lastUnknownHint = null;
         activeCodeEl.textContent = `#${code}`;
         horrorMsg.style.color = IMAGE_SCENES[code].color;
         horrorMsg.textContent = IMAGE_SCENES[code].msg;
+        updateRadarUI({ label: 'VERROUILLÉ', color: '#4ade80', bars: 6 }, '✓ CODE DÉBLOQUÉ', '#4ade80');
         return;
       }
 
       if (BUILTIN_MESSAGES[code]) {
         scene = code;
         foundCodes.add(code);
+        if (lockedScanTarget === Number(code)) lockedScanTarget = null;
         saveAndRenderFound();
+        lastGuessDist = null;
+        lastUnknownHint = null;
         activeCodeEl.textContent = `#${code}`;
         horrorMsg.style.color = BUILTIN_MESSAGES[code].color;
         horrorMsg.textContent = BUILTIN_MESSAGES[code].msg;
+        updateRadarUI({ label: 'VERROUILLÉ', color: '#4ade80', bars: 6 }, '✓ CODE DÉBLOQUÉ', '#4ade80');
         return;
       }
 
       scene = 'unknown';
-      activeCodeEl.textContent = 'ERREUR';
-      horrorMsg.style.color = '#ef4444';
-      horrorMsg.textContent = `CODE "${code}" REFUSÉ... QUELQU'UN A ENTENDU.`;
+      const isInt = /^\d+$/.test(code);
+      const num = isInt ? Number(code) : NaN;
+
+      if (isInt && num >= 1 && num <= 1000) {
+        const prox = evaluateProximity(num);
+        let trendText = '';
+        let trendColor = '#94a3b8';
+        if (!prox.allFound && lastGuessDist !== null) {
+          if (prox.dist < lastGuessDist) {
+            trendText = '▲ PLUS PROCHE';
+            trendColor = '#4ade80';
+          } else if (prox.dist > lastGuessDist) {
+            trendText = '▼ PLUS LOIN';
+            trendColor = '#f87171';
+          } else {
+            trendText = '= MÊME DISTANCE';
+            trendColor = '#facc15';
+          }
+        }
+        if (!prox.allFound) lastGuessDist = prox.dist;
+        lastUnknownHint = {
+          code,
+          label: prox.label,
+          desc: prox.desc,
+          color: prox.color,
+          bars: prox.bars,
+          trendText,
+          trendColor
+        };
+        activeCodeEl.textContent = prox.label;
+        horrorMsg.style.color = prox.color;
+        horrorMsg.textContent = `CODE #${code} REFUSÉ — [${prox.label}] ${prox.desc}`;
+        updateRadarUI(prox, trendText, trendColor);
+      } else {
+        lastUnknownHint = {
+          code,
+          label: 'HORS PORTÉE',
+          desc: 'ENTRE UN NOMBRE ENTIER ENTRE 1 ET 1000.',
+          color: '#ef4444',
+          bars: 0,
+          trendText: '',
+          trendColor: '#ef4444'
+        };
+        activeCodeEl.textContent = 'ERREUR';
+        horrorMsg.style.color = '#ef4444';
+        horrorMsg.textContent = `CODE "${code}" HORS FRÉQUENCE — ENTRE UN NOMBRE ENTRE 1 ET 1000.`;
+        updateRadarUI({ label: 'HORS PORTÉE', color: '#ef4444', bars: 0 }, '', '');
+      }
     }
 
     function px(x, y, w, h, col) {
@@ -1166,11 +1389,63 @@
 
     function drawUnknown() {
       px(0, 0, W, H, '#040406');
-      drawStaticNoise(0.11);
-      ctx.font = '700 20px Silkscreen, monospace';
+      const hint = lastUnknownHint;
+      const bars = hint ? hint.bars : 0;
+      const col = hint ? hint.color : '#ef4444';
+      drawStaticNoise(0.06 + bars * 0.022);
+
+      // Oscilloscope / onde de proximité pixel art (plus le joueur est proche, plus le signal s'agite)
+      const waveY = 178;
+      px(130, waveY - 52, 640, 104, '#070810');
+      px(130, waveY - 52, 640, 2, '#1f2937');
+      px(130, waveY + 50, 640, 2, '#1f2937');
+      px(130, waveY, 640, 2, '#111827');
+
+      const amp = bars === 0 ? 4 : (6 + bars * 6);
+      const freq = 0.03 + bars * 0.018;
+      const spd = 2.5 + bars * 2.4;
+      for (let x = 140; x < 760; x += 6) {
+        const n = Math.sin(x * freq + sceneTime * spd) * Math.cos(x * 0.017 - sceneTime * 1.9);
+        const jitter = bars >= 5 ? (Math.sin(x * 0.21 + sceneTime * 18) * 6) : 0;
+        const wy = Math.round(waveY + n * amp + jitter);
+        px(x, wy - 2, 4, 4, col);
+      }
+
+      // 6 barres de force du signal pixel art centrées
+      const barBaseY = 294;
+      const totalBarW = 6 * 32 + 5 * 10;
+      const startBarX = Math.round((W - totalBarW) / 2);
+      for (let i = 0; i < 6; i++) {
+        const bh = 16 + i * 8;
+        const bx = startBarX + i * 42;
+        const by = barBaseY - bh;
+        const active = i < bars;
+        const pulseOn = active && (bars < 6 || Math.floor(sceneTime * 8 + i) % 2 === 0);
+        px(bx, by, 32, bh, active ? (pulseOn ? col : '#991b1b') : '#151926');
+        px(bx, by, 32, 3, active ? '#ffffff' : '#262d42');
+      }
+
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#ef4444';
-      ctx.fillText('...QUELQUE CHOSE A BOUGÉ DANS LE NOIR...', W / 2, H / 2);
+      ctx.font = '700 24px Silkscreen, monospace';
+      ctx.fillStyle = col;
+      const titleTxt = hint ? `SIGNAL : ${hint.label}` : '...QUELQUE CHOSE A BOUGÉ DANS LE NOIR...';
+      ctx.fillText(titleTxt, W / 2, 344);
+
+      if (hint) {
+        ctx.font = '700 13px Silkscreen, monospace';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(hint.desc, W / 2, 376);
+
+        if (hint.trendText) {
+          ctx.font = '700 14px Silkscreen, monospace';
+          ctx.fillStyle = hint.trendColor;
+          ctx.fillText(hint.trendText, W / 2, 408);
+        }
+      }
+
+      ctx.font = '700 11px Silkscreen, monospace';
+      ctx.fillStyle = '#475569';
+      ctx.fillText('TESTE D\'AUTRES NOMBRES OU CLIQUE SUR "INDICE ZONE"', W / 2, 444);
       ctx.textAlign = 'left';
     }
 
@@ -1225,8 +1500,46 @@
       codeInput.select();
     });
 
+    if (btnScanHint) {
+      btnScanHint.addEventListener('click', () => {
+        if (!entered) {
+          entered = true;
+          overlay.classList.add('hidden');
+        }
+        const remaining = getUndiscoveredNumericCodes();
+        if (remaining.length === 0) {
+          horrorMsg.style.color = '#4ade80';
+          horrorMsg.textContent = 'SCANNER // LES 25 CODES PRINCIPAUX SONT TOUS DÉJÀ DÉBLOQUÉS !';
+          updateRadarUI({ label: 'COMPLET', color: '#4ade80', bars: 6 }, '25 / 25 TROUVÉS', '#4ade80');
+          return;
+        }
+        if (lockedScanTarget === null || foundCodes.has(String(lockedScanTarget))) {
+          lockedScanTarget = remaining[Math.floor(Math.random() * remaining.length)];
+        }
+        const bandStart = Math.floor((lockedScanTarget - 1) / 100) * 100 + 1;
+        const bandEnd = Math.min(1000, bandStart + 99);
+        scene = 'unknown';
+        sceneTime = 0;
+        lastUnknownHint = {
+          code: 'SCAN',
+          label: `ZONE ${bandStart}–${bandEnd}`,
+          desc: `UNE FRÉQUENCE NON DÉCOUVERTE ÉMET ENTRE ${bandStart} ET ${bandEnd}.`,
+          color: '#38bdf8',
+          bars: 3,
+          trendText: 'UTILISE LE RADAR POUR AFFINER LE CODE',
+          trendColor: '#93c5fd'
+        };
+        activeCodeEl.textContent = `${bandStart}-${bandEnd}`;
+        horrorMsg.style.color = '#38bdf8';
+        horrorMsg.textContent = `SCANNER // SIGNAL NON DÉCOUVERT DÉTECTÉ ENTRE ${bandStart} ET ${bandEnd} !`;
+        updateRadarUI({ label: `ZONE ${bandStart}–${bandEnd}`, color: '#38bdf8', bars: 3 }, '» CIBLE VERROUILLÉE', '#93c5fd');
+        codeInput.focus();
+      });
+    }
+
     btnRestart.addEventListener('click', () => {
       codeInput.value = '';
+      lockedScanTarget = null;
       triggerCode('');
       codeInput.focus();
     });
