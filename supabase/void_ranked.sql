@@ -1,5 +1,6 @@
 -- ============================================================================
--- ARCADA — ACTIVATION DES RANGS & DU CLASSEMENT POUR VOID.EXE (horror-terminal)
+-- ARCADA — SCRIPT COMPLET : CLASSEMENT MONDIAL V2 (42 CLASSEMENTS DONT VOID.EXE)
+--          + FAVORIS SYNCHRONISÉS + SAUVEGARDE CUMULATIVE DES CODES VOID.EXE
 -- À copier-coller intégralement dans Supabase > SQL Editor > New Query > Run
 -- 100 % IDEMPOTENT & ZERO-TRUST (SECURITY DEFINER + RLS STRICT)
 -- ============================================================================
@@ -23,11 +24,75 @@ ON CONFLICT (game_id) DO UPDATE SET
   burst_allowance     = EXCLUDED.burst_allowance,
   max_step_jump       = EXCLUDED.max_step_jump;
 
--- 2. Ajoute les 8 paliers de rangs pour VOID.EXE (Arcadien = 25/25 tous les codes trouvés)
+-- 2. Crée et remplit la table des 8 rangs pour les 42 classements (dont VOID.EXE)
+CREATE TABLE IF NOT EXISTS public.game_rank_thresholds (
+  game_id text PRIMARY KEY,
+  is_asc boolean NOT NULL DEFAULT false,
+  t_bronze   bigint NOT NULL,
+  t_argent   bigint NOT NULL,
+  t_or       bigint NOT NULL,
+  t_diamant  bigint NOT NULL,
+  t_emeraude bigint NOT NULL,
+  t_champion bigint NOT NULL,
+  t_apex     bigint NOT NULL,
+  t_arcadien bigint NOT NULL
+);
+
+ALTER TABLE public.game_rank_thresholds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.game_rank_thresholds FROM anon, authenticated;
+GRANT SELECT ON public.game_rank_thresholds TO anon, authenticated;
+
+DROP POLICY IF EXISTS game_rank_thresholds_select_all ON public.game_rank_thresholds;
+CREATE POLICY game_rank_thresholds_select_all ON public.game_rank_thresholds
+  FOR SELECT TO anon, authenticated USING (true);
+
 INSERT INTO public.game_rank_thresholds
   (game_id, is_asc, t_bronze, t_argent, t_or, t_diamant, t_emeraude, t_champion, t_apex, t_arcadien)
 VALUES
-  ('horror-terminal', false, 1, 3, 6, 10, 14, 18, 22, 25)
+  -- 6 Circuits RC Racing (chronos 3 tours en centièmes)
+  ('rc-racing-stade8',   true,  8600,  7800,  7200,  6700,  6250,  5900,  5650,  5400),
+  ('rc-racing-desert',   true,  10000, 9100,  8400,  7800,  7300,  6900,  6600,  6350),
+  ('rc-racing-neoncity', true,  9100,  8300,  7650,  7100,  6650,  6250,  5950,  5700),
+  ('rc-racing-forest',   true,  9200,  8400,  7750,  7200,  6750,  6350,  6000,  5750),
+  ('rc-racing-clover',   true,  9000,  8200,  7550,  7000,  6550,  6200,  5900,  5650),
+  ('rc-racing-rainbow',  true,  11000, 10000, 9200,  8600,  8100,  7700,  7400,  7100),
+  -- 36 Mini-jeux classés (dont VOID.EXE)
+  ('flappy-bird',     false, 3,     8,     16,    30,    50,     80,     120,    155),
+  ('snake',           false, 50,    120,   240,   420,   680,    1050,   1500,   1950),
+  ('crossy-chicken',  false, 30,    70,    130,   220,   340,    500,    700,    900),
+  ('roboulon',        false, 1,     3,     6,     10,    16,     24,     34,     44),
+  ('platformer',      false, 2,     4,     7,     12,    18,     26,     36,     46),
+  ('hangman',         false, 2,     4,     7,     12,    18,     28,     40,     52),
+  ('pong',            false, 1,     2,     3,     5,     6,      7,      9,      10),
+  ('chess',           false, 1,     2,     4,     8,     14,     22,     34,     45),
+  ('checkers',        false, 1,     2,     4,     8,     14,     22,     34,     45),
+  ('sudoku',          false, 800,   2000,  4200,  7200,  11000,  15500,  20500,  25500),
+  ('2048',            false, 1000,  2800,  6500,  14000, 26000,  48000,  75000,  100000),
+  ('dino-runner',     false, 250,   600,   1200,  2200,  3800,   6000,   8800,   11500),
+  ('jetpack-joyride', false, 400,   1000,  2200,  4200,  7500,   12000,  18000,  23500),
+  ('turbo-dash',      false, 500,   1300,  2800,  5200,  9000,   14500,  21000,  27000),
+  ('piano-tiles',     false, 300,   900,   2200,  4800,  9000,   15500,  24000,  31000),
+  ('dungeon-rpg',     false, 300,   800,   1800,  3500,  6500,   11000,  17000,  22000),
+  ('space-invaders',  false, 600,   1500,  3500,  6500,  11000,  17000,  24000,  32000),
+  ('asteroids',       false, 800,   2200,  5000,  10000, 18000,  30000,  46000,  60000),
+  ('pacman',          false, 1200,  3200,  7000,  14000, 25000,  42000,  64000,  82000),
+  ('tetris',          false, 800,   2400,  6000,  13000, 25000,  45000,  72000,  95000),
+  ('breakout',        false, 600,   1600,  3800,  7500,  13500,  22000,  34000,  44000),
+  ('dig-dug',         false, 1500,  4200,  9500,  19000, 34000,  56000,  85000,  110000),
+  ('qbert',           false, 1200,  3200,  7000,  14000, 25000,  42000,  64000,  82000),
+  ('burgertime',      false, 1200,  3500,  8000,  16000, 28000,  46000,  70000,  90000),
+  ('joust',           false, 1800,  5000,  11000, 22000, 40000,  68000,  105000, 135000),
+  ('missile-command', false, 1500,  4500,  10000, 20000, 38000,  65000,  100000, 130000),
+  ('tempest',         false, 2500,  7000,  16000, 32000, 58000,  95000,  145000, 185000),
+  ('paperboy',        false, 1500,  4200,  9500,  19000, 34000,  56000,  85000,  110000),
+  ('tapper',          false, 1200,  3500,  8000,  16000, 29000,  48000,  74000,  95000),
+  ('bubble-bobble',   false, 4000,  12000, 28000, 60000, 115000, 200000, 320000, 410000),
+  ('pang',            false, 2000,  5500,  13000, 26000, 48000,  80000,  125000, 160000),
+  ('snow-bros',       false, 3500,  10000, 24000, 50000, 95000,  165000, 260000, 335000),
+  ('magma-slam',      false, 3500,  10000, 24000, 50000, 95000,  165000, 260000, 335000),
+  ('astro-vac',       false, 3000,  8500,  20000, 42000, 80000,  140000, 220000, 285000),
+  ('douane-express',  false, 800,   2200,  5000,  10000, 18000,  30000,  46000,  60000),
+  ('horror-terminal', false, 1,     3,     6,     10,    14,     18,     22,     25)
 ON CONFLICT (game_id) DO UPDATE SET
   is_asc     = EXCLUDED.is_asc,
   t_bronze   = EXCLUDED.t_bronze,
@@ -39,7 +104,47 @@ ON CONFLICT (game_id) DO UPDATE SET
   t_apex     = EXCLUDED.t_apex,
   t_arcadien = EXCLUDED.t_arcadien;
 
--- 3. Amorce la session signée depuis le meilleur score existant pour les jeux cumulatifs (vict + codes)
+-- 3. Fonction helper : points de rang d'un score sur un jeu (2 000 .. 40 000 PTS)
+CREATE OR REPLACE FUNCTION public.get_game_rank_points_v2(p_game_id text, p_score bigint)
+RETURNS int
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT CASE
+    WHEN p_score IS NULL OR p_score <= 0 THEN 0
+    WHEN t.game_id IS NULL THEN 2000
+    WHEN t.is_asc THEN
+      CASE
+        WHEN p_score <= t.t_arcadien THEN 40000
+        WHEN p_score <= t.t_apex     THEN 35000
+        WHEN p_score <= t.t_champion THEN 30000
+        WHEN p_score <= t.t_emeraude THEN 25000
+        WHEN p_score <= t.t_diamant  THEN 19000
+        WHEN p_score <= t.t_or       THEN 14000
+        WHEN p_score <= t.t_argent   THEN 9000
+        ELSE 5000
+      END
+    ELSE
+      CASE
+        WHEN p_score >= t.t_arcadien THEN 40000
+        WHEN p_score >= t.t_apex     THEN 35000
+        WHEN p_score >= t.t_champion THEN 30000
+        WHEN p_score >= t.t_emeraude THEN 25000
+        WHEN p_score >= t.t_diamant  THEN 19000
+        WHEN p_score >= t.t_or       THEN 14000
+        WHEN p_score >= t.t_argent   THEN 9000
+        WHEN p_score >= t.t_bronze   THEN 5000
+        ELSE 2000
+      END
+  END
+  FROM (SELECT p_game_id AS gid) g
+  LEFT JOIN public.game_rank_thresholds t ON t.game_id = g.gid;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_game_rank_points_v2(text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_game_rank_points_v2(text, bigint) TO anon, authenticated;
+
+-- 4. Amorce la session signée depuis le meilleur score existant pour les jeux cumulatifs (vict + codes)
 CREATE OR REPLACE FUNCTION public.start_signed_game_session(p_game_id text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -127,7 +232,7 @@ $$;
 REVOKE ALL ON FUNCTION public.start_signed_game_session(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.start_signed_game_session(text) TO authenticated;
 
--- 4. Inclut VOID.EXE (horror-terminal) dans le Classement Mondial V2
+-- 5. Classement Mondial V2 (incluant VOID.EXE)
 CREATE OR REPLACE FUNCTION public.get_global_leaderboard_v2(p_limit int DEFAULT 200)
 RETURNS TABLE (
   rank bigint,
@@ -276,3 +381,68 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_global_leaderboard_v2(int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_global_leaderboard_v2(int) TO anon, authenticated;
+
+-- 6. Table & RPC pour les jeux favoris synchronisés
+CREATE TABLE IF NOT EXISTS public.user_favorites (
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  game_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, game_id),
+  CONSTRAINT user_favorites_game_id_chk CHECK (game_id ~ '^[a-z0-9-]{2,40}$')
+);
+
+ALTER TABLE public.user_favorites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.user_favorites FROM anon, authenticated;
+GRANT SELECT ON public.user_favorites TO authenticated;
+
+DROP POLICY IF EXISTS user_favorites_select_own ON public.user_favorites;
+CREATE POLICY user_favorites_select_own ON public.user_favorites
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+
+CREATE OR REPLACE FUNCTION public.get_my_favorites()
+RETURNS TABLE (game_id text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT f.game_id
+  FROM public.user_favorites f
+  WHERE auth.uid() IS NOT NULL AND f.user_id = auth.uid()
+  ORDER BY f.created_at ASC;
+$$;
+
+CREATE OR REPLACE FUNCTION public.toggle_favorite_game(p_game_id text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_gid text := lower(trim(coalesce(p_game_id, '')));
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'auth_required');
+  END IF;
+  IF v_gid !~ '^[a-z0-9-]{2,40}$' THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'invalid_game');
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.user_favorites WHERE user_id = v_uid AND game_id = v_gid) THEN
+    DELETE FROM public.user_favorites WHERE user_id = v_uid AND game_id = v_gid;
+    RETURN jsonb_build_object('ok', true, 'favorited', false, 'game_id', v_gid);
+  END IF;
+
+  INSERT INTO public.user_favorites (user_id, game_id) VALUES (v_uid, v_gid);
+  RETURN jsonb_build_object('ok', true, 'favorited', true, 'game_id', v_gid);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_favorites() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.toggle_favorite_game(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_favorites() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.toggle_favorite_game(text) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
