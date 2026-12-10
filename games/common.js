@@ -1858,11 +1858,15 @@
           if (!Number.isFinite(cnt) || cnt <= 0) return;
           lastObservedScore = Math.max(lastObservedScore, cnt);
           updateLiveRankScore(cnt);
-          if (isLoggedInSync && (confirmedCloudScore === null || cnt > confirmedCloudScore)) {
+          const pushVoid = () => {
+            if (!isLoggedInSync) return;
+            if (confirmedCloudScore !== null && cnt <= confirmedCloudScore) return;
             if (trustedInputCount < 1) trustedInputCount = 1;
             lastTrustedInputAt = Date.now();
             queueCloudScoreSubmit(cnt, 'void_sync', false, true);
-          }
+          };
+          // Attend que la session du compte soit prête avant d'envoyer les codes déjà trouvés
+          window.ArcadaAuth.ready().then(() => setTimeout(pushVoid, 1500));
         });
       }
 
