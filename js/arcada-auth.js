@@ -357,33 +357,53 @@
     );
   }
 
-  async function fetchOwnProfile(uid) {
+  async function fetchOwnProfile(uid, userObj = null) {
     if (!client || !uid) return null;
-    let { data, error } = await client
-      .from('profiles')
-      .select('id, username, avatar_url, avatar_config, bio, country_code, arcoins, hub_visible, created_at')
-      .eq('id', uid)
-      .maybeSingle();
-    if (error && /avatar_config|arcoins|hub_visible|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
-      ({ data, error } = await client
+    const selectAttempts = [
+      'id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at, updated_at',
+      'id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at',
+      'id, username, avatar_url, bio, country_code, arcoins, created_at',
+      'id, username, avatar_url, bio, country_code, created_at'
+    ];
+    let data = null;
+    let lastError = null;
+    for (let i = 0; i < selectAttempts.length; i++) {
+      const res = await client
         .from('profiles')
-        .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
+        .select(selectAttempts[i])
         .eq('id', uid)
-        .maybeSingle());
-      if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
-        ({ data, error } = await client
-          .from('profiles')
-          .select('id, username, avatar_url, bio, country_code, created_at')
-          .eq('id', uid)
-          .maybeSingle());
+        .maybeSingle();
+      if (!res.error && res.data) {
+        data = res.data;
+        lastError = null;
+        break;
       }
+      lastError = res.error;
+      if (!res.error) break;
     }
-    if (error || !data) return null;
+    if (!data) {
+      const u = userObj || state.user;
+      const meta = (u && u.user_metadata) || {};
+      const fallbackName = meta.username || (u && u.email ? String(u.email).split('@')[0] : null);
+      if (fallbackName) {
+        return {
+          id: uid,
+          username: String(fallbackName),
+          avatar_url: null,
+          avatar_config: readLocalAvatarCfgSafe(),
+          bio: '',
+          country_code: String(meta.country_code || 'FR').toUpperCase(),
+          arcoins: 0,
+          created_at: (u && u.created_at) || null,
+          updated_at: null
+        };
+      }
+      return null;
+    }
     return {
       ...data,
       avatar_config: (data.avatar_config && typeof data.avatar_config === 'object') ? data.avatar_config : null,
-      arcoins: Number(data.arcoins || 0),
-      hub_visible: true
+      arcoins: Number(data.arcoins || 0)
     };
   }
 
@@ -393,10 +413,16 @@
     const cleanIds = [...new Set(userIds.map((x) => String(x || '').trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
     if (!cleanIds.length) return {};
     try {
-      const { data, error } = await client
+      let { data, error } = await client
         .from('profiles')
         .select('id, username, avatar_url, avatar_config')
         .in('id', cleanIds);
+      if (error) {
+        ({ data, error } = await client
+          .from('profiles')
+          .select('id, username, avatar_url')
+          .in('id', cleanIds));
+      }
       if (error || !Array.isArray(data)) return {};
       const out = {};
       data.forEach((row) => {
@@ -600,7 +626,7 @@
               state.user = refData.session.user;
               state.isGuest = false;
               if (!state.profile || state.profile.id !== refData.session.user.id) {
-                state.profile = await fetchOwnProfile(refData.session.user.id);
+                state.profile = await fetchOwnProfile(refData.session.user.id, refData.session.user);
                 notify();
               }
             }
@@ -626,7 +652,7 @@
       ]);
       const user = sessData && sessData.session ? sessData.session.user : null;
       state.user = user;
-      state.profile = user ? await fetchOwnProfile(user.id) : null;
+      state.profile = user ? await fetchOwnProfile(user.id, user) : null;
       state.isGuest = !user;
       if (user) {
         await fetchMyBanStatus();
@@ -645,7 +671,7 @@
           }
         }
         state.user = u;
-        state.profile = u ? await fetchOwnProfile(u.id) : null;
+        state.profile = u ? await fetchOwnProfile(u.id, u) : null;
         state.isGuest = !u;
         await fetchMyBanStatus();
         startPresence();
@@ -739,7 +765,7 @@
     try { window.localStorage.setItem('arcada_last_signup_at', String(Date.now())); } catch (_) {}
 
     state.user = data.user;
-    state.profile = await fetchOwnProfile(data.user.id);
+    state.profile = await fetchOwnProfile(data.user.id, data.user);
     state.isGuest = false;
     notify();
     if (window.ArcadaAchievements) {
@@ -769,7 +795,7 @@
     }
 
     state.user = data.user;
-    state.profile = await fetchOwnProfile(data.user.id);
+    state.profile = await fetchOwnProfile(data.user.id, data.user);
     state.isGuest = false;
     const ban = await fetchMyBanStatus();
     notify();
@@ -965,9 +991,9 @@
       .from('profiles')
       .update({ bio: cleanBio, country_code: cleanCountry })
       .eq('id', state.user.id)
-      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at, updated_at')
       .single();
-    if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+    if (error) {
       ({ data, error } = await client
         .from('profiles')
         .update({ bio: cleanBio, country_code: cleanCountry })
@@ -977,7 +1003,11 @@
     }
 
     if (error) throw new Error(error.message || 'Erreur lors de la sauvegarde du profil.');
-    state.profile = { ...data, arcoins: Number((data && data.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0) };
+    state.profile = {
+      ...data,
+      avatar_config: (data && data.avatar_config) || (state.profile && state.profile.avatar_config) || null,
+      arcoins: Number((data && data.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0)
+    };
     notify();
     if (window.ArcadaAchievements) {
       setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 350);
@@ -1081,9 +1111,9 @@
       .from('profiles')
       .update({ avatar_url: avatarUrl })
       .eq('id', uid)
-      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at, updated_at')
       .single();
-    if (profErr && /arcoins|42703|column/i.test(`${profErr.code || ''} ${profErr.message || ''}`)) {
+    if (profErr) {
       ({ data: prof, error: profErr } = await client
         .from('profiles')
         .update({ avatar_url: avatarUrl })
@@ -1093,7 +1123,11 @@
     }
 
     if (profErr) throw new Error(profErr.message || 'Impossible de lier l\'avatar au profil.');
-    state.profile = { ...prof, arcoins: Number((prof && prof.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0) };
+    state.profile = {
+      ...prof,
+      avatar_config: (prof && prof.avatar_config) || (state.profile && state.profile.avatar_config) || null,
+      arcoins: Number((prof && prof.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0)
+    };
     notify();
     if (window.ArcadaAchievements) {
       setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 350);
@@ -1113,9 +1147,9 @@
       .from('profiles')
       .update({ avatar_url: null })
       .eq('id', uid)
-      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at, updated_at')
       .single();
-    if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+    if (error) {
       ({ data: prof, error } = await client
         .from('profiles')
         .update({ avatar_url: null })
@@ -1125,7 +1159,11 @@
     }
 
     if (error) throw new Error('Impossible de supprimer l\'avatar.');
-    state.profile = { ...prof, arcoins: Number((prof && prof.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0) };
+    state.profile = {
+      ...prof,
+      avatar_config: (prof && prof.avatar_config) || (state.profile && state.profile.avatar_config) || null,
+      arcoins: Number((prof && prof.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0)
+    };
     notify();
     return prof;
   }
@@ -2270,19 +2308,27 @@
 
     function draw(snap) {
       container.innerHTML = '';
-      if (snap.user && snap.profile) {
+      if (snap.user) {
+        const meta = snap.user.user_metadata || {};
+        const prof = snap.profile || {
+          id: snap.user.id,
+          username: meta.username || (snap.user.email ? String(snap.user.email).split('@')[0] : 'JOUEUR'),
+          avatar_url: null,
+          country_code: meta.country_code || 'FR',
+          arcoins: 0
+        };
         const pill = document.createElement('a');
         pill.href = `${root}profile.html`;
         pill.className = 'nav-user-pill';
         pill.title = 'Ouvrir mon profil Arcada (cliquer pour voir tous les détails)';
-        pill.appendChild(createAvatarEl(snap.profile));
-        pill.appendChild(createFlagEl(snap.profile.country_code, 'sm'));
+        pill.appendChild(createAvatarEl(prof));
+        pill.appendChild(createFlagEl(prof.country_code, 'sm'));
         const nameSpan = document.createElement('span');
-        nameSpan.textContent = snap.profile.username;
+        nameSpan.textContent = prof.username;
         pill.appendChild(nameSpan);
-        const adm = createAdminBadge(snap.profile.username, { compact: true });
+        const adm = createAdminBadge(prof.username, { compact: true });
         if (adm) pill.appendChild(adm);
-        const spec = createSpecialBadge(snap.profile.username, { compact: true });
+        const spec = createSpecialBadge(prof.username, { compact: true });
         if (spec) pill.appendChild(spec);
         const nDot = document.createElement('span');
         nDot.className = 'arc-notif-dot' + (unreadSummary.total_unread > 0 ? ' is-visible' : '');
@@ -2292,7 +2338,7 @@
           : '';
         pill.appendChild(nDot);
 
-        const arcoinsPill = createArcoinsPill(snap.profile.arcoins);
+        const arcoinsPill = createArcoinsPill(prof.arcoins);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';

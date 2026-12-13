@@ -269,9 +269,10 @@
 
     if (window.ArcadaAuth) {
       if (window.ArcadaAuth.isAdmin(item.username)) {
-        nameRow.appendChild(window.ArcadaAuth.createAdminBadge(12));
+        const admB = window.ArcadaAuth.createAdminBadge(item.username, { compact: true });
+        if (admB) nameRow.appendChild(admB);
       }
-      const sp = window.ArcadaAuth.createSpecialBadge(item.username, 12);
+      const sp = window.ArcadaAuth.createSpecialBadge(item.username, { compact: true });
       if (sp) nameRow.appendChild(sp);
     }
 

@@ -1,9 +1,8 @@
-// Arcada — Village Nocturne 16-bit RPG « Arcada » (Refonte Majeure)
-// Grande carte 2400x1500 pré-rendue une fois sur OffscreenCanvas (logique 1200x750 x2),
-// Caméra fluide 60 FPS, rivière organique + ponts, collisions strictes, bâtiments 16-bit détaillés,
-// Taverne + bancs + statue + campement + arbres variés, Podium Top 3 avec grand trophée doré,
-// Météo pluie aléatoire, déplacements libres (ZQSD/Flèches/Clic/Manette/Joystick),
-// Sprites 4 directions cohérents, vrais avatars & interpolation temps réel + états contextuels.
+// Arcada — Village Nocturne 16-bit RPG « Arcada » (Finition complète 2.5D)
+// Carte 2400x1500 pré-rendue sur OffscreenCanvas (sol statique) + 6 architectures uniques en Y-sorting 2.5D
+// (passage derrière les toits + semi-transparence), vitesse fluide, IA promeneurs anti-blocage,
+// rivière organique + ponts, placements vérifiés sans chevauchement, faune discrète, lucioles, fleurs variées,
+// panneaux directionnels, multijoueur Supabase Realtime sécurisé (SUBSCRIBED) et zéro émoji.
 (function () {
   if (window.ArcadaVillage) return;
 
@@ -13,10 +12,11 @@
   const PIXEL_SCALE = 2;
   const CACHE_W = WORLD_W * PIXEL_SCALE; // 2400
   const CACHE_H = WORLD_H * PIXEL_SCALE; // 1500
-  const VIEW_LOGIC_H = 420; // Hauteur logique visible (zoom RPG GBA riche et lisible)
+  const VIEW_LOGIC_H = 420;
   const FIXED_DT = 1 / 60;
   const CHAT_COOLDOWN_MS = 2000;
-  const PLAYER_SPEED = 78;
+  const PLAYER_SPEED = 136; // Déplacement vif et fluide
+  const WANDER_SPEED = 44;  // Promenade naturelle des villageois autonomes
 
   // Grille de collisions strictes (cellule 8x8 px logiques => 150x94)
   const COLL_CELL = 8;
@@ -92,97 +92,115 @@
     return false;
   }
 
-  // ==================== BÂTIMENTS RPG 16-BIT DÉTAILLÉS ====================
+  function isNearRiver(x, y, extraMargin = 12) {
+    const cx = riverCenterX(y);
+    const hw = riverHalfW(y) + extraMargin;
+    return Math.abs(x - cx) <= hw;
+  }
+
+  // ==================== 6 BÂTIMENTS AUX ARCHITECTURES 100 % UNIQUES (PERSPECTIVE 2.5D) ====================
+  // Chaque bâtiment possède une hitbox solide UNIQUEMENT sur sa base/façade au sol (baseTop -> y+h)
+  // permettant de passer librement derrière le toit (qui passe en semi-transparence ~0.45).
   const BUILDINGS = [
     {
       id: 'arcade',
       style: 'arcade',
+      orientation: 'front',
       name: "GRANDE SALLE D'ARCADE",
       subtitle: 'Lancer un mini-jeu ou ouvrir le catalogue',
-      x: 92, y: 84, w: 176, h: 112,
-      roofDark: '#0f3666', roofMain: '#1a5ca8', roofMid: '#2678d1', roofHi: '#60b8ff',
-      wallMain: '#d4b895', wallMid: '#b59672', wallDark: '#755a3e', trim: '#38bdf8',
-      sign: 'ARCADE', signColor: '#ff2b85',
-      chimney: { ox: 142, oy: -12 },
+      x: 84, y: 66, w: 184, h: 122,
+      baseOffsetY: 66, // Collision solide uniquement sur y+66 .. y+122 (base/façade)
+      parvis: { x: 146, y: 188, w: 60, h: 22 },
+      chimney: { ox: 152, oy: -8 },
+      fadeAlpha: 1,
       action: 'open_arcade'
     },
     {
       id: 'tower',
       style: 'tower',
+      orientation: 'round',
       name: 'TOUR DES CLASSEMENTS',
       subtitle: 'Ouvrir leaderboard.html',
-      x: 474, y: 26, w: 152, h: 116,
-      roofDark: '#162c5c', roofMain: '#244894', roofMid: '#3665bf', roofHi: '#74b0ff',
-      wallMain: '#8e9db8', wallMid: '#6d7c99', wallDark: '#47536e', trim: '#facc15',
-      sign: 'CLASSEMENT', signColor: '#facc15',
+      x: 492, y: 14, w: 116, h: 134,
+      baseOffsetY: 84, // Tour haute : solide uniquement sur la base en pierre (y+84 .. y+134)
+      parvis: { x: 526, y: 148, w: 48, h: 18 },
       chimney: null,
+      fadeAlpha: 1,
       action: 'href', href: 'leaderboard.html'
     },
     {
       id: 'pantheon',
       style: 'pantheon',
+      orientation: 'front',
       name: 'PANTHÉON DES TROPHÉES',
       subtitle: 'Ouvrir succes.html',
-      x: 944, y: 84, w: 174, h: 112,
-      roofDark: '#6e450b', roofMain: '#ad7418', roofMid: '#d19224', roofHi: '#ffdb5c',
-      wallMain: '#bcc6db', wallMid: '#94a0ba', wallDark: '#5d6882', trim: '#facc15',
-      sign: 'TROPHEES', signColor: '#fde047',
+      x: 946, y: 64, w: 174, h: 118,
+      baseOffsetY: 64,
+      parvis: { x: 1000, y: 182, w: 66, h: 22 },
       chimney: null,
+      fadeAlpha: 1,
       action: 'href', href: 'succes.html'
     },
     {
       id: 'cabin',
       style: 'cottage',
+      orientation: 'profile_right',
       name: 'ATELIER AVATAR',
       subtitle: 'Personnaliser ton sprite 16-bit',
-      x: 90, y: 318, w: 150, h: 98,
-      roofDark: '#661725', roofMain: '#a82c40', roofMid: '#cc3d54', roofHi: '#ff7d91',
-      wallMain: '#d9be9c', wallMid: '#ba9b77', wallDark: '#7d6245', trim: '#fb7185',
-      sign: 'ATELIER', signColor: '#fb7185',
-      chimney: { ox: 20, oy: -11 },
+      x: 78, y: 318, w: 138, h: 100,
+      baseOffsetY: 50,
+      parvis: { x: 216, y: 368, w: 28, h: 42 }, // Parvis sur le côté Est (porte latérale)
+      chimney: { ox: 22, oy: -10 },
+      fadeAlpha: 1,
       action: 'open_cabin'
     },
     {
       id: 'shop',
       style: 'shop',
+      orientation: 'front',
       name: "BOUTIQUE D'ARCADA",
       subtitle: 'Ouvrir boutique.html',
-      x: 472, y: 526, w: 156, h: 98,
-      roofDark: '#0f4732', roofMain: '#1b7554', roofMid: '#26996e', roofHi: '#5ee0ab',
-      wallMain: '#cfb491', wallMid: '#b0916d', wallDark: '#755b3e', trim: '#4ade80',
-      sign: 'BOUTIQUE', signColor: '#4ade80',
-      chimney: { ox: 122, oy: -10 },
+      x: 474, y: 462, w: 152, h: 88,
+      baseOffsetY: 46,
+      parvis: { x: 522, y: 550, w: 56, h: 12 }, // Parvis ouvrant directement sur l'avenue Sud
+      chimney: { ox: 120, oy: -9 },
+      fadeAlpha: 1,
       action: 'href', href: 'boutique.html'
     },
     {
       id: 'tavern',
       style: 'tavern',
+      orientation: 'profile_l',
       name: "TAVERNE « LE PIXEL D'OR »",
       subtitle: 'Terrasse nocturne & chopes entre joueurs',
-      x: 942, y: 274, w: 168, h: 102,
-      roofDark: '#4a2310', roofMain: '#7a3c1c', roofMid: '#9e5227', roofHi: '#d98448',
-      wallMain: '#cca982', wallMid: '#ab8660', wallDark: '#694d32', trim: '#f59e0b',
-      sign: 'TAVERNE', signColor: '#fbbf24',
-      chimney: { ox: 134, oy: -12 },
+      x: 954, y: 316, w: 170, h: 102,
+      baseOffsetY: 54,
+      parvis: { x: 938, y: 374, w: 18, h: 36 }, // Accès ouest + ouverture sud sur la terrasse
+      chimney: { ox: 136, oy: -10 },
+      fadeAlpha: 1,
       action: 'toast_tavern'
     }
   ];
 
-  // Terrasse éclairée de la Taverne + tables en bois
-  const TAVERN_TERRACE = { x: 924, y: 378, w: 204, h: 78 };
+  // Places pavées (Place Centrale + Placette de la Statue)
+  const PLAZA_CENTRAL = { x: 416, y: 236, w: 268, h: 196 }; // Centre exact : (550, 334)
+  const PLAZA_STATUE  = { x: 174, y: 492, w: 190, h: 128 }; // Centre exact : (269, 556)
+
+  // Terrasse éclairée de la Taverne (au sud de la Taverne, bien à l'Est de la rivière et de la rue Est)
+  const TAVERN_TERRACE = { x: 946, y: 420, w: 188, h: 68 };
   const TAVERN_TABLES = [
-    { id: 'tab_1', x: 948, y: 404, w: 34, h: 22 },
-    { id: 'tab_2', x: 1010, y: 416, w: 34, h: 22 },
-    { id: 'tab_3', x: 1072, y: 404, w: 34, h: 22 }
+    { id: 'tab_1', x: 960, y: 444, w: 34, h: 20 },
+    { id: 'tab_2', x: 1020, y: 452, w: 34, h: 20 },
+    { id: 'tab_3', x: 1080, y: 444, w: 34, h: 20 }
   ];
 
-  // Tableaux interactifs (Suggestions & Quêtes)
+  // Tableaux interactifs (Suggestions & Quêtes, en bordure nord de la Place Centrale)
   const BOARDS = [
     {
       id: 'suggestions',
       name: 'TABLEAU DES SUGGESTIONS',
       subtitle: 'Proposer une idée (suggestions.html)',
-      x: 346, y: 244, w: 48, h: 36,
+      x: 334, y: 224, w: 48, h: 36,
       color: '#38bdf8', label: 'IDEES',
       action: 'href', href: 'suggestions.html'
     },
@@ -190,24 +208,24 @@
       id: 'quests',
       name: 'TABLEAU DES QUÊTES',
       subtitle: 'Consulter les quêtes du jour',
-      x: 706, y: 244, w: 48, h: 36,
+      x: 718, y: 224, w: 48, h: 36,
       color: '#facc15', label: 'QUETES',
       action: 'open_quests'
     }
   ];
 
-  // Podium Top 3 Mondial au nord de la place centrale (largeur 240 px + grand trophée doré)
+  // Podium Top 3 Mondial au nord de la place centrale
   const PODIUM = {
     id: 'podium',
-    x: 430, y: 174, w: 240, h: 58,
+    x: 430, y: 174, w: 240, h: 56,
     name: 'PODIUM TOP 3 MONDIAL',
     subtitle: 'Voir le Top 3 mondial & ajouter en ami'
   };
 
-  // Fontaine centrale en pierre
+  // Fontaine centrale parfaitement centrée sur PLAZA_CENTRAL (550, 334)
   const FOUNTAIN = {
     id: 'fountain',
-    x: 550, y: 332, rx: 30, ry: 22,
+    x: 550, y: 334, rx: 30, ry: 22,
     name: 'FONTAINE CENTRALE',
     subtitle: 'Cliquer pour jeter un Arcoin porte-bonheur',
     messages: [
@@ -218,11 +236,12 @@
     msgIdx: 0
   };
 
-  // Grande Statue Pixel Art sur une placette Sud-Ouest
+  // Grande Statue du Champion — 100 % centrée sur PLAZA_STATUE (cx=269, cy=556) et son socle
   const STATUE = {
     id: 'statue',
-    x: 246, y: 506, w: 46, h: 58,
-    cx: 269, cy: 544,
+    cx: 269,
+    cy: 556,
+    x: 246, y: 510, w: 46, h: 58, // baseY = 568, socle centré verticalement sur cy=556 !
     name: "STATUE DU CHAMPION D'ARCADA",
     subtitle: 'Monument de pierre sculptée dédié aux pionniers',
     messages: [
@@ -233,22 +252,22 @@
     msgIdx: 0
   };
 
-  // Coin Campement (Sud-Est au-delà du pont sud) : Tentes colorées + Feu de camp animé
+  // Coin Campement (Sud-Est, hors de l'avenue Sud y=554..586)
   const TENTS = [
-    { id: 'tent_1', x: 924, y: 518, w: 58, h: 48, cDark: '#6b1a2a', cMain: '#b82e46', cHi: '#f0657e', trim: '#fde047' },
-    { id: 'tent_2', x: 1054, y: 526, w: 58, h: 48, cDark: '#0f4c5c', cMain: '#1c7c94', cHi: '#4ec4de', trim: '#facc15' },
-    { id: 'tent_3', x: 992, y: 632, w: 58, h: 48, cDark: '#362266', cMain: '#5d3ba8', cHi: '#9370eb', trim: '#fbbf24' }
+    { id: 'tent_1', x: 960, y: 500, w: 56, h: 46, cDark: '#6b1a2a', cMain: '#b82e46', cHi: '#f0657e', trim: '#fde047' },
+    { id: 'tent_2', x: 1084, y: 516, w: 56, h: 46, cDark: '#0f4c5c', cMain: '#1c7c94', cHi: '#4ec4de', trim: '#facc15' },
+    { id: 'tent_3', x: 1010, y: 642, w: 56, h: 46, cDark: '#362266', cMain: '#5d3ba8', cHi: '#9370eb', trim: '#fbbf24' }
   ];
 
-  // Bancs en bois répartis sur la place, la placette statue et au bord de la rivière
+  // Bancs en bois & rondins (mathématiquement hors de l'eau et hors des chemins)
   const BENCHES = [
-    { id: 'bench_plaza_w', x: 438, y: 318, w: 34, h: 15, seatX: 455, seatY: 325, dir: 'down', reservedNpc: true },
-    { id: 'bench_plaza_e', x: 628, y: 318, w: 34, h: 15, seatX: 645, seatY: 325, dir: 'down', reservedNpc: false },
-    { id: 'bench_river_1', x: 726, y: 404, w: 34, h: 15, seatX: 743, seatY: 411, dir: 'right', reservedNpc: false },
-    { id: 'bench_river_2', x: 714, y: 492, w: 34, h: 15, seatX: 731, seatY: 499, dir: 'right', reservedNpc: false },
-    { id: 'bench_statue',  x: 184, y: 540, w: 34, h: 15, seatX: 201, seatY: 547, dir: 'right', reservedNpc: false },
-    { id: 'bench_camp',    x: 970, y: 590, w: 28, h: 12, seatX: 984, seatY: 596, dir: 'right', reservedNpc: false, isLog: true },
-    { id: 'bench_camp_2',  x: 1044, y: 590, w: 28, h: 12, seatX: 1058, seatY: 596, dir: 'left', reservedNpc: false, isLog: true }
+    { id: 'bench_plaza_w', x: 438, y: 320, w: 34, h: 15, seatX: 455, seatY: 327, dir: 'down', reservedNpc: true },
+    { id: 'bench_plaza_e', x: 628, y: 320, w: 34, h: 15, seatX: 645, seatY: 327, dir: 'down', reservedNpc: false },
+    { id: 'bench_river_w', x: 734, y: 382, w: 34, h: 15, seatX: 751, seatY: 389, dir: 'right', reservedNpc: false },
+    { id: 'bench_river_e', x: 850, y: 454, w: 34, h: 15, seatX: 867, seatY: 461, dir: 'left', reservedNpc: false },
+    { id: 'bench_statue',  x: 184, y: 548, w: 34, h: 15, seatX: 201, seatY: 555, dir: 'right', reservedNpc: false },
+    { id: 'bench_camp',    x: 982, y: 596, w: 28, h: 12, seatX: 996, seatY: 602, dir: 'right', reservedNpc: false, isLog: true },
+    { id: 'bench_camp_2',  x: 1066, y: 596, w: 28, h: 12, seatX: 1080, seatY: 602, dir: 'left', reservedNpc: false, isLog: true }
   ];
 
   // Places pour les joueurs en jeu (console portable assis) et en navigation (carte/parchemin)
@@ -260,22 +279,22 @@
   }));
 
   const BROWSING_SPOTS = [
-    { x: 486, y: 396, dir: 'down' },
-    { x: 614, y: 396, dir: 'down' },
-    { x: 370, y: 300, dir: 'down' },
+    { x: 486, y: 400, dir: 'down' },
+    { x: 614, y: 400, dir: 'down' },
+    { x: 374, y: 300, dir: 'down' },
     { x: 716, y: 300, dir: 'down' },
-    { x: 324, y: 546, dir: 'left' },
-    { x: 550, y: 468, dir: 'down' },
-    { x: 248, y: 246, dir: 'down' },
-    { x: 912, y: 246, dir: 'down' }
+    { x: 328, y: 556, dir: 'left' },
+    { x: 550, y: 446, dir: 'down' },
+    { x: 230, y: 248, dir: 'down' },
+    { x: 922, y: 248, dir: 'down' }
   ];
 
-  // Éléments interactifs d'ambiance
+  // Éléments interactifs d'ambiance + Panneaux directionnels en bois en croix aux carrefours
   const AMBIENT_PROPS = [
     {
       id: 'campfire',
       type: 'campfire',
-      x: 1004, y: 586, w: 32, h: 28,
+      x: 1022, y: 586, w: 32, h: 28,
       name: 'FEU DE CAMP DU CAMPEMENT',
       subtitle: 'Cliquer pour raviver les braises',
       sfx: 'campfire',
@@ -289,157 +308,189 @@
     {
       id: 'mailbox',
       type: 'mailbox',
-      x: 248, y: 400, w: 16, h: 22,
-      name: 'BOÎTE AUX LETTRES',
+      x: 222, y: 338, w: 16, h: 22,
+      name: "BOÎTE AUX LETTRES DE L'ATELIER",
       subtitle: 'Cliquer pour lire le courrier du village',
       sfx: 'mailbox',
       messages: [
-        'Carte postale d\'Intakk_II : « Bienvenue dans le grand village nocturne 16-bit ! »',
-        'Astuce : utilise ZQSD / Flèches ou clique sur le sol pour te promener librement.',
-        'Courrier de la Taverne : « Les chopes sont fraîches sur la terrasse à l\'Est ! »'
+        "Carte postale d'Intakk_II : « Bienvenue dans le grand village nocturne 16-bit ! »",
+        'Astuce : passe derrière les bâtiments pour explorer les ruelles secrètes !',
+        "Courrier de la Taverne : « Les chopes sont fraîches sur la terrasse à l'Est ! »"
       ],
       msgIdx: 0
     },
     {
       id: 'sign_west',
       type: 'signpost',
-      x: 334, y: 330, w: 18, h: 22,
-      name: 'PANNEAU OUEST',
-      subtitle: 'Indications du quartier Ouest',
+      x: 294, y: 244, w: 22, h: 24,
+      name: 'PANNEAU CARREFOUR OUEST',
+      subtitle: 'Cliquer pour lire les directions',
       sfx: 'signpost',
       messages: [
-        "NORD : Grande Salle d'Arcade | OUEST : Atelier Avatar | SUD : Placette de la Statue."
+        "NORD : Grande Salle d'Arcade | OUEST : Atelier Avatar | SUD : Statue du Champion | EST : Place Centrale"
       ],
       msgIdx: 0
     },
     {
-      id: 'sign_east',
+      id: 'sign_south',
       type: 'signpost',
-      x: 736, y: 242, w: 18, h: 22,
-      name: 'PANNEAU DES PONTS',
-      subtitle: 'Indications rive Est',
+      x: 382, y: 526, w: 22, h: 24,
+      name: 'PANNEAU CARREFOUR SUD',
+      subtitle: 'Cliquer pour lire les directions',
       sfx: 'signpost',
       messages: [
-        'PONT NORD : Panthéon & Taverne du Pixel d\'Or | PONT SUD : Campement & Feu de camp.'
+        "OUEST : Statue du Champion | NORD : Place Centrale | EST : Boutique d'Arcada & Pont Sud"
+      ],
+      msgIdx: 0
+    },
+    {
+      id: 'sign_bridge_n',
+      type: 'signpost',
+      x: 786, y: 310, w: 22, h: 24,
+      name: 'PANNEAU DU PONT NORD',
+      subtitle: 'Cliquer pour lire les directions',
+      sfx: 'signpost',
+      messages: [
+        "EST (Pont Nord) : Panthéon des Trophées & Taverne « Le Pixel d'Or » | OUEST : Place Centrale & Tour"
+      ],
+      msgIdx: 0
+    },
+    {
+      id: 'sign_east_s',
+      type: 'signpost',
+      x: 942, y: 590, w: 22, h: 24,
+      name: 'PANNEAU RIVE EST',
+      subtitle: 'Cliquer pour lire les directions',
+      sfx: 'signpost',
+      messages: [
+        'NORD : Taverne & Panthéon | EST : Campement & Feu de camp | OUEST : Pont Sud & Boutique'
       ],
       msgIdx: 0
     }
   ];
 
-  // Lampadaires nocturnes
+  // Lampadaires nocturnes (tous hors rivière et hors chemins)
   const LAMPS = [
-    { id: 'lamp_nw', x: 422, y: 238, boost: 0 },
-    { id: 'lamp_ne', x: 678, y: 238, boost: 0 },
-    { id: 'lamp_sw', x: 422, y: 414, boost: 0 },
-    { id: 'lamp_se', x: 678, y: 414, boost: 0 },
-    { id: 'lamp_arc', x: 276, y: 204, boost: 0 },
-    { id: 'lamp_cab', x: 248, y: 332, boost: 0 },
-    { id: 'lamp_stat1', x: 194, y: 496, boost: 0 },
-    { id: 'lamp_stat2', x: 344, y: 496, boost: 0 },
-    { id: 'lamp_shp', x: 458, y: 626, boost: 0 },
-    { id: 'lamp_brn', x: 762, y: 262, boost: 0 },
-    { id: 'lamp_brs', x: 752, y: 546, boost: 0 },
-    { id: 'lamp_tav1', x: 924, y: 382, boost: 0 },
-    { id: 'lamp_tav2', x: 1126, y: 382, boost: 0 },
-    { id: 'lamp_pan', x: 932, y: 202, boost: 0 }
+    { id: 'lamp_nw', x: 428, y: 246, boost: 0 },
+    { id: 'lamp_ne', x: 672, y: 246, boost: 0 },
+    { id: 'lamp_sw', x: 464, y: 420, boost: 0 },
+    { id: 'lamp_se', x: 636, y: 420, boost: 0 },
+    { id: 'lamp_arc', x: 278, y: 196, boost: 0 },
+    { id: 'lamp_cab', x: 236, y: 422, boost: 0 },
+    { id: 'lamp_stat1', x: 188, y: 504, boost: 0 },
+    { id: 'lamp_stat2', x: 350, y: 504, boost: 0 },
+    { id: 'lamp_shp', x: 462, y: 546, boost: 0 },
+    { id: 'lamp_brn', x: 794, y: 258, boost: 0 },
+    { id: 'lamp_brs', x: 684, y: 544, boost: 0 },
+    { id: 'lamp_tav1', x: 946, y: 416, boost: 0 },
+    { id: 'lamp_tav2', x: 1134, y: 416, boost: 0 },
+    { id: 'lamp_pan', x: 936, y: 196, boost: 0 }
   ];
 
   // Arbres variés : chênes ronds ('oak'), sapins coniques ('pine'), arbres fleuris ('blossom')
+  // Placés en bordures et bosquets sans jamais bloquer de chemin, porte, toit ou rivière
   const TREES = [
-    // Bordure Nord & Nord-Ouest
-    { x: 24, y: 26, type: 'pine', size: 1.05, variant: 0 },
-    { x: 288, y: 38, type: 'oak', size: 1.0, variant: 0 },
-    { x: 344, y: 66, type: 'blossom', size: 0.95, variant: 0 },
-    { x: 406, y: 30, type: 'pine', size: 1.0, variant: 1 },
-    { x: 650, y: 34, type: 'oak', size: 1.05, variant: 1 },
-    { x: 716, y: 56, type: 'pine', size: 1.0, variant: 0 },
-    { x: 892, y: 28, type: 'blossom', size: 1.0, variant: 1 },
-    { x: 1134, y: 36, type: 'pine', size: 1.1, variant: 0 },
+    // Nord & Nord-Ouest
+    { x: 22, y: 22, type: 'pine', size: 1.0, variant: 0 },
+    { x: 306, y: 34, type: 'oak', size: 1.0, variant: 0 },
+    { x: 364, y: 74, type: 'blossom', size: 0.95, variant: 0 },
+    { x: 426, y: 28, type: 'pine', size: 1.0, variant: 1 },
+    { x: 650, y: 28, type: 'oak', size: 1.0, variant: 1 },
+    { x: 720, y: 58, type: 'pine', size: 1.0, variant: 0 },
+    { x: 896, y: 24, type: 'blossom', size: 1.0, variant: 1 },
+    { x: 1140, y: 32, type: 'pine', size: 1.05, variant: 0 },
     // Flanc Ouest
-    { x: 24, y: 158, type: 'oak', size: 1.0, variant: 2 },
-    { x: 22, y: 268, type: 'pine', size: 0.95, variant: 1 },
-    { x: 26, y: 396, type: 'blossom', size: 1.0, variant: 0 },
-    { x: 28, y: 508, type: 'oak', size: 1.05, variant: 0 },
-    { x: 34, y: 626, type: 'pine', size: 1.05, variant: 0 },
-    { x: 98, y: 646, type: 'oak', size: 0.95, variant: 1 },
-    // Parc Sud-Ouest & Sud
-    { x: 202, y: 648, type: 'blossom', size: 1.0, variant: 1 },
-    { x: 326, y: 640, type: 'oak', size: 1.05, variant: 2 },
-    { x: 392, y: 544, type: 'pine', size: 0.92, variant: 1 },
-    { x: 402, y: 654, type: 'oak', size: 0.95, variant: 0 },
-    { x: 654, y: 640, type: 'blossom', size: 1.0, variant: 0 },
-    { x: 706, y: 654, type: 'pine', size: 1.0, variant: 0 },
-    // Rive Ouest & Est (dégageant les ponts)
-    { x: 716, y: 158, type: 'oak', size: 0.95, variant: 1 },
-    { x: 892, y: 174, type: 'pine', size: 0.95, variant: 1 },
-    { x: 1140, y: 164, type: 'oak', size: 1.0, variant: 0 },
-    { x: 1142, y: 294, type: 'pine', size: 1.05, variant: 0 },
-    { x: 1142, y: 446, type: 'blossom', size: 1.0, variant: 1 },
-    { x: 1140, y: 576, type: 'pine', size: 1.05, variant: 1 },
-    { x: 1122, y: 668, type: 'oak', size: 1.0, variant: 2 },
-    { x: 892, y: 656, type: 'pine', size: 0.95, variant: 0 },
+    { x: 22, y: 158, type: 'oak', size: 1.0, variant: 2 },
+    { x: 20, y: 266, type: 'pine', size: 0.95, variant: 1 },
+    { x: 22, y: 396, type: 'blossom', size: 1.0, variant: 0 },
+    { x: 26, y: 510, type: 'oak', size: 1.0, variant: 0 },
+    { x: 32, y: 632, type: 'pine', size: 1.0, variant: 0 },
+    { x: 100, y: 652, type: 'oak', size: 0.95, variant: 1 },
+    // Sud & Sud-Ouest
+    { x: 198, y: 654, type: 'blossom', size: 1.0, variant: 1 },
+    { x: 326, y: 648, type: 'oak', size: 1.0, variant: 2 },
+    { x: 416, y: 636, type: 'pine', size: 0.95, variant: 1 },
+    { x: 534, y: 642, type: 'blossom', size: 1.0, variant: 0 },
+    { x: 656, y: 644, type: 'oak', size: 1.0, variant: 0 },
+    // Rive Ouest & Est (dégageant rivière, ponts et rue Est)
+    { x: 734, y: 156, type: 'oak', size: 0.95, variant: 1 },
+    { x: 1144, y: 164, type: 'oak', size: 1.0, variant: 0 },
+    { x: 1144, y: 294, type: 'pine', size: 1.0, variant: 0 },
+    { x: 1144, y: 446, type: 'blossom', size: 1.0, variant: 1 },
+    { x: 1144, y: 586, type: 'pine', size: 1.0, variant: 1 },
+    { x: 1118, y: 672, type: 'oak', size: 1.0, variant: 2 },
+    { x: 890, y: 660, type: 'pine', size: 0.95, variant: 0 },
     // Bosquets intérieurs équilibrés
-    { x: 312, y: 396, type: 'blossom', size: 0.92, variant: 0 },
-    { x: 356, y: 422, type: 'oak', size: 0.9, variant: 1 },
-    { x: 654, y: 520, type: 'oak', size: 0.95, variant: 2 }
+    { x: 320, y: 384, type: 'blossom', size: 0.92, variant: 0 },
+    { x: 362, y: 422, type: 'oak', size: 0.92, variant: 1 },
+    { x: 696, y: 344, type: 'oak', size: 0.92, variant: 2 }
   ];
 
-  // Buissons fleuris
+  // Buissons fleuris (tous vérifiés hors rivière et hors chemins)
   const BUSHES = [
-    { x: 278, y: 152, flower: '#ff6b9d' }, { x: 448, y: 132, flower: '#fde047' },
-    { x: 636, y: 132, flower: '#60a5fa' }, { x: 916, y: 160, flower: '#fde047' },
-    { x: 80, y: 214, flower: '#60a5fa' }, { x: 256, y: 382, flower: '#ff6b9d' },
-    { x: 168, y: 472, flower: '#fde047' }, { x: 352, y: 586, flower: '#60a5fa' },
-    { x: 452, y: 616, flower: '#ff6b9d' }, { x: 636, y: 616, flower: '#fde047' },
-    { x: 924, y: 472, flower: '#60a5fa' }, { x: 1094, y: 474, flower: '#ff6b9d' },
-    { x: 904, y: 586, flower: '#fde047' }, { x: 1096, y: 636, flower: '#60a5fa' }
+    { x: 276, y: 146, flower: '#ff6b9d' }, { x: 454, y: 128, flower: '#fde047' },
+    { x: 626, y: 128, flower: '#60a5fa' }, { x: 916, y: 158, flower: '#fde047' },
+    { x: 66, y: 220, flower: '#60a5fa' },  { x: 96, y: 438, flower: '#ff6b9d' },
+    { x: 142, y: 486, flower: '#fde047' }, { x: 374, y: 616, flower: '#60a5fa' },
+    { x: 386, y: 468, flower: '#ff6b9d' }, { x: 686, y: 416, flower: '#fde047' },
+    { x: 856, y: 408, flower: '#60a5fa' }, { x: 1116, y: 496, flower: '#ff6b9d' },
+    { x: 918, y: 644, flower: '#fde047' }, { x: 1094, y: 638, flower: '#60a5fa' }
   ];
 
-  // ==================== PNJ VIVANTS (3 ATTABLÉS À LA TAVERNE + 1 ASSIS SUR UN BANC) ====================
+  // ==================== POINTS DE PROMENADE SUR CHEMINS (POUR IA ANTI-BLOCAGE) ====================
+  const WANDER_WAYPOINTS = [
+    { x: 472, y: 286 }, { x: 628, y: 286 }, { x: 486, y: 382 }, { x: 614, y: 382 },
+    { x: 360, y: 286 }, { x: 268, y: 286 }, { x: 176, y: 286 }, { x: 176, y: 222 },
+    { x: 268, y: 388 }, { x: 268, y: 468 }, { x: 332, y: 570 }, { x: 434, y: 570 },
+    { x: 550, y: 570 }, { x: 662, y: 570 }, { x: 750, y: 570 }, { x: 922, y: 570 },
+    { x: 922, y: 430 }, { x: 922, y: 286 }, { x: 1032, y: 286 }, { x: 1032, y: 220 },
+    { x: 754, y: 286 }, { x: 866, y: 286 }, { x: 434, y: 446 }, { x: 662, y: 446 }
+  ];
+
+  // ==================== PNJ VIVANTS (4 ASSIS + 3 PROMENEURS AUTONOMES ANTI-BLOCAGE) ====================
   const NPCS = [
     {
       id: 'npc_tavern_1',
       name: 'BARNABÉ',
       role: 'Habitué de la Taverne',
-      x: 965, y: 404,
+      x: 977, y: 442,
       dir: 'down',
       seated: true,
+      wanders: false,
       activityState: 'drinking',
       drinkPhase: 0.4,
       cfg: { skin: 1, hairStyle: 0, hairColor: 1, outfit: 1, outfitColor: 4, accessory: 0 },
       lines: [
-        'À la tienne ! Rien de mieux qu\'une chope pixelisée après un record.',
-        'Tu as vu le nouveau grand trophée doré sur le podium ?'
+        "À la tienne ! Rien de mieux qu'une chope pixelisée après un record.",
+        'Tu as vu la nouvelle Tour en pierre des Classements au nord ?'
       ],
-      lineIdx: 0,
-      bubbleText: '',
-      bubbleTimer: 0
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
     },
     {
       id: 'npc_tavern_2',
       name: 'LYRA',
       role: 'Chasseuse de Trophées',
-      x: 1027, y: 416,
+      x: 1037, y: 450,
       dir: 'down',
       seated: true,
+      wanders: false,
       activityState: 'drinking',
       drinkPhase: 2.1,
       cfg: { skin: 0, hairStyle: 2, hairColor: 5, outfit: 2, outfitColor: 3, accessory: 2 },
       lines: [
-        'Le Panthéon des Trophées est juste au nord de la terrasse !',
-        'J\'adore écouter la pluie tomber sur la rivière depuis ici.'
+        'Le Panthéon des Trophées aux colonnes dorées est juste au nord !',
+        "J'adore observer les poissons et les lucioles près de la rivière."
       ],
-      lineIdx: 0,
-      bubbleText: '',
-      bubbleTimer: 0
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
     },
     {
       id: 'npc_tavern_3',
       name: 'GASTON',
       role: 'Aventurier du Campement',
-      x: 1089, y: 404,
+      x: 1097, y: 442,
       dir: 'down',
       seated: true,
+      wanders: false,
       activityState: 'drinking',
       drinkPhase: 3.9,
       cfg: { skin: 2, hairStyle: 4, hairColor: 2, outfit: 0, outfitColor: 2, accessory: 5 },
@@ -447,27 +498,90 @@
         'On a monté trois tentes au campement sud, passe te réchauffer près du feu !',
         'Santé ! La nuit est magnifique à Arcada.'
       ],
-      lineIdx: 0,
-      bubbleText: '',
-      bubbleTimer: 0
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
     },
     {
       id: 'npc_bench_1',
       name: 'CÉLESTE',
       role: 'Rêveuse de la Place',
-      x: 455, y: 325,
+      x: 455, y: 327,
       dir: 'down',
       seated: true,
+      wanders: false,
       activityState: 'idle',
       drinkPhase: 0,
       cfg: { skin: 0, hairStyle: 3, hairColor: 4, outfit: 4, outfitColor: 6, accessory: 4 },
       lines: [
-        'J\'observe les lucioles et les joueurs qui traversent la place centrale.',
-        'Quand quelqu\'un lance un jeu, il vient s\'asseoir avec sa console portable !'
+        "J'observe les lucioles et les joueurs qui traversent la place centrale.",
+        "Essaie de passer derrière les bâtiments : les toits s'effacent pour te laisser voir !"
       ],
-      lineIdx: 0,
-      bubbleText: '',
-      bubbleTimer: 0
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
+    },
+    {
+      id: 'npc_walk_1',
+      name: 'MILO',
+      role: 'Promeneur de la Place',
+      x: 486, y: 382,
+      dir: 'right',
+      seated: false,
+      wanders: true,
+      walkFrame: 0,
+      isWalking: false,
+      target: { x: 614, y: 382 },
+      pauseTimer: 0.6,
+      stuckTimer: 0,
+      activityState: 'village',
+      drinkPhase: 0,
+      cfg: { skin: 1, hairStyle: 1, hairColor: 2, outfit: 5, outfitColor: 0, accessory: 1 },
+      lines: [
+        'Les chemins du village sont tout propres ! Parfait pour une balade nocturne.',
+        'La Grande Salle d\'Arcade brille de mille feux au Nord-Ouest !'
+      ],
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
+    },
+    {
+      id: 'npc_walk_2',
+      name: 'NORA',
+      role: 'Exploratrice des Ponts',
+      x: 754, y: 286,
+      dir: 'right',
+      seated: false,
+      wanders: true,
+      walkFrame: 0,
+      isWalking: false,
+      target: { x: 922, y: 286 },
+      pauseTimer: 0.9,
+      stuckTimer: 0,
+      activityState: 'village',
+      drinkPhase: 0,
+      cfg: { skin: 3, hairStyle: 2, hairColor: 0, outfit: 1, outfitColor: 5, accessory: 0 },
+      lines: [
+        'Des grenouilles sautillent parfois sur les nénuphars de la rivière !',
+        'Suis les panneaux en bois aux carrefours pour ne jamais te perdre.'
+      ],
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
+    },
+    {
+      id: 'npc_walk_3',
+      name: 'TÉO',
+      role: 'Artisan du Quartier Ouest',
+      x: 268, y: 388,
+      dir: 'down',
+      seated: false,
+      wanders: true,
+      walkFrame: 0,
+      isWalking: false,
+      target: { x: 268, y: 468 },
+      pauseTimer: 1.1,
+      stuckTimer: 0,
+      activityState: 'village',
+      drinkPhase: 0,
+      cfg: { skin: 0, hairStyle: 4, hairColor: 3, outfit: 0, outfitColor: 1, accessory: 2 },
+      lines: [
+        "Tu as vu la verrière de l'Atelier Avatar ? On peut y changer de tenue !",
+        'La Statue du Champion trône pile au centre de sa placette au sud.'
+      ],
+      lineIdx: 0, bubbleText: '', bubbleTimer: 0
     }
   ];
 
@@ -506,7 +620,8 @@
   // ==================== ÉTAT PRINCIPAL ====================
   let mounted = false;
   let canvas, ctx;
-  let staticOffscreen = null; // OffscreenCanvas 2400x1500 pré-rendu une seule fois
+  let staticOffscreen = null;       // OffscreenCanvas 2400x1500 sol & décor statique
+  const buildingSprites = new Map(); // id -> { normal, dim, ox, oy, w, h } pré-rendus 1x
   let rafId = null;
   let lastTs = 0;
   let accTime = 0;
@@ -515,7 +630,7 @@
   // Caméra fluide centrée sur le joueur
   const cam = {
     x: 550 - 360,
-    y: 392 - 210,
+    y: 394 - 210,
     viewW: 746,
     viewH: VIEW_LOGIC_H,
     scale: 1
@@ -528,35 +643,36 @@
     username: 'INVITÉ',
     avatarUrl: null,
     x: 550,
-    y: 392,
+    y: 394,
     vx: 0,
     vy: 0,
     dir: 'down',
     walkFrame: 0,
     isWalking: false,
     seated: false,
-    activityState: 'village', // 'village' | 'chatting'
+    activityState: 'village',
     cfg: Object.assign({}, DEFAULT_AVATAR_CFG),
     bubbleText: '',
     bubbleTimer: 0
   };
 
-  // Contrôles libres (clavier + clic sol A* + manette + joystick tactile)
+  // Contrôles libres
   const keysHeld = new Set();
   const touchJoy = { active: false, pointerId: null, dx: 0, dy: 0 };
-  let walkPath = []; // Liste de points [{x,y}] issus du pathfinding A* clic sol
-  let clickMarker = null; // { x, y, life }
+  let walkPath = [];
+  let clickMarker = null;
 
-  // Joueurs distants en temps réel (Presence/Broadcast village + présence globale site)
-  const remotePlayers = new Map(); // Joueurs actuellement sur village.html
-  const siteActivityPlayers = new Map(); // Joueurs sur d'autres pages (games/... ou pages site)
-  const profileAvatarCache = new Map(); // userId -> { avatar_config, avatar_url }
+  // Multijoueur temps réel (garde stricte status === 'SUBSCRIBED')
+  const remotePlayers = new Map();
+  const siteActivityPlayers = new Map();
+  const profileAvatarCache = new Map();
   const profileAvatarRequested = new Set();
 
   let villageChannel = null;
+  let villageChannelSubscribed = false;
   let lastBroadcastPosAt = 0;
   let lastSentX = 550;
-  let lastSentY = 392;
+  let lastSentY = 394;
   let lastSentDir = 'down';
   let lastSentWalk = false;
   let lastSentAct = 'village';
@@ -570,11 +686,11 @@
   let mouseClientX = 0;
   let mouseClientY = 0;
 
-  // Météo pluie nocturne aléatoire + Audio pluie Web Audio doux
+  // Météo, Particules & Faune discrète (60 FPS)
   let rainSettingEnabled = true;
   const weather = {
     isRaining: false,
-    intensity: 0, // 0..1 fondu fluide
+    intensity: 0,
     timer: 18 + Math.random() * 22
   };
   const rainDrops = [];
@@ -583,9 +699,14 @@
   const smokePuffs = [];
   const sparkleBursts = [];
   const riverSparkles = [];
+  const waterRipples = [];
+  const birds = [];
+  const fish = [];
+  const frogs = [];
+  const lilyPadCoords = [];
   let toastTimer = null;
 
-  // Audio doux de pluie nocturne synchronisé à la météo aléatoire
+  // Audio doux de pluie nocturne
   let rainAudioCtx = null;
   let rainGainNode = null;
   let rainAudioReady = false;
@@ -684,7 +805,7 @@
     }
   }
 
-  // ==================== GRILLE DE COLLISIONS STRICTES (HITBOXES SOLIDES) ====================
+  // ==================== GRILLE DE COLLISIONS STRICTES 2.5D ====================
   function markCollRect(x, y, w, h, val = 1) {
     const x0 = Math.max(0, Math.floor(x / COLL_CELL));
     const y0 = Math.max(0, Math.floor(y / COLL_CELL));
@@ -701,12 +822,12 @@
     collGrid.fill(0);
 
     // 1. Bordures du monde
-    markCollRect(0, 0, WORLD_W, 18, 1);
-    markCollRect(0, WORLD_H - 18, WORLD_W, 18, 1);
-    markCollRect(0, 0, 18, WORLD_H, 1);
-    markCollRect(WORLD_W - 18, 0, 18, WORLD_H, 1);
+    markCollRect(0, 0, WORLD_W, 14, 1);
+    markCollRect(0, WORLD_H - 14, WORLD_W, 14, 1);
+    markCollRect(0, 0, 14, WORLD_H, 1);
+    markCollRect(WORLD_W - 14, 0, 14, WORLD_H, 1);
 
-    // 2. Rivière organique complète (puis découpe marchable des 2 ponts en bois)
+    // 2. Rivière organique complète + découpe marchable des 2 ponts
     for (let cy = 0; cy < COLL_H; cy++) {
       const wy = cy * COLL_CELL + COLL_CELL * 0.5;
       const rcx = riverCenterX(wy);
@@ -718,44 +839,44 @@
         }
       }
     }
-    // Ponts en bois : couloir strictement marchable entre les rambardes
     BRIDGES.forEach((br) => {
       const midY = (br.y1 + br.y2) / 2;
       const rcx = riverCenterX(midY);
       const rhw = riverHalfW(midY) + 22;
       markCollRect(rcx - rhw, br.y1 + 6, rhw * 2, (br.y2 - br.y1) - 12, 0);
-      // Rambardes haut et bas du pont bloquantes
       markCollRect(rcx - rhw + 6, br.y1, (rhw - 6) * 2, 5, 1);
       markCollRect(rcx - rhw + 6, br.y2 - 5, (rhw - 6) * 2, 5, 1);
     });
 
-    // 3. Bâtiments (empreintes solides strictes)
+    // 3. Bâtiments (2.5D : hitbox solide UNIQUEMENT sur la base/façade au sol — on peut passer derrière le toit, jamais dessus !)
     BUILDINGS.forEach((b) => {
-      markCollRect(b.x + 2, b.y + 12, b.w - 4, b.h - 10, 1);
+      const solidY = b.y + b.baseOffsetY;
+      const solidH = b.h - b.baseOffsetY;
+      markCollRect(b.x + 4, solidY, b.w - 8, solidH, 1);
     });
 
-    // 4. Tables de la Taverne (terrasse accessible autour, tables solides)
+    // 4. Tables de la Taverne
     TAVERN_TABLES.forEach((tb) => {
       markCollRect(tb.x - 1, tb.y - 2, tb.w + 2, tb.h + 2, 1);
     });
 
     // 5. Tableaux (Suggestions & Quêtes)
     BOARDS.forEach((bd) => {
-      markCollRect(bd.x + 1, bd.y + 10, bd.w - 2, bd.h - 8, 1);
+      markCollRect(bd.x + 1, bd.y + 16, bd.w - 2, bd.h - 14, 1);
     });
 
     // 6. Podium Top 3 Mondial
-    markCollRect(PODIUM.x + 2, PODIUM.y + 4, PODIUM.w - 4, PODIUM.h - 2, 1);
+    markCollRect(PODIUM.x + 2, PODIUM.y + 12, PODIUM.w - 4, PODIUM.h - 10, 1);
 
     // 7. Fontaine centrale
-    markCollRect(FOUNTAIN.x - 26, FOUNTAIN.y - 16, 52, 34, 1);
+    markCollRect(FOUNTAIN.x - 26, FOUNTAIN.y - 14, 52, 32, 1);
 
     // 8. Grande Statue
-    markCollRect(STATUE.x + 4, STATUE.y + 18, STATUE.w - 8, STATUE.h - 14, 1);
+    markCollRect(STATUE.x + 4, STATUE.y + 24, STATUE.w - 8, STATUE.h - 20, 1);
 
-    // 9. Tentes du campement
+    // 9. Tentes du campement (base solide)
     TENTS.forEach((t) => {
-      markCollRect(t.x + 3, t.y + 12, t.w - 6, t.h - 10, 1);
+      markCollRect(t.x + 3, t.y + 20, t.w - 6, t.h - 18, 1);
     });
 
     // 10. Bancs en bois & rondins
@@ -763,21 +884,20 @@
       markCollRect(bn.x, bn.y, bn.w, bn.h, 1);
     });
 
-    // 11. Éléments d'ambiance (feu de camp, boîte aux lettres, panneaux)
+    // 11. Éléments d'ambiance (feu de camp, boîte aux lettres, panneaux directionnels)
     AMBIENT_PROPS.forEach((ap) => {
       if (ap.type === 'campfire') {
         markCollRect(ap.x + 3, ap.y + 4, ap.w - 6, ap.h - 6, 1);
       } else {
-        markCollRect(ap.x + 2, ap.y + 8, ap.w - 4, ap.h - 8, 1);
+        markCollRect(ap.x + 3, ap.y + 12, ap.w - 6, ap.h - 10, 1);
       }
     });
 
-    // 12. Arbres variés (tronc + base)
+    // 12. Arbres variés (tronc + base uniquement)
     TREES.forEach((t) => {
-      const s = t.size || 1;
-      const cx = t.x + Math.round(17 * s);
-      const cy = t.y + Math.round(28 * s);
-      markCollRect(cx - 10, cy - 8, 20, 14, 1);
+      const cx = t.x + 17;
+      const cy = t.y + 29;
+      markCollRect(cx - 8, cy - 6, 16, 12, 1);
     });
 
     // 13. Lampadaires (pied)
@@ -826,14 +946,13 @@
     return moved;
   }
 
-  // Pathfinding A* rapide sur grille 150x94 (pour traverser les ponts & contourner maisons au clic sol)
+  // Pathfinding A* rapide sur grille 150x94
   function findPathTo(sx, sy, tx, ty) {
     const startCx = Math.max(0, Math.min(COLL_W - 1, Math.floor(sx / COLL_CELL)));
     const startCy = Math.max(0, Math.min(COLL_H - 1, Math.floor(sy / COLL_CELL)));
     let goalCx = Math.max(0, Math.min(COLL_W - 1, Math.floor(tx / COLL_CELL)));
     let goalCy = Math.max(0, Math.min(COLL_H - 1, Math.floor(ty / COLL_CELL)));
 
-    // Si la case cliquée est bloquée, on cherche la case libre la plus proche dans un petit rayon
     if (isCellBlocked(goalCx, goalCy)) {
       let found = false;
       for (let rad = 1; rad <= 5 && !found; rad++) {
@@ -865,7 +984,6 @@
     const goalIdx = goalCy * COLL_W + goalCx;
     gScore[startIdx] = 0;
 
-    // Min-heap simple par tableau
     const openIdx = [startIdx];
     const openF = [Math.hypot(goalCx - startCx, goalCy - startCy)];
     const dirs = [
@@ -874,7 +992,7 @@
     ];
 
     let iterations = 0;
-    const MAX_ITERS = 2600;
+    const MAX_ITERS = 2800;
     let reached = false;
 
     while (openIdx.length > 0 && iterations < MAX_ITERS) {
@@ -908,7 +1026,6 @@
         const nx = cx + dirs[d][0];
         const ny = cy + dirs[d][1];
         if (isCellBlocked(nx, ny)) continue;
-        // Anti-coupe d'angle en diagonale
         if (dirs[d][0] !== 0 && dirs[d][1] !== 0) {
           if (isCellBlocked(cx + dirs[d][0], cy) || isCellBlocked(cx, cy + dirs[d][1])) continue;
         }
@@ -918,9 +1035,8 @@
         if (tentG < gScore[nIdx]) {
           cameFrom[nIdx] = cur;
           gScore[nIdx] = tentG;
-          const f = tentG + Math.hypot(goalCx - nx, goalCy - ny);
           openIdx.push(nIdx);
-          openF.push(f);
+          openF.push(tentG + Math.hypot(goalCx - nx, goalCy - ny));
         }
       }
     }
@@ -930,14 +1046,14 @@
     const raw = [];
     let p = goalIdx;
     while (p !== -1 && p !== startIdx) {
-      const px = (p % COLL_W) * COLL_CELL + COLL_CELL * 0.5;
-      const py = Math.floor(p / COLL_W) * COLL_CELL + COLL_CELL * 0.5;
-      raw.push({ x: px, y: py });
+      raw.push({
+        x: (p % COLL_W) * COLL_CELL + COLL_CELL * 0.5,
+        y: Math.floor(p / COLL_W) * COLL_CELL + COLL_CELL * 0.5
+      });
       p = cameFrom[p];
     }
     raw.reverse();
 
-    // Simplification légère (garde un point sur deux si colinéaire)
     const smooth = [];
     for (let i = 0; i < raw.length; i++) {
       if (i === 0 || i === raw.length - 1 || i % 2 === 0) smooth.push(raw[i]);
@@ -945,7 +1061,7 @@
     return smooth;
   }
 
-  // ==================== AUDIO DOUX DE PLUIE NOCTURNE (WEB AUDIO API) ====================
+  // ==================== AUDIO DOUX DE PLUIE NOCTURNE ====================
   function ensureRainAudio() {
     if (rainAudioReady) return;
     try {
@@ -955,7 +1071,6 @@
       const bufferSize = rainAudioCtx.sampleRate * 2;
       const buffer = rainAudioCtx.createBuffer(1, bufferSize, rainAudioCtx.sampleRate);
       const data = buffer.getChannelData(0);
-      // Bruit rose filtré très doux pour une averse nocturne reposante
       let b0 = 0, b1 = 0, b2 = 0;
       for (let i = 0; i < bufferSize; i++) {
         const white = Math.random() * 2 - 1;
@@ -1004,10 +1119,10 @@
     }
   }
 
-  // ==================== PARTICULES & MÉTÉO ====================
-  function initParticles() {
+  // ==================== PARTICULES, LUCIOLES & FAUNE DISCRÈTE (60 FPS) ====================
+  function initParticlesAndFauna() {
     rainDrops.length = 0;
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 150; i++) {
       rainDrops.push({
         x: Math.random() * WORLD_W,
         y: Math.random() * WORLD_H,
@@ -1016,28 +1131,119 @@
       });
     }
     rainSplashes.length = 0;
+    waterRipples.length = 0;
 
+    // Lucioles nocturnes jaune-vert doux concentrées près de la rivière, des arbres et des fleurs
     fireflies.length = 0;
-    for (let i = 0; i < 48; i++) {
+    const ffCols = ['#bef264', '#d9f99d', '#fde047', '#a3e635'];
+    for (let i = 0; i < 30; i++) {
+      let fx, fy;
+      if (i < 12) {
+        // Près de la rivière
+        fy = 40 + Math.random() * (WORLD_H - 80);
+        const side = i % 2 === 0 ? -1 : 1;
+        fx = riverCenterX(fy) + side * (riverHalfW(fy) + 12 + Math.random() * 44);
+      } else if (i < 22) {
+        // Près des arbres
+        const tr = TREES[(i * 3) % TREES.length];
+        fx = tr.x + 16 + (Math.random() - 0.5) * 48;
+        fy = tr.y + 18 + (Math.random() - 0.5) * 40;
+      } else {
+        // Prairies & fleurs
+        fx = 60 + Math.random() * (WORLD_W - 120);
+        fy = 60 + Math.random() * (WORLD_H - 120);
+      }
       fireflies.push({
-        x: 36 + Math.random() * (WORLD_W - 72),
-        y: 36 + Math.random() * (WORLD_H - 72),
+        x: Math.max(24, Math.min(WORLD_W - 24, fx)),
+        y: Math.max(24, Math.min(WORLD_H - 24, fy)),
+        homeX: Math.max(24, Math.min(WORLD_W - 24, fx)),
+        homeY: Math.max(24, Math.min(WORLD_H - 24, fy)),
         phase: Math.random() * Math.PI * 2,
-        vx: (Math.random() - 0.5) * 12,
-        vy: (Math.random() - 0.5) * 10,
-        color: i % 4 === 0 ? '#7dd3fc' : '#fde047'
+        speed: 1.4 + Math.random() * 1.1,
+        radiusX: 12 + Math.random() * 20,
+        radiusY: 9 + Math.random() * 15,
+        color: ffCols[i % ffCols.length]
       });
     }
 
     riverSparkles.length = 0;
-    for (let i = 0; i < 42; i++) {
-      const y = (i / 42) * WORLD_H;
+    for (let i = 0; i < 36; i++) {
+      const y = (i / 36) * WORLD_H;
       riverSparkles.push({
         y,
-        ox: (Math.random() - 0.5) * 1.4,
-        speed: 10 + Math.random() * 14,
+        ox: (Math.random() - 0.5) * 1.3,
+        speed: 10 + Math.random() * 13,
         len: 4 + (i % 3) * 2,
         phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // 4 petits oiseaux pixel art (perchés près des arbres puis volant en douceur)
+    birds.length = 0;
+    const birdPalettes = [
+      { body: '#60a5fa', wing: '#93c5fd', belly: '#e0f2fe' },
+      { body: '#f59e0b', wing: '#fbbf24', belly: '#fef3c7' },
+      { body: '#cbd5e1', wing: '#94a3b8', belly: '#f8fafc' },
+      { body: '#f472b6', wing: '#f9a8d4', belly: '#fce7f3' }
+    ];
+    for (let i = 0; i < 4; i++) {
+      const tr = TREES[(i * 7 + 1) % TREES.length];
+      birds.push({
+        x: tr.x + 17,
+        y: tr.y + 4,
+        tx: tr.x + 17,
+        ty: tr.y + 4,
+        state: i % 2 === 0 ? 'perched' : 'flying',
+        timer: 2 + Math.random() * 4,
+        facing: 1,
+        wingPhase: Math.random() * 6,
+        pal: birdPalettes[i % birdPalettes.length]
+      });
+      if (birds[i].state === 'flying') {
+        const dest = TREES[(i * 7 + 5) % TREES.length];
+        birds[i].tx = dest.x + 17;
+        birds[i].ty = dest.y + 4;
+      }
+    }
+
+    // 4 poissons sous la surface de la rivière (avec petits ronds dans l'eau)
+    fish.length = 0;
+    const fishY = [130, 355, 455, 650];
+    for (let i = 0; i < 4; i++) {
+      const fy = fishY[i];
+      fish.push({
+        y: fy,
+        ox: (i % 2 === 0 ? -0.35 : 0.35),
+        vy: (i % 2 === 0 ? 1 : -1) * (10 + i * 2),
+        vxPhase: Math.random() * Math.PI * 2,
+        rippleTimer: 1.5 + Math.random() * 3.5,
+        color: i % 2 === 0 ? '#38bdf8' : '#7dd3fc'
+      });
+    }
+
+    // 3 grenouilles sur les berges / nénuphars qui sautillent parfois
+    frogs.length = 0;
+    const frogSpawns = lilyPadCoords.length >= 3
+      ? [lilyPadCoords[1], lilyPadCoords[4] || lilyPadCoords[2], lilyPadCoords[lilyPadCoords.length - 2] || lilyPadCoords[0]]
+      : [
+          { x: Math.round(riverCenterX(180) - riverHalfW(180) + 10), y: 180 },
+          { x: Math.round(riverCenterX(410) + riverHalfW(410) - 10), y: 410 },
+          { x: Math.round(riverCenterX(640) - riverHalfW(640) + 10), y: 640 }
+        ];
+    for (let i = 0; i < 3; i++) {
+      const sp = frogSpawns[i];
+      frogs.push({
+        baseX: sp.x,
+        baseY: sp.y,
+        x: sp.x,
+        y: sp.y,
+        hopZ: 0,
+        hopProgress: 0,
+        hopping: false,
+        hopDx: 0,
+        hopDy: 0,
+        waitTimer: 2 + Math.random() * 4,
+        facing: i % 2 === 0 ? 1 : -1
       });
     }
   }
@@ -1058,7 +1264,7 @@
     }
   }
 
-  // ==================== OFFSCREEN CANVAS 2400x1500 : DÉCOR STATIQUE 16-BIT ====================
+  // ==================== OFFSCREEN CANVAS 2400x1500 : SOL & DÉCOR STATIQUE ====================
   function createCacheCanvas(w, h) {
     if (typeof OffscreenCanvas !== 'undefined') {
       try {
@@ -1071,12 +1277,69 @@
     return c;
   }
 
+  function drawVariedFlower(m, px, py, kind) {
+    if (kind === 0) {
+      // Tulipe pixel art (tige verte + feuilles + calice rouge/rose)
+      m.fillStyle = '#1d5943';
+      m.fillRect(px + 2, py + 3, 1, 3);
+      m.fillRect(px + 1, py + 4, 1, 2);
+      m.fillRect(px + 3, py + 4, 1, 2);
+      m.fillStyle = '#f43f5e';
+      m.fillRect(px + 1, py + 1, 3, 2);
+      m.fillRect(px + 1, py, 1, 1);
+      m.fillRect(px + 3, py, 1, 1);
+      m.fillStyle = '#fda4af';
+      m.fillRect(px + 2, py + 1, 1, 1);
+    } else if (kind === 1) {
+      // Marguerite pixel art (pétales blancs + cœur doré)
+      m.fillStyle = '#1f5e47';
+      m.fillRect(px + 2, py + 3, 1, 2);
+      m.fillStyle = '#f8fafc';
+      m.fillRect(px + 2, py, 1, 3);
+      m.fillRect(px + 1, py + 1, 3, 1);
+      m.fillStyle = '#facc15';
+      m.fillRect(px + 2, py + 1, 1, 1);
+    } else if (kind === 2) {
+      // Fleur nocturne bleue lumineuse
+      m.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      m.fillRect(px, py - 1, 5, 5);
+      m.fillStyle = '#1b5245';
+      m.fillRect(px + 2, py + 3, 1, 2);
+      m.fillStyle = '#38bdf8';
+      m.fillRect(px + 1, py, 3, 3);
+      m.fillStyle = '#e0f2fe';
+      m.fillRect(px + 2, py + 1, 1, 1);
+    } else if (kind === 3) {
+      // Fleur violette lumineuse
+      m.fillStyle = 'rgba(192, 132, 252, 0.22)';
+      m.fillRect(px, py - 1, 5, 5);
+      m.fillStyle = '#1e4d40';
+      m.fillRect(px + 2, py + 3, 1, 2);
+      m.fillStyle = '#a855f7';
+      m.fillRect(px + 1, py + 1, 3, 2);
+      m.fillRect(px + 2, py, 1, 3);
+      m.fillStyle = '#f3e8ff';
+      m.fillRect(px + 2, py + 1, 1, 1);
+    } else {
+      // Touffe d'herbes fleuries (brins + petits bourgeons jaunes)
+      m.fillStyle = '#25614e';
+      m.fillRect(px, py + 2, 1, 3);
+      m.fillRect(px + 2, py + 1, 1, 4);
+      m.fillRect(px + 4, py + 2, 1, 3);
+      m.fillStyle = '#fde047';
+      m.fillRect(px, py + 1, 1, 1);
+      m.fillRect(px + 2, py, 1, 1);
+      m.fillRect(px + 4, py + 1, 1, 1);
+    }
+  }
+
   function buildStaticMap() {
+    lilyPadCoords.length = 0;
     const logicCanvas = createCacheCanvas(WORLD_W, WORLD_H);
     const m = logicCanvas.getContext('2d');
     m.imageSmoothingEnabled = false;
 
-    // --- A. HERBE NOCTURNE ORGANIQUE MULTI-TONS (ZÉRO DAMIER) ---
+    // --- A. HERBE NOCTURNE ORGANIQUE MULTI-TONS ---
     m.fillStyle = '#112926';
     m.fillRect(0, 0, WORLD_W, WORLD_H);
     const grassShades = ['#0e2321', '#122b27', '#16352f', '#1b3f37'];
@@ -1090,35 +1353,7 @@
       }
     }
 
-    // Touffes d'herbe, trèfles et fleurs nocturnes
-    for (let ty = 10; ty < WORLD_H - 10; ty += 12) {
-      for (let tx = 10; tx < WORLD_W - 10; tx += 12) {
-        const r = seededRand(tx * 3, ty * 7);
-        const px = tx + Math.floor(seededRand(tx + 5, ty) * 7);
-        const py = ty + Math.floor(seededRand(tx, ty + 13) * 7);
-        if (r < 0.28) {
-          m.fillStyle = '#0a1c19';
-          m.fillRect(px, py + 2, 5, 1);
-          m.fillStyle = '#245245';
-          m.fillRect(px, py + 1, 1, 2);
-          m.fillRect(px + 2, py, 1, 3);
-          m.fillRect(px + 4, py + 1, 1, 2);
-        } else if (r < 0.34) {
-          m.fillStyle = '#2d6656';
-          m.fillRect(px + 1, py, 1, 2);
-          m.fillRect(px + 3, py + 1, 1, 2);
-        } else if (r > 0.945) {
-          m.fillStyle = '#1f4a3d';
-          m.fillRect(px, py + 2, 3, 2);
-          m.fillStyle = r > 0.975 ? '#fde047' : (r > 0.96 ? '#93c5fd' : '#fda4af');
-          m.fillRect(px + 1, py, 2, 2);
-          m.fillStyle = '#ffffff';
-          m.fillRect(px + 1, py, 1, 1);
-        }
-      }
-    }
-
-    // --- B. CHEMINS EN TERRE AVEC BORDURES HERBEUSES ARRONDIES (STYLE GBA/RPG) ---
+    // --- B. RÉSEAU DE CHEMINS COHÉRENT (CONTOURNE CHAQUE BÂTIMENT & ABOUTIT AU PARVIS DE CHAQUE PORTE) ---
     const GW = Math.ceil(WORLD_W / 4);
     const GH = Math.ceil(WORLD_H / 4);
     const roadMask = new Uint8Array(GW * GH);
@@ -1138,17 +1373,33 @@
       }
     }
 
-    // Grand réseau organique reliant tous les quartiers et les deux ponts
-    markRoadRect(156, 268, 860, 36, 2);   // Grande avenue Est-Ouest (via Pont Nord -> Taverne)
-    markRoadRect(158, 188, 38, 250, 2);   // Rue Ouest (Salle d'Arcade <-> Atelier Avatar)
-    markRoadRect(158, 412, 130, 34, 2);   // Liaison Atelier -> Placette Statue
-    markRoadRect(250, 412, 38, 120, 2);   // Descente vers Placette Statue
-    markRoadRect(260, 552, 740, 36, 2);   // Grande avenue Sud (Statue <-> Boutique <-> Pont Sud <-> Campement)
-    markRoadRect(530, 138, 40, 400, 2);   // Axe Nord-Sud (Tour <-> Place Centrale <-> Boutique)
-    markRoadRect(410, 210, 280, 224, 5);  // Sous-base élargie Place Centrale
-    markRoadRect(1010, 188, 40, 210, 2);  // Rue Est (Panthéon <-> Taverne)
-    markRoadRect(986, 446, 56, 150, 2);   // Liaison Terrasse Taverne <-> Campement Sud
+    // 1. Grande avenue Est-Ouest : de la Rue Ouest -> Place Centrale -> Pont Nord -> Rue Est (contourne la Taverne par le nord!)
+    markRoadRect(160, 270, 886, 34, 2);
+    // 2. Allée vers Grande Salle d'Arcade (du parvis Arcade y=188 jusqu'à l'avenue Est-Ouest y=270)
+    markRoadRect(158, 188, 36, 94, 2);
+    // 3. Rue Ouest (longe la façade Est de l'Atelier Avatar à x=250..286, descend pile sur le centre de la Placette Statue!)
+    markRoadRect(250, 270, 36, 232, 2);
+    // 4. Allée reliant Place Centrale <-> Tour des Classements (contourne le Podium par ses deux flancs!)
+    markRoadRect(392, 152, 28, 134, 2);
+    markRoadRect(680, 152, 28, 134, 2);
+    markRoadRect(392, 148, 316, 22, 2);
+    // 5. Liaison Place Centrale <-> Avenue Sud (contourne la Boutique par ses deux flancs Ouest et Est!)
+    markRoadRect(418, 424, 34, 150, 2);
+    markRoadRect(646, 424, 34, 150, 2);
+    // 6. Grande avenue Sud (de la Placette Statue -> devant la Boutique -> Pont Sud -> Rue Est -> entrée Campement)
+    markRoadRect(356, 554, 616, 32, 2);
+    // 7. Rue Est (longe l'Ouest de la Taverne et de sa terrasse sans jamais les traverser : x=904..938)
+    markRoadRect(904, 270, 34, 316, 2);
+    // 8. Allée vers le Panthéon des Trophées (du parvis Panthéon y=182 jusqu'à l'avenue Est y=270)
+    markRoadRect(1014, 182, 36, 102, 2);
+    // 9. Parvis dédié devant chaque porte d'entrée
+    BUILDINGS.forEach((b) => {
+      if (b.parvis) markRoadRect(b.parvis.x, b.parvis.y, b.parvis.w, b.parvis.h, 1);
+    });
+    // 10. Sous-base élargie Place Centrale
+    markRoadRect(410, 230, 280, 208, 4);
 
+    // Rendu chemins en terre + bordures herbeuses arrondies
     for (let gy = 0; gy < GH; gy++) {
       for (let gx = 0; gx < GW; gx++) {
         if (!roadMask[gy * GW + gx]) continue;
@@ -1201,11 +1452,52 @@
       }
     }
 
-    // --- C. GRAND PAVAGE EN PIERRE : PLACE CENTRALE & PLACETTE STATUE ---
-    drawCobblePlaza(m, 418, 218, 264, 210, true);
-    drawCobblePlaza(m, 174, 488, 190, 124, false);
+    // --- C. TOUFFES D'HERBE & 5 VARIÉTÉS DE FLEURS PIXEL ART (UNIQUEMENT SUR HERBE LIBRE) ---
+    function isInsideBuildingOrPlaza(x, y) {
+      if (x >= PLAZA_CENTRAL.x - 6 && x <= PLAZA_CENTRAL.x + PLAZA_CENTRAL.w + 6 &&
+          y >= PLAZA_CENTRAL.y - 6 && y <= PLAZA_CENTRAL.y + PLAZA_CENTRAL.h + 6) return true;
+      if (x >= PLAZA_STATUE.x - 6 && x <= PLAZA_STATUE.x + PLAZA_STATUE.w + 6 &&
+          y >= PLAZA_STATUE.y - 6 && y <= PLAZA_STATUE.y + PLAZA_STATUE.h + 6) return true;
+      if (x >= TAVERN_TERRACE.x - 4 && x <= TAVERN_TERRACE.x + TAVERN_TERRACE.w + 4 &&
+          y >= TAVERN_TERRACE.y - 4 && y <= TAVERN_TERRACE.y + TAVERN_TERRACE.h + 4) return true;
+      for (let i = 0; i < BUILDINGS.length; i++) {
+        const b = BUILDINGS[i];
+        if (x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y + b.baseOffsetY - 4 && y <= b.y + b.h + 6) return true;
+      }
+      return false;
+    }
 
-    // Mosaïque pierre autour de la fontaine centrale
+    for (let ty = 14; ty < WORLD_H - 14; ty += 12) {
+      for (let tx = 14; tx < WORLD_W - 14; tx += 12) {
+        const r = seededRand(tx * 3, ty * 7);
+        const px = tx + Math.floor(seededRand(tx + 5, ty) * 6);
+        const py = ty + Math.floor(seededRand(tx, ty + 13) * 6);
+        const gx = Math.floor(px / 4);
+        const gy = Math.floor(py / 4);
+        if (roadMask[gy * GW + gx] || roadMask[gy * GW + Math.min(GW - 1, gx + 1)]) continue;
+        if (isNearRiver(px, py, 14)) continue;
+        if (isInsideBuildingOrPlaza(px, py)) continue;
+        if (Math.hypot((px - 1036) / 106, (py - 598) / 86) < 0.94) continue; // Campement
+
+        if (r < 0.24) {
+          m.fillStyle = '#0a1c19';
+          m.fillRect(px, py + 2, 5, 1);
+          m.fillStyle = '#245245';
+          m.fillRect(px, py + 1, 1, 2);
+          m.fillRect(px + 2, py, 1, 3);
+          m.fillRect(px + 4, py + 1, 1, 2);
+        } else if (r > 0.915) {
+          const kind = Math.floor(seededRand(px + 19, py + 37) * 5);
+          drawVariedFlower(m, px, py, kind);
+        }
+      }
+    }
+
+    // --- D. GRAND PAVAGE EN PIERRE : PLACE CENTRALE & PLACETTE STATUE ---
+    drawCobblePlaza(m, PLAZA_CENTRAL.x, PLAZA_CENTRAL.y, PLAZA_CENTRAL.w, PLAZA_CENTRAL.h, true);
+    drawCobblePlaza(m, PLAZA_STATUE.x, PLAZA_STATUE.y, PLAZA_STATUE.w, PLAZA_STATUE.h, false);
+
+    // Mosaïque pierre centrée autour de la Fontaine Centrale (550, 334)
     m.fillStyle = '#232f52';
     m.fillRect(FOUNTAIN.x - 38, FOUNTAIN.y - 26, 76, 52);
     m.fillStyle = '#4e6391';
@@ -1213,19 +1505,31 @@
     m.fillStyle = '#38486e';
     m.fillRect(FOUNTAIN.x - 33, FOUNTAIN.y - 21, 66, 42);
 
-    // Mosaïque pierre autour de la Statue
+    // Mosaïque pierre centrée EXACTEMENT sur STATUE (cx=269, cy=556)
     m.fillStyle = '#232f52';
-    m.fillRect(STATUE.cx - 38, STATUE.cy - 28, 76, 52);
+    m.fillRect(STATUE.cx - 40, STATUE.cy - 26, 80, 52);
     m.fillStyle = '#566b99';
-    m.fillRect(STATUE.cx - 35, STATUE.cy - 25, 70, 46);
+    m.fillRect(STATUE.cx - 37, STATUE.cy - 23, 74, 46);
     m.fillStyle = '#3c4d75';
-    m.fillRect(STATUE.cx - 31, STATUE.cy - 21, 62, 38);
+    m.fillRect(STATUE.cx - 33, STATUE.cy - 19, 66, 38);
+
+    // Parvis en pierre devant chaque bâtiment (marque proprement l'entrée)
+    BUILDINGS.forEach((b) => {
+      if (!b.parvis) return;
+      const pv = b.parvis;
+      m.fillStyle = '#1b243d';
+      m.fillRect(pv.x - 1, pv.y - 1, pv.w + 2, pv.h + 2);
+      m.fillStyle = '#475982';
+      m.fillRect(pv.x, pv.y, pv.w, pv.h);
+      m.fillStyle = '#6075a6';
+      m.fillRect(pv.x + 2, pv.y + 2, pv.w - 4, 2);
+    });
 
     // Sol du campement (terre battue organique autour du feu de camp)
-    for (let cy = 508; cy < 690; cy += 4) {
-      for (let cx = 908; cx < 1126; cx += 4) {
-        const d = Math.hypot((cx - 1018) / 108, (cy - 598) / 86);
-        const n = (seededRand(cx, cy) - 0.5) * 0.22;
+    for (let cy = 504; cy < 694; cy += 4) {
+      for (let cx = 944; cx < 1140; cx += 4) {
+        const d = Math.hypot((cx - 1036) / 96, (cy - 598) / 86);
+        const n = (seededRand(cx, cy) - 0.5) * 0.2;
         if (d + n < 0.92) {
           m.fillStyle = d + n < 0.72 ? '#594534' : '#42372c';
           m.fillRect(cx, cy, 4, 4);
@@ -1233,65 +1537,47 @@
       }
     }
 
-    // --- D. RIVIÈRE SINUEUSE & ORGANIQUE (BERGES IRRÉGULIÈRES + 3 NUANCES D'EAU + NÉNUPHARS) ---
+    // --- E. RIVIÈRE SINUEUSE & ORGANIQUE + PONTS EN BOIS ---
     drawOrganicRiverStatic(m);
-
-    // --- E. PONTS EN BOIS DÉTAILLÉS TRAVERSANT LA RIVIÈRE ---
     BRIDGES.forEach((br) => drawWoodenBridgeStatic(m, br));
 
     // --- F. TERRASSE EN BOIS ÉCLAIRÉE DE LA TAVERNE ---
     drawTavernTerraceStatic(m);
 
-    // --- G. CLÔTURES EN BOIS & MURETS EN PIERRE ---
-    drawWoodFenceH(m, 52, 246, 7);
-    drawWoodFenceH(m, 210, 246, 5);
-    drawWoodFenceH(m, 52, 434, 7);
-    drawWoodFenceH(m, 646, 444, 5);
-    drawStoneWall(m, 342, 134, 6);
-    drawStoneWall(m, 640, 134, 5);
+    // --- G. CLÔTURES & MURETS (SANS CHEVAUCHER DE CHEMIN) ---
+    drawWoodFenceH(m, 44, 246, 7);
+    drawWoodFenceH(m, 44, 434, 7);
+    drawStoneWall(m, 304, 134, 5);
+    drawStoneWall(m, 646, 134, 5);
 
     // --- H. BUISSONS FLEURIS, TONNEAUX, SOUCHES & CAILLOUX ---
     BUSHES.forEach((b) => drawBushStatic(m, b.x, b.y, b.flower));
     const decorProps = [
-      { type: 'stump', x: 320, y: 472 },
-      { type: 'stump', x: 704, y: 360 },
-      { type: 'barrel', x: 636, y: 562 },
-      { type: 'barrel', x: 646, y: 568 },
-      { type: 'barrel', x: 928, y: 356 },
-      { type: 'barrel', x: 1112, y: 356 },
-      { type: 'rock', x: 744, y: 120 },
-      { type: 'rock', x: 890, y: 324 },
-      { type: 'rock', x: 882, y: 482 },
-      { type: 'rock', x: 140, y: 586 }
+      { type: 'stump', x: 318, y: 462 },
+      { type: 'stump', x: 702, y: 356 },
+      { type: 'barrel', x: 636, y: 518 },
+      { type: 'barrel', x: 648, y: 524 },
+      { type: 'barrel', x: 942, y: 350 },
+      { type: 'barrel', x: 942, y: 364 },
+      { type: 'barrel', x: 1126, y: 364 },
+      { type: 'rock', x: 742, y: 120 },
+      { type: 'rock', x: 874, y: 492 },
+      { type: 'rock', x: 132, y: 586 }
     ];
     decorProps.forEach((p) => drawDecorPropStatic(m, p));
 
-    // --- I. BÂTIMENTS 16-BIT REFONDUS ---
-    BUILDINGS.forEach((b) => drawBuildingStatic(m, b));
-
-    // --- J. TABLES DE LA TAVERNE (AVEC CHOPES & BOUGIES) ---
+    // --- I. TABLES DE LA TAVERNE, BANCS, TENTES, STATUE, TABLEAUX, PODIUM, FONTAINE, PROPS ---
+    // (Les 6 bâtiments sont mis en cache Offscreen individuellement pour le Y-sorting 2.5D + transparence derrière les toits !)
     TAVERN_TABLES.forEach((tb) => drawTavernTableStatic(m, tb));
-
-    // --- K. BANCS EN BOIS & RONDINS ---
     BENCHES.forEach((bn) => drawBenchStatic(m, bn));
-
-    // --- L. TENTES COLORÉES DU CAMPEMENT ---
     TENTS.forEach((t) => drawTentStatic(m, t));
-
-    // --- M. GRANDE STATUE PIXEL ART ---
     drawStatueStatic(m, STATUE);
-
-    // --- N. TABLEAUX (SUGGESTIONS & QUÊTES) ---
     BOARDS.forEach((bd) => drawBoardStatic(m, bd));
-
-    // --- O. SOCLE PODIUM TOP 3 + GRAND TROPHÉE DORÉ ---
     drawPodiumBaseStatic(m);
-
-    // --- P. BASE FONTAINE CENTRALE & PROPS AMBIANTS ---
     drawFountainBaseStatic(m);
     AMBIENT_PROPS.forEach((ap) => drawAmbientPropBaseStatic(m, ap));
 
-    // --- Q. VOILE NOCTURNE BLEU PROFOND TRÈS CHALEUREUX ---
+    // Voile nocturne subtil sur le sol
     m.fillStyle = 'rgba(8, 16, 44, 0.14)';
     m.fillRect(0, 0, WORLD_W, WORLD_H);
 
@@ -1300,6 +1586,54 @@
     const sctx = staticOffscreen.getContext('2d');
     sctx.imageSmoothingEnabled = false;
     sctx.drawImage(logicCanvas, 0, 0, CACHE_W, CACHE_H);
+
+    // Pré-rendu en cache Offscreen des 6 architectures uniques (version normale + version légèrement grisée)
+    buildBuildingCaches();
+  }
+
+  function buildBuildingCaches() {
+    buildingSprites.clear();
+    const PAD_L = 18;
+    const PAD_R = 26;
+    const PAD_T = 26;
+    const PAD_B = 14;
+
+    BUILDINGS.forEach((b) => {
+      const cw = b.w + PAD_L + PAD_R;
+      const ch = b.h + PAD_T + PAD_B;
+      const normal = createCacheCanvas(cw, ch);
+      const nc = normal.getContext('2d');
+      nc.imageSmoothingEnabled = false;
+
+      // Dessine l'architecture unique en coordonnées locales (PAD_L, PAD_T)
+      drawUniqueBuilding(nc, b, PAD_L, PAD_T);
+
+      // Voile nocturne léger harmonisé avec la carte
+      nc.globalCompositeOperation = 'source-atop';
+      nc.fillStyle = 'rgba(8, 16, 44, 0.11)';
+      nc.fillRect(0, 0, cw, ch);
+      nc.globalCompositeOperation = 'source-over';
+
+      // Version légèrement grisée (pour semi-transparence 2.5D quand un personnage passe derrière le toit)
+      const dim = createCacheCanvas(cw, ch);
+      const dc = dim.getContext('2d');
+      dc.imageSmoothingEnabled = false;
+      dc.drawImage(normal, 0, 0);
+      try {
+        const imgData = dc.getImageData(0, 0, cw, ch);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue;
+          const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+          d[i] = Math.round(d[i] * 0.45 + lum * 0.55);
+          d[i + 1] = Math.round(d[i + 1] * 0.45 + lum * 0.55);
+          d[i + 2] = Math.round(d[i + 2] * 0.52 + lum * 0.48);
+        }
+        dc.putImageData(imgData, 0, 0);
+      } catch (_) {}
+
+      buildingSprites.set(b.id, { normal, dim, ox: PAD_L, oy: PAD_T, w: cw, h: ch });
+    });
   }
 
   function drawCobblePlaza(m, plX, plY, plW, plH, withCorners) {
@@ -1340,7 +1674,6 @@
   }
 
   function drawOrganicRiverStatic(m) {
-    // Rivière rendue bande par bande de 2px pour des berges organiques sinueuses sans aucune forme carrée
     for (let y = 0; y < WORLD_H; y += 2) {
       const cx = riverCenterX(y);
       const hw = riverHalfW(y);
@@ -1351,7 +1684,6 @@
       const xR = Math.round(cx + hw + wobbleR);
       const w = Math.max(20, xR - xL);
 
-      // Ombre berge herbeuse + talus terreux irrégulier
       m.fillStyle = '#091817';
       m.fillRect(xL - 6, y, w + 12, 2);
       m.fillStyle = '#3b2e22';
@@ -1359,22 +1691,17 @@
       m.fillStyle = '#574434';
       m.fillRect(xL - 2, y, w + 4, 2);
 
-      // Eau de bordure (ombre)
       m.fillStyle = '#0b2242';
       m.fillRect(xL, y, w, 2);
-      // Eau intermédiaire
       m.fillStyle = '#113766';
       m.fillRect(xL + 4, y, Math.max(8, w - 8), 2);
-      // Chenal central lumineux
       m.fillStyle = '#194e8f';
       m.fillRect(xL + 10, y, Math.max(4, w - 20), 2);
-      // Écume de rivage pixel art
       if (y % 4 === 0) {
         m.fillStyle = '#3b7ec2';
         m.fillRect(xL + 2, y, 2, 2);
         m.fillRect(xR - 4, y, 2, 2);
       }
-      // Touffes d'herbe qui surplombent la berge
       if (y % 6 === 0) {
         m.fillStyle = '#255447';
         m.fillRect(xL - 6, y, 3, 2);
@@ -1382,14 +1709,15 @@
       }
     }
 
-    // Roseaux & nénuphars le long de la rivière (hors ponts)
-    for (let y = 36; y < WORLD_H - 36; y += 54) {
+    // Roseaux & nénuphars (enregistrés pour les grenouilles)
+    for (let y = 42; y < WORLD_H - 36; y += 58) {
       if (isOnBridge(riverCenterX(y), y)) continue;
       const cx = riverCenterX(y);
       const hw = riverHalfW(y);
-      const side = (y / 54) % 2 === 0 ? -1 : 1;
+      const side = (Math.floor(y / 58)) % 2 === 0 ? -1 : 1;
       const nx = Math.round(cx + side * (hw - 12));
-      // Nénuphar fleuri
+      lilyPadCoords.push({ x: nx + 3, y: y + 2 });
+
       m.fillStyle = '#0d362d';
       m.fillRect(nx - 1, y, 9, 6);
       m.fillStyle = '#1f6e55';
@@ -1399,7 +1727,6 @@
       m.fillStyle = side > 0 ? '#f9a8d4' : '#fde047';
       m.fillRect(nx + 4, y + 1, 2, 2);
 
-      // Roseaux sur la berge opposée
       const rx = Math.round(cx - side * (hw + 4));
       m.fillStyle = '#174736';
       m.fillRect(rx, y - 6, 1, 8);
@@ -1419,15 +1746,11 @@
     const y = br.y1;
     const h = br.y2 - br.y1;
 
-    // Ombre portée sur l'eau
     m.fillStyle = 'rgba(4, 10, 24, 0.55)';
     m.fillRect(x + 4, y + h, w - 8, 7);
-
-    // Cadre bois sombre
     m.fillStyle = '#1c110a';
     m.fillRect(x, y, w, h);
 
-    // Planches verticales détaillées avec nuances
     for (let bx = x + 2; bx < x + w - 2; bx += 6) {
       const alt = ((bx - x) / 6) % 2 === 0;
       m.fillStyle = alt ? '#754b2c' : '#694226';
@@ -1436,13 +1759,11 @@
       m.fillRect(bx, y + 5, 5, 2);
       m.fillStyle = '#472c18';
       m.fillRect(bx, y + h - 7, 5, 3);
-      // Clous
       m.fillStyle = '#291a10';
       m.fillRect(bx + 2, y + 7, 1, 1);
       m.fillRect(bx + 2, y + h - 9, 1, 1);
     }
 
-    // Rambardes supérieure & inférieure + poteaux sculptés
     m.fillStyle = '#3d2414';
     m.fillRect(x + 2, y + 1, w - 4, 4);
     m.fillRect(x + 2, y + h - 5, w - 4, 4);
@@ -1464,13 +1785,10 @@
 
   function drawTavernTerraceStatic(m) {
     const t = TAVERN_TERRACE;
-    // Ombre extérieure
     m.fillStyle = 'rgba(4, 8, 18, 0.5)';
     m.fillRect(t.x - 2, t.y + t.h - 2, t.w + 4, 8);
-    // Bordure bois
     m.fillStyle = '#1f120a';
     m.fillRect(t.x - 2, t.y - 2, t.w + 4, t.h + 4);
-    // Plancher planches chaudes
     for (let py = t.y; py < t.y + t.h; py += 6) {
       m.fillStyle = ((py - t.y) / 6) % 2 === 0 ? '#5e3c23' : '#52341e';
       m.fillRect(t.x, py, t.w, 5);
@@ -1479,10 +1797,8 @@
       m.fillStyle = '#331f12';
       m.fillRect(t.x, py + 5, t.w, 1);
     }
-    // Lueur chaleureuse de la terrasse
     m.fillStyle = 'rgba(251, 191, 36, 0.08)';
     m.fillRect(t.x + 2, t.y + 2, t.w - 4, t.h - 4);
-    // Poteaux d'angle avec lanternes de terrasse
     [[t.x, t.y], [t.x + t.w - 6, t.y], [t.x, t.y + t.h - 6], [t.x + t.w - 6, t.y + t.h - 6]].forEach(([px, py]) => {
       m.fillStyle = '#1f120a';
       m.fillRect(px, py, 6, 6);
@@ -1492,40 +1808,36 @@
   }
 
   function drawTavernTableStatic(m, tb) {
-    // Ombre
     m.fillStyle = 'rgba(0,0,0,0.45)';
     m.fillRect(tb.x + 1, tb.y + tb.h - 1, tb.w - 2, 5);
-    // Pieds
     m.fillStyle = '#29170d';
-    m.fillRect(tb.x + 3, tb.y + 13, 4, 9);
-    m.fillRect(tb.x + tb.w - 7, tb.y + 13, 4, 9);
-    // Plateau bois massif
+    m.fillRect(tb.x + 3, tb.y + 12, 4, 8);
+    m.fillRect(tb.x + tb.w - 7, tb.y + 12, 4, 8);
     m.fillStyle = '#1c1008';
-    m.fillRect(tb.x, tb.y, tb.w, 15);
+    m.fillRect(tb.x, tb.y, tb.w, 14);
     m.fillStyle = '#855330';
-    m.fillRect(tb.x + 2, tb.y + 2, tb.w - 4, 11);
+    m.fillRect(tb.x + 2, tb.y + 2, tb.w - 4, 10);
     m.fillStyle = '#b0764a';
     m.fillRect(tb.x + 2, tb.y + 2, tb.w - 4, 3);
     m.fillStyle = '#5e381e';
-    m.fillRect(tb.x + 2, tb.y + 11, tb.w - 4, 2);
-    // Chopes posées + bougie au centre
+    m.fillRect(tb.x + 2, tb.y + 10, tb.w - 4, 2);
+    // Chopes + bougie
     m.fillStyle = '#facc15';
-    m.fillRect(tb.x + 6, tb.y + 5, 4, 5);
+    m.fillRect(tb.x + 6, tb.y + 4, 4, 5);
     m.fillStyle = '#fef9c3';
-    m.fillRect(tb.x + 6, tb.y + 4, 4, 2);
+    m.fillRect(tb.x + 6, tb.y + 3, 4, 2);
     m.fillStyle = '#f8fafc';
     m.fillRect(tb.x + 16, tb.y + 4, 2, 5);
     m.fillStyle = '#fb923c';
     m.fillRect(tb.x + 16, tb.y + 2, 2, 2);
     m.fillStyle = '#d97706';
-    m.fillRect(tb.x + 24, tb.y + 5, 4, 5);
+    m.fillRect(tb.x + 24, tb.y + 4, 4, 5);
     m.fillStyle = '#fef9c3';
-    m.fillRect(tb.x + 24, tb.y + 4, 4, 2);
+    m.fillRect(tb.x + 24, tb.y + 3, 4, 2);
   }
 
   function drawBenchStatic(m, bn) {
     if (bn.isLog) {
-      // Rondin de campement
       m.fillStyle = 'rgba(0,0,0,0.45)';
       m.fillRect(bn.x + 1, bn.y + 8, bn.w, 4);
       m.fillStyle = '#1c1008';
@@ -1538,21 +1850,17 @@
       m.fillRect(bn.x + bn.w - 4, bn.y + 2, 3, 7);
       return;
     }
-    // Banc en bois pixel art (dossier + assise + accoudoirs + ombre)
     m.fillStyle = 'rgba(0,0,0,0.46)';
     m.fillRect(bn.x + 1, bn.y + bn.h - 1, bn.w, 4);
-    // Pieds fer forgé
     m.fillStyle = '#0f172a';
     m.fillRect(bn.x + 2, bn.y + 8, 3, 7);
     m.fillRect(bn.x + bn.w - 5, bn.y + 8, 3, 7);
-    // Dossier bois
     m.fillStyle = '#1c1008';
     m.fillRect(bn.x, bn.y, bn.w, 7);
     m.fillStyle = '#7d4e2d';
     m.fillRect(bn.x + 1, bn.y + 1, bn.w - 2, 5);
     m.fillStyle = '#ab7246';
     m.fillRect(bn.x + 1, bn.y + 1, bn.w - 2, 2);
-    // Assise
     m.fillStyle = '#1c1008';
     m.fillRect(bn.x, bn.y + 7, bn.w, 6);
     m.fillStyle = '#96613a';
@@ -1565,11 +1873,8 @@
     const x = t.x, y = t.y, w = t.w, h = t.h;
     const mid = x + Math.floor(w / 2);
 
-    // Ombre portée
     m.fillStyle = 'rgba(4, 8, 18, 0.52)';
     m.fillRect(x + 2, y + h - 5, w + 2, 9);
-
-    // Piquets & cordes latérales
     m.fillStyle = '#94a3b8';
     m.fillRect(x - 4, y + h - 6, 4, 1);
     m.fillRect(x + w, y + h - 6, 4, 1);
@@ -1577,17 +1882,14 @@
     m.fillRect(x - 5, y + h - 7, 2, 4);
     m.fillRect(x + w + 3, y + h - 7, 2, 4);
 
-    // Silhouette triangulaire / pentue en gradins 16-bit (zéro carré!)
     const peakY = y + 4;
     const baseY = y + h - 2;
     const totalH = baseY - peakY;
     for (let row = 0; row <= totalH; row += 2) {
       const frac = row / totalH;
       const half = Math.max(4, Math.round(frac * (w / 2)));
-      // Outline
       m.fillStyle = '#0a0e1f';
       m.fillRect(mid - half - 2, peakY + row, half * 2 + 4, 2);
-      // Côté gauche éclairé, côté droit ombré
       m.fillStyle = t.cMain;
       m.fillRect(mid - half, peakY + row, half, 2);
       m.fillStyle = t.cHi;
@@ -1596,24 +1898,18 @@
       m.fillRect(mid, peakY + row, half, 2);
     }
 
-    // Bande décorative de la tente
     m.fillStyle = t.trim;
     m.fillRect(mid - Math.floor(w * 0.38), y + h - 10, Math.floor(w * 0.76), 2);
-
-    // Entrée entrouverte + lueur chaude intérieure
     m.fillStyle = '#090d1c';
     m.fillRect(mid - 9, y + h - 20, 18, 18);
     m.fillStyle = '#f59e0b';
     m.fillRect(mid - 6, y + h - 17, 12, 15);
     m.fillStyle = '#fde047';
     m.fillRect(mid - 4, y + h - 14, 8, 12);
-    // Pans de toile repliés
     m.fillStyle = t.cHi;
     m.fillRect(mid - 10, y + h - 18, 4, 16);
     m.fillStyle = t.cDark;
     m.fillRect(mid + 6, y + h - 18, 4, 16);
-
-    // Petit fanion au sommet
     m.fillStyle = '#cbd5e1';
     m.fillRect(mid, y - 4, 2, 8);
     m.fillStyle = t.trim;
@@ -1622,11 +1918,10 @@
 
   function drawStatueStatic(m, st) {
     const cx = st.cx;
-    const baseY = st.y + st.h;
+    const baseY = st.y + st.h; // 568 -> socle occupe 543..568 (centré exactement sur cy=556)
 
-    // Ombre portée
     m.fillStyle = 'rgba(4, 7, 18, 0.55)';
-    m.fillRect(cx - 22, baseY - 4, 44, 10);
+    m.fillRect(cx - 22, baseY - 3, 44, 8);
 
     // Socle à 2 marches en pierre sculptée
     m.fillStyle = '#12182b';
@@ -1642,22 +1937,19 @@
     m.fillRect(cx - 14, baseY - 23, 28, 11);
     m.fillStyle = '#9aaed6';
     m.fillRect(cx - 14, baseY - 23, 28, 2);
-    // Plaque dorée sur le socle
     m.fillStyle = '#78350f';
     m.fillRect(cx - 8, baseY - 19, 16, 6);
     m.fillStyle = '#facc15';
     m.fillRect(cx - 7, baseY - 18, 14, 4);
 
-    // Corps de la statue (Chevalier/Héros d'Arcada tenant une étoile/épée pixel art)
+    // Statue du Champion (centrée sur cx)
     const sy = baseY - 54;
-    // Contour global marbre sombre
     m.fillStyle = '#141c33';
-    m.fillRect(cx - 10, sy + 12, 20, 18); // Cape + torse
-    m.fillRect(cx - 7, sy + 2, 14, 11);   // Tête/Heaume
-    m.fillRect(cx - 14, sy + 13, 5, 11);  // Bouclier gauche
-    m.fillRect(cx + 9, sy + 4, 4, 18);    // Épée levée droite
+    m.fillRect(cx - 10, sy + 12, 20, 18);
+    m.fillRect(cx - 7, sy + 2, 14, 11);
+    m.fillRect(cx - 14, sy + 13, 5, 11);
+    m.fillRect(cx + 9, sy + 4, 4, 18);
 
-    // Marbre 3 nuances (clair lunaire / base / ombre)
     m.fillStyle = '#9aa8c7';
     m.fillRect(cx - 8, sy + 13, 16, 15);
     m.fillStyle = '#dce6fa';
@@ -1665,24 +1957,20 @@
     m.fillStyle = '#647394';
     m.fillRect(cx + 2, sy + 14, 6, 14);
 
-    // Tête / Heaume
     m.fillStyle = '#b4c2e0';
     m.fillRect(cx - 5, sy + 3, 10, 9);
     m.fillStyle = '#eef4ff';
     m.fillRect(cx - 5, sy + 3, 5, 5);
     m.fillStyle = '#334155';
     m.fillRect(cx - 3, sy + 7, 6, 2);
-    // Cimier doré
     m.fillStyle = '#facc15';
     m.fillRect(cx - 2, sy, 4, 3);
 
-    // Bouclier gravé
     m.fillStyle = '#647394';
     m.fillRect(cx - 13, sy + 14, 4, 9);
     m.fillStyle = '#facc15';
     m.fillRect(cx - 12, sy + 16, 2, 4);
 
-    // Épée levée scintillante
     m.fillStyle = '#e2e8f0';
     m.fillRect(cx + 10, sy + 4, 2, 12);
     m.fillStyle = '#facc15';
@@ -1785,309 +2073,690 @@
     }
   }
 
-  // ==================== BÂTIMENTS RPG 16-BIT REFONDUS (TOITS EN PENTE, PORCHES, COLOMBAGES) ====================
-  function drawBuildingStatic(m, b) {
-    const x = b.x, y = b.y, w = b.w, h = b.h;
-    const roofH = b.style === 'tower' ? 46 : 44;
-    const wallY = y + roofH - 4;
-    const wallH = h - (roofH - 4);
-
-    // 1. Ombre portée douce & étendue au sol
-    m.fillStyle = 'rgba(4, 7, 18, 0.56)';
-    m.fillRect(x + 4, y + h - 4, w + 4, 12);
-    m.fillRect(x + 8, y + h + 6, w - 4, 4);
-
-    // 2. Corps du bâtiment : façade texturée + soubassement pierre + colombages
-    m.fillStyle = '#0b0f20';
-    m.fillRect(x, wallY, w, wallH);
-    m.fillStyle = b.wallMain;
-    m.fillRect(x + 2, wallY + 2, w - 4, wallH - 4);
-
-    // Texture murale (pierres de taille pour Tour/Panthéon, planches & colombages pour maisons)
-    if (b.style === 'tower' || b.style === 'pantheon') {
-      m.fillStyle = b.wallMid;
-      for (let py = wallY + 6; py < y + h - 10; py += 7) {
-        m.fillRect(x + 2, py, w - 4, 1);
-        const shift = ((py - wallY) / 7) % 2 === 0 ? 0 : 7;
-        for (let px = x + 6 + shift; px < x + w - 8; px += 14) {
-          m.fillRect(px, py - 6, 1, 6);
-        }
-      }
-    } else {
-      // Planches horizontales + colombages bois
-      m.fillStyle = b.wallMid;
-      for (let wy = wallY + 6; wy < y + h - 10; wy += 6) {
-        m.fillRect(x + 2, wy, w - 4, 1);
-      }
-      // Poutres de colombage
-      m.fillStyle = b.wallDark;
-      m.fillRect(x + 2, wallY + 2, 6, wallH - 4);
-      m.fillRect(x + w - 8, wallY + 2, 6, wallH - 4);
-      m.fillRect(x + Math.floor(w * 0.30), wallY + 2, 4, wallH - 12);
-      m.fillRect(x + Math.floor(w * 0.70) - 4, wallY + 2, 4, wallH - 12);
-      m.fillRect(x + 2, wallY + 18, w - 4, 3);
-    }
-
-    // Ombre sous avant-toit projetée sur la façade
-    m.fillStyle = 'rgba(7, 10, 24, 0.42)';
-    m.fillRect(x + 2, wallY + 2, w - 4, 6);
-
-    // Soubassement en pierres taillées
-    m.fillStyle = '#252e47';
-    m.fillRect(x + 2, y + h - 11, w - 4, 9);
-    for (let sx = x + 4; sx < x + w - 8; sx += 12) {
-      m.fillStyle = '#47567a';
-      m.fillRect(sx, y + h - 10, 10, 6);
-      m.fillStyle = '#687ba6';
-      m.fillRect(sx + 1, y + h - 10, 7, 2);
-    }
-
-    // Colonnes cannelées pour le Panthéon
-    if (b.style === 'pantheon') {
-      [x + 14, x + 42, x + w - 48, x + w - 20].forEach((cx) => {
-        m.fillStyle = '#4e5a78';
-        m.fillRect(cx, wallY + 2, 8, wallH - 12);
-        m.fillStyle = '#dce5f7';
-        m.fillRect(cx + 1, wallY + 2, 4, wallH - 13);
-        m.fillStyle = '#facc15';
-        m.fillRect(cx - 1, wallY + 2, 10, 3);
-        m.fillRect(cx - 1, y + h - 13, 10, 2);
-      });
-    }
-
-    // 3. TOIT EN PENTE / EN CROUPE 16-BIT (TRAPEZOÏDAL + RANGÉES DE TUILES EN GRADINS, ZÉRO BLOC CUBIQUE)
-    const steps = Math.floor(roofH / 2);
-    for (let i = 0; i < steps; i++) {
-      const sy = y + i * 2;
-      const frac = i / (steps - 1); // 0 sommet -> 1 avant-toit
-      const inset = b.style === 'tower'
-        ? Math.round((1 - frac) * (w * 0.34))
-        : Math.round((1 - frac) * 24);
-      const rx = x - 6 + inset;
-      const rw = w + 12 - inset * 2;
-
-      // Contour sombre
-      m.fillStyle = '#090d1c';
-      m.fillRect(rx - 2, sy, rw + 4, 2);
-      // Corps du toit nuancé
-      m.fillStyle = i < 3 ? b.roofHi : (i % 3 === 0 ? b.roofDark : b.roofMain);
-      m.fillRect(rx, sy, rw, 2);
-
-      // Tuiles/bardeaux détaillés toutes les 3 tranches
-      if (i >= 3 && i < steps - 2 && i % 3 === 1) {
-        const shift = ((i / 3) | 0) % 2 === 0 ? 0 : 5;
-        for (let tx = rx + 2 + shift; tx < rx + rw - 8; tx += 10) {
-          m.fillStyle = b.roofMid;
-          m.fillRect(tx, sy, 8, 4);
-          m.fillStyle = b.roofHi;
-          m.fillRect(tx + 1, sy, 4, 1);
-          m.fillStyle = b.roofDark;
-          m.fillRect(tx + 8, sy, 1, 4);
-        }
-      }
-    }
-
-    // Faîtage sculpté + pignon central en bois ou pierre
-    const topInset = b.style === 'tower' ? Math.round(w * 0.34) : 24;
-    m.fillStyle = b.roofHi;
-    m.fillRect(x - 4 + topInset, y + 1, w + 8 - topInset * 2, 3);
-    // Avant-toit bois massif
-    m.fillStyle = '#2e1b0f';
-    m.fillRect(x - 7, y + roofH - 3, w + 14, 4);
-    m.fillStyle = '#a8744a';
-    m.fillRect(x - 6, y + roofH - 2, w + 12, 2);
-
-    // Spécialités architecturales de toit
-    const midX = x + Math.floor(w / 2);
-    if (b.style === 'tower') {
-      // Clocheton / Beffroi doré
-      m.fillStyle = '#090d1c';
-      m.fillRect(midX - 18, y - 14, 36, 20);
-      m.fillStyle = b.roofMain;
-      m.fillRect(midX - 16, y - 12, 32, 16);
-      m.fillStyle = b.roofHi;
-      m.fillRect(midX - 10, y - 14, 20, 4);
-      m.fillStyle = '#facc15';
-      m.fillRect(midX - 6, y - 8, 12, 10);
-      m.fillStyle = '#141f45';
-      m.fillRect(midX - 4, y - 6, 8, 6);
-      m.fillStyle = '#fef08a';
-      m.fillRect(midX - 1, y - 5, 2, 4);
-    } else if (b.style === 'pantheon') {
-      // Fronton triangulaire classique + Coupe dorée
-      for (let r = 0; r < 14; r += 2) {
-        const hw = 6 + r * 2;
-        m.fillStyle = '#70460b';
-        m.fillRect(midX - hw - 1, y + 6 + r, hw * 2 + 2, 2);
-        m.fillStyle = '#d49424';
-        m.fillRect(midX - hw, y + 6 + r, hw * 2, 2);
-      }
-      m.fillStyle = '#fde047';
-      m.fillRect(midX - 5, y + 11, 10, 6);
-      m.fillRect(midX - 2, y + 17, 4, 3);
-      m.fillRect(midX - 6, y + 20, 12, 2);
-    } else if (b.style === 'arcade') {
-      // Pignon néon arcade lumineux sur le toit
-      m.fillStyle = '#0b1026';
-      m.fillRect(midX - 24, y + 8, 48, 16);
-      m.fillStyle = '#1e2b5e';
-      m.fillRect(midX - 22, y + 10, 44, 12);
-      m.fillStyle = '#ff2b85';
-      m.fillRect(midX - 18, y + 12, 10, 8);
-      m.fillStyle = '#38bdf8';
-      m.fillRect(midX - 5, y + 12, 10, 8);
-      m.fillStyle = '#facc15';
-      m.fillRect(midX + 8, y + 12, 10, 8);
-    } else if (b.style === 'cottage') {
-      // Lucarne chaleureuse sur le toit de l'Atelier
-      m.fillStyle = '#0b0f20';
-      m.fillRect(midX - 11, y + 11, 22, 16);
-      m.fillStyle = b.wallMain;
-      m.fillRect(midX - 9, y + 15, 18, 11);
-      m.fillStyle = '#facc15';
-      m.fillRect(midX - 5, y + 17, 10, 7);
-      m.fillStyle = '#fef9c3';
-      m.fillRect(midX - 4, y + 18, 4, 3);
-    }
-
-    // 4. Cheminée en pierre/brique
-    if (b.chimney) {
-      const chx = x + b.chimney.ox;
-      const chy = y + b.chimney.oy;
-      m.fillStyle = '#0b0f20';
-      m.fillRect(chx - 1, chy - 1, 16, 22);
-      m.fillStyle = '#536280';
-      m.fillRect(chx, chy, 14, 20);
-      m.fillStyle = '#7e90b3';
-      m.fillRect(chx + 1, chy + 1, 6, 17);
-      m.fillStyle = '#252d42';
-      m.fillRect(chx - 1, chy, 16, 3);
-      m.fillStyle = '#0d1224';
-      m.fillRect(chx + 1, chy, 12, 2);
-    }
-
-    // 5. Porche d'entrée + marches + porte lumineuse chaleureuse
-    const doorW = b.style === 'arcade' || b.style === 'tower' || b.style === 'tavern' ? 28 : 22;
-    const doorH = 29;
-    const dx = x + Math.floor((w - doorW) / 2);
-    const dy = y + h - doorH - 2;
-
-    // Petit auvent / porche bois au-dessus de la porte
-    m.fillStyle = '#0b0f20';
-    m.fillRect(dx - 7, dy - 7, doorW + 14, 7);
-    m.fillStyle = b.roofDark;
-    m.fillRect(dx - 6, dy - 6, doorW + 12, 5);
-    m.fillStyle = b.roofHi;
-    m.fillRect(dx - 5, dy - 6, doorW + 10, 2);
-    // Piliers du porche
-    m.fillStyle = '#4a2c18';
-    m.fillRect(dx - 5, dy, 3, doorH + 1);
-    m.fillRect(dx + doorW + 2, dy, 3, doorH + 1);
-
-    // Porte & vitre ambrée
-    m.fillStyle = '#0b0f20';
-    m.fillRect(dx - 1, dy - 1, doorW + 2, doorH + 2);
-    m.fillStyle = '#4f2f1b';
-    m.fillRect(dx, dy, doorW, doorH);
-    m.fillStyle = '#75492c';
-    m.fillRect(dx + 2, dy + 2, doorW - 4, doorH - 4);
-    m.fillStyle = '#f59e0b';
-    m.fillRect(dx + 4, dy + 4, doorW - 8, 9);
-    m.fillStyle = '#fde047';
-    m.fillRect(dx + 5, dy + 5, doorW - 10, 6);
-    m.fillStyle = '#fef9c3';
-    m.fillRect(dx + 6, dy + 5, Math.max(4, Math.floor(doorW / 3)), 3);
-    m.fillStyle = '#facc15';
-    m.fillRect(dx + doorW - 6, dy + 17, 2, 3);
-
-    // Marches de pierre & reflet chaud sur le seuil
-    m.fillStyle = '#6c7da3';
-    m.fillRect(dx - 4, y + h - 1, doorW + 8, 4);
-    m.fillStyle = '#9aaad0';
-    m.fillRect(dx - 3, y + h - 1, doorW + 6, 1);
-    m.fillStyle = 'rgba(253, 224, 71, 0.2)';
-    m.fillRect(dx - 6, y + h + 2, doorW + 12, 8);
-
-    // 6. Fenêtres éclairées avec volets bois, croisillons & jardinières
-    const winPositions = b.style === 'tower'
-      ? [[x + 18, wallY + 12], [x + w - 38, wallY + 12], [x + 18, wallY + 36], [x + w - 38, wallY + 36]]
-      : [[x + 18, wallY + 16], [x + w - 38, wallY + 16]];
-
-    winPositions.forEach(([wx, wy]) => {
-      const ww = 20;
-      const wh = 16;
-      // Halo chaud
-      m.fillStyle = 'rgba(253, 224, 71, 0.14)';
-      m.fillRect(wx - 5, wy - 4, ww + 10, wh + 8);
-      // Volets latéraux
-      m.fillStyle = b.roofDark;
-      m.fillRect(wx - 5, wy, 4, wh);
-      m.fillRect(wx + ww + 1, wy, 4, wh);
-      // Cadre
-      m.fillStyle = '#101529';
-      m.fillRect(wx - 1, wy - 1, ww + 2, wh + 2);
-      // Vitre chaude
-      m.fillStyle = '#f59e0b';
-      m.fillRect(wx, wy, ww, wh);
-      m.fillStyle = '#fde047';
-      m.fillRect(wx + 1, wy + 1, ww - 2, wh - 3);
-      m.fillStyle = '#fef9c3';
-      m.fillRect(wx + 2, wy + 2, 6, 5);
-      // Croisillons
-      m.fillStyle = '#3b2416';
-      m.fillRect(wx + Math.floor(ww / 2) - 1, wy, 2, wh);
-      m.fillRect(wx, wy + Math.floor(wh / 2), ww, 2);
-      // Rebord + fleurs
-      m.fillStyle = '#70472b';
-      m.fillRect(wx - 2, wy + wh + 1, ww + 4, 3);
-      if (b.style === 'cottage' || b.style === 'tavern') {
-        m.fillStyle = '#22c55e';
-        m.fillRect(wx, wy + wh - 1, ww, 2);
-        m.fillStyle = b.style === 'cottage' ? '#fb7185' : '#fde047';
-        m.fillRect(wx + 3, wy + wh - 2, 2, 2);
-        m.fillRect(wx + 14, wy + wh - 2, 2, 2);
-      }
-    });
-
-    // Auvent rayé Boutique
-    if (b.style === 'shop') {
-      const ay = wallY + 7;
-      for (let ax = x + 12; ax < x + w - 14; ax += 8) {
-        m.fillStyle = ((ax - x) / 8) % 2 === 0 ? '#dc2626' : '#fef3c7';
-        m.fillRect(ax, ay, 8, 7);
-        m.fillStyle = 'rgba(0,0,0,0.32)';
-        m.fillRect(ax, ay + 7, 8, 2);
-      }
-    }
-
-    // Enseigne chope suspendue pour la Taverne
-    if (b.style === 'tavern') {
-      m.fillStyle = '#1c1008';
-      m.fillRect(x + w - 2, wallY + 12, 12, 2);
-      m.fillRect(x + w + 2, wallY + 14, 10, 12);
-      m.fillStyle = '#92400e';
-      m.fillRect(x + w + 3, wallY + 15, 8, 10);
-      m.fillStyle = '#facc15';
-      m.fillRect(x + w + 5, wallY + 18, 4, 5);
-      m.fillStyle = '#fef9c3';
-      m.fillRect(x + w + 5, wallY + 17, 4, 2);
-    }
-
-    // 7. Enseigne pixel art lisible
-    const sw = Math.min(w - 16, Math.max(66, b.sign.length * 7 + 16));
-    const sx = x + Math.floor((w - sw) / 2);
-    const sy = y + roofH - 13;
+  // ==================== 6 ARCHITECTURES PIXEL ART 100 % DIFFÉRENTES & ORIENTATIONS VARIÉES ====================
+  function drawSignPlate(m, cx, sy, text, accentColor, maxW) {
+    const sw = Math.min(maxW, Math.max(54, text.length * 7 + 14));
+    const sx = Math.round(cx - sw / 2);
     m.fillStyle = '#070b18';
-    m.fillRect(sx - 1, sy - 1, sw + 2, 14);
-    m.fillStyle = '#111a38';
-    m.fillRect(sx, sy, sw, 12);
-    m.fillStyle = b.signColor;
+    m.fillRect(sx - 1, sy - 1, sw + 2, 13);
+    m.fillStyle = '#101836';
+    m.fillRect(sx, sy, sw, 11);
+    m.fillStyle = accentColor;
     m.fillRect(sx, sy, sw, 1);
-    m.fillRect(sx, sy + 11, sw, 1);
+    m.fillRect(sx, sy + 10, sw, 1);
     m.fillStyle = '#ffffff';
     m.font = 'bold 7px Silkscreen, monospace';
     m.textAlign = 'center';
-    m.fillText(b.sign, sx + sw / 2, sy + 9);
+    m.fillText(text, sx + sw / 2, sy + 8);
+  }
+
+  function drawChimney(m, chx, chy) {
+    m.fillStyle = '#0b0f20';
+    m.fillRect(chx - 1, chy - 1, 15, 22);
+    m.fillStyle = '#536280';
+    m.fillRect(chx, chy, 13, 20);
+    m.fillStyle = '#7e90b3';
+    m.fillRect(chx + 1, chy + 1, 5, 17);
+    m.fillStyle = '#252d42';
+    m.fillRect(chx - 1, chy, 15, 3);
+    m.fillStyle = '#0d1224';
+    m.fillRect(chx + 1, chy, 11, 2);
+  }
+
+  function drawUniqueBuilding(m, b, ox, oy) {
+    const x = ox;
+    const y = oy;
+    const w = b.w;
+    const h = b.h;
+    const midX = x + Math.floor(w / 2);
+
+    // Ombre portée au sol
+    m.fillStyle = 'rgba(4, 7, 18, 0.52)';
+    m.fillRect(x + 3, y + h - 3, w + 2, 10);
+
+    // ------------------------------------------------------------------
+    // 1. GRANDE SALLE D'ARCADE (Face néon rétro, double porte vitrée, auvent & borne lumineuse)
+    // ------------------------------------------------------------------
+    if (b.style === 'arcade') {
+      // Toit terrasse rétro à corniche crénelée + néons cyan/rose
+      m.fillStyle = '#070b18';
+      m.fillRect(x - 4, y + 12, w + 8, 34);
+      m.fillStyle = '#14204a';
+      m.fillRect(x - 2, y + 14, w + 4, 30);
+      m.fillStyle = '#1e326e';
+      m.fillRect(x, y + 16, w, 12);
+      // Fronton néon central surélevé
+      m.fillStyle = '#070b18';
+      m.fillRect(midX - 50, y - 4, 100, 24);
+      m.fillStyle = '#1b295c';
+      m.fillRect(midX - 48, y - 2, 96, 20);
+      m.fillStyle = '#ff1b7c';
+      m.fillRect(midX - 48, y - 2, 96, 2);
+      m.fillStyle = '#38bdf8';
+      m.fillRect(midX - 48, y + 16, 96, 2);
+      // Pixels néon décoratifs (mini joystick + étoiles)
+      m.fillStyle = '#facc15';
+      m.fillRect(midX - 42, y + 4, 4, 4);
+      m.fillRect(midX + 38, y + 4, 4, 4);
+      m.fillStyle = '#ff1b7c';
+      m.fillRect(midX - 41, y + 5, 2, 2);
+      m.fillRect(midX + 39, y + 5, 2, 2);
+      drawSignPlate(m, midX, y + 2, 'ARCADE', '#ff1b7c', 74);
+
+      // Cheminée technique
+      if (b.chimney) drawChimney(m, x + b.chimney.ox, y + b.chimney.oy);
+
+      // Bandeau lumineux horizontal sur le toit
+      for (let nx = x + 4; nx < x + w - 8; nx += 10) {
+        m.fillStyle = ((nx - x) / 10) % 3 === 0 ? '#ff1b7c' : (((nx - x) / 10) % 3 === 1 ? '#38bdf8' : '#facc15');
+        m.fillRect(nx, y + 36, 6, 3);
+      }
+
+      // Façade sombre rétro-futuriste en briques bleu-nuit
+      const wallY = y + 44;
+      const wallH = h - 44;
+      m.fillStyle = '#070b18';
+      m.fillRect(x, wallY, w, wallH);
+      m.fillStyle = '#1a254d';
+      m.fillRect(x + 2, wallY + 2, w - 4, wallH - 4);
+      m.fillStyle = '#25356b';
+      for (let py = wallY + 6; py < y + h - 8; py += 6) {
+        m.fillRect(x + 2, py, w - 4, 1);
+      }
+      // Pilastres néon cyan à gauche & droite
+      m.fillStyle = '#38bdf8';
+      m.fillRect(x + 4, wallY + 4, 3, wallH - 10);
+      m.fillRect(x + w - 7, wallY + 4, 3, wallH - 10);
+
+      // Grandes vitrines latérales illuminées (écrans arcade visibles)
+      [x + 14, x + w - 54].forEach((vx) => {
+        m.fillStyle = '#070b18';
+        m.fillRect(vx, wallY + 14, 40, 34);
+        m.fillStyle = '#0c1b3d';
+        m.fillRect(vx + 2, wallY + 16, 36, 30);
+        // Silhouettes de 2 bornes allumées dans la vitrine
+        m.fillStyle = '#38bdf8';
+        m.fillRect(vx + 6, wallY + 22, 10, 8);
+        m.fillStyle = '#ff1b7c';
+        m.fillRect(vx + 22, wallY + 22, 10, 8);
+        m.fillStyle = '#1e2956';
+        m.fillRect(vx + 5, wallY + 30, 12, 14);
+        m.fillRect(vx + 21, wallY + 30, 12, 14);
+        m.fillStyle = '#facc15';
+        m.fillRect(vx + 8, wallY + 32, 6, 2);
+        m.fillRect(vx + 24, wallY + 32, 6, 2);
+      });
+
+      // Auvent lumineux rayé bleu/rose au-dessus de la double porte vitrée
+      const dx = midX - 24;
+      const dy = y + h - 42;
+      m.fillStyle = '#070b18';
+      m.fillRect(dx - 8, dy - 10, 64, 11);
+      for (let ax = dx - 6; ax < dx + 54; ax += 6) {
+        m.fillStyle = ((ax - dx) / 6) % 2 === 0 ? '#ff1b7c' : '#38bdf8';
+        m.fillRect(ax, dy - 8, 6, 7);
+      }
+      // Double porte vitrée lumineuse
+      m.fillStyle = '#070b18';
+      m.fillRect(dx, dy, 48, 40);
+      m.fillStyle = '#38bdf8';
+      m.fillRect(dx + 2, dy + 2, 20, 36);
+      m.fillRect(dx + 26, dy + 2, 20, 36);
+      m.fillStyle = '#bae6fd';
+      m.fillRect(dx + 4, dy + 4, 8, 16);
+      m.fillRect(dx + 28, dy + 4, 8, 16);
+      m.fillStyle = '#facc15';
+      m.fillRect(dx + 19, dy + 19, 2, 5);
+      m.fillRect(dx + 27, dy + 19, 2, 5);
+
+      // Borne arcade lumineuse posée en vitrine extérieure à droite de l'entrée
+      const bx = x + w - 20;
+      const by = y + h - 28;
+      m.fillStyle = '#070b18';
+      m.fillRect(bx, by, 14, 26);
+      m.fillStyle = '#2563eb';
+      m.fillRect(bx + 1, by + 1, 12, 24);
+      m.fillStyle = '#ff1b7c';
+      m.fillRect(bx + 2, by + 2, 10, 3);
+      m.fillStyle = '#070b18';
+      m.fillRect(bx + 2, by + 6, 10, 8);
+      m.fillStyle = '#6ee71b';
+      m.fillRect(bx + 3, by + 7, 8, 6);
+      m.fillStyle = '#facc15';
+      m.fillRect(bx + 4, by + 16, 2, 2);
+      m.fillRect(bx + 8, by + 16, 2, 2);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 2. TOUR DES CLASSEMENTS (Vraie tour ronde/octogonale en pierre, plus haute + drapeaux + horloge/trophée)
+    // ------------------------------------------------------------------
+    if (b.style === 'tower') {
+      // Flèche conique bleu nuit + étendard doré au sommet
+      const spireTop = y - 10;
+      const spireH = 44;
+      for (let row = 0; row < spireH; row += 2) {
+        const frac = row / spireH;
+        const half = Math.max(2, Math.round(frac * 46));
+        m.fillStyle = '#070b18';
+        m.fillRect(midX - half - 2, spireTop + row, half * 2 + 4, 2);
+        m.fillStyle = '#1b3878';
+        m.fillRect(midX - half, spireTop + row, half * 2, 2);
+        // Éclairage cylindrique gauche -> droite
+        m.fillStyle = '#3b72d6';
+        m.fillRect(midX - half + 2, spireTop + row, Math.max(2, Math.floor(half * 0.65)), 2);
+        m.fillStyle = '#7db4ff';
+        m.fillRect(midX - half + 3, spireTop + row, Math.max(1, Math.floor(half * 0.25)), 2);
+        m.fillStyle = '#10214a';
+        m.fillRect(midX + Math.floor(half * 0.35), spireTop + row, Math.max(2, Math.floor(half * 0.65)), 2);
+      }
+      // Drapeau/fanion doré au sommet de la tour
+      m.fillStyle = '#cbd5e1';
+      m.fillRect(midX - 1, spireTop - 12, 2, 14);
+      m.fillStyle = '#facc15';
+      m.fillRect(midX + 1, spireTop - 12, 13, 6);
+      m.fillStyle = '#fef08a';
+      m.fillRect(midX + 1, spireTop - 11, 8, 2);
+      m.fillStyle = '#ff1b7c';
+      m.fillRect(midX + 4, spireTop - 10, 3, 2);
+
+      // Créneaux / chemin de ronde octogonal
+      const crY = spireTop + spireH;
+      m.fillStyle = '#090d1c';
+      m.fillRect(midX - 46, crY, 92, 14);
+      m.fillStyle = '#6f7fa1';
+      m.fillRect(midX - 44, crY + 2, 88, 10);
+      for (let cx = midX - 44; cx <= midX + 34; cx += 16) {
+        m.fillStyle = '#9aaed6';
+        m.fillRect(cx, crY - 4, 10, 6);
+        m.fillStyle = '#090d1c';
+        m.fillRect(cx - 1, crY - 5, 12, 1);
+      }
+
+      // Corps cylindrique/octogonal en pierre taillée (ombre sur côtés, lumière au centre-gauche)
+      const bodyY = crY + 12;
+      const bodyH = (y + h) - bodyY;
+      const rad = 40;
+      m.fillStyle = '#090d1c';
+      m.fillRect(midX - rad - 2, bodyY, rad * 2 + 4, bodyH);
+      // Bande sombre droite, moyenne centre, claire gauche -> effet tour ronde/octogonale !
+      m.fillStyle = '#4a5775';
+      m.fillRect(midX - rad, bodyY, rad * 2, bodyH - 2);
+      m.fillStyle = '#6f80a6';
+      m.fillRect(midX - rad + 8, bodyY, rad * 2 - 22, bodyH - 2);
+      m.fillStyle = '#98abd4';
+      m.fillRect(midX - rad + 14, bodyY, 22, bodyH - 2);
+      m.fillStyle = '#303b54';
+      m.fillRect(midX + rad - 14, bodyY, 14, bodyH - 2);
+
+      // Joints de pierres de taille
+      m.fillStyle = '#252f47';
+      for (let py = bodyY + 8; py < y + h - 8; py += 8) {
+        m.fillRect(midX - rad, py, rad * 2, 1);
+        const sh = ((py - bodyY) / 8) % 2 === 0 ? 0 : 8;
+        for (let px = midX - rad + 8 + sh; px < midX + rad - 6; px += 16) {
+          m.fillRect(px, py - 7, 1, 7);
+        }
+      }
+
+      // Grande Horloge / Emblème Trophée doré sur le haut de la tour
+      const clkY = bodyY + 18;
+      m.fillStyle = '#090d1c';
+      m.fillRect(midX - 13, clkY - 13, 26, 26);
+      m.fillStyle = '#facc15';
+      m.fillRect(midX - 11, clkY - 11, 22, 22);
+      m.fillStyle = '#101b3d';
+      m.fillRect(midX - 9, clkY - 9, 18, 18);
+      m.fillStyle = '#fef08a';
+      m.fillRect(midX - 1, clkY - 7, 2, 8); // Aiguille 12h
+      m.fillRect(midX, clkY - 1, 6, 2);     // Aiguille 3h
+      m.fillStyle = '#ff1b7c';
+      m.fillRect(midX - 1, clkY - 1, 2, 2);
+
+      // Deux petits drapeaux latéraux flottants
+      [midX - rad - 10, midX + rad + 2].forEach((fx) => {
+        m.fillStyle = '#1c120b';
+        m.fillRect(fx, bodyY + 10, 10, 2);
+        m.fillStyle = '#dc2626';
+        m.fillRect(fx + 1, bodyY + 12, 8, 14);
+        m.fillStyle = '#facc15';
+        m.fillRect(fx + 3, bodyY + 15, 4, 6);
+      });
+
+      // Porte ogivale en bois massif + marches
+      const dw = 24;
+      const dh = 28;
+      const dx = midX - 12;
+      const dy = y + h - dh - 2;
+      m.fillStyle = '#090d1c';
+      m.fillRect(dx - 2, dy - 2, dw + 4, dh + 3);
+      m.fillStyle = '#3d2514';
+      m.fillRect(dx, dy, dw, dh);
+      m.fillStyle = '#6e4324';
+      m.fillRect(dx + 2, dy + 2, dw - 4, dh - 3);
+      m.fillStyle = '#facc15';
+      m.fillRect(dx + 8, dy + 5, 8, 6);
+      m.fillStyle = '#fef9c3';
+      m.fillRect(dx + 10, dy + 6, 4, 3);
+      m.fillStyle = '#9aaad0';
+      m.fillRect(dx - 5, y + h - 2, dw + 10, 4);
+
+      drawSignPlate(m, midX, bodyY + 34, 'CLASSEMENT', '#facc15', 86);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 3. PANTHÉON DES TROPHÉES (Petit temple en pierre à fronton triangulaire, colonnes dorées & marches)
+    // ------------------------------------------------------------------
+    if (b.style === 'pantheon') {
+      // Grand fronton triangulaire grec en marbre + bordure dorée
+      const pedTop = y + 4;
+      const pedH = 34;
+      for (let row = 0; row < pedH; row += 2) {
+        const frac = row / pedH;
+        const half = Math.max(8, Math.round(frac * (w / 2 + 4)));
+        m.fillStyle = '#090d1c';
+        m.fillRect(midX - half - 2, pedTop + row, half * 2 + 4, 2);
+        m.fillStyle = row < 4 || row >= pedH - 4 ? '#facc15' : '#9aa8c7';
+        m.fillRect(midX - half, pedTop + row, half * 2, 2);
+        if (row >= 6 && row < pedH - 6) {
+          m.fillStyle = '#3b4a70';
+          m.fillRect(midX - Math.max(2, half - 10), pedTop + row, Math.max(4, (half - 10) * 2), 2);
+        }
+      }
+      // Coupe dorée sculptée au centre du fronton
+      m.fillStyle = '#fde047';
+      m.fillRect(midX - 6, pedTop + 14, 12, 8);
+      m.fillRect(midX - 2, pedTop + 22, 4, 4);
+      m.fillRect(midX - 7, pedTop + 26, 14, 2);
+      m.fillStyle = '#ffffff';
+      m.fillRect(midX - 4, pedTop + 15, 3, 4);
+
+      // Architrave en marbre
+      const archY = pedTop + pedH;
+      m.fillStyle = '#090d1c';
+      m.fillRect(x - 4, archY, w + 8, 12);
+      m.fillStyle = '#cbd5e1';
+      m.fillRect(x - 2, archY + 2, w + 4, 8);
+      m.fillStyle = '#facc15';
+      m.fillRect(x - 2, archY + 2, w + 4, 2);
+
+      // Fond du sanctuaire (en retrait sombre derrière les colonnes)
+      const colTop = archY + 12;
+      const colH = (y + h - 14) - colTop;
+      m.fillStyle = '#090d1c';
+      m.fillRect(x + 8, colTop, w - 16, colH);
+      m.fillStyle = '#253154';
+      m.fillRect(x + 10, colTop, w - 20, colH);
+
+      // Portail central doré lumineux
+      m.fillStyle = '#78350f';
+      m.fillRect(midX - 18, colTop + 14, 36, colH - 14);
+      m.fillStyle = '#f59e0b';
+      m.fillRect(midX - 14, colTop + 18, 28, colH - 18);
+      m.fillStyle = '#fde047';
+      m.fillRect(midX - 10, colTop + 22, 20, colH - 22);
+      m.fillStyle = '#fef9c3';
+      m.fillRect(midX - 4, colTop + 24, 8, 12);
+
+      // 6 Colonnes grecques cannelées à chapiteaux dorés
+      const colXs = [x + 12, x + 36, x + 60, x + w - 72, x + w - 48, x + w - 24];
+      colXs.forEach((cx) => {
+        m.fillStyle = '#090d1c';
+        m.fillRect(cx - 1, colTop, 14, colH);
+        m.fillStyle = '#cbd5e1';
+        m.fillRect(cx, colTop + 4, 12, colH - 8);
+        m.fillStyle = '#f8fafc';
+        m.fillRect(cx + 2, colTop + 4, 4, colH - 8);
+        m.fillStyle = '#7b8db0';
+        m.fillRect(cx + 9, colTop + 4, 3, colH - 8);
+        // Chapiteau & base dorés
+        m.fillStyle = '#facc15';
+        m.fillRect(cx - 2, colTop, 16, 4);
+        m.fillRect(cx - 2, colTop + colH - 4, 16, 4);
+      });
+
+      // Escalier monumental à 3 marches en pierre
+      const stY = y + h - 14;
+      m.fillStyle = '#090d1c';
+      m.fillRect(x + 2, stY, w - 4, 16);
+      m.fillStyle = '#cbd5e1';
+      m.fillRect(x + 8, stY + 1, w - 16, 4);
+      m.fillStyle = '#9aa8c7';
+      m.fillRect(x + 4, stY + 6, w - 8, 4);
+      m.fillStyle = '#6f7fa1';
+      m.fillRect(x, stY + 11, w, 4);
+
+      drawSignPlate(m, midX, archY - 1, 'TROPHEES', '#facc15', 78);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 4. ATELIER AVATAR (Maisonnette d'artisan orientée de PROFIL DROIT : grande verrière, porte Est, mannequin)
+    // ------------------------------------------------------------------
+    if (b.style === 'cottage') {
+      if (b.chimney) drawChimney(m, x + b.chimney.ox, y + b.chimney.oy);
+
+      // Toit en ardoise/bordeaux asymétrique vu de profil (pignon à droite face Est !)
+      const roofH = 44;
+      for (let i = 0; i < roofH; i += 2) {
+        const frac = i / roofH;
+        const leftShift = Math.round((1 - frac) * 10);
+        const rightEdge = x + w - 16 + Math.round(frac * 20);
+        const rx = x - 4 + leftShift;
+        const rw = rightEdge - rx;
+        m.fillStyle = '#090d1c';
+        m.fillRect(rx - 2, y + i, rw + 4, 2);
+        m.fillStyle = i < 6 ? '#ff7d91' : (i % 6 === 0 ? '#661725' : '#a82c40');
+        m.fillRect(rx, y + i, rw, 2);
+        if (i >= 8 && i % 6 === 2) {
+          for (let tx = rx + 4; tx < rx + rw - 10; tx += 10) {
+            m.fillStyle = '#cc3d54';
+            m.fillRect(tx, y + i, 7, 3);
+          }
+        }
+      }
+      // Grande verrière d'atelier lumineuse intégrée dans la pente du toit
+      m.fillStyle = '#090d1c';
+      m.fillRect(x + 26, y + 12, 48, 22);
+      m.fillStyle = '#38bdf8';
+      m.fillRect(x + 28, y + 14, 44, 18);
+      m.fillStyle = '#bae6fd';
+      m.fillRect(x + 30, y + 15, 16, 10);
+      m.fillStyle = '#fde047';
+      m.fillRect(x + 48, y + 20, 22, 10);
+      // Montants de la verrière
+      m.fillStyle = '#1e293b';
+      m.fillRect(x + 42, y + 14, 2, 18);
+      m.fillRect(x + 56, y + 14, 2, 18);
+      m.fillRect(x + 28, y + 22, 44, 2);
+
+      // Murs en bois & crépi crème (mur long face Sud + pignon façade Est)
+      const wallY = y + roofH - 2;
+      const wallH = h - (roofH - 2);
+      m.fillStyle = '#090d1c';
+      m.fillRect(x, wallY, w, wallH);
+      // Côté long (gauche)
+      m.fillStyle = '#d9be9c';
+      m.fillRect(x + 2, wallY + 2, w - 42, wallH - 4);
+      // Pignon Est (droite, légèrement plus clair pour marquer l'angle de profil)
+      m.fillStyle = '#ebd4b5';
+      m.fillRect(x + w - 40, wallY + 2, 38, wallH - 4);
+      // Poutre d'angle bois sombre
+      m.fillStyle = '#5c3c24';
+      m.fillRect(x + w - 42, wallY + 2, 4, wallH - 4);
+      m.fillRect(x + 2, wallY + 2, 4, wallH - 4);
+      m.fillRect(x + w - 6, wallY + 2, 4, wallH - 4);
+      // Soubassement pierre
+      m.fillStyle = '#475569';
+      m.fillRect(x + 2, y + h - 10, w - 4, 8);
+
+      // Grande baie vitrée d'artisan sur le mur long (avec tissus colorés visibles)
+      m.fillStyle = '#090d1c';
+      m.fillRect(x + 14, wallY + 12, 66, 26);
+      m.fillStyle = '#f59e0b';
+      m.fillRect(x + 16, wallY + 14, 62, 22);
+      m.fillStyle = '#fef08a';
+      m.fillRect(x + 18, wallY + 16, 26, 16);
+      // Bobines & tissus colorés visibles derrière la vitre
+      m.fillStyle = '#ff1b7c';
+      m.fillRect(x + 48, wallY + 22, 8, 12);
+      m.fillStyle = '#38bdf8';
+      m.fillRect(x + 58, wallY + 20, 8, 14);
+      m.fillStyle = '#4ade80';
+      m.fillRect(x + 68, wallY + 23, 7, 11);
+      m.fillStyle = '#3b2416';
+      m.fillRect(x + 45, wallY + 14, 2, 22);
+
+      // Porte d'entrée de l'atelier sur la façade EST (profil droit) + petit auvent
+      const dx = x + w - 32;
+      const dy = y + h - 32;
+      m.fillStyle = '#090d1c';
+      m.fillRect(dx - 3, dy - 7, 26, 6);
+      m.fillStyle = '#a82c40';
+      m.fillRect(dx - 2, dy - 6, 24, 4);
+      m.fillStyle = '#090d1c';
+      m.fillRect(dx, dy, 20, 30);
+      m.fillStyle = '#75492c';
+      m.fillRect(dx + 2, dy + 2, 16, 26);
+      m.fillStyle = '#fde047';
+      m.fillRect(dx + 5, dy + 5, 10, 9);
+      m.fillStyle = '#facc15';
+      m.fillRect(dx + 14, dy + 17, 2, 3);
+
+      // Mannequin d'artisan en bois posé juste devant la façade Est
+      const mx = x + w + 3;
+      const my = y + h - 22;
+      m.fillStyle = '#090d1c';
+      m.fillRect(mx + 3, my + 12, 4, 10);
+      m.fillRect(mx, my + 4, 10, 9);
+      m.fillRect(mx + 3, my, 4, 4);
+      m.fillStyle = '#c4966a';
+      m.fillRect(mx + 4, my + 1, 2, 3);
+      m.fillRect(mx + 4, my + 13, 2, 8);
+      m.fillStyle = '#ec4899';
+      m.fillRect(mx + 1, my + 5, 8, 7);
+      m.fillStyle = '#facc15';
+      m.fillRect(mx + 1, my + 10, 8, 2);
+
+      drawSignPlate(m, x + 54, wallY - 8, 'ATELIER', '#fb7185', 66);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 5. BOUTIQUE D'ARCADA (Échoppe avec grand auvent rayé, vitrine d'objets pixel art & caisses extérieures)
+    // ------------------------------------------------------------------
+    if (b.style === 'shop') {
+      if (b.chimney) drawChimney(m, x + b.chimney.ox, y + b.chimney.oy);
+
+      // Toit émeraude en pente douce avec lucarne enseigne
+      const roofH = 34;
+      for (let i = 0; i < roofH; i += 2) {
+        const inset = Math.round((1 - i / roofH) * 16);
+        m.fillStyle = '#090d1c';
+        m.fillRect(x - 6 + inset, y + i, w + 12 - inset * 2, 2);
+        m.fillStyle = i < 4 ? '#5ee0ab' : (i % 6 === 0 ? '#0f4732' : '#1b7554');
+        m.fillRect(x - 4 + inset, y + i, w + 8 - inset * 2, 2);
+      }
+
+      // Façade bois chaud d'échoppe
+      const wallY = y + roofH - 2;
+      const wallH = h - (roofH - 2);
+      m.fillStyle = '#090d1c';
+      m.fillRect(x, wallY, w, wallH);
+      m.fillStyle = '#d4b895';
+      m.fillRect(x + 2, wallY + 2, w - 4, wallH - 4);
+      m.fillStyle = '#755b3e';
+      m.fillRect(x + 2, wallY + 2, 5, wallH - 4);
+      m.fillRect(x + w - 7, wallY + 2, 5, wallH - 4);
+
+      // Grand auvent rayé rouge & crème couvrant toute la devanture
+      const awnY = wallY + 6;
+      m.fillStyle = '#090d1c';
+      m.fillRect(x + 6, awnY - 1, w - 12, 13);
+      for (let ax = x + 8; ax < x + w - 10; ax += 8) {
+        const isRed = ((ax - x) / 8) % 2 === 0;
+        m.fillStyle = isRed ? '#dc2626' : '#fef3c7';
+        m.fillRect(ax, awnY, 8, 10);
+        m.fillStyle = isRed ? '#991b1b' : '#e5d4a1';
+        m.fillRect(ax, awnY + 8, 8, 3);
+      }
+
+      // Vitrine gauche illuminée d'objets pixel art (épée, potion, étoile/Arcoin)
+      const vx = x + 12;
+      const vy = wallY + 22;
+      m.fillStyle = '#090d1c';
+      m.fillRect(vx, vy, 46, 24);
+      m.fillStyle = '#14264f';
+      m.fillRect(vx + 2, vy + 2, 42, 20);
+      m.fillStyle = 'rgba(254, 240, 138, 0.22)';
+      m.fillRect(vx + 2, vy + 2, 42, 10);
+      // Étagère & 3 objets pixel art
+      m.fillStyle = '#784c2d';
+      m.fillRect(vx + 3, vy + 16, 40, 3);
+      m.fillStyle = '#facc15'; // Arcoin / Couronne
+      m.fillRect(vx + 7, vy + 9, 6, 6);
+      m.fillStyle = '#ff1b7c'; // Potion
+      m.fillRect(vx + 20, vy + 10, 5, 5);
+      m.fillStyle = '#cbd5e1';
+      m.fillRect(vx + 21, vy + 8, 3, 2);
+      m.fillStyle = '#38bdf8'; // Gemme
+      m.fillRect(vx + 32, vy + 9, 6, 6);
+      m.fillStyle = '#e0f2fe';
+      m.fillRect(vx + 33, vy + 10, 2, 2);
+
+      // Porte centrale d'échoppe
+      const dx = midX - 11;
+      const dy = y + h - 30;
+      m.fillStyle = '#090d1c';
+      m.fillRect(dx, dy, 22, 29);
+      m.fillStyle = '#6e4324';
+      m.fillRect(dx + 2, dy + 2, 18, 26);
+      m.fillStyle = '#fde047';
+      m.fillRect(dx + 5, dy + 5, 12, 10);
+      m.fillStyle = '#facc15';
+      m.fillRect(dx + 15, dy + 18, 2, 3);
+
+      // Étals & caisses extérieures de marchandises côté droit
+      const cx = x + w - 54;
+      const cy = wallY + 24;
+      m.fillStyle = '#090d1c';
+      m.fillRect(cx, cy, 42, 22);
+      m.fillStyle = '#14264f';
+      m.fillRect(cx + 2, cy + 2, 38, 18);
+      m.fillStyle = '#4ade80';
+      m.fillRect(cx + 6, cy + 9, 7, 7);
+      m.fillStyle = '#facc15';
+      m.fillRect(cx + 18, cy + 8, 7, 8);
+      m.fillStyle = '#c084fc';
+      m.fillRect(cx + 29, cy + 10, 6, 6);
+
+      // Caisse en bois remplie de pommes/objets devant la boutique à droite
+      m.fillStyle = '#090d1c';
+      m.fillRect(x + w - 22, y + h - 14, 18, 13);
+      m.fillStyle = '#9c663e';
+      m.fillRect(x + w - 20, y + h - 12, 14, 9);
+      m.fillStyle = '#ef4444';
+      m.fillRect(x + w - 19, y + h - 15, 4, 4);
+      m.fillStyle = '#facc15';
+      m.fillRect(x + w - 14, y + h - 15, 4, 4);
+      m.fillStyle = '#4ade80';
+      m.fillRect(x + w - 10, y + h - 14, 3, 3);
+
+      drawSignPlate(m, midX, y + 12, 'BOUTIQUE', '#4ade80', 76);
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // 6. TAVERNE « LE PIXEL D'OR » (Bâtiment chaleureux en L / orienté côté, toit en bois, tonneaux, enseigne chope)
+    // ------------------------------------------------------------------
+    if (b.style === 'tavern') {
+      if (b.chimney) drawChimney(m, x + b.chimney.ox, y + b.chimney.oy);
+
+      // Aile principale haute à gauche/centre + aile basse en L à droite
+      const mainW = 112;
+      const roofH = 44;
+      for (let i = 0; i < roofH; i += 2) {
+        const inset = Math.round((1 - i / roofH) * 18);
+        m.fillStyle = '#090d1c';
+        m.fillRect(x - 4 + inset, y + i, mainW + 8 - inset * 2, 2);
+        m.fillStyle = i < 4 ? '#d98448' : (i % 6 === 0 ? '#4a2310' : '#7a3c1c');
+        m.fillRect(x - 2 + inset, y + i, mainW + 4 - inset * 2, 2);
+        if (i >= 6 && i % 6 === 2) {
+          for (let tx = x + 4 + inset; tx < x + mainW - inset - 8; tx += 10) {
+            m.fillStyle = '#9e5227';
+            m.fillRect(tx, y + i, 8, 3);
+          }
+        }
+      }
+      // Toit en appentis de l'aile Est en L (plus bas, profil bois chaleureux)
+      const wingX = x + mainW - 4;
+      const wingW = w - mainW + 4;
+      for (let i = 0; i < 26; i += 2) {
+        m.fillStyle = '#090d1c';
+        m.fillRect(wingX, y + 20 + i, wingW + 6, 2);
+        m.fillStyle = i < 4 ? '#d98448' : (i % 6 === 0 ? '#4a2310' : '#8a4622');
+        m.fillRect(wingX, y + 20 + i, wingW + 4, 2);
+      }
+
+      // Murs colombages chauds + soubassement pierres
+      const wallY = y + roofH - 2;
+      const wallH = h - (roofH - 2);
+      m.fillStyle = '#090d1c';
+      m.fillRect(x, wallY, w, wallH);
+      m.fillStyle = '#cca982';
+      m.fillRect(x + 2, wallY + 2, w - 4, wallH - 4);
+      // Colombages croisés typiques de taverne
+      m.fillStyle = '#57361e';
+      m.fillRect(x + 2, wallY + 2, 6, wallH - 4);
+      m.fillRect(x + mainW - 6, wallY + 2, 6, wallH - 4);
+      m.fillRect(x + w - 8, wallY + 2, 6, wallH - 4);
+      m.fillRect(x + 2, wallY + 22, w - 4, 4);
+      // Soubassement pierres
+      m.fillStyle = '#334155';
+      m.fillRect(x + 2, y + h - 10, w - 4, 8);
+
+      // Fenêtres ambrées chaleureuses avec volets & jardinières
+      [[x + 14, wallY + 12], [x + mainW + 10, wallY + 14]].forEach(([wx, wy]) => {
+        m.fillStyle = 'rgba(251, 191, 36, 0.18)';
+        m.fillRect(wx - 4, wy - 4, 32, 24);
+        m.fillStyle = '#4a2310';
+        m.fillRect(wx - 4, wy, 4, 16);
+        m.fillRect(wx + 24, wy, 4, 16);
+        m.fillStyle = '#090d1c';
+        m.fillRect(wx - 1, wy - 1, 26, 18);
+        m.fillStyle = '#f59e0b';
+        m.fillRect(wx, wy, 24, 16);
+        m.fillStyle = '#fde047';
+        m.fillRect(wx + 2, wy + 2, 20, 11);
+        m.fillStyle = '#fef9c3';
+        m.fillRect(wx + 3, wy + 3, 7, 5);
+        m.fillStyle = '#3b2416';
+        m.fillRect(wx + 11, wy, 2, 16);
+        m.fillRect(wx, wy + 8, 24, 2);
+      });
+
+      // Porte d'entrée vers la terrasse (avec tonneaux à côté)
+      const dx = x + 56;
+      const dy = y + h - 30;
+      m.fillStyle = '#090d1c';
+      m.fillRect(dx - 5, dy - 7, 36, 7);
+      m.fillStyle = '#7a3c1c';
+      m.fillRect(dx - 4, dy - 6, 34, 5);
+      m.fillStyle = '#090d1c';
+      m.fillRect(dx, dy, 26, 29);
+      m.fillStyle = '#5c3318';
+      m.fillRect(dx + 2, dy + 2, 22, 26);
+      m.fillStyle = '#f59e0b';
+      m.fillRect(dx + 6, dy + 5, 14, 9);
+      m.fillStyle = '#fef08a';
+      m.fillRect(dx + 8, dy + 6, 10, 6);
+
+      // Potence & enseigne chope dorée suspendue côté Ouest (visible depuis la rue Est)
+      m.fillStyle = '#1c1008';
+      m.fillRect(x - 12, wallY + 10, 14, 2);
+      m.fillRect(x - 13, wallY + 12, 11, 13);
+      m.fillStyle = '#92400e';
+      m.fillRect(x - 12, wallY + 13, 9, 11);
+      m.fillStyle = '#facc15';
+      m.fillRect(x - 10, wallY + 16, 5, 6);
+      m.fillStyle = '#fef9c3';
+      m.fillRect(x - 10, wallY + 15, 5, 2);
+
+      // Deux tonneaux en bois collés au mur de la Taverne
+      [x + 12, x + 24].forEach((bx) => {
+        const by = y + h - 14;
+        m.fillStyle = '#090d1c';
+        m.fillRect(bx, by, 10, 13);
+        m.fillStyle = '#855330';
+        m.fillRect(bx + 1, by + 1, 8, 11);
+        m.fillStyle = '#334155';
+        m.fillRect(bx + 1, by + 4, 8, 2);
+        m.fillRect(bx + 1, by + 9, 8, 2);
+      });
+
+      drawSignPlate(m, x + Math.floor(mainW / 2), y + roofH - 12, 'TAVERNE', '#fbbf24', 76);
+    }
   }
 
   function drawBoardStatic(m, bd) {
@@ -2128,65 +2797,62 @@
     m.fillText(bd.label, bd.x + bd.w / 2, bd.y - 2);
   }
 
-  // ==================== PODIUM TOP 3 + GRAND TROPHÉE DORÉ PIXEL ART ====================
+  // ==================== PODIUM TOP 3 + GRAND TROPHÉE DORÉ ====================
   function drawPodiumBaseStatic(m) {
     const px = PODIUM.x;
     const py = PODIUM.y;
-    const pw = PODIUM.w; // 240 px -> 3 emplacements très espacés (80 px d'écart!)
+    const pw = PODIUM.w;
 
     m.fillStyle = 'rgba(4, 7, 18, 0.56)';
-    m.fillRect(px - 4, py + 48, pw + 8, 11);
+    m.fillRect(px - 4, py + 46, pw + 8, 11);
 
-    // Grand socle pierre sculptée
     m.fillStyle = '#11182d';
-    m.fillRect(px, py + 38, pw, 18);
+    m.fillRect(px, py + 36, pw, 18);
     m.fillStyle = '#3f4f75';
-    m.fillRect(px + 2, py + 40, pw - 4, 14);
+    m.fillRect(px + 2, py + 38, pw - 4, 14);
     m.fillStyle = '#6074a3';
-    m.fillRect(px + 3, py + 40, pw - 6, 2);
+    m.fillRect(px + 3, py + 38, pw - 6, 2);
 
-    // Marche #2 (Gauche — Argent, centre x = px + 40)
+    // Marche #2 (Argent)
     m.fillStyle = '#182238';
-    m.fillRect(px + 12, py + 20, 56, 22);
+    m.fillRect(px + 12, py + 18, 56, 22);
     m.fillStyle = '#94a3b8';
-    m.fillRect(px + 14, py + 22, 52, 18);
+    m.fillRect(px + 14, py + 20, 52, 18);
     m.fillStyle = '#e2e8f0';
-    m.fillRect(px + 14, py + 22, 52, 3);
+    m.fillRect(px + 14, py + 20, 52, 3);
 
-    // Marche #1 (Centre — Or, centre x = px + 120)
+    // Marche #1 (Or)
     m.fillStyle = '#3d1e05';
-    m.fillRect(px + 86, py + 10, 68, 32);
+    m.fillRect(px + 86, py + 8, 68, 32);
     m.fillStyle = '#d97706';
-    m.fillRect(px + 88, py + 12, 64, 28);
+    m.fillRect(px + 88, py + 10, 64, 28);
     m.fillStyle = '#fde047';
-    m.fillRect(px + 88, py + 12, 64, 4);
+    m.fillRect(px + 88, py + 10, 64, 4);
 
-    // Marche #3 (Droite — Bronze, centre x = px + 200)
+    // Marche #3 (Bronze)
     m.fillStyle = '#2b1507';
-    m.fillRect(px + 172, py + 24, 56, 18);
+    m.fillRect(px + 172, py + 22, 56, 18);
     m.fillStyle = '#9a4d22';
-    m.fillRect(px + 174, py + 26, 52, 14);
+    m.fillRect(px + 174, py + 24, 52, 14);
     m.fillStyle = '#e69863';
-    m.fillRect(px + 174, py + 26, 52, 3);
+    m.fillRect(px + 174, py + 24, 52, 3);
 
-    // Colonnette arrière centrale portant le Grand Trophée Doré Pixel Art
+    // Colonnette + Grand Trophée Doré
     const tx = px + 120;
     const ty = py - 20;
     m.fillStyle = '#12182b';
-    m.fillRect(tx - 11, ty + 14, 22, 18);
+    m.fillRect(tx - 11, ty + 14, 22, 16);
     m.fillStyle = '#4c5c85';
-    m.fillRect(tx - 9, ty + 16, 18, 14);
+    m.fillRect(tx - 9, ty + 16, 18, 12);
     m.fillStyle = '#8598c4';
     m.fillRect(tx - 9, ty + 16, 18, 2);
 
-    // Grand Trophée Doré Pixel Art (coupe 3 nuances + anses + rubis central)
     m.fillStyle = '#2e1603';
-    m.fillRect(tx - 14, ty - 14, 28, 16); // Coupe + anses contour
-    m.fillRect(tx - 10, ty - 18, 20, 18); // Coupe haute
-    m.fillRect(tx - 5, ty, 10, 8);        // Pied
-    m.fillRect(tx - 9, ty + 8, 18, 6);    // Socle trophée
+    m.fillRect(tx - 14, ty - 14, 28, 16);
+    m.fillRect(tx - 10, ty - 18, 20, 18);
+    m.fillRect(tx - 5, ty, 10, 8);
+    m.fillRect(tx - 9, ty + 8, 18, 6);
 
-    // Anses dorées
     m.fillStyle = '#d97706';
     m.fillRect(tx - 13, ty - 12, 4, 10);
     m.fillRect(tx + 9, ty - 12, 4, 10);
@@ -2194,7 +2860,6 @@
     m.fillRect(tx - 11, ty - 10, 2, 6);
     m.fillRect(tx + 9, ty - 10, 2, 6);
 
-    // Coupe principale (Or sombre / Or / Or lumineux / Reflet blanc)
     m.fillStyle = '#d97706';
     m.fillRect(tx - 9, ty - 17, 18, 16);
     m.fillStyle = '#facc15';
@@ -2203,13 +2868,11 @@
     m.fillRect(tx - 7, ty - 16, 5, 11);
     m.fillStyle = '#ffffff';
     m.fillRect(tx - 6, ty - 15, 2, 6);
-    // Rubis / Étoile au centre de la coupe
     m.fillStyle = '#ff1b7c';
     m.fillRect(tx - 2, ty - 12, 4, 4);
     m.fillStyle = '#fbcfe8';
     m.fillRect(tx - 1, ty - 11, 2, 2);
 
-    // Pied & base dorée
     m.fillStyle = '#facc15';
     m.fillRect(tx - 3, ty, 6, 8);
     m.fillStyle = '#fef08a';
@@ -2219,20 +2882,18 @@
     m.fillStyle = '#facc15';
     m.fillRect(tx - 7, ty + 9, 14, 2);
 
-    // Numéros 2 / 1 / 3
     m.font = 'bold 9px Silkscreen, monospace';
     m.textAlign = 'center';
     m.fillStyle = '#0b1026';
-    m.fillText('2', px + 40, py + 35);
-    m.fillText('1', px + 120, py + 29);
-    m.fillText('3', px + 200, py + 36);
+    m.fillText('2', px + 40, py + 33);
+    m.fillText('1', px + 120, py + 27);
+    m.fillText('3', px + 200, py + 34);
 
-    // Plaque « TOP 3 MONDIAL »
     m.fillStyle = '#090e21';
-    m.fillRect(px + 68, py + 43, 104, 10);
+    m.fillRect(px + 68, py + 41, 104, 10);
     m.fillStyle = '#facc15';
     m.font = 'bold 6px Silkscreen, monospace';
-    m.fillText('TOP 3 MONDIAL', px + pw / 2, py + 50);
+    m.fillText('TOP 3 MONDIAL', px + pw / 2, py + 48);
   }
 
   function drawFountainBaseStatic(m) {
@@ -2304,37 +2965,47 @@
       m.fillRect(x + 13, y + 3, 3, 2);
       m.fillRect(x + 13, y + 3, 1, 5);
     } else if (ap.type === 'signpost') {
+      // Panneau directionnel en bois en croix (flèches gauche + droite + poteau central)
       const x = ap.x, y = ap.y;
-      m.fillStyle = 'rgba(0,0,0,0.45)';
-      m.fillRect(x + 4, y + 18, 10, 3);
-      m.fillStyle = '#1f120b';
-      m.fillRect(x + 7, y + 2, 4, 18);
-      m.fillStyle = '#734a2d';
-      m.fillRect(x + 8, y + 3, 2, 16);
-      m.fillStyle = '#1f120b';
-      m.fillRect(x, y + 3, 17, 6);
-      m.fillRect(x + 2, y + 10, 15, 5);
-      m.fillStyle = '#a8744c';
-      m.fillRect(x + 1, y + 4, 14, 4);
-      m.fillStyle = '#8f5f3b';
-      m.fillRect(x + 3, y + 11, 13, 3);
+      m.fillStyle = 'rgba(0,0,0,0.46)';
+      m.fillRect(x + 5, y + 20, 12, 3);
+      // Poteau central
+      m.fillStyle = '#1c1008';
+      m.fillRect(x + 9, y + 1, 4, 21);
+      m.fillStyle = '#75492b';
+      m.fillRect(x + 10, y + 2, 2, 19);
+      // Flèche haute pointant à droite
+      m.fillStyle = '#1c1008';
+      m.fillRect(x + 3, y + 3, 16, 6);
+      m.fillRect(x + 19, y + 4, 2, 4);
+      m.fillRect(x + 21, y + 5, 1, 2);
+      m.fillStyle = '#b57b4c';
+      m.fillRect(x + 4, y + 4, 15, 4);
+      m.fillRect(x + 19, y + 5, 1, 2);
+      m.fillStyle = '#e0b082';
+      m.fillRect(x + 5, y + 5, 10, 1);
+      // Flèche basse pointant à gauche
+      m.fillStyle = '#1c1008';
+      m.fillRect(x + 3, y + 10, 16, 6);
+      m.fillRect(x + 1, y + 11, 2, 4);
+      m.fillRect(x, y + 12, 1, 2);
+      m.fillStyle = '#996339';
+      m.fillRect(x + 3, y + 11, 15, 4);
+      m.fillRect(x + 2, y + 12, 1, 2);
       m.fillStyle = '#d4a679';
-      m.fillRect(x + 2, y + 5, 8, 1);
-      m.fillRect(x + 5, y + 12, 7, 1);
+      m.fillRect(x + 6, y + 12, 9, 1);
     }
   }
 
-  // ==================== ARBRES VARIÉS 16-BIT (CHÊNES, SAPINS, FLEURIS) & LAMPADAIRES ====================
+  // ==================== ARBRES VARIÉS & LAMPADAIRES ====================
   function drawTree(c, t) {
     const x = t.x;
     const y = t.y;
 
-    // Ombre au sol
     c.fillStyle = 'rgba(4, 8, 18, 0.48)';
     c.fillRect(x + 4, y + 31, 26, 7);
     c.fillRect(x + 7, y + 30, 20, 9);
 
-    // Tronc
     c.fillStyle = '#1c1009';
     c.fillRect(x + 11, y + 21, 12, 14);
     c.fillRect(x + 9, y + 32, 16, 3);
@@ -2346,7 +3017,6 @@
     c.fillRect(x + 19, y + 22, 3, 12);
 
     if (t.type === 'pine') {
-      // Sapin conique à 3 étages pixel art (4 nuances bleu-forêt nocturne)
       const p = t.variant % 2 === 0
         ? ['#071819', '#0f3636', '#19544f', '#27786c', '#43a893']
         : ['#091721', '#123142', '#1d4d61', '#2d7085', '#4c9db3'];
@@ -2373,7 +3043,6 @@
     }
 
     if (t.type === 'blossom') {
-      // Arbre fleuri nocturne (cerisier / fleurs de lune 4 nuances)
       const p = t.variant % 2 === 0
         ? ['#240e24', '#5c234b', '#963b73', '#d96ba6', '#fbcfe8']
         : ['#1e1433', '#493178', '#7552b5', '#a985eb', '#e9d5ff'];
@@ -2399,7 +3068,6 @@
       return;
     }
 
-    // Chêne feuillu rond classique (4 nuances émeraude/forêt)
     const palettes = [
       ['#091b18', '#123b31', '#1c5c49', '#2b8265', '#42ab84'],
       ['#0a1d1c', '#15423a', '#216657', '#328c74', '#4cb595'],
@@ -2446,7 +3114,92 @@
     c.fillRect(x - 1, y - 21, 2, 1);
   }
 
-  // ==================== SPRITE RPG 16-BIT 4 DIRECTIONS COHÉRENTES × 4 FRAMES + ACCESSOIRES CONTEXTUELS ====================
+  // ==================== RENDU FAUNE DISCRÈTE (POISSONS, GRENOUILLES, OISEAUX) ====================
+  function drawFishAndRipples(c) {
+    // Ronds dans l'eau
+    for (let i = 0; i < waterRipples.length; i++) {
+      const rp = waterRipples[i];
+      const prog = 1 - rp.life / rp.maxLife;
+      const rad = Math.round(2 + prog * 6);
+      const rx = Math.round(rp.x);
+      const ry = Math.round(rp.y);
+      c.fillStyle = `rgba(186, 230, 253, ${((1 - prog) * 0.55).toFixed(2)})`;
+      c.fillRect(rx - rad, ry - Math.round(rad * 0.5), rad * 2, 1);
+      c.fillRect(rx - rad, ry + Math.round(rad * 0.5), rad * 2, 1);
+      c.fillRect(rx - rad, ry - Math.round(rad * 0.5), 1, rad);
+      c.fillRect(rx + rad, ry - Math.round(rad * 0.5), 1, rad);
+    }
+
+    // Poissons sous la surface
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      const fx = Math.round(riverCenterX(f.y) + f.ox * (riverHalfW(f.y) - 10));
+      const fy = Math.round(f.y);
+      if (isOnBridge(fx, fy)) continue;
+      if (fx < cam.x - 16 || fx > cam.x + cam.viewW + 16 || fy < cam.y - 16 || fy > cam.y + cam.viewH + 16) continue;
+      const wag = Math.sin(animTime * 8 + i * 2) > 0 ? 1 : -1;
+      c.fillStyle = 'rgba(11, 34, 66, 0.55)';
+      c.fillRect(fx - 2, fy - 2, 4, 6);
+      c.fillStyle = f.color;
+      c.globalAlpha = 0.55;
+      c.fillRect(fx - 1, fy - 2, 3, 4);
+      // Queue oscillante
+      const tailY = f.vy > 0 ? fy - 4 : fy + 2;
+      c.fillRect(fx - 1 + wag, tailY, 2, 2);
+      c.globalAlpha = 1;
+    }
+  }
+
+  function drawFrogs(c) {
+    for (let i = 0; i < frogs.length; i++) {
+      const fr = frogs[i];
+      const fx = Math.round(fr.x);
+      const fy = Math.round(fr.y - fr.hopZ);
+      if (fx < cam.x - 12 || fx > cam.x + cam.viewW + 12 || fy < cam.y - 12 || fy > cam.y + cam.viewH + 12) continue;
+      if (fr.hopZ > 0.5) {
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.fillRect(Math.round(fr.x) - 2, Math.round(fr.y) + 1, 4, 2);
+      }
+      c.fillStyle = '#092418';
+      c.fillRect(fx - 3, fy - 2, 6, 4);
+      c.fillStyle = '#22c55e';
+      c.fillRect(fx - 2, fy - 1, 4, 3);
+      c.fillStyle = '#86efac';
+      c.fillRect(fx - 1, fy - 1, 2, 1);
+      // Yeux dorés
+      c.fillStyle = '#fde047';
+      c.fillRect(fr.facing > 0 ? fx : fx - 2, fy - 2, 2, 1);
+    }
+  }
+
+  function drawBirds(c) {
+    for (let i = 0; i < birds.length; i++) {
+      const b = birds[i];
+      const bx = Math.round(b.x);
+      const by = Math.round(b.y);
+      if (bx < cam.x - 16 || bx > cam.x + cam.viewW + 16 || by < cam.y - 16 || by > cam.y + cam.viewH + 16) continue;
+      const flap = b.state === 'flying' ? (Math.sin(b.wingPhase) > 0 ? -2 : 1) : 0;
+      c.fillStyle = '#090d1c';
+      c.fillRect(bx - 3, by - 2, 6, 4);
+      c.fillStyle = b.pal.body;
+      c.fillRect(bx - 2, by - 1, 4, 2);
+      c.fillStyle = b.pal.belly;
+      c.fillRect(bx - 1, by, 2, 1);
+      // Ailes
+      c.fillStyle = b.pal.wing;
+      if (b.state === 'flying') {
+        c.fillRect(bx - 4, by - 1 + flap, 2, 2);
+        c.fillRect(bx + 2, by - 1 + flap, 2, 2);
+      } else {
+        c.fillRect(bx - 1, by - 1, 2, 1);
+      }
+      // Bec
+      c.fillStyle = '#facc15';
+      c.fillRect(b.facing >= 0 ? bx + 2 : bx - 3, by - 1, 1, 1);
+    }
+  }
+
+  // ==================== SPRITE RPG 16-BIT 4 DIRECTIONS × 4 FRAMES ====================
   function drawPixelCharacter(c, cx, cy, cfg, dir, walkFrame, isWalking, opts = null) {
     const seated = Boolean(opts && opts.seated);
     const act = (opts && opts.activityState) || 'village';
@@ -2459,11 +3212,10 @@
     const out = AVATAR_OUTFIT_COLORS[(cfg.outfitColor || 0) % AVATAR_OUTFIT_COLORS.length] || AVATAR_OUTFIT_COLORS[0];
 
     const isSide = dir === 'left' || dir === 'right';
-    const faceSign = dir === 'left' ? -1 : 1; // -1 gauche, +1 droite
+    const faceSign = dir === 'left' ? -1 : 1;
     const step4 = (!seated && isWalking) ? (Math.floor(walkFrame) & 3) : 0;
     const bob = (step4 === 1 || step4 === 3) ? -1 : 0;
 
-    // 1. Ombre au sol
     if (!seated) {
       c.fillStyle = 'rgba(0, 0, 0, 0.45)';
       c.fillRect(x + 3, y + 20, 10, 3);
@@ -2471,13 +3223,11 @@
     }
 
     if (isSide) {
-      // ==================== PROFIL GAUCHE / PROFIL DROIT (CORPS, BRAS, JAMBES & TÊTE ORIENTÉS ENSEMBLE) ====================
       const stride = step4 === 1 ? 2 : (step4 === 3 ? -2 : 0);
       const backLegX = x + 6 - stride * faceSign;
       const frontLegX = x + 6 + stride * faceSign;
       const capeBackX = dir === 'right' ? x + 1 : x + 9;
 
-      // Cape dans le dos (côté opposé au regard)
       if (cfg.outfit === 2) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(capeBackX, y + 11 + bob, 6, 9);
@@ -2485,7 +3235,6 @@
         c.fillRect(capeBackX + 1, y + 12 + bob, 4, 7);
       }
 
-      // Bras arrière (derrière le torse)
       const backArmX = x + 6 - stride * faceSign;
       c.fillStyle = '#0b0e1d';
       c.fillRect(backArmX, y + 11 + bob, 4, 6);
@@ -2494,7 +3243,6 @@
       c.fillStyle = skin.sh;
       c.fillRect(backArmX + 1, y + 14 + bob, 2, 2);
 
-      // Jambes en profil (foulée avant / arrière)
       if (seated) {
         const kneeX = dir === 'right' ? x + 8 : x + 4;
         c.fillStyle = '#0b0e1d';
@@ -2517,7 +3265,6 @@
         c.fillRect(frontLegX + 1, y + 19, 2, 1);
       }
 
-      // Torse de profil (plus étroit et profilé)
       c.fillStyle = '#0b0e1d';
       c.fillRect(x + 4, y + 10 + bob, 8, 8);
       c.fillStyle = out.base;
@@ -2536,7 +3283,6 @@
         c.fillRect(x + 5, y + 11 + bob, 6, 3);
       }
 
-      // Bras avant (devant le torse, orienté dans la direction du mouvement)
       const frontArmX = x + 6 + stride * faceSign;
       c.fillStyle = '#0b0e1d';
       c.fillRect(frontArmX, y + 11 + bob, 4, 6);
@@ -2545,7 +3291,6 @@
       c.fillStyle = skin.base;
       c.fillRect(frontArmX + 1, y + 14 + bob, 2, 2);
 
-      // Tête de profil
       c.fillStyle = '#0b0e1d';
       c.fillRect(x + 3, y + 2 + bob, 10, 9);
       c.fillRect(x + 4, y + 1 + bob, 8, 11);
@@ -2556,14 +3301,12 @@
       c.fillStyle = skin.sh;
       c.fillRect(x + 4, y + 9 + bob, 8, 1);
 
-      // Œil unique de profil + éclat + joue
       const eyeX = dir === 'right' ? x + 9 : x + 5;
       c.fillStyle = '#0f172a';
       c.fillRect(eyeX, y + 6 + bob, 2, 2);
       c.fillStyle = '#ffffff';
       c.fillRect(dir === 'right' ? eyeX + 1 : eyeX, y + 6 + bob, 1, 1);
 
-      // Cheveux de profil (couvrent l'arrière du crâne dans le sens cohérent)
       if (cfg.hairStyle !== 5) {
         const backHairX = dir === 'right' ? x + 3 : x + 8;
         c.fillStyle = '#0b0e1d';
@@ -2595,7 +3338,6 @@
         }
       }
 
-      // Accessoires de profil (visière pointée dans la bonne direction !)
       if (cfg.accessory === 1) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(x + 3, y - 1 + bob, 10, 4);
@@ -2626,14 +3368,12 @@
         c.fillRect(x + 4, y + 3 + bob, 8, 2);
       }
     } else {
-      // ==================== FACE ('down') OU DOS ('up') ====================
       const isBack = dir === 'up';
       const leftFootY = step4 === 1 ? -1 : (step4 === 3 ? 1 : 0);
       const rightFootY = step4 === 3 ? -1 : (step4 === 1 ? 1 : 0);
       const armSwingL = step4 === 1 ? 1 : (step4 === 3 ? -1 : 0);
       const armSwingR = -armSwingL;
 
-      // Cape derrière le corps si vue de face
       if (cfg.outfit === 2 && !isBack) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(x + 1, y + 11 + bob, 14, 9);
@@ -2641,7 +3381,6 @@
         c.fillRect(x + 2, y + 12 + bob, 12, 7);
       }
 
-      // Jambes & Bottes
       if (seated) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(x + 4, y + 16, 3, 4);
@@ -2661,7 +3400,6 @@
         c.fillRect(x + 10, y + 19 + rightFootY, 2, 1);
       }
 
-      // Torse
       c.fillStyle = '#0b0e1d';
       c.fillRect(x + 3, y + 10 + bob, 10, 8);
       c.fillStyle = out.base;
@@ -2671,7 +3409,6 @@
       c.fillStyle = out.sh;
       c.fillRect(x + 4, y + 15 + bob, 8, 2);
 
-      // Détails torse face uniquement (le dos reste uni ou porte la cape)
       if (!isBack) {
         if (cfg.outfit === 0) {
           c.fillStyle = '#4a2e1b';
@@ -2695,7 +3432,6 @@
         }
       }
 
-      // Bras animés
       c.fillStyle = '#0b0e1d';
       c.fillRect(x + 1, y + 11 + bob + armSwingL, 3, 6);
       c.fillRect(x + 12, y + 11 + bob + armSwingR, 3, 6);
@@ -2706,7 +3442,6 @@
       c.fillRect(x + 2, y + 14 + bob + armSwingL, 2, 2);
       c.fillRect(x + 12, y + 14 + bob + armSwingR, 2, 2);
 
-      // Cape par-dessus le dos si vue de dos ('up')
       if (cfg.outfit === 2 && isBack) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(x + 2, y + 10 + bob, 12, 10);
@@ -2716,7 +3451,6 @@
         c.fillRect(x + 4, y + 11 + bob, 8, 2);
       }
 
-      // Tête
       c.fillStyle = '#0b0e1d';
       c.fillRect(x + 2, y + 2 + bob, 12, 9);
       c.fillRect(x + 3, y + 1 + bob, 10, 11);
@@ -2727,7 +3461,6 @@
       c.fillStyle = skin.sh;
       c.fillRect(x + 3, y + 9 + bob, 10, 1);
 
-      // Visage (Face uniquement)
       if (!isBack) {
         c.fillStyle = '#0f172a';
         c.fillRect(x + 5, y + 6 + bob, 2, 2);
@@ -2740,7 +3473,6 @@
         c.fillRect(x + 11, y + 8 + bob, 1, 1);
       }
 
-      // Cheveux
       if (cfg.hairStyle !== 5) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(x + 2, y + 1 + bob, 12, 4);
@@ -2782,7 +3514,6 @@
         }
       }
 
-      // Accessoires Face / Dos
       if (cfg.accessory === 1) {
         c.fillStyle = '#0b0e1d';
         c.fillRect(x + 2, y - 1 + bob, 12, 4);
@@ -2829,9 +3560,8 @@
       }
     }
 
-    // ==================== OBJETS CONTEXTUELS PIXEL ART (TÉLÉPHONE, CONSOLE, CARTE, CHOPE) ====================
+    // Objets contextuels pixel art
     if (act === 'chatting') {
-      // Téléphone pixel art lumineux dans la main + lueur bleutée + 3 points de saisie
       const px = dir === 'left' ? x + 2 : (dir === 'right' ? x + 10 : x + 6);
       const py = y + 11 + bob;
       c.fillStyle = 'rgba(56, 189, 248, 0.25)';
@@ -2842,17 +3572,14 @@
       c.fillRect(px + 1, py + 1, 3, 5);
       c.fillStyle = '#e0f2fe';
       c.fillRect(px + 1, py + 1, 2, 2);
-      // Petite pastille de saisie animée au-dessus de l'épaule
       const dotStep = Math.floor(animTime * 4) % 3;
       c.fillStyle = '#0b1026';
       c.fillRect(x + 11, y - 3, 11, 6);
-      c.fillStyle = '#38bdf8';
       for (let i = 0; i < 3; i++) {
         c.fillStyle = i === dotStep ? '#fef08a' : '#38bdf8';
         c.fillRect(x + 13 + i * 3, y - 1, 2, 2);
       }
     } else if (act === 'playing') {
-      // Console portable pixel art lumineuse (écran animé + croix + boutons)
       const gx = x + 3;
       const gy = y + 12;
       c.fillStyle = 'rgba(110, 231, 27, 0.2)';
@@ -2861,19 +3588,16 @@
       c.fillRect(gx, gy, 10, 6);
       c.fillStyle = '#475569';
       c.fillRect(gx + 1, gy + 1, 8, 4);
-      // Écran pixel animé
       const scrCols = ['#38bdf8', '#4ade80', '#facc15', '#ff2b85'];
       c.fillStyle = scrCols[Math.floor(animTime * 5) % scrCols.length];
       c.fillRect(gx + 3, gy + 1, 4, 3);
       c.fillStyle = '#f8fafc';
       c.fillRect(gx + 4, gy + 2, 1, 1);
-      // Croix / bouton
       c.fillStyle = '#0f172a';
       c.fillRect(gx + 1, gy + 2, 1, 2);
       c.fillStyle = '#ff1b7c';
       c.fillRect(gx + 8, gy + 2, 1, 1);
     } else if (act === 'browsing') {
-      // Carte / Parchemin pixel art déployé devant le joueur
       const mx = x + 2;
       const my = y + 11 + bob;
       c.fillStyle = '#3b2416';
@@ -2886,7 +3610,6 @@
       c.fillStyle = '#38bdf8';
       c.fillRect(mx + 3, my + 4, 3, 1);
     } else if (act === 'drinking') {
-      // Chope en bois moussante (levée périodiquement pour boire)
       const lift = Math.sin(animTime * 1.4 + drinkPhase) > 0.72 ? -3 : 0;
       const cxMug = x + 11;
       const cyMug = y + 12 + lift;
@@ -2899,7 +3622,6 @@
     }
   }
 
-  // Badge pixel art + étiquette pseudo
   function drawNameAndBadges(c, cx, yBase, username, isSelf, isNpc, accentColor) {
     const label = String(username || 'INVITÉ').slice(0, 15);
     c.font = 'bold 6px Silkscreen, monospace';
@@ -2984,7 +3706,7 @@
     });
   }
 
-  // ==================== PODIUM TOP 3 MONDIAL (VRAIS AVATARS + ZÉRO CHEVAUCHEMENT) ====================
+  // ==================== PODIUM TOP 3 MONDIAL ====================
   async function hydrateAvatarConfigs(userIds) {
     if (!window.ArcadaAuth || typeof window.ArcadaAuth.getProfilesAvatarConfigs !== 'function') return;
     const missing = userIds.filter((uid) => uid && !profileAvatarRequested.has(String(uid)));
@@ -2995,7 +3717,6 @@
       Object.keys(map).forEach((uid) => {
         profileAvatarCache.set(uid, map[uid]);
       });
-      // Met à jour les entités déjà chargées
       siteActivityPlayers.forEach((sp) => {
         if (sp.userId && map[sp.userId] && map[sp.userId].avatar_config) {
           sp.cfg = normalizeAvatarCfg(map[sp.userId].avatar_config, sp.username);
@@ -3017,11 +3738,10 @@
   }
 
   function drawPodiumChampions(c) {
-    // 80 px d'écart horizontal + étages verticaux décalés (zéro chevauchement de pseudos/badges!)
     const slots = [
-      { idx: 1, x: PODIUM.x + 40,  y: PODIUM.y + 20, labelY: PODIUM.y - 6,  crown: 0, accent: '#cbd5e1' }, // #2 Gauche
-      { idx: 2, x: PODIUM.x + 200, y: PODIUM.y + 24, labelY: PODIUM.y - 2,  crown: 0, accent: '#e69863' }, // #3 Droite
-      { idx: 0, x: PODIUM.x + 120, y: PODIUM.y + 10, labelY: PODIUM.y - 42, crown: 3, accent: '#facc15' }  // #1 Centre (au-dessus du trophée!)
+      { idx: 1, x: PODIUM.x + 40,  y: PODIUM.y + 18, labelY: PODIUM.y - 8,  crown: 0, accent: '#cbd5e1' },
+      { idx: 2, x: PODIUM.x + 200, y: PODIUM.y + 22, labelY: PODIUM.y - 4,  crown: 0, accent: '#e69863' },
+      { idx: 0, x: PODIUM.x + 120, y: PODIUM.y + 8,  labelY: PODIUM.y - 42, crown: 3, accent: '#facc15' }
     ];
 
     slots.forEach((slot) => {
@@ -3042,7 +3762,6 @@
       drawNameAndBadges(c, slot.x, slot.labelY, p.username, false, false, slot.accent);
     });
 
-    // Scintillement subtil sur le Grand Trophée Doré
     const tx = PODIUM.x + 120;
     const ty = PODIUM.y - 34;
     if (Math.sin(animTime * 4.5) > 0.35) {
@@ -3057,7 +3776,7 @@
     }
   }
 
-  // ==================== CONTRÔLES MANETTE PHYSIQUE & JOYSTICK TACTILE ====================
+  // ==================== CONTRÔLES MANETTE & JOYSTICK TACTILE ====================
   function pollGamepadAxis() {
     let gx = 0;
     let gy = 0;
@@ -3139,11 +3858,108 @@
     touchJoyEl.addEventListener('pointercancel', endJoy);
   }
 
+  // ==================== IA ANTI-BLOCAGE DES PNJ PROMENEURS ====================
+  function pickFreeWanderTarget(npc) {
+    // Choisit un point libre sur un chemin proche ou aléatoire (hors position actuelle)
+    const candidates = WANDER_WAYPOINTS.filter((wp) => {
+      const d = Math.hypot(wp.x - npc.x, wp.y - npc.y);
+      return d > 42 && d < 320 && canStandAt(wp.x, wp.y, 5);
+    });
+    const pool = candidates.length > 0 ? candidates : WANDER_WAYPOINTS;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    npc.target = { x: pick.x, y: pick.y };
+    npc.path = findPathTo(npc.x, npc.y, pick.x, pick.y);
+    npc.stuckTimer = 0;
+  }
+
+  function stepWanderingNpc(npc, dt) {
+    if (!npc.wanders) return;
+    if (npc.pauseTimer > 0) {
+      npc.pauseTimer -= dt;
+      npc.isWalking = false;
+      npc.walkFrame = 0;
+      if (npc.pauseTimer <= 0) pickFreeWanderTarget(npc);
+      return;
+    }
+
+    if (!npc.path || npc.path.length === 0) {
+      if (!npc.target) {
+        pickFreeWanderTarget(npc);
+        return;
+      }
+      npc.path = findPathTo(npc.x, npc.y, npc.target.x, npc.target.y);
+      if (npc.path.length === 0) {
+        npc.pauseTimer = 0.5;
+        npc.target = null;
+        return;
+      }
+    }
+
+    const wp = npc.path[0];
+    const dx = wp.x - npc.x;
+    const dy = wp.y - npc.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist <= 3.5) {
+      npc.path.shift();
+      npc.stuckTimer = 0;
+      if (npc.path.length === 0) {
+        npc.isWalking = false;
+        npc.walkFrame = 0;
+        npc.pauseTimer = 1.4 + Math.random() * 2.2;
+        npc.target = null;
+      }
+      return;
+    }
+
+    const step = Math.min(WANDER_SPEED * dt, dist);
+    const vx = (dx / dist) * step;
+    const vy = (dy / dist) * step;
+
+    // Test de collision AVANT d'avancer
+    const prevX = npc.x;
+    const prevY = npc.y;
+    if (canStandAt(npc.x + vx, npc.y + vy, 5)) {
+      npc.x += vx;
+      npc.y += vy;
+    } else {
+      trySlideMove(npc, vx, vy);
+    }
+
+    const movedDist = Math.hypot(npc.x - prevX, npc.y - prevY);
+    if (movedDist < step * 0.25) {
+      // Détecteur d'immobilité : si bloqué > 0.4 s, change immédiatement de direction / nouveau point libre sur un chemin
+      npc.stuckTimer = (npc.stuckTimer || 0) + dt;
+      if (npc.stuckTimer > 0.4) {
+        npc.path = [];
+        npc.stuckTimer = 0;
+        // Essai d'un petit pas de dégagement ou nouveau point de chemin
+        const escapeDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (let i = 0; i < escapeDirs.length; i++) {
+          const ex = npc.x + escapeDirs[i][0] * 4;
+          const ey = npc.y + escapeDirs[i][1] * 4;
+          if (canStandAt(ex, ey, 5)) {
+            npc.x = ex;
+            npc.y = ey;
+            break;
+          }
+        }
+        pickFreeWanderTarget(npc);
+      }
+    } else {
+      npc.stuckTimer = 0;
+      npc.isWalking = true;
+      npc.walkFrame += dt * 7.5;
+      if (Math.abs(dx) > Math.abs(dy)) npc.dir = dx < 0 ? 'left' : 'right';
+      else npc.dir = dy < 0 ? 'up' : 'down';
+    }
+  }
+
   // ==================== MISE À JOUR LOGIQUE (DELTA-TIME FIXE 60 FPS) ====================
   function stepFixed(dt) {
     animTime += dt;
 
-    // 1. Déplacement libre du joueur local (Clavier ZQSD/Flèches + Manette + Joystick Tactile + Clic sol A*)
+    // 1. Déplacement libre du joueur local (vitesse augmentée PLAYER_SPEED = 136)
     const modalOpen = modalBackdropEl && !modalBackdropEl.classList.contains('hidden');
     const chatFocused = chatInputEl && document.activeElement === chatInputEl;
 
@@ -3168,7 +3984,6 @@
     }
 
     if (ix !== 0 || iy !== 0) {
-      // Saisie directe -> annule le chemin clic sol
       walkPath.length = 0;
       clickMarker = null;
       const len = Math.hypot(ix, iy);
@@ -3181,7 +3996,7 @@
       me.vy = (me.y - prevY) / dt;
       const moved = Math.hypot(me.x - prevX, me.y - prevY) > 0.05;
       me.isWalking = moved;
-      if (moved) me.walkFrame += dt * 8.5;
+      if (moved) me.walkFrame += dt * 11.5;
       else me.walkFrame = 0;
 
       if (Math.abs(nx) > Math.abs(ny)) me.dir = nx < 0 ? 'left' : 'right';
@@ -3191,7 +4006,7 @@
       const dx = target.x - me.x;
       const dy = target.y - me.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= 3) {
+      if (dist <= 3.5) {
         walkPath.shift();
         if (walkPath.length === 0) {
           me.isWalking = false;
@@ -3212,7 +4027,7 @@
           me.vx = (me.x - prevX) / dt;
           me.vy = (me.y - prevY) / dt;
           me.isWalking = true;
-          me.walkFrame += dt * 8.5;
+          me.walkFrame += dt * 11.5;
           if (Math.abs(dx) > Math.abs(dy)) me.dir = dx < 0 ? 'left' : 'right';
           else me.dir = dy < 0 ? 'up' : 'down';
         }
@@ -3234,18 +4049,18 @@
       if (me.bubbleTimer === 0) me.bubbleText = '';
     }
 
-    // 2. Caméra fluide centrée sur le joueur (lerp exponentiel 60 FPS)
+    // 2. Caméra fluide centrée sur le joueur
     const targetCamX = Math.max(0, Math.min(WORLD_W - cam.viewW, me.x - cam.viewW / 2));
     const targetCamY = Math.max(0, Math.min(WORLD_H - cam.viewH, me.y - cam.viewH / 2));
-    const camAlpha = 1 - Math.exp(-8.5 * dt);
+    const camAlpha = 1 - Math.exp(-9.5 * dt);
     cam.x += (targetCamX - cam.x) * camAlpha;
     cam.y += (targetCamY - cam.y) * camAlpha;
 
-    // 3. Broadcast temps réel fluide (~15 Hz en mouvement ou changement d'état)
+    // 3. Broadcast temps réel UNIQUEMENT si status === 'SUBSCRIBED' (supprime le warning REST fallback !)
     const now = performance.now();
     const posChanged = Math.hypot(me.x - lastSentX, me.y - lastSentY) > 1.2;
     const stateChanged = me.dir !== lastSentDir || me.isWalking !== lastSentWalk || me.activityState !== lastSentAct;
-    if (villageChannel && ((posChanged && now - lastBroadcastPosAt >= 65) || (stateChanged && now - lastBroadcastPosAt >= 50) || now - lastBroadcastPosAt >= 2800)) {
+    if (villageChannel && villageChannelSubscribed && ((posChanged && now - lastBroadcastPosAt >= 65) || (stateChanged && now - lastBroadcastPosAt >= 50) || now - lastBroadcastPosAt >= 2800)) {
       lastBroadcastPosAt = now;
       lastSentX = me.x;
       lastSentY = me.y;
@@ -3255,14 +4070,13 @@
       broadcastMyPosition();
     }
 
-    // 4. Interpolation 60 FPS ultra-fluide des joueurs distants (zéro téléportation, zéro saccade)
+    // 4. Interpolation 60 FPS des joueurs distants
     const lerpAlpha = 1 - Math.exp(-12.5 * dt);
     remotePlayers.forEach((rp) => {
       const ddx = rp.tx - rp.x;
       const ddy = rp.ty - rp.y;
       const dist = Math.hypot(ddx, ddy);
       if (dist > 180) {
-        // Téléportation initiale uniquement
         rp.x = rp.tx;
         rp.y = rp.ty;
         rp.isWalking = false;
@@ -3276,14 +4090,14 @@
           trySlideMove(rp, nextX - rp.x, nextY - rp.y);
         }
         rp.isWalking = true;
-        rp.walkFrame += dt * 8.5;
+        rp.walkFrame += dt * 10.5;
         if (Math.abs(ddx) > Math.abs(ddy)) rp.dir = ddx < 0 ? 'left' : 'right';
         else rp.dir = ddy < 0 ? 'up' : 'down';
       } else {
         rp.x = rp.tx;
         rp.y = rp.ty;
         rp.isWalking = Boolean(rp.remoteWalking && (now - (rp.lastSyncAt || 0) < 220));
-        if (rp.isWalking) rp.walkFrame += dt * 8.5;
+        if (rp.isWalking) rp.walkFrame += dt * 10.5;
         else rp.walkFrame = 0;
       }
       if (rp.bubbleTimer > 0) {
@@ -3292,20 +4106,48 @@
       }
     });
 
-    // 5. Bulles des PNJ
+    // 5. PNJ (IA anti-blocage + bulles)
     NPCS.forEach((npc) => {
+      stepWanderingNpc(npc, dt);
       if (npc.bubbleTimer > 0) {
         npc.bubbleTimer = Math.max(0, npc.bubbleTimer - dt);
         if (npc.bubbleTimer === 0) npc.bubbleText = '';
       }
     });
 
-    // 6. Lampadaires (scintillement au clic)
+    // 6. Perspective 2.5D : calcule la semi-transparence des bâtiments quand un personnage passe derrière
+    BUILDINGS.forEach((b) => {
+      const solidTopY = b.y + b.baseOffsetY;
+      let someoneBehind = false;
+
+      function checkBehind(ent) {
+        if (!ent) return false;
+        return ent.x >= b.x - 10 && ent.x <= b.x + b.w + 10 &&
+               ent.y >= b.y - 16 && ent.y <= solidTopY + 6;
+      }
+
+      if (checkBehind(me)) someoneBehind = true;
+      if (!someoneBehind) {
+        for (let i = 0; i < NPCS.length; i++) {
+          if (checkBehind(NPCS[i])) { someoneBehind = true; break; }
+        }
+      }
+      if (!someoneBehind) {
+        remotePlayers.forEach((rp) => {
+          if (checkBehind(rp)) someoneBehind = true;
+        });
+      }
+
+      const targetAlpha = someoneBehind ? 0.45 : 1.0;
+      b.fadeAlpha += (targetAlpha - b.fadeAlpha) * Math.min(1, dt * 10);
+    });
+
+    // 7. Lampadaires
     LAMPS.forEach((l) => {
       if (l.boost > 0) l.boost = Math.max(0, l.boost - dt * 1.6);
     });
 
-    // 7. Météo Pluie Aléatoire (alterne entre nuit étoilée sèche et averses nocturnes)
+    // 8. Météo pluie nocturne aléatoire
     if (!rainSettingEnabled) {
       weather.isRaining = false;
       weather.intensity = Math.max(0, weather.intensity - dt * 0.5);
@@ -3314,8 +4156,8 @@
       if (weather.timer <= 0) {
         weather.isRaining = !weather.isRaining;
         weather.timer = weather.isRaining
-          ? (22 + Math.random() * 24)  // Durée averse : 22-46 s
-          : (28 + Math.random() * 34); // Durée ciel étoilé : 28-62 s
+          ? (22 + Math.random() * 24)
+          : (28 + Math.random() * 34);
         syncWeatherBadge();
       }
       const targetIntensity = weather.isRaining ? 1 : 0;
@@ -3323,7 +4165,7 @@
     }
     syncRainAudioVolume();
 
-    // 8. Particules : Pluie & flaques, Reflets rivière, Lucioles, Fumée cheminées, Étincelles
+    // 9. Particules (pluie, reflets rivière, lucioles, fumée, étincelles)
     if (weather.intensity > 0.04) {
       const activeDrops = Math.floor(rainDrops.length * weather.intensity);
       for (let i = 0; i < activeDrops; i++) {
@@ -3336,8 +4178,7 @@
         }
         if (r.x < 0) r.x += WORLD_W;
       }
-      // Petites flaques / éclaboussures de gouttes visibles dans la zone caméra
-      if (Math.random() < dt * 28 * weather.intensity && rainSplashes.length < 36) {
+      if (Math.random() < dt * 26 * weather.intensity && rainSplashes.length < 34) {
         rainSplashes.push({
           x: cam.x + Math.random() * cam.viewW,
           y: cam.y + Math.random() * cam.viewH,
@@ -3359,14 +4200,12 @@
 
     for (let i = 0; i < fireflies.length; i++) {
       const f = fireflies[i];
-      f.phase += dt * 2.2;
-      f.x += (f.vx + Math.cos(f.phase) * 5) * dt;
-      f.y += (f.vy + Math.sin(f.phase) * 5) * dt;
-      if (f.x < 24 || f.x > WORLD_W - 24) f.vx *= -1;
-      if (f.y < 24 || f.y > WORLD_H - 24) f.vy *= -1;
+      f.phase += dt * f.speed;
+      f.x = f.homeX + Math.cos(f.phase * 0.85) * f.radiusX;
+      f.y = f.homeY + Math.sin(f.phase * 1.15) * f.radiusY;
     }
 
-    if (Math.random() < dt * 6.5) {
+    if (Math.random() < dt * 6) {
       const chimBlds = BUILDINGS.filter((b) => b.chimney);
       const b = chimBlds[Math.floor(Math.random() * chimBlds.length)];
       if (b) {
@@ -3394,9 +4233,98 @@
       sp.life -= dt;
       if (sp.life <= 0) sparkleBursts.splice(i, 1);
     }
+
+    // 10. Faune discrète : Oiseaux, Poissons (+ ronds dans l'eau), Grenouilles
+    for (let i = 0; i < birds.length; i++) {
+      const b = birds[i];
+      if (b.state === 'perched') {
+        b.timer -= dt;
+        if (b.timer <= 0) {
+          const dest = TREES[Math.floor(Math.random() * TREES.length)];
+          b.tx = dest.x + 17 + (Math.random() - 0.5) * 14;
+          b.ty = dest.y + 4 + (Math.random() - 0.5) * 8;
+          b.state = 'flying';
+        }
+      } else {
+        b.wingPhase += dt * 16;
+        const dx = b.tx - b.x;
+        const dy = b.ty - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 4) {
+          b.x = b.tx;
+          b.y = b.ty;
+          b.state = 'perched';
+          b.timer = 3.5 + Math.random() * 5.5;
+        } else {
+          const spd = 46;
+          b.x += (dx / d) * spd * dt;
+          b.y += (dy / d) * spd * dt + Math.sin(b.wingPhase * 0.5) * 0.15;
+          b.facing = dx >= 0 ? 1 : -1;
+        }
+      }
+    }
+
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      f.y += f.vy * dt;
+      f.vxPhase += dt * 1.4;
+      f.ox = Math.sin(f.vxPhase) * 0.45;
+      if (f.y < 40) { f.y = 40; f.vy = Math.abs(f.vy); }
+      if (f.y > WORLD_H - 40) { f.y = WORLD_H - 40; f.vy = -Math.abs(f.vy); }
+      f.rippleTimer -= dt;
+      if (f.rippleTimer <= 0) {
+        f.rippleTimer = 2.6 + Math.random() * 3.8;
+        const rx = riverCenterX(f.y) + f.ox * (riverHalfW(f.y) - 10);
+        if (!isOnBridge(rx, f.y) && waterRipples.length < 12) {
+          waterRipples.push({ x: rx, y: f.y, life: 0.9, maxLife: 0.9 });
+        }
+      }
+    }
+
+    for (let i = 0; i < frogs.length; i++) {
+      const fr = frogs[i];
+      if (fr.hopping) {
+        fr.hopProgress += dt * 2.4;
+        if (fr.hopProgress >= 1) {
+          fr.hopping = false;
+          fr.hopZ = 0;
+          fr.hopProgress = 0;
+          fr.waitTimer = 3 + Math.random() * 5;
+          if (waterRipples.length < 12) {
+            waterRipples.push({ x: fr.x, y: fr.y, life: 0.7, maxLife: 0.7 });
+          }
+        } else {
+          fr.x += fr.hopDx * dt * 2.4;
+          fr.y += fr.hopDy * dt * 2.4;
+          fr.hopZ = Math.sin(fr.hopProgress * Math.PI) * 5;
+        }
+      } else {
+        fr.waitTimer -= dt;
+        if (fr.waitTimer <= 0) {
+          fr.hopping = true;
+          fr.hopProgress = 0;
+          // Petit saut sur son nénuphar/berge en revenant vers baseX/baseY si trop loin
+          const backX = fr.baseX - fr.x;
+          const backY = fr.baseY - fr.y;
+          if (Math.hypot(backX, backY) > 6) {
+            fr.hopDx = backX;
+            fr.hopDy = backY;
+          } else {
+            fr.hopDx = (Math.random() - 0.5) * 8;
+            fr.hopDy = (Math.random() - 0.5) * 6;
+          }
+          fr.facing = fr.hopDx >= 0 ? 1 : -1;
+        }
+      }
+    }
+
+    for (let i = waterRipples.length - 1; i >= 0; i--) {
+      waterRipples[i].life -= dt;
+      if (waterRipples[i].life <= 0) waterRipples.splice(i, 1);
+    }
   }
 
-  // ==================== SURBRILLANCE DORÉE AU SURVOL ====================
+  // ==================== SURBRILLANCE DORÉE & GUIRLANDES ====================
   function drawHoverHighlight(c, target) {
     if (!target || !target.bounds) return;
     const b = target.bounds;
@@ -3439,7 +4367,7 @@
     }
   }
 
-  // ==================== RENDU 60 FPS (CAMÉRA FLUIDE + OFFSCREEN 2400x1500) ====================
+  // ==================== RENDU 60 FPS (CAMÉRA FLUIDE + Y-SORTING 2.5D) ====================
   function updateCanvasLayout() {
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3468,19 +4396,19 @@
     ctx.fillStyle = '#060a16';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 1. Blit unique de la portion visible du décor statique pré-rendu 2400x1500 (60 FPS constants !)
+    // 1. Blit unique du sol & décor statique pré-rendu 2400x1500
     const sx = cam.x * PIXEL_SCALE;
     const sy = cam.y * PIXEL_SCALE;
     const sw = cam.viewW * PIXEL_SCALE;
     const sh = cam.viewH * PIXEL_SCALE;
     ctx.drawImage(staticOffscreen, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-    // 2. Couche dynamique en coordonnées monde (caméra)
     ctx.save();
     ctx.scale(cam.scale, cam.scale);
     ctx.translate(-cam.x, -cam.y);
 
-    // A. Reflets animés de la rivière organique + étoiles reflétées (hors ponts)
+    // A. Poissons sous l'eau, ronds dans l'eau & reflets rivière animés
+    drawFishAndRipples(ctx);
     for (let i = 0; i < riverSparkles.length; i++) {
       const rs = riverSparkles[i];
       if (rs.y < cam.y - 12 || rs.y > cam.y + cam.viewH + 12) continue;
@@ -3492,6 +4420,7 @@
       ctx.fillStyle = pulse > 0.3 ? '#bae6fd' : '#38bdf8';
       ctx.fillRect(rx, Math.round(rs.y), rs.len, 1);
     }
+    drawFrogs(ctx);
 
     // B. Marqueur de destination clic sol
     if (clickMarker) {
@@ -3522,7 +4451,7 @@
     ctx.fillRect(fx - 10 - rip, fy - 2, 2, 1);
     ctx.fillRect(fx + 8 + rip, fy + 1, 2, 1);
 
-    // D. Flammes animées du Feu de camp du Campement
+    // D. Flammes animées du Feu de camp
     const camp = AMBIENT_PROPS[0];
     const cfx = camp.x + 16;
     const cfy = camp.y + 13;
@@ -3536,22 +4465,42 @@
     ctx.fillStyle = '#fef9c3';
     ctx.fillRect(cfx - 1, cfy - 2, 2, 2);
 
-    // E. Guirlandes festives (Place centrale + Terrasse de la Taverne)
-    drawBuntingGarland(ctx, 266, 132, 434, 182, 14);
-    drawBuntingGarland(ctx, 926, 378, 1126, 378, 9);
-    drawBuntingGarland(ctx, 926, 446, 1126, 446, 8);
+    // E. Guirlandes festives (Terrasse de la Taverne)
+    drawBuntingGarland(ctx, 948, 420, 1132, 420, 8);
+    drawBuntingGarland(ctx, 948, 486, 1132, 486, 7);
 
-    // F. Surbrillance dorée douce sous les entités
-    if (hoveredTarget && hoveredTarget.layer !== 'top') {
+    // F. Surbrillance au sol sous les entités
+    if (hoveredTarget && hoveredTarget.layer === 'base') {
       drawHoverHighlight(ctx, hoveredTarget);
     }
 
-    // G. Y-Sorting de toutes les entités visibles (arbres, lampadaires, podium, PNJ, joueurs)
+    // G. Y-SORTING 2.5D COMPLET : Bâtiments (avec semi-transparence derrière les toits), Arbres, Lampes, Podium, PNJ, Joueurs
     const drawList = [];
-    const visMinX = cam.x - 60;
-    const visMaxX = cam.x + cam.viewW + 60;
-    const visMinY = cam.y - 60;
-    const visMaxY = cam.y + cam.viewH + 60;
+    const visMinX = cam.x - 80;
+    const visMaxX = cam.x + cam.viewW + 80;
+    const visMinY = cam.y - 80;
+    const visMaxY = cam.y + cam.viewH + 80;
+
+    // 6 bâtiments uniques Y-sortés sur leur ligne de base au sol (b.y + b.h)
+    BUILDINGS.forEach((b) => {
+      if (b.x + b.w + 30 < visMinX || b.x - 30 > visMaxX || b.y + b.h + 20 < visMinY || b.y - 30 > visMaxY) return;
+      const spriteObj = buildingSprites.get(b.id);
+      if (!spriteObj) return;
+      drawList.push({
+        y: b.y + b.h,
+        fn: () => {
+          const isFaded = b.fadeAlpha < 0.96;
+          if (isFaded) {
+            ctx.save();
+            ctx.globalAlpha = b.fadeAlpha;
+            ctx.drawImage(b.fadeAlpha < 0.8 ? spriteObj.dim : spriteObj.normal, b.x - spriteObj.ox, b.y - spriteObj.oy);
+            ctx.restore();
+          } else {
+            ctx.drawImage(spriteObj.normal, b.x - spriteObj.ox, b.y - spriteObj.oy);
+          }
+        }
+      });
+    });
 
     TREES.forEach((t) => {
       if (t.x + 40 < visMinX || t.x > visMaxX || t.y + 44 < visMinY || t.y > visMaxY) return;
@@ -3563,15 +4512,14 @@
       drawList.push({ y: l.y + 2, fn: () => drawLamp(ctx, l) });
     });
 
-    // Champions sur le Podium Top 3 Mondial
     drawList.push({ y: PODIUM.y + 34, fn: () => drawPodiumChampions(ctx) });
 
-    // PNJ vivants (Taverne + Banc)
+    // PNJ (assis & promeneurs)
     NPCS.forEach((npc) => {
       drawList.push({
         y: npc.y,
         fn: () => {
-          drawPixelCharacter(ctx, npc.x, npc.y, npc.cfg, npc.dir, 0, false, {
+          drawPixelCharacter(ctx, npc.x, npc.y, npc.cfg, npc.dir, npc.walkFrame || 0, Boolean(npc.isWalking), {
             seated: npc.seated,
             activityState: npc.activityState,
             drinkPhase: npc.drinkPhase
@@ -3581,7 +4529,7 @@
       });
     });
 
-    // Joueurs présents sur d'autres pages du site (En jeu = console portable assis | Autre page = carte/parchemin)
+    // Joueurs actifs sur d'autres pages du site
     siteActivityPlayers.forEach((sp) => {
       drawList.push({
         y: sp.y,
@@ -3595,7 +4543,7 @@
       });
     });
 
-    // Joueurs distants connectés dans le village (interpolés 60 FPS)
+    // Joueurs distants dans le village
     remotePlayers.forEach((rp) => {
       drawList.push({
         y: rp.y,
@@ -3628,15 +4576,16 @@
       drawHoverHighlight(ctx, hoveredTarget);
     }
 
-    // H. Fumée cheminées
+    // H. Oiseaux volant au-dessus des cimes + Fumée cheminées
+    drawBirds(ctx);
     smokePuffs.forEach((s) => {
-      const alpha = Math.max(0, (s.life / s.maxLife) * 0.56);
+      const alpha = Math.max(0, (s.life / s.maxLife) * 0.54);
       const sz = s.life < 1.0 ? 5 : 3;
       ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
       ctx.fillRect(Math.round(s.x), Math.round(s.y), sz, sz);
     });
 
-    // I. Halos ambrés des lampadaires + Terrasse de la Taverne
+    // I. Halos ambrés des lampadaires
     LAMPS.forEach((l) => {
       if (l.x + 36 < visMinX || l.x - 36 > visMaxX || l.y + 36 < visMinY || l.y - 44 > visMaxY) return;
       const boost = l.boost || 0;
@@ -3647,13 +4596,20 @@
       ctx.fillRect(l.x - 11, l.y - 27, 22, 22);
     });
 
-    // J. Lucioles nocturnes (plus visibles par ciel étoilé) & Étincelles
+    // J. Lucioles nocturnes jaune-vert doux & Étincelles
     const ffVisibility = 1 - weather.intensity * 0.65;
     if (ffVisibility > 0.15) {
       fireflies.forEach((f) => {
-        if (Math.sin(f.phase * 2) <= -0.15) return;
+        const glow = 0.5 + Math.sin(f.phase * 2.2) * 0.5;
+        if (glow < 0.25) return;
+        const fx = Math.round(f.x);
+        const fy = Math.round(f.y);
+        ctx.fillStyle = `rgba(190, 242, 100, ${(glow * 0.25 * ffVisibility).toFixed(2)})`;
+        ctx.fillRect(fx - 2, fy - 2, 6, 6);
         ctx.fillStyle = f.color;
-        ctx.fillRect(Math.round(f.x), Math.round(f.y), 2, 2);
+        ctx.globalAlpha = glow * ffVisibility;
+        ctx.fillRect(fx, fy, 2, 2);
+        ctx.globalAlpha = 1;
       });
     }
     sparkleBursts.forEach((sp) => {
@@ -3661,7 +4617,7 @@
       ctx.fillRect(Math.round(sp.x), Math.round(sp.y), 2, 2);
     });
 
-    // K. Bulles de tchat / dialogue PNJ (toujours au-dessus)
+    // K. Bulles de tchat / dialogue PNJ (toujours lisibles au-dessus)
     NPCS.forEach((npc) => {
       if (npc.bubbleText) drawSpeechBubble(ctx, npc.x, npc.y, npc.bubbleText);
     });
@@ -3670,13 +4626,12 @@
     });
     if (me.bubbleText) drawSpeechBubble(ctx, me.x, me.y, me.bubbleText);
 
-    // L. Météo Pluie nocturne aléatoire (gouttes + flaques animées)
+    // L. Météo Pluie nocturne aléatoire
     if (weather.intensity > 0.04) {
       const inten = weather.intensity;
       ctx.fillStyle = `rgba(8, 16, 42, ${(0.14 * inten).toFixed(3)})`;
       ctx.fillRect(cam.x, cam.y, cam.viewW, cam.viewH);
 
-      // Éclaboussures / petites flaques pixel art
       ctx.fillStyle = `rgba(186, 230, 253, ${(0.5 * inten).toFixed(3)})`;
       for (let i = 0; i < rainSplashes.length; i++) {
         const sp = rainSplashes[i];
@@ -3687,7 +4642,6 @@
         ctx.fillRect(sxp - rad, syp, rad * 2 + 1, 1);
       }
 
-      // Gouttes diagonales pixel art
       ctx.fillStyle = `rgba(147, 197, 253, ${(0.55 * inten).toFixed(3)})`;
       const activeDrops = Math.floor(rainDrops.length * inten);
       for (let i = 0; i < activeDrops; i++) {
@@ -3717,7 +4671,7 @@
     rafId = window.requestAnimationFrame(loop);
   }
 
-  // ==================== HIT-TESTING, SURVOL & CLICS ====================
+  // ==================== HIT-TESTING, SURVOL & INFOBULLES CLAMPÉES ====================
   function clientToWorld(clientX, clientY) {
     if (!canvas) return { wx: -100, wy: -100 };
     const rect = canvas.getBoundingClientRect();
@@ -3742,7 +4696,7 @@
     });
     if (foundRp) {
       const sub = foundRp.activityState === 'chatting'
-        ? 'En train d\'écrire dans le tchat • Cliquer pour profil/ami'
+        ? "En train d'écrire dans le tchat • Cliquer pour profil/ami"
         : 'En promenade dans le village • Cliquer pour profil/ami';
       return {
         type: 'player',
@@ -3772,7 +4726,7 @@
       };
     }
 
-    // 3. PNJ (Taverne + Banc)
+    // 3. PNJ (assis & promeneurs)
     for (let i = 0; i < NPCS.length; i++) {
       const npc = NPCS[i];
       if (Math.abs(wx - npc.x) <= 13 && wy >= npc.y - 24 && wy <= npc.y + 4) {
@@ -3835,17 +4789,17 @@
       };
     }
 
-    // 8. Bâtiments (6 grands lieux)
+    // 8. Bâtiments (uniquement sur la zone cliquable façade/porte pour permettre de cliquer sur le sol derrière le toit !)
     for (let i = 0; i < BUILDINGS.length; i++) {
       const b = BUILDINGS[i];
-      if (wx >= b.x - 4 && wx <= b.x + b.w + 4 && wy >= b.y - 8 && wy <= b.y + b.h + 2) {
+      if (wx >= b.x - 2 && wx <= b.x + b.w + 2 && wy >= b.y + Math.floor(b.baseOffsetY * 0.45) && wy <= b.y + b.h + 2) {
         return {
           type: 'building',
-          layer: 'base',
+          layer: 'top',
           data: b,
           title: b.name,
           subtitle: b.subtitle,
-          bounds: { x: b.x - 4, y: b.y, w: b.w + 8, h: b.h }
+          bounds: { x: b.x - 2, y: b.y, w: b.w + 4, h: b.h }
         };
       }
     }
@@ -3865,7 +4819,7 @@
       }
     }
 
-    // 10. Éléments d'ambiance
+    // 10. Éléments d'ambiance & panneaux directionnels
     for (let i = 0; i < AMBIENT_PROPS.length; i++) {
       const ap = AMBIENT_PROPS[i];
       if (wx >= ap.x - 4 && wx <= ap.x + ap.w + 4 && wy >= ap.y - 4 && wy <= ap.y + ap.h + 4) {
@@ -3912,14 +4866,18 @@
     tooltipSubEl.textContent = hoveredTarget.subtitle || '';
     tooltipEl.classList.remove('hidden');
 
-    const tw = tooltipEl.offsetWidth || 180;
-    const th = tooltipEl.offsetHeight || 44;
-    let tx = relX + 18;
+    const tw = tooltipEl.offsetWidth || 190;
+    const th = tooltipEl.offsetHeight || 46;
+    const pad = 10;
+
+    let tx = relX + 16;
     let ty = relY - th - 12;
-    if (tx + tw > wrapRect.width - 10) tx = relX - tw - 16;
-    if (tx < 10) tx = 10;
-    if (ty < 56) ty = relY + 22;
-    if (ty + th > wrapRect.height - 10) ty = wrapRect.height - th - 10;
+    if (tx + tw > wrapRect.width - pad) tx = relX - tw - 14;
+    if (ty < 54) ty = relY + 20;
+
+    // Clamp strict sur les 4 bords du canvas/conteneur pour ne jamais déborder hors écran
+    tx = Math.max(pad, Math.min(wrapRect.width - tw - pad, tx));
+    ty = Math.max(pad, Math.min(wrapRect.height - th - pad, ty));
 
     tooltipEl.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0)`;
   }
@@ -3952,7 +4910,6 @@
     const { wx, wy } = clientToWorld(ev.clientX, ev.clientY);
     const hit = hitTestWorld(wx, wy);
 
-    // Si on clique sur le sol libre -> déplacement A* fluide vers le point cliqué !
     if (!hit) {
       const path = findPathTo(me.x, me.y, wx, wy);
       if (path.length > 0) {
@@ -4135,7 +5092,7 @@
           left.appendChild(rankTag);
 
           if (window.ArcadaAuth && window.ArcadaAuth.createAvatarEl) {
-            left.appendChild(window.ArcadaAuth.createAvatarEl(pl, 28));
+            left.appendChild(window.ArcadaAuth.createAvatarEl(pl));
           }
 
           const info = document.createElement('div');
@@ -4147,8 +5104,9 @@
           nm.textContent = pl.username;
           nRow.appendChild(nm);
           if (window.ArcadaAuth) {
-            if (window.ArcadaAuth.isAdmin(pl.username)) nRow.appendChild(window.ArcadaAuth.createAdminBadge(12));
-            const sp = window.ArcadaAuth.createSpecialBadge(pl.username, 12);
+            const admB = window.ArcadaAuth.createAdminBadge(pl.username, { compact: true });
+            if (admB) nRow.appendChild(admB);
+            const sp = window.ArcadaAuth.createSpecialBadge(pl.username, { compact: true });
             if (sp) nRow.appendChild(sp);
           }
           const sc = document.createElement('div');
@@ -4338,7 +5296,7 @@
         left.appendChild(window.ArcadaAuth.createAvatarEl({
           username: rp.username,
           avatar_url: rp.avatarUrl || null
-        }, 40));
+        }));
       }
 
       const info = document.createElement('div');
@@ -4351,8 +5309,9 @@
       nm.textContent = rp.username;
       nameRow.appendChild(nm);
       if (window.ArcadaAuth) {
-        if (window.ArcadaAuth.isAdmin(rp.username)) nameRow.appendChild(window.ArcadaAuth.createAdminBadge(12));
-        const sp = window.ArcadaAuth.createSpecialBadge(rp.username, 12);
+        const admB = window.ArcadaAuth.createAdminBadge(rp.username, { compact: true });
+        if (admB) nameRow.appendChild(admB);
+        const sp = window.ArcadaAuth.createSpecialBadge(rp.username, { compact: true });
         if (sp) nameRow.appendChild(sp);
       }
 
@@ -4436,7 +5395,7 @@
     });
   }
 
-  // ==================== TCHAT DU VILLAGE TEMPS RÉEL (ANTI-SPAM 2 S + ANTI-XSS) ====================
+  // ==================== TCHAT DU VILLAGE TEMPS RÉEL ====================
   function appendVillageChatLine(author, text, isSystem = false) {
     if (!chatLogEl) return;
     const line = document.createElement('div');
@@ -4483,7 +5442,7 @@
     appendVillageChatLine(me.username, clean, false);
     markQuestDone('say_hello');
 
-    if (villageChannel) {
+    if (villageChannel && villageChannelSubscribed) {
       villageChannel.send({
         type: 'broadcast',
         event: 'village_chat',
@@ -4497,7 +5456,7 @@
     }
   }
 
-  // ==================== SUPABASE REALTIME : PRÉSENCE, BROADCAST & ACTIVITÉS SITE ====================
+  // ==================== SUPABASE REALTIME & IDENTITÉ AUTH ====================
   function updateOnlineCounter() {
     if (!onlineCountEl) return;
     const total = remotePlayers.size + siteActivityPlayers.size + 1;
@@ -4506,13 +5465,16 @@
 
   function syncIdentityFromAuth() {
     const st = window.ArcadaAuth ? window.ArcadaAuth.getState() : { user: null, profile: null };
-    if (st.user && st.profile) {
+    if (st.user) {
+      const meta = st.user.user_metadata || {};
+      const prof = st.profile || {};
+      const resolvedName = prof.username || meta.username || (st.user.email ? String(st.user.email).split('@')[0] : 'JOUEUR');
       me.userId = String(st.user.id);
       me.id = 'u_' + me.userId;
-      me.username = String(st.profile.username || 'JOUEUR');
-      me.avatarUrl = st.profile.avatar_url || null;
-      if (st.profile.avatar_config && typeof st.profile.avatar_config === 'object' && Object.keys(st.profile.avatar_config).length > 0) {
-        me.cfg = normalizeAvatarCfg(st.profile.avatar_config);
+      me.username = String(resolvedName || 'JOUEUR');
+      me.avatarUrl = prof.avatar_url || null;
+      if (prof.avatar_config && typeof prof.avatar_config === 'object' && Object.keys(prof.avatar_config).length > 0) {
+        me.cfg = normalizeAvatarCfg(prof.avatar_config);
       } else {
         me.cfg = loadLocalAvatarCfg();
       }
@@ -4525,7 +5487,7 @@
   }
 
   function syncPresenceTrack() {
-    if (!villageChannel) return;
+    if (!villageChannel || !villageChannelSubscribed) return;
     try {
       villageChannel.track({
         key: me.id,
@@ -4543,7 +5505,7 @@
   }
 
   function broadcastMyPosition() {
-    if (!villageChannel) return;
+    if (!villageChannel || !villageChannelSubscribed) return;
     try {
       villageChannel.send({
         type: 'broadcast',
@@ -4566,10 +5528,10 @@
 
   function createRemotePlayer(key, info) {
     const validPos = typeof info.x === 'number' && typeof info.y === 'number' &&
-      info.x >= 24 && info.x <= WORLD_W - 24 && info.y >= 24 && info.y <= WORLD_H - 24 &&
+      info.x >= 20 && info.x <= WORLD_W - 20 && info.y >= 20 && info.y <= WORLD_H - 20 &&
       canStandAt(info.x, info.y, 4);
     const sx = validPos ? info.x : 550;
-    const sy = validPos ? info.y : 396;
+    const sy = validPos ? info.y : 394;
     const uname = sanitizeText(info.username || 'JOUEUR', 24);
     const cached = info.userId ? profileAvatarCache.get(String(info.userId)) : null;
     const cfg = info.cfg
@@ -4599,7 +5561,6 @@
     };
   }
 
-  // Synchronise les joueurs présents sur d'autres pages du site (Jeux -> Console portable assis | Pages -> Carte/Parchemin)
   function syncSiteActivityAvatars() {
     if (!window.ArcadaAuth || typeof window.ArcadaAuth.getOnlineUsersSnapshot !== 'function') return;
     const snap = window.ArcadaAuth.getOnlineUsersSnapshot();
@@ -4611,7 +5572,7 @@
 
     snap.forEach((u) => {
       if (!u || !u.key || u.key === me.id) return;
-      if (remotePlayers.has(u.key)) return; // Déjà présent physiquement dans le village
+      if (remotePlayers.has(u.key)) return;
       if (u.pageKind === 'village') return;
 
       const isPlaying = u.pageKind === 'playing';
@@ -4653,6 +5614,7 @@
 
   function connectVillageRealtime() {
     if (!window.ArcadaAuth || !window.ArcadaAuth.createRealtimeChannel) return;
+    villageChannelSubscribed = false;
     if (villageChannel) {
       window.ArcadaAuth.removeRealtimeChannel(villageChannel);
       villageChannel = null;
@@ -4665,6 +5627,7 @@
     villageChannel = ch;
 
     ch.on('presence', { event: 'sync' }, () => {
+      if (villageChannel !== ch) return;
       const state = ch.presenceState() || {};
       const activeKeys = new Set();
       Object.keys(state).forEach((k) => {
@@ -4697,13 +5660,14 @@
     });
 
     ch.on('broadcast', { event: 'village_pos' }, (msg) => {
+      if (villageChannel !== ch) return;
       const p = msg && msg.payload;
       if (!p || !p.key || p.key === me.id) return;
       const existing = remotePlayers.get(p.key);
       if (existing) {
         if (typeof p.x === 'number' && typeof p.y === 'number') {
-          const cx = Math.max(24, Math.min(WORLD_W - 24, p.x));
-          const cy = Math.max(24, Math.min(WORLD_H - 24, p.y));
+          const cx = Math.max(20, Math.min(WORLD_W - 20, p.x));
+          const cy = Math.max(20, Math.min(WORLD_H - 20, p.y));
           if (canStandAt(cx, cy, 4)) {
             existing.tx = cx;
             existing.ty = cy;
@@ -4724,6 +5688,7 @@
     });
 
     ch.on('broadcast', { event: 'village_chat' }, (msg) => {
+      if (villageChannel !== ch) return;
       const p = msg && msg.payload;
       if (!p || !p.text) return;
       const clean = sanitizeText(p.text, 120);
@@ -4738,8 +5703,12 @@
     });
 
     ch.subscribe((status) => {
+      if (villageChannel !== ch) return;
       if (status === 'SUBSCRIBED') {
+        villageChannelSubscribed = true;
         syncPresenceTrack();
+      } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        villageChannelSubscribed = false;
       }
     });
   }
@@ -4775,13 +5744,20 @@
 
     markQuestDone('visit_village');
     buildCollisionGrid();
-    initParticles();
     buildStaticMap();
+    initParticlesAndFauna();
     syncWeatherBadge();
     bindTouchJoystick();
     updateTouchJoystickVisibility();
 
-    // Boutons HUD (Amis & Atelier Avatar uniquement)
+    // Verrouillage strict anti-scroll à la molette sur la fenêtre du village
+    stageWrapEl.addEventListener('wheel', (e) => {
+      if (e.target && e.target.closest && (e.target.closest('.village-chat-log') || e.target.closest('.village-modal-card'))) {
+        return;
+      }
+      e.preventDefault();
+    }, { passive: false });
+
     const friendsBtn = document.getElementById('villageFriendsBtn');
     if (friendsBtn) {
       friendsBtn.addEventListener('click', () => {
@@ -4800,7 +5776,6 @@
       });
     }
 
-    // Tchat du village + état contextuel téléphone lumineux
     const chatForm = document.getElementById('villageChatForm');
     if (chatForm && chatInputEl) {
       chatForm.addEventListener('submit', (e) => {
@@ -4829,9 +5804,8 @@
         chatToggleBtn.textContent = col ? '+' : '-';
       });
     }
-    appendVillageChatLine('ARCADA', 'Bienvenue au grand Village Nocturne ! Utilise ZQSD / Flèches ou clique sur le sol pour explorer.', true);
+    appendVillageChatLine('ARCADA', 'Bienvenue au Village Nocturne ! Utilise ZQSD / Flèches ou clique sur le sol pour explorer.', true);
 
-    // Contrôles clavier (ZQSD / WASD / Flèches + T pour tchat + Escape)
     window.addEventListener('keydown', (e) => {
       const activeTag = document.activeElement ? document.activeElement.tagName : '';
       if (e.key === 'Escape') {
@@ -4864,12 +5838,10 @@
 
     window.addEventListener('resize', updateTouchJoystickVisibility);
 
-    // Interactions souris / tactile sur la carte
     canvas.addEventListener('pointermove', handlePointerMove);
     canvas.addEventListener('pointerleave', handlePointerLeave);
     canvas.addEventListener('click', handleCanvasClick);
 
-    // Paramètres (pluie aléatoire, ambiance nocturne, manette tactile)
     if (window.ArcadaSettings) {
       const s = window.ArcadaSettings.get();
       rainSettingEnabled = s.villageRain !== false;
@@ -4882,12 +5854,10 @@
       });
     }
 
-    // Ambiance sonore nocturne (gérée par l'engrenage Paramètres)
     if (window.ArcadaAudio && typeof window.ArcadaAudio.startVillageAmbience === 'function') {
       window.ArcadaAudio.startVillageAmbience();
     }
 
-    // Pastille demandes d'amis
     if (window.ArcadaFriends) {
       window.ArcadaFriends.onChange((snap) => {
         if (!friendsNotifEl) return;
@@ -4897,8 +5867,8 @@
       });
     }
 
-    // Auth + Top 3 + Realtime Presence & Activités site
     if (window.ArcadaAuth) {
+      syncIdentityFromAuth();
       window.ArcadaAuth.ready().then(() => {
         syncIdentityFromAuth();
         loadTop3Leaderboard();
@@ -4907,8 +5877,14 @@
         updateOnlineCounter();
       });
       window.ArcadaAuth.onChange(() => {
+        const prevId = me.id;
         syncIdentityFromAuth();
-        connectVillageRealtime();
+        if (me.id !== prevId || !villageChannel) {
+          connectVillageRealtime();
+        } else {
+          syncPresenceTrack();
+          broadcastMyPosition();
+        }
         syncSiteActivityAvatars();
         updateOnlineCounter();
       });
@@ -4922,8 +5898,8 @@
       updateOnlineCounter();
     }
 
-    // Nettoyage propre
     window.addEventListener('pagehide', () => {
+      villageChannelSubscribed = false;
       if (rafId) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
@@ -4939,7 +5915,6 @@
       }
     });
 
-    // Boucle 60 FPS constants
     lastTs = 0;
     rafId = window.requestAnimationFrame(loop);
   }
