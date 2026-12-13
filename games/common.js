@@ -744,9 +744,18 @@
   };
 
   // ==================== VERROUILLAGE DIFFICULTÉ MAX (SANS LANCEMENT AUTO) ====================
-  // Chaque jeu démarre nativement dans sa difficulté classée ('hard' / 'impossible') dans son code,
-  // et les boutons de difficulté sont simplement masqués/désactivés sans jamais auto-lancer la partie.
+  // Les jeux chess, checkers, sudoku et pong exposent un sélecteur de difficulté 3 niveaux au démarrage.
+  const DIFF_SELECTOR_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong']);
+  const allowDiffSelector = DIFF_SELECTOR_GAMES.has(gameSlug) || Boolean(document.body && document.body.dataset.allowDiff === 'true');
+  if (allowDiffSelector && document.body) {
+    document.body.classList.add('arc-allow-diff');
+  }
+
   function lockMaxDifficulty() {
+    if (allowDiffSelector) {
+      if (document.body) document.body.classList.add('arc-allow-diff');
+      return;
+    }
     const diffBtns = Array.from(document.querySelectorAll('[data-diff]'));
     diffBtns.forEach((b) => {
       b.disabled = true;
@@ -1722,12 +1731,12 @@
     document.head.appendChild(audioSc);
 
     const setSc = document.createElement('script');
-    setSc.src = '../../js/arcada-settings.js?v=1';
+    setSc.src = '../../js/arcada-settings.js?v=2';
     setSc.async = false;
     document.head.appendChild(setSc);
 
     const gpSc = document.createElement('script');
-    gpSc.src = `../../js/arcada-gamepad.js?v=1&ct=${encodeURIComponent(CTRL_BRIDGE_TOKEN)}`;
+    gpSc.src = `../../js/arcada-gamepad.js?v=2&ct=${encodeURIComponent(CTRL_BRIDGE_TOKEN)}`;
     gpSc.async = false;
     document.head.appendChild(gpSc);
   }
@@ -1966,7 +1975,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=32&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=33&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc) window.dispatchEvent(new Event('arcada-online-auth-loaded'));

@@ -18,11 +18,11 @@
   const SPECIAL_ROLE_BADGES = {
     bxstien: {
       id: 'collaborator',
-      label: 'Collaborateur',
+      label: 'COLLABO',
       icon: 'badge-collab',
-      tag: 'COLLABORATEUR',
-      title: 'COLLABORATEUR ARCADA',
-      subtitle: 'Collaborateur officiel contribuant au développement et à l\'évolution de la plateforme Arcada.'
+      tag: 'COLLABO',
+      title: 'COLLABO ARCADA',
+      subtitle: 'A contribué une fois pour la plateforme... un vrai collabo !'
     },
     larpmanna: {
       id: 'tryharder',

@@ -933,7 +933,7 @@
     }
   }
 
-  // ==================== INJECTION BOUTONS ENGRENAGE (NAVBAR + HUD EN JEU) ====================
+  // ==================== INJECTION BOUTON ENGRENAGE (NAVBAR UNIQUEMENT) ====================
   function createGearButton(extraClass = '') {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -951,24 +951,11 @@
   function injectGearButtons() {
     if (isDuoChild() || !document.body) return;
 
-    // 1. Navbar (toutes les pages + jeux)
+    // Navbar principale tout en haut du site (<header>) uniquement
     const navRight = document.querySelector('.navbar .nav-right, .topbar .nav-right');
     if (navRight && !navRight.querySelector('.arc-settings-gear-nav')) {
       const gearNav = createGearButton('arc-settings-gear-nav');
       navRight.appendChild(gearNav);
-    }
-
-    // 2. HUD en jeu (.controls-bar ET bouton discret dans .game-stage pour le plein écran / HUD)
-    const controlsBar = document.querySelector('.controls-bar');
-    if (controlsBar && !controlsBar.querySelector('.arc-settings-gear-ctrl')) {
-      const gearCtrl = createGearButton('ctrl-btn arc-settings-gear-ctrl');
-      controlsBar.appendChild(gearCtrl);
-    }
-
-    const hudBar = document.querySelector('.hud-bar');
-    if (hudBar && !hudBar.querySelector('.arc-settings-gear-hud')) {
-      const gearHud = createGearButton('arc-settings-gear-hud');
-      hudBar.appendChild(gearHud);
     }
   }
 

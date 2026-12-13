@@ -183,8 +183,7 @@
     } catch (_) {}
   }
 
-  // ==================== VOYANT MANETTE DANS LE HUD ====================
-  let hudBadgeEl = null;
+  // ==================== ÉTAT MANETTE EN ARRIÈRE-PLAN (SANS BADGE VISUEL HUD) ====================
   let connectedPadCount = 0;
   let connectedPadName = '';
 
@@ -208,44 +207,6 @@
       svg.appendChild(r);
     });
     return svg;
-  }
-
-  function ensureHudBadge() {
-    if (hudBadgeEl && document.body.contains(hudBadgeEl)) return hudBadgeEl;
-    const host = document.querySelector('.hud-bar') || document.querySelector('.controls-bar');
-    if (!host) return null;
-    hudBadgeEl = document.createElement('div');
-    hudBadgeEl.id = 'arcGamepadHudPill';
-    hudBadgeEl.className = 'arc-gamepad-hud-pill';
-    hudBadgeEl.setAttribute('role', 'status');
-
-    const led = document.createElement('span');
-    led.className = 'arc-gp-led';
-
-    const txt = document.createElement('span');
-    txt.className = 'arc-gp-text';
-
-    hudBadgeEl.append(led, makeGamepadIcon(14), txt);
-    host.appendChild(hudBadgeEl);
-    updateHudBadge();
-    return hudBadgeEl;
-  }
-
-  function updateHudBadge() {
-    const el = ensureHudBadge();
-    if (!el) return;
-    const isEn = window.ArcadaSettings && window.ArcadaSettings.get().lang === 'en';
-    const connected = connectedPadCount > 0;
-    el.classList.toggle('is-connected', connected);
-    const txt = el.querySelector('.arc-gp-text');
-    if (txt) {
-      txt.textContent = connected
-        ? (isEn ? 'PAD OK' : 'MANETTE OK')
-        : (isEn ? 'NO PAD' : 'MANETTE');
-    }
-    el.title = connected
-      ? (connectedPadName || (isEn ? 'Gamepad connected' : 'Manette connectée'))
-      : (isEn ? 'Connect a controller (Web Gamepad API)' : 'Branche une manette pour jouer (Web Gamepad API)');
   }
 
   // ==================== RAPPEL DES TOUCHES (3 SECONDES AU LANCEMENT) ====================
@@ -349,7 +310,6 @@
     if (pads.length !== connectedPadCount) {
       connectedPadCount = pads.length;
       connectedPadName = pads[0] ? String(pads[0].id || '').slice(0, 48) : '';
-      updateHudBadge();
       if (connectedPadCount > 0) {
         if (window.ArcadaAudio) window.ArcadaAudio.playSfx('gamepad');
         showControlsReminder();
@@ -387,7 +347,6 @@
     const pads = scanGamepads();
     connectedPadCount = Math.max(1, pads.length);
     connectedPadName = (ev && ev.gamepad && ev.gamepad.id) ? String(ev.gamepad.id).slice(0, 48) : '';
-    updateHudBadge();
     if (window.ArcadaAudio) window.ArcadaAudio.playSfx('gamepad');
     showControlsReminder();
   });
@@ -397,7 +356,6 @@
     connectedPadCount = pads.length;
     connectedPadName = pads[0] ? String(pads[0].id || '').slice(0, 48) : '';
     releaseAllGamepadKeys();
-    updateHudBadge();
   });
 
   // ==================== MANETTE VIRTUELLE TACTILE PIXEL ART ====================
@@ -502,7 +460,6 @@
 
   // ==================== INITIALISATION ====================
   function boot() {
-    ensureHudBadge();
     syncTouchPadVisibility();
 
     // Rappel des touches pendant 3s au lancement de partie
@@ -522,7 +479,6 @@
 
     // Écoute les changements de paramètres (langue, ZQSD/Flèches, manette tactile)
     window.addEventListener('arcada-settings-change', () => {
-      updateHudBadge();
       syncTouchPadVisibility();
     });
     window.addEventListener('resize', syncTouchPadVisibility, { passive: true });
