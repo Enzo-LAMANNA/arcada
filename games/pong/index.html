@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Pong — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
@@ -94,6 +95,42 @@
       color: #fde047;
       letter-spacing: 0.06em;
     }
+
+    .diff-picker {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin: 6px 0 4px;
+    }
+    .diff-picker.hidden { display: none; }
+    .diff-pick-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 0;
+      border: 3px solid #394485;
+      background: #101533;
+      color: #cbd5e1;
+      cursor: pointer;
+      box-shadow: 3px 3px 0 #050714;
+      transition: transform 0.08s ease, border-color 0.1s ease, color 0.1s ease;
+    }
+    .diff-pick-btn:hover { transform: translate(-1px, -1px); color: #ffffff; border-color: #64748b; }
+    .diff-pick-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #050714; }
+    .diff-pick-btn[data-diff="easy"].diff-active {
+      background: #14532d; border-color: #4ade80; color: #bbf7d0;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+    .diff-pick-btn[data-diff="medium"].diff-active {
+      background: #713f12; border-color: #facc15; color: #fef08a;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+    .diff-pick-btn[data-diff="hard"].diff-active {
+      background: #831843; border-color: #ff1b7c; color: #fbcfe8;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
   </style>
 </head>
 <body data-no-duo="true">
@@ -120,6 +157,12 @@
         <span class="ctrl-group-label">MODE :</span>
         <button type="button" id="btnMode1P" class="ctrl-btn active">1J (VS IA)</button>
         <button type="button" id="btnMode2P" class="ctrl-btn">2 JOUEURS</button>
+      </div>
+      <div class="ctrl-group" id="diffGroup">
+        <span class="ctrl-group-label">IA :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
       </div>
       <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
       <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
@@ -153,7 +196,12 @@
       <div class="overlay" id="overlay">
         <span class="overlay-badge" id="overlayBadge">CLASSIQUE • PREMIER À 7 POINTS</span>
         <h2 class="overlay-title" id="overlayTitle">PONG</h2>
-        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Choisis CLASSIQUE (7 pts) ou SUPER PONG (7 pts avec 4 super pouvoirs) puis clique sur LANCER LA PARTIE.</p>
+        <p class="overlay-sub" id="overlaySub">Utilise Z / S ou les flèches ↑ / ↓ pour déplacer ta raquette. Choisis le niveau de l'IA puis clique sur LANCER LA PARTIE.</p>
+        <div class="diff-picker" id="overlayDiffPicker">
+          <button type="button" class="diff-pick-btn" data-diff="easy">FACILE</button>
+          <button type="button" class="diff-pick-btn diff-active" data-diff="medium">MOYEN</button>
+          <button type="button" class="diff-pick-btn" data-diff="hard">DIFFICILE</button>
+        </div>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
     </div>
@@ -216,6 +264,8 @@
     const btnMode2P = document.getElementById('btnMode2P');
     const btnPause = document.getElementById('btnPause');
     const btnRestart = document.getElementById('btnRestart');
+    const diffGroup = document.getElementById('diffGroup');
+    const overlayDiffPicker = document.getElementById('overlayDiffPicker');
 
     const W = canvas.width;
     const H = canvas.height;
@@ -225,11 +275,13 @@
     const GIANT_PADDLE_H = 176;
     const BALL_SIZE = 14;
 
-    // Difficulté équilibrée : compromis juste entre réactivité et marge d'erreur humaine
+    // 3 niveaux de difficulté IA : vitesse de raquette, réactivité et précision adaptées
     const DIFFS = {
-      hard: { aiMax: 345, react: 6.2, ballBase: 445, ballStep: 23, ballCap: 780 }
+      easy:   { label: 'FACILE',    aiMax: 235, react: 3.8, reactX: 0.50, errorBias: 42, aimSpread: 0.72, ballBase: 415, ballStep: 19, ballCap: 710 },
+      medium: { label: 'MOYEN',     aiMax: 345, react: 6.2, reactX: 0.38, errorBias: 24, aimSpread: 0.55, ballBase: 445, ballStep: 23, ballCap: 780 },
+      hard:   { label: 'DIFFICILE', aiMax: 465, react: 9.8, reactX: 0.22, errorBias: 9,  aimSpread: 0.38, ballBase: 475, ballStep: 26, ballCap: 850 }
     };
-    let diff = 'hard';
+    let diff = 'medium';
 
     // Paires de couleurs néon harmonieuses (jamais bleu/rouge fixe)
     const NEON_PAIRS = [
@@ -351,7 +403,7 @@
       y: H / 2 - BALL_SIZE / 2,
       vx: 0,
       vy: 0,
-      speed: DIFFS.hard.ballBase,
+      speed: DIFFS.medium.ballBase,
       trail: [],
       lastHitBy: null, // 'p1' | 'p2' | null
       turbo: false,
@@ -466,9 +518,30 @@
     }
 
     function rerollAiPlan() {
-      // Variation d'angle naturelle + petite imprécision humaine réaliste
-      aiState.aimOffset = (Math.random() * 2 - 1) * 0.58;
-      aiState.errorBias = (Math.random() * 2 - 1) * 26;
+      const cfg = DIFFS[diff] || DIFFS.medium;
+      aiState.aimOffset = (Math.random() * 2 - 1) * cfg.aimSpread;
+      aiState.errorBias = (Math.random() * 2 - 1) * cfg.errorBias;
+    }
+
+    function syncDiffUI() {
+      const cfg = DIFFS[diff] || DIFFS.medium;
+      document.querySelectorAll('[data-diff]').forEach(b => {
+        b.classList.toggle('diff-active', b.dataset.diff === diff);
+      });
+      if (diffGroup) diffGroup.style.display = mode === '1P' ? '' : 'none';
+      if (overlayDiffPicker) overlayDiffPicker.classList.toggle('hidden', mode !== '1P' || paused);
+      if (mode === '1P') {
+        labelP2El.textContent = `IA (${cfg.label})`;
+        p2HelpEl.innerHTML = `<strong>IA :</strong> Niveau ${cfg.label}`;
+      }
+      if (!running && !gameOver) {
+        const winPts = getWinScore();
+        const isSuper = variant === 'super';
+        const diffSuffix = mode === '1P' ? ` • IA ${cfg.label}` : ' • 2 JOUEURS';
+        overlayBadge.textContent = isSuper
+          ? `SUPER PONG • ${winPts} PTS${diffSuffix}`
+          : `CLASSIQUE • ${winPts} PTS${diffSuffix}`;
+      }
     }
 
     function findSafeCenterY(halfHeight) {
@@ -565,6 +638,7 @@
         btnStart.textContent = 'LANCER LA PARTIE';
         overlay.classList.remove('hidden');
       }
+      syncDiffUI();
     }
 
     function setVariant(newVariant) {
@@ -577,9 +651,10 @@
       mode = newMode;
       btnMode1P.classList.toggle('active', mode === '1P');
       btnMode2P.classList.toggle('active', mode === '2P');
-      labelP2El.textContent = mode === '1P' ? 'IA' : 'JOUEUR 2';
+      const cfg = DIFFS[diff] || DIFFS.medium;
+      labelP2El.textContent = mode === '1P' ? `IA (${cfg.label})` : 'JOUEUR 2';
       p2HelpEl.innerHTML = mode === '1P'
-        ? '<strong>IA :</strong> Adversaire auto (équilibré)'
+        ? `<strong>IA :</strong> Niveau ${cfg.label}`
         : '<strong>J2 :</strong> Flèches ↑ / ↓';
       resetMatch(false);
     }
@@ -592,6 +667,7 @@
       overlayTitle.textContent = 'PAUSE';
       overlaySub.textContent = 'Appuie sur P ou clique sur REPRENDRE pour continuer la partie.';
       btnStart.textContent = 'REPRENDRE';
+      if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
       overlay.classList.toggle('hidden', !paused);
     }
 
@@ -722,8 +798,8 @@
       const ballCenterY = ball.y + BALL_SIZE / 2;
       let speedMul = 1;
 
-      // L'IA réagit dès que la balle approche du milieu de terrain, avec une vitesse plafonnée et une légère marge d'erreur
-      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * 0.38) {
+      // L'IA réagit selon la distance de déclenchement, la vitesse max et la réactivité du niveau choisi
+      if (ball.vx > 0 && serveTimer <= 0 && ball.x > W * cfg.reactX) {
         const mistake = ball.turbo ? (aiState.errorBias * 1.45) : aiState.errorBias;
         targetCenter = Math.max(WALL_T + 18, Math.min(H - WALL_T - 18, ballCenterY + aiState.aimOffset * (p2.h * 0.34) + mistake));
       } else {
@@ -849,6 +925,7 @@
           : (mode === '1P' ? "L'IA GAGNE !" : 'JOUEUR 2 GAGNE !');
         overlaySub.textContent = `Score final : ${p1.score} - ${p2.score} • Clique sur REJOUER ou appuie sur ENTRÉE pour relancer avec de nouvelles couleurs !`;
         btnStart.textContent = 'REJOUER';
+        if (overlayDiffPicker) overlayDiffPicker.classList.toggle('hidden', mode !== '1P');
         overlay.classList.remove('hidden');
         return true;
       }
@@ -1633,6 +1710,18 @@
     btnSuper.addEventListener('click', () => setVariant('super'));
     btnMode1P.addEventListener('click', () => setMode('1P'));
     btnMode2P.addEventListener('click', () => setMode('2P'));
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!DIFFS[btn.dataset.diff]) return;
+        diff = btn.dataset.diff;
+        rerollAiPlan();
+        if (running && !gameOver) {
+          resetMatch(true);
+        } else {
+          syncDiffUI();
+        }
+      });
+    });
     btnPause.addEventListener('click', togglePause);
     btnRestart.addEventListener('click', () => resetMatch(true));
 
@@ -1644,10 +1733,11 @@
         capture: () => ({
           score: p1.score,
           summary: `SCORE ${p1.score} - ${p2.score} (${variant.toUpperCase()})`,
-          state: { p1Score: p1.score, p2Score: p2.score, variant }
+          state: { p1Score: p1.score, p2Score: p2.score, variant, diff }
         }),
         restore: (st) => {
           if (!st) return;
+          if (st.diff && DIFFS[st.diff]) diff = st.diff;
           if (st.variant) setVariant(st.variant);
           resetMatch(true);
           p1.score = Math.max(0, Number(st.p1Score) || 0);
