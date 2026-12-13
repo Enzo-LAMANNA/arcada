@@ -241,19 +241,80 @@
       return out;
     }
 
+    const PST_PAWN = [
+      0,  0,  0,  0,  0,  0,  0,  0,
+     50, 50, 50, 50, 50, 50, 50, 50,
+     10, 10, 20, 30, 30, 20, 10, 10,
+      5,  5, 10, 25, 25, 10,  5,  5,
+      0,  0,  0, 20, 20,  0,  0,  0,
+      5, -5,-10,  0,  0,-10, -5,  5,
+      5, 10, 10,-20,-20, 10, 10,  5,
+      0,  0,  0,  0,  0,  0,  0,  0
+    ];
+    const PST_KNIGHT = [
+    -50,-40,-30,-30,-30,-30,-40,-50,
+    -40,-20,  0,  0,  0,  0,-20,-40,
+    -30,  0, 10, 15, 15, 10,  0,-30,
+    -30,  5, 15, 20, 20, 15,  5,-30,
+    -30,  0, 15, 20, 20, 15,  0,-30,
+    -30,  5, 10, 15, 15, 10,  5,-30,
+    -40,-20,  0,  5,  5,  0,-20,-40,
+    -50,-40,-30,-30,-30,-30,-40,-50
+    ];
+    const PST_BISHOP = [
+    -20,-10,-10,-10,-10,-10,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5, 10, 10,  5,  0,-10,
+    -10,  5,  5, 10, 10,  5,  5,-10,
+    -10,  0, 10, 10, 10, 10,  0,-10,
+    -10, 10, 10, 10, 10, 10, 10,-10,
+    -10,  5,  0,  0,  0,  0,  5,-10,
+    -20,-10,-10,-10,-10,-10,-10,-20
+    ];
+    const PST_KING = [
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -20,-30,-30,-40,-40,-30,-30,-20,
+    -10,-20,-20,-20,-20,-20,-20,-10,
+     20, 20,  0,  0,  0,  0, 20, 20,
+     20, 30, 10,  0,  0, 10, 30, 20
+    ];
+
     function evaluate(b) {
       let score = 0;
       for (let r = 0; r < N; r++) {
         for (let c = 0; c < N; c++) {
           const p = b[r][c];
           if (!p) continue;
-          const s = p[0] === 'b' ? 1 : -1;
-          const center = (3.5 - Math.abs(c - 3.5)) + (3.5 - Math.abs(r - 3.5));
-          const advance = p[1] === 'P' ? (p[0] === 'b' ? r * 8 : (7 - r) * 8) : 0;
-          score += s * (VALUES[p[1]] + center * 4 + advance);
+          const isBlack = p[0] === 'b';
+          const s = isBlack ? 1 : -1;
+          const pr = isBlack ? (7 - r) : r;
+          const idx = pr * 8 + c;
+          let pst = 0;
+          if (p[1] === 'P') pst = PST_PAWN[idx];
+          else if (p[1] === 'N') pst = PST_KNIGHT[idx];
+          else if (p[1] === 'B') pst = PST_BISHOP[idx];
+          else if (p[1] === 'K') pst = PST_KING[idx];
+          else {
+            const center = (3.5 - Math.abs(c - 3.5)) + (3.5 - Math.abs(r - 3.5));
+            pst = center * 3;
+          }
+          score += s * (VALUES[p[1]] + pst);
         }
       }
       return score;
+    }
+
+    function moveOrderScore(b, m) {
+      const victim = b[m.tr][m.tc];
+      const attacker = b[m.fr][m.fc];
+      let s = 0;
+      if (victim) s += 10 * VALUES[victim[1]] - (attacker ? VALUES[attacker[1]] : 0);
+      if (m.castle) s += 60;
+      if (attacker && attacker[1] === 'P' && (m.tr === 0 || m.tr === 7)) s += 800;
+      return s;
     }
 
     function minimax(b, depth, alpha, beta, side) {
@@ -264,8 +325,8 @@
       }
       if (depth === 0) return { score: evaluate(b), move: null };
 
-      // Tri rapide des captures d'abord pour un élagage alpha-bêta rapide
-      moves.sort((a, c) => (b[c.tr][c.tc] ? 1 : 0) - (b[a.tr][a.tc] ? 1 : 0));
+      // Tri MVV-LVA pour un élagage alpha-bêta rapide et précis
+      moves.sort((a, c) => moveOrderScore(b, c) - moveOrderScore(b, a));
 
       let bestMove = moves[0];
       if (side === 'b') {
@@ -384,11 +445,23 @@
       if (moves.length === 0) { aiThinking = false; return; }
       let pick;
       if (diff === 'easy') {
-        const caps = moves.filter(m => board[m.tr][m.tc]);
-        pick = (caps.length && Math.random() < 0.5) ? caps[Math.floor(Math.random() * caps.length)] : moves[Math.floor(Math.random() * moves.length)];
+        // Niveau Facile : profondeur 1 avec bruit contrôlé (évite les dons absurdes mais reste prenable)
+        const scored = moves.map((m) => ({
+          m,
+          score: evaluate(applyMove(board, m)) + (Math.random() - 0.5) * 180
+        })).sort((a, c) => c.score - a.score);
+        const topK = Math.min(4, scored.length);
+        pick = scored[Math.floor(Math.random() * topK)].m;
+      } else if (diff === 'medium') {
+        // Niveau Moyen : profondeur 2 avec léger bruit tactique pour varier les parties
+        const scored = moves.map((m) => {
+          const res = minimax(applyMove(board, m), 1, -Infinity, Infinity, 'w');
+          return { m, score: res.score + (Math.random() - 0.5) * 40 };
+        }).sort((a, c) => c.score - a.score);
+        pick = scored[0].m;
       } else {
-        const depth = diff === 'medium' ? 2 : 3;
-        pick = minimax(board, depth, -Infinity, Infinity, 'b').move || moves[0];
+        // Niveau Difficile : profondeur 3 déterministe avec tables de position + MVV-LVA
+        pick = minimax(board, 3, -Infinity, Infinity, 'b').move || moves[0];
       }
       commitMove(pick);
     }
@@ -438,11 +511,54 @@
       }
 
       if (selected) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
-        ctx.fillRect(selected.c * TILE, selected.r * TILE, TILE, TILE);
+        const sx = selected.c * TILE, sy = selected.r * TILE;
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.30)';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(sx, sy, TILE, 4);
+        ctx.fillRect(sx, sy + TILE - 4, TILE, 4);
+        ctx.fillRect(sx, sy, 4, TILE);
+        ctx.fillRect(sx + TILE - 4, sy, 4, TILE);
+
         for (const m of legalForSelected) {
-          ctx.fillStyle = board[m.tr][m.tc] ? 'rgba(255, 27, 124, 0.42)' : 'rgba(110, 231, 27, 0.34)';
-          ctx.fillRect(m.tc * TILE + 6, m.tr * TILE + 6, TILE - 12, TILE - 12);
+          const mx = m.tc * TILE, my = m.tr * TILE;
+          const isCapture = Boolean(board[m.tr][m.tc]);
+          if (isCapture) {
+            ctx.fillStyle = 'rgba(255, 27, 124, 0.28)';
+            ctx.fillRect(mx, my, TILE, TILE);
+          } else {
+            ctx.fillStyle = m.castle ? 'rgba(56, 189, 248, 0.24)' : 'rgba(74, 222, 128, 0.20)';
+            ctx.fillRect(mx, my, TILE, TILE);
+            const cx = Math.round(mx + TILE / 2);
+            const cy = Math.round(my + TILE / 2);
+            // Pastille pixel art centrée à haut contraste
+            ctx.fillStyle = '#090d16';
+            ctx.fillRect(cx - 10, cy - 6, 20, 12);
+            ctx.fillRect(cx - 6, cy - 10, 12, 20);
+            ctx.fillStyle = m.castle ? '#38bdf8' : '#4ade80';
+            ctx.fillRect(cx - 8, cy - 4, 16, 8);
+            ctx.fillRect(cx - 4, cy - 8, 8, 16);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(cx - 4, cy - 4, 4, 4);
+          }
+        }
+      }
+
+      // Alerte visuelle sur le roi en échec
+      if (!gameOver && inCheck(board, turn)) {
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            if (board[r][c] === turn + 'K') {
+              const kx = c * TILE, ky = r * TILE;
+              ctx.fillStyle = 'rgba(239, 68, 68, 0.36)';
+              ctx.fillRect(kx, ky, TILE, TILE);
+              ctx.fillStyle = '#ef4444';
+              ctx.fillRect(kx, ky, TILE, 4);
+              ctx.fillRect(kx, ky + TILE - 4, TILE, 4);
+              ctx.fillRect(kx, ky, 4, TILE);
+              ctx.fillRect(kx + TILE - 4, ky, 4, TILE);
+            }
+          }
         }
       }
 
@@ -451,6 +567,28 @@
           if (!board[r][c]) continue;
           if (activeAnim && activeAnim.fr === r && activeAnim.fc === c) continue;
           drawPieceAt(board[r][c], c * TILE, r * TILE, 0);
+        }
+      }
+
+      // Coins de ciblage pixel art par-dessus les pièces capturables
+      if (selected) {
+        for (const m of legalForSelected) {
+          if (!board[m.tr][m.tc]) continue;
+          const mx = m.tc * TILE, my = m.tr * TILE;
+          const len = 16, th = 4;
+          ctx.fillStyle = '#ff1b7c';
+          // Haut-gauche
+          ctx.fillRect(mx + 2, my + 2, len, th);
+          ctx.fillRect(mx + 2, my + 2, th, len);
+          // Haut-droite
+          ctx.fillRect(mx + TILE - len - 2, my + 2, len, th);
+          ctx.fillRect(mx + TILE - th - 2, my + 2, th, len);
+          // Bas-gauche
+          ctx.fillRect(mx + 2, my + TILE - th - 2, len, th);
+          ctx.fillRect(mx + 2, my + TILE - len - 2, th, len);
+          // Bas-droite
+          ctx.fillRect(mx + TILE - len - 2, my + TILE - th - 2, len, th);
+          ctx.fillRect(mx + TILE - th - 2, my + TILE - len - 2, th, len);
         }
       }
 

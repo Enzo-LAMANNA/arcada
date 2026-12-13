@@ -69,6 +69,7 @@
     .num-btn:hover { border-color: var(--cyan); color: var(--cyan); }
     .num-btn.erase { width: auto; padding: 0 14px; color: var(--pink); }
     .num-btn.hint { width: auto; padding: 0 14px; color: var(--green); }
+    .num-btn.hint:disabled { opacity: 0.45; cursor: not-allowed; border-color: #262c54; color: #94a3b8; }
 
     .sudoku-msg {
       font-size: 0.76rem;
@@ -100,6 +101,7 @@
         <button type="button" class="ctrl-btn" data-diff="hard">HARD</button>
         <button type="button" class="ctrl-btn" data-diff="impossible">IMPOSSIBLE</button>
       </div>
+      <button type="button" id="btnAutoCheck" class="ctrl-btn active">VÉRIF ERREURS : ON</button>
       <button type="button" id="btnRestart" class="ctrl-btn btn-restart">NOUVELLE GRILLE</button>
     </div>
 
@@ -136,7 +138,7 @@
         <button type="button" class="num-btn" data-num="8">8</button>
         <button type="button" class="num-btn" data-num="9">9</button>
         <button type="button" class="num-btn erase" id="btnErase">EFFACER</button>
-        <button type="button" class="num-btn hint" id="btnHint">INDICE</button>
+        <button type="button" class="num-btn hint" id="btnHint">INDICE (3/3)</button>
       </div>
     </div>
 
@@ -161,8 +163,10 @@
     const timeEl = document.getElementById('timeEl');
     const msgEl = document.getElementById('msgEl');
     const btnRestart = document.getElementById('btnRestart');
+    const btnAutoCheck = document.getElementById('btnAutoCheck');
     const btnErase = document.getElementById('btnErase');
     const btnHint = document.getElementById('btnHint');
+    const MAX_HINTS = 3;
 
     const DIFFS = {
       easy: { label: 'FACILE', blanks: 34, cellPts: 30, mult: 0.5 },
@@ -181,6 +185,7 @@
     let selected = null;
     let score = 0;
     let hintsUsed = 0;
+    let autoCheckErrors = true;
     let errors = 0;
     let seconds = 0;
     let timerId = null;
@@ -257,6 +262,18 @@
       return `${m}:${sec}`;
     }
 
+    function updateHintBtn() {
+      const rem = Math.max(0, MAX_HINTS - hintsUsed);
+      btnHint.textContent = `INDICE (${rem}/${MAX_HINTS})`;
+      btnHint.disabled = won || rem <= 0;
+    }
+
+    function updateAutoCheckBtn() {
+      if (!btnAutoCheck) return;
+      btnAutoCheck.textContent = autoCheckErrors ? 'VÉRIF ERREURS : ON' : 'VÉRIF ERREURS : OFF';
+      btnAutoCheck.classList.toggle('active', autoCheckErrors);
+    }
+
     function render() {
       gridEl.innerHTML = '';
       const selVal = selected ? board[selected.r][selected.c] : 0;
@@ -276,7 +293,7 @@
             if (selVal !== 0 && val === selVal) cell.classList.add('same-num');
             if (r === selected.r && c === selected.c) cell.classList.add('selected');
           }
-          if (!fixed && val !== 0 && val !== solution[r][c]) {
+          if (autoCheckErrors && !fixed && val !== 0 && val !== solution[r][c]) {
             cell.classList.add('error');
           }
           cell.textContent = val || '';
@@ -296,25 +313,36 @@
 
       board[r][c] = num;
       if (num !== 0 && num !== solution[r][c]) {
-        errors++;
-        errEl.textContent = errors;
-        msgEl.style.color = 'var(--pink)';
-        msgEl.textContent = 'Attention : ce chiffre ne correspond pas à la solution !';
+        if (autoCheckErrors) {
+          errors++;
+          errEl.textContent = errors;
+          msgEl.style.color = 'var(--pink)';
+          msgEl.textContent = 'Attention : ce chiffre ne correspond pas à la solution !';
+        } else {
+          msgEl.style.color = 'var(--yellow)';
+          msgEl.textContent = 'Chiffre placé.';
+        }
       } else {
         if (num !== 0 && num === solution[r][c] && !isHint && scoredCells[r] && !scoredCells[r][c]) {
           scoredCells[r][c] = true;
           addScore(DIFFS[diff].cellPts);
         }
         msgEl.style.color = 'var(--yellow)';
-        msgEl.textContent = 'Continue !';
+        msgEl.textContent = isHint ? `Indice utilisé (${Math.max(0, MAX_HINTS - hintsUsed)}/${MAX_HINTS} restant${MAX_HINTS - hintsUsed > 1 ? 's' : ''}).` : 'Continue !';
       }
 
       // Vérifier victoire
       let complete = true;
+      let allFilled = true;
       for (let i = 0; i < 9; i++) {
         for (let j = 0; j < 9; j++) {
-          if (board[i][j] !== solution[i][j]) { complete = false; break; }
+          if (board[i][j] === 0) allFilled = false;
+          if (board[i][j] !== solution[i][j]) { complete = false; }
         }
+      }
+      if (!complete && allFilled && !autoCheckErrors) {
+        msgEl.style.color = 'var(--pink)';
+        msgEl.textContent = 'Grille remplie, mais il reste des erreurs ! Active VÉRIF ERREURS pour les repérer.';
       }
       if (complete) {
         won = true;
@@ -324,12 +352,19 @@
         addScore(bonus);
         msgEl.style.color = 'var(--green)';
         msgEl.textContent = `BRAVO ! GRILLE ${cfg.label} RÉSOLUE EN ${formatTime(seconds)} (+${bonus.toLocaleString('fr-FR')} PTS • TOTAL : ${score.toLocaleString('fr-FR')}) !`;
+        updateHintBtn();
       }
       render();
     }
 
     function giveHint() {
       if (won) return;
+      if (hintsUsed >= MAX_HINTS) {
+        msgEl.style.color = 'var(--pink)';
+        msgEl.textContent = `Plus d'indices disponibles (${MAX_HINTS}/${MAX_HINTS} utilisés sur cette grille).`;
+        updateHintBtn();
+        return;
+      }
       const empties = [];
       for (let r = 0; r < 9; r++) {
         for (let c = 0; c < 9; c++) {
@@ -342,6 +377,7 @@
         : empties[Math.floor(Math.random() * empties.length)];
       selected = pick;
       hintsUsed++;
+      updateHintBtn();
       if (scoredCells[pick.r]) scoredCells[pick.r][pick.c] = true;
       inputNumber(solution[pick.r][pick.c], true);
     }
@@ -365,6 +401,8 @@
       timeEl.textContent = '00:00';
       msgEl.style.color = 'var(--yellow)';
       msgEl.textContent = `Nouvelle grille ${cfg.label} générée !`;
+      updateHintBtn();
+      updateAutoCheckBtn();
 
       clearInterval(timerId);
       timerId = setInterval(() => {
@@ -382,6 +420,15 @@
     });
     btnErase.addEventListener('click', () => inputNumber(0));
     btnHint.addEventListener('click', giveHint);
+    if (btnAutoCheck) {
+      btnAutoCheck.addEventListener('click', () => {
+        autoCheckErrors = !autoCheckErrors;
+        updateAutoCheckBtn();
+        msgEl.style.color = 'var(--cyan)';
+        msgEl.textContent = autoCheckErrors ? 'Vérification d\'erreurs activée.' : 'Vérification d\'erreurs désactivée (mode libre).';
+        render();
+      });
+    }
 
     window.addEventListener('keydown', (e) => {
       if (e.key >= '1' && e.key <= '9') inputNumber(Number(e.key));
@@ -421,7 +468,7 @@
           return {
             score,
             summary: `GRILLE ${DIFFS[diff].label} • ${score.toLocaleString('fr-FR')} PTS • ${filled}/81 CASES`,
-            state: { diff, solution, puzzle, board, scoredCells, score, hintsUsed, errors, seconds }
+            state: { diff, solution, puzzle, board, scoredCells, score, hintsUsed, autoCheckErrors, errors, seconds }
           };
         },
         restore: (st) => {
@@ -433,6 +480,7 @@
           scoredCells = Array.isArray(st.scoredCells) ? st.scoredCells.map(r => [...r]) : Array.from({ length: 9 }, () => Array(9).fill(false));
           score = Math.max(0, Number(st.score) || 0);
           hintsUsed = Math.max(0, Number(st.hintsUsed) || 0);
+          if (typeof st.autoCheckErrors === 'boolean') autoCheckErrors = st.autoCheckErrors;
           errors = Number(st.errors) || 0;
           seconds = Number(st.seconds) || 0;
           won = false;
@@ -443,6 +491,8 @@
           timeEl.textContent = formatTime(seconds);
           msgEl.style.color = 'var(--cyan)';
           msgEl.textContent = 'Partie reprise exactement où tu t\'étais arrêté !';
+          updateHintBtn();
+          updateAutoCheckBtn();
           render();
         }
       });

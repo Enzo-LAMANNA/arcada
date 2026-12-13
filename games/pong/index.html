@@ -733,10 +733,14 @@
 
       const desiredY = targetCenter - p2.h / 2;
       const deltaY = desiredY - p2.y;
-      if (Math.abs(deltaY) < 6) return;
+      if (Math.abs(deltaY) < 6) {
+        p2.vy = 0;
+        return;
+      }
       const aiCap = (ball.turbo ? cfg.aiMax * 0.78 : cfg.aiMax) * speedMul;
       const step = Math.max(-aiCap * dt, Math.min(aiCap * dt, deltaY * cfg.react * dt));
       p2.y += step;
+      p2.vy = dt > 0 ? step / dt : 0;
     }
 
     // ==================== COLLISIONS & PHYSIQUE ====================
@@ -791,10 +795,14 @@
       const pColor = isLeft ? palette[0] : palette[1];
       const hitNorm = ((ball.y + BALL_SIZE / 2) - (paddle.y + paddle.h / 2)) / (paddle.h / 2);
       const clampedHit = Math.max(-1.0, Math.min(1.0, hitNorm));
-      const angle = clampedHit * 0.94;
+      // Rebond dynamique : angle progressif selon le point d'impact + effet directionnel lié au mouvement de la raquette
+      const curvedHit = Math.sign(clampedHit) * Math.pow(Math.abs(clampedHit), 1.18);
+      const spinInfluence = Math.max(-1, Math.min(1, (paddle.vy || 0) / paddle.speed)) * 0.22;
+      const angle = Math.max(-1.16, Math.min(1.16, curvedHit * 1.08 + spinInfluence));
 
       const cfg = DIFFS[diff];
-      let nextSpeed = Math.min(cfg.ballCap, Math.max(ball.speed, cfg.ballBase) + cfg.ballStep);
+      const edgeBoost = Math.abs(clampedHit) > 0.65 ? 18 : 0;
+      let nextSpeed = Math.min(cfg.ballCap, Math.max(ball.speed, cfg.ballBase) + cfg.ballStep + edgeBoost);
       let isTurboStrike = false;
 
       if (variant === 'super' && paddle.turboTimer > 0) {

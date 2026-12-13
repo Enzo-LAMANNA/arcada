@@ -1179,23 +1179,24 @@
       const absSpd = Math.abs(car.speed);
 
       if (car.human) {
-        // Direction réaliste et précise : grip franc sur asphalte (zéro dérapage savonnette), braquage fluide ni trop lent ni trop brusque
+        // Direction réaliste et précise : adhérence renforcée dans les virages serrés (mordant sur la corde, zéro sous-virage)
         const isCounterSteer = steer !== 0 && Math.sign(steer) !== Math.sign(car.steerSmooth) && Math.abs(car.steerSmooth) > 0.05;
-        const steerRate = steer === 0 ? 11.5 : (isCounterSteer ? 14.0 : 9.4);
+        const steerRate = steer === 0 ? 12.5 : (isCounterSteer ? 15.5 : 11.2);
         car.steerSmooth += (steer - car.steerSmooth) * Math.min(1, steerRate * dt);
         if (steer === 0 && Math.abs(car.steerSmooth) < 0.01) car.steerSmooth = 0;
 
-        const lowSpdFactor = absSpd < 6 ? 0 : Math.min(1, (absSpd - 6) / 65);
-        const highSpdStability = 1 - 0.12 * Math.min(1, Math.max(0, absSpd - 280) / 360);
-        const targetAngVel = car.steerSmooth * 3.45 * lowSpdFactor * highSpdStability * (car.speed >= 0 ? 1 : -1);
-        car.angVel += (targetAngVel - car.angVel) * Math.min(1, 22.0 * dt);
+        const lowSpdFactor = absSpd < 6 ? 0 : Math.min(1, (absSpd - 6) / 60);
+        const highSpdStability = 1 - 0.08 * Math.min(1, Math.max(0, absSpd - 280) / 360);
+        const tightTurnBonus = (!offTrack && tp.curv > 0.14) ? (1 + Math.min(0.22, tp.curv * 0.45)) : 1.0;
+        const targetAngVel = car.steerSmooth * 3.62 * tightTurnBonus * lowSpdFactor * highSpdStability * (car.speed >= 0 ? 1 : -1);
+        car.angVel += (targetAngVel - car.angVel) * Math.min(1, 25.0 * dt);
         car.angle += car.angVel * dt;
 
-        // Forte adhérence latérale sur piste : la voiture suit immédiatement la direction de ses roues
+        // Forte adhérence latérale sur piste (renforcée en virage serré) : la voiture colle à la trajectoire
         const fx = Math.cos(car.angle), fy = Math.sin(car.angle);
         const rx = -fy, ry = fx;
         let latSpd = car.vx * rx + car.vy * ry;
-        const latGrip = offTrack ? 9.5 : 24.0;
+        const latGrip = offTrack ? 10.5 : (tp.curv > 0.16 ? 36.0 : 30.0);
         latSpd *= Math.exp(-latGrip * dt);
         if (Math.abs(latSpd) < 4) latSpd = 0;
         car.vx = fx * car.speed + rx * latSpd;
