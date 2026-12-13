@@ -5798,13 +5798,30 @@
         broadcastMyPosition();
       });
     }
+    const chatHeadEl = document.getElementById('villageChatHead');
+    function setVillageChatCollapsed(collapsed) {
+      if (!chatBoxEl) return;
+      chatBoxEl.classList.toggle('is-collapsed', collapsed);
+      if (chatToggleBtn) chatToggleBtn.textContent = collapsed ? '+' : '-';
+    }
+    if (chatBoxEl) {
+      setVillageChatCollapsed(true);
+    }
     if (chatToggleBtn && chatBoxEl) {
-      chatToggleBtn.addEventListener('click', () => {
-        const col = chatBoxEl.classList.toggle('is-collapsed');
-        chatToggleBtn.textContent = col ? '+' : '-';
+      chatToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const col = !chatBoxEl.classList.contains('is-collapsed');
+        setVillageChatCollapsed(col);
+        if (!col && chatInputEl) chatInputEl.focus();
       });
     }
-    appendVillageChatLine('ARCADA', 'Bienvenue au Village Nocturne ! Utilise ZQSD / Flèches ou clique sur le sol pour explorer.', true);
+    if (chatHeadEl && chatBoxEl) {
+      chatHeadEl.addEventListener('click', () => {
+        const col = !chatBoxEl.classList.contains('is-collapsed');
+        setVillageChatCollapsed(col);
+        if (!col && chatInputEl) chatInputEl.focus();
+      });
+    }
 
     window.addEventListener('keydown', (e) => {
       const activeTag = document.activeElement ? document.activeElement.tagName : '';
@@ -5817,7 +5834,7 @@
 
       if (e.code === 'KeyT' && chatInputEl) {
         e.preventDefault();
-        if (chatBoxEl) chatBoxEl.classList.remove('is-collapsed');
+        setVillageChatCollapsed(false);
         chatInputEl.focus();
         return;
       }

@@ -586,7 +586,7 @@
           }
         } else if (res && res.reason) {
           console.warn('[Arcada Score]', targetGid, res);
-          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE (CTRL + F5)');
+          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
         }
         if (pendingByGameId.size > 0) {
           scheduleFlush(true, 1350);
@@ -636,11 +636,11 @@
             if (pendingCloudScore === targetScore) pendingCloudScore = null;
           }
           console.warn('[Arcada Score]', gameSlug, res);
-          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE (CTRL + F5)');
+          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
         }
       }
     } catch (_) {
-      if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE (CTRL + F5)');
+      if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
     } finally {
       isSubmittingNow = false;
       if (pendingByGameId.size > 0 || (pendingCloudScore !== null && (confirmedCloudScore === null || (gameSlug !== 'rc-racing' && pendingCloudScore > confirmedCloudScore)))) {
@@ -767,11 +767,19 @@
 
   window.addEventListener('DOMContentLoaded', lockMaxDifficulty);
 
-  // Injecter le logo Borne d'Arcade + rendre "ARCADA" cliquable vers le Tableau de jeu en haut de chaque jeu
+  // Unifier le logo Borne d'Arcade "ARCADA / GAME ARCADE" à l'identique de l'accueil/village sur toutes les pages de jeux
+  const topbarHeader = document.querySelector('header.topbar');
+  if (topbarHeader && !isDuoChild) {
+    topbarHeader.classList.add('navbar');
+  }
+  const topbarInnerInit = document.querySelector('.topbar-inner');
+  if (topbarInnerInit && !isDuoChild) {
+    topbarInnerInit.classList.add('navbar-inner');
+  }
   const brandMini = document.querySelector('.brand-mini');
   if (brandMini && !isDuoChild) {
     const arcadeLogoSvg = `
-      <svg class="brand-mini-icon" viewBox="0 0 20 22" fill="none" shape-rendering="crispEdges" aria-hidden="true">
+      <svg class="brand-icon" viewBox="0 0 20 22" fill="none" shape-rendering="crispEdges" aria-hidden="true">
         <rect x="3" y="1" width="14" height="20" fill="#13193B"/>
         <rect x="2" y="2" width="1" height="18" fill="#3B82F6"/>
         <rect x="17" y="2" width="1" height="18" fill="#3B82F6"/>
@@ -793,9 +801,10 @@
       </svg>`;
     const link = document.createElement('a');
     link.href = homeUrl;
-    link.className = 'brand-mini';
+    link.className = 'brand';
+    link.setAttribute('aria-label', 'Arcada');
     link.title = 'Retour au mode Local Arcada';
-    link.innerHTML = arcadeLogoSvg + '<div>' + brandMini.innerHTML + '</div>';
+    link.innerHTML = arcadeLogoSvg + '<div class="brand-text"><span class="brand-name">ARCADA</span><span class="brand-sub">GAME ARCADE</span></div>';
     brandMini.replaceWith(link);
   }
 
@@ -1755,6 +1764,11 @@
     navBar.className = 'nav-links';
     navBar.setAttribute('aria-label', 'Navigation principale');
 
+    const villageLink = document.createElement('a');
+    villageLink.href = '../../village.html';
+    villageLink.className = 'nav-link';
+    villageLink.textContent = 'VILLAGE';
+
     const homeLink = document.createElement('a');
     homeLink.href = homeUrl;
     homeLink.className = 'nav-link active';
@@ -1786,12 +1800,7 @@
     succesLink.className = 'nav-link';
     succesLink.textContent = 'SUCCÈS';
 
-    const profileLink = document.createElement('a');
-    profileLink.href = '../../profile.html';
-    profileLink.className = 'nav-link';
-    profileLink.textContent = 'PROFIL';
-
-    navBar.append(homeLink, onlineLink, shopLink, lbLink, succesLink, profileLink);
+    navBar.append(villageLink, homeLink, onlineLink, shopLink, lbLink, succesLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
@@ -1892,13 +1901,6 @@
 
     panel.append(head, track, grid);
     stage.insertAdjacentElement('afterend', panel);
-    if (!document.getElementById('arcCtrlF5Note')) {
-      const f5 = document.createElement('p');
-      f5.id = 'arcCtrlF5Note';
-      f5.className = 'arc-ctrl-f5-game-note';
-      f5.innerHTML = 'Si votre score ne s\'affiche pas à jour, rafraîchissez la page avec <kbd>Ctrl + F5</kbd>.';
-      panel.insertAdjacentElement('afterend', f5);
-    }
 
     let lastRenderedTierId = null;
     let lastRenderedPct = -1;
@@ -1975,7 +1977,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=33&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=37&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc) window.dispatchEvent(new Event('arcada-online-auth-loaded'));

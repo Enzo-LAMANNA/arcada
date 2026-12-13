@@ -31,6 +31,14 @@
       tag: 'TRYHARDER',
       title: 'TRYHARDER ARCADA',
       subtitle: 'Joueur reconnu pour sa persévérance extrême et ses performances acharnées sur Arcada.'
+    },
+    zebi: {
+      id: 'cheater',
+      label: 'TRICHEUR',
+      icon: 'badge-cheater',
+      tag: 'TRICHEUR',
+      title: "TRICHEUR D'ARCADA",
+      subtitle: 'Tente toujours de trouver une faille pour tricher… il pentest le site ou quoi ?!'
     }
   };
   const ARCOINS_TOOLTIP_TEXT = "Pour l'instant cela ne sert à rien mais plus tard tu pourras les dépenser";
@@ -1290,8 +1298,8 @@
 
     const onlinePill = document.createElement('span');
     onlinePill.className = 'arc-stat-pill arc-pill-online';
-    onlinePill.title = 'Joueurs en ligne';
-    onlinePill.setAttribute('aria-label', 'Joueurs en ligne');
+    onlinePill.title = 'Nombre de joueurs en ligne maintenant';
+    onlinePill.setAttribute('aria-label', 'Nombre de joueurs en ligne maintenant');
     const dot = document.createElement('span');
     dot.className = 'arc-online-dot';
     dot.setAttribute('aria-hidden', 'true');
@@ -1303,8 +1311,8 @@
     const regPill = document.createElement('a');
     regPill.href = `${root}leaderboard.html?tab=players`;
     regPill.className = 'arc-stat-pill arc-pill-registered';
-    regPill.title = 'Joueurs inscrits';
-    regPill.setAttribute('aria-label', 'Joueurs inscrits');
+    regPill.title = 'Nombre total de joueurs inscrits sur Arcada';
+    regPill.setAttribute('aria-label', 'Nombre total de joueurs inscrits sur Arcada');
     const regVal = document.createElement('strong');
     regVal.className = 'arc-pill-val';
     regVal.textContent = totalPlayersCache !== null ? totalPlayersCache.toLocaleString('fr-FR') : '—';
@@ -1771,6 +1779,28 @@
     btn.setAttribute('aria-label', `Badge ${info.label}`);
     if (window.ArcadaIcons && window.ArcadaIcons.has(info.icon)) {
       btn.appendChild(window.ArcadaIcons.create(info.icon, options.compact ? 11 : 12));
+    } else if (info.id === 'cheater') {
+      const sz = options.compact ? 11 : 12;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', String(sz));
+      svg.setAttribute('height', String(sz));
+      svg.setAttribute('viewBox', '0 0 12 12');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('shape-rendering', 'crispEdges');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.classList.add('arc-px-icon');
+      [
+        [5, 0, 2, 2, '#f43f5e'], [4, 2, 4, 2, '#e11d48'], [3, 4, 6, 2, '#be123c'],
+        [2, 6, 8, 2, '#9333ea'], [1, 8, 10, 2, '#7e22ce'], [1, 10, 10, 1, '#f43f5e'],
+        [5, 3, 2, 4, '#fef08a'], [5, 8, 2, 2, '#ffffff']
+      ].forEach(([x, y, w, h, c]) => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('x', String(x)); r.setAttribute('y', String(y));
+        r.setAttribute('width', String(w)); r.setAttribute('height', String(h));
+        r.setAttribute('fill', c);
+        svg.appendChild(r);
+      });
+      btn.appendChild(svg);
     }
     const lbl = document.createElement('span');
     lbl.textContent = info.label;
