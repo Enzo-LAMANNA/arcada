@@ -1281,7 +1281,7 @@
         if (ent.y - halfH < CEIL_Y) {
           ent.y = CEIL_Y + halfH;
           if (ent.vy < 0) {
-            ent.vy = Math.abs(ent.vy) * (isEgg ? 0.65 : 0.42);
+            ent.vy = Math.abs(ent.vy) * (isEgg ? 0.65 : 0.24);
             if (!isEgg) {
               spawnSparkBurst(ent.x, CEIL_Y + 4, 3, ['#64748b', '#94a3b8'], 70);
             }
@@ -1327,22 +1327,22 @@
                 }
               }
             } else if (ent.vy < 0 && prevTop >= p.y + p.h - 10) {
-              // Choc sous la plateforme
+              // Choc sous la plateforme (rebond adouci et moins punitif)
               ent.y = p.y + p.h + halfH;
-              ent.vy = Math.abs(ent.vy) * (isEgg ? 0.65 : 0.45);
+              ent.vy = Math.abs(ent.vy) * (isEgg ? 0.65 : 0.26);
               if (!isEgg) {
                 spawnSparkBurst(ent.x, p.y + p.h, 4, ['#fb923c', '#94a3b8'], 80);
               }
             } else {
-              // Rebond contre le flanc rocheux gauche/droite
+              // Rebond contre le flanc rocheux gauche/droite (amorti pour garder le contrôle)
               const distLeft = Math.abs((ex + halfW) - p.x);
               const distRight = Math.abs((ex - halfW) - (p.x + p.w));
               if (distLeft < distRight) {
                 ent.x = wrapX(p.x - halfW - ox);
-                ent.vx = -Math.abs(ent.vx) * 0.62 - (isEgg ? 0 : 24);
+                ent.vx = -Math.abs(ent.vx) * 0.38 - (isEgg ? 0 : 12);
               } else {
                 ent.x = wrapX(p.x + p.w + halfW - ox);
-                ent.vx = Math.abs(ent.vx) * 0.62 + (isEgg ? 0 : 24);
+                ent.vx = Math.abs(ent.vx) * 0.38 + (isEgg ? 0 : 12);
               }
               if (!isEgg) {
                 spawnSparkBurst(ent.x, ent.y, 4, ['#fbbf24', '#94a3b8'], 90);
@@ -1381,11 +1381,11 @@
           return;
         }
 
-        // Impulsion de vol réactive et authentique
+        // Impulsion de vol souple et réactive
         if (player.vy > 30) {
-          player.vy = Math.min(player.vy * 0.25, 0) - 165;
+          player.vy = Math.min(player.vy * 0.20, 0) - 158;
         } else {
-          player.vy = Math.max(player.vy - 168, -255);
+          player.vy = Math.max(player.vy - 155, -245);
         }
         player.grounded = false;
         spawnFlapPuff(player.x, player.y, player.dir);
@@ -1603,19 +1603,19 @@
         if (flapQueued) {
           flapQueued = false;
           performPlayerFlap();
-          flapHoldTimer = 0.21;
+          flapHoldTimer = 0.19;
         } else if (holdingFlap) {
           flapHoldTimer -= dt;
           if (flapHoldTimer <= 0) {
             performPlayerFlap();
-            flapHoldTimer = 0.20;
+            flapHoldTimer = 0.18;
           }
         } else {
           flapHoldTimer = 0;
         }
 
-        // Accélération horizontale & dérapage au sol
-        const accel = player.grounded ? 790 : 450;
+        // Accélération horizontale & contrôle aérien plus souple
+        const accel = player.grounded ? 810 : 540;
         const maxVx = player.grounded ? 265 : 292;
         player.skidding = false;
 
@@ -1651,22 +1651,22 @@
             player.vx += accel * dt;
           }
         } else {
-          // Friction douce (glisse authentique en l'air, ralentissement progressif au sol)
-          const drag = player.grounded ? (moveDown ? 8.5 : 3.2) : 0.42;
+          // Friction douce (contrôle aérien plus souple, ralentissement progressif au sol)
+          const drag = player.grounded ? (moveDown ? 8.5 : 3.4) : 0.68;
           player.vx *= Math.exp(-drag * dt);
           if (Math.abs(player.vx) < 4) player.vx = 0;
         }
 
         player.vx = clamp(player.vx, -maxVx, maxVx);
 
-        // Gravité & piqué
+        // Gravité adoucie & piqué
         if (player.grabbedBy) {
           player.vx *= Math.exp(-6 * dt);
           player.vy += DIFFS[diff].trollPull * dt;
           player.vy = clamp(player.vy, -140, 170);
         } else {
-          const grav = 475 + (moveDown && !player.grounded ? 260 : 0);
-          player.vy = clamp(player.vy + grav * dt, -260, 325);
+          const grav = 415 + (moveDown && !player.grounded ? 250 : 0);
+          player.vy = clamp(player.vy + grav * dt, -250, 285);
         }
 
         resolvePlatformPhysics(player, dt, false);

@@ -46,6 +46,8 @@
       villageRainHint: 'Alterne aléatoirement entre nuit étoilée et averses nocturnes.',
       villageAmbienceLabel: 'AMBIANCE NUIT (VILLAGE)',
       villageAmbienceHint: 'Grillons, vent léger, pluie douce et chouette lointaine.',
+      sectionSupport: 'BOÎTE À IDÉES & SUPPORT',
+      suggestBtnLabel: 'Faire remonter une suggestion ou un problème',
       on: 'ACTIF',
       off: 'INACTIF',
       enterFs: 'ACTIVER',
@@ -90,6 +92,8 @@
       villageRainHint: 'Randomly alternates between starry night and rain showers.',
       villageAmbienceLabel: 'NIGHT AMBIENCE (VILLAGE)',
       villageAmbienceHint: 'Crickets, gentle breeze, soft rain and distant owl.',
+      sectionSupport: 'IDEAS & SUPPORT',
+      suggestBtnLabel: 'Submit a suggestion or report a bug',
       on: 'ON',
       off: 'OFF',
       enterFs: 'ENTER',
@@ -453,6 +457,53 @@
         .arc-px-slider {
           width: 118px;
         }
+      }
+      .arc-set-suggest-wrap {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 2px dashed #243063;
+      }
+      .arc-set-suggest-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        width: 100%;
+        padding: 10px 12px;
+        font-family: 'Silkscreen', monospace;
+        font-size: 0.62rem;
+        font-weight: 700;
+        line-height: 1.35;
+        text-align: center;
+        text-decoration: none;
+        color: #0b1024;
+        background: linear-gradient(180deg, #fde047 0%, #facc15 60%, #eab308 100%);
+        border: 2px solid #050814;
+        box-shadow:
+          inset 2px 2px 0 #fef9c3,
+          inset -2px -2px 0 #a16207,
+          0 3px 0 #050814,
+          0 0 14px rgba(250, 204, 21, 0.25);
+        border-radius: 0;
+        image-rendering: pixelated;
+        cursor: pointer;
+        transition: transform 0.1s steps(2), filter 0.12s ease, box-shadow 0.12s ease;
+      }
+      .arc-set-suggest-btn:hover {
+        filter: brightness(1.08);
+        transform: translateY(-1px);
+        box-shadow:
+          inset 2px 2px 0 #ffffff,
+          inset -2px -2px 0 #b45309,
+          0 4px 0 #050814,
+          0 0 18px rgba(250, 204, 21, 0.42);
+      }
+      .arc-set-suggest-btn:active {
+        transform: translateY(2px);
+        box-shadow:
+          inset 2px 2px 0 #ca8a04,
+          inset -2px -2px 0 #fef08a,
+          0 1px 0 #050814;
       }
     `;
     document.head.appendChild(style);
@@ -825,6 +876,24 @@
       (v) => update({ villageAmbienceVolume: v, villageAmbience: v > 0 }),
       () => { update({ villageAmbience: current.villageAmbience === false }); renderModalContent(); }
     ));
+
+    // 5. BOÎTE À IDÉES & SUPPORT (bouton pixel art vers suggestions.html)
+    const suggestWrap = document.createElement('div');
+    suggestWrap.className = 'arc-set-suggest-wrap';
+    const suggestBtn = document.createElement('a');
+    const inGamesDir = /\/games\//i.test(window.location.pathname || '');
+    suggestBtn.href = inGamesDir ? '../../suggestions.html' : 'suggestions.html';
+    suggestBtn.className = 'arc-set-suggest-btn';
+    suggestBtn.appendChild(makeIcon('sparkle', 15));
+    const suggestTxt = document.createElement('span');
+    suggestTxt.textContent = t('suggestBtnLabel');
+    suggestBtn.appendChild(suggestTxt);
+    suggestBtn.addEventListener('click', () => {
+      if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
+      closeSettingsModal();
+    });
+    suggestWrap.appendChild(suggestBtn);
+    modalBody.appendChild(suggestWrap);
 
     // Footer actions
     const foot = document.createElement('div');

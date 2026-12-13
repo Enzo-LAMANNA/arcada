@@ -121,7 +121,7 @@
       if (!empties.length) return;
       const [r, c] = empties[Math.floor(Math.random() * empties.length)];
       const val = Math.random() < (diff === 'hard' ? 0.35 : 0.14) ? 4 : 2;
-      tiles.push({ id: nextId++, val, r, c, fromR: r, fromC: c, anim: 1, pop: 0, spawn: 0.01, dead: false });
+      tiles.push({ id: nextId++, val, displayVal: val, r, c, fromR: r, fromC: c, anim: 1, pop: 0, mergeDelay: 0, mergeFlash: 0, spawn: 0.01, dead: false });
     }
 
     function resetGame() {
@@ -179,11 +179,14 @@
             if (!target) {
               nr = tr; nc = tc;
             } else if (target.val === tile.val && !mergedThisTurn.has(target.id)) {
-              // Fusion fluide : les deux glissent vers (tr, tc)
+              // Fusion ultra fluide : glissement synchronisé puis pop + flash pixel art à l'impact
               g[r][c] = null;
               tile.r = tr; tile.c = tc; tile.anim = 0; tile.dead = true;
+              target.displayVal = target.val;
               target.val *= 2;
-              target.pop = 1;
+              target.mergeDelay = 0.065;
+              target.pop = 0;
+              target.mergeFlash = 0;
               mergedThisTurn.add(target.id);
               score += target.val;
               if (target.val === 2048) won = true;
@@ -223,9 +226,20 @@
 
     function update(dt) {
       for (const t of tiles) {
-        if (t.anim < 1) t.anim = Math.min(1, t.anim + dt * 7.8);
-        if (t.spawn > 0 && t.spawn < 1) t.spawn = Math.min(1, t.spawn + dt * 6.5);
-        if (t.pop > 0) t.pop = Math.max(0, t.pop - dt * 5.2);
+        if (t.anim < 1) t.anim = Math.min(1, t.anim + dt * 9.5);
+        if (t.spawn > 0 && t.spawn < 1) t.spawn = Math.min(1, t.spawn + dt * 8.2);
+        if (t.mergeDelay > 0) {
+          t.mergeDelay = Math.max(0, t.mergeDelay - dt);
+          if (t.mergeDelay === 0) {
+            t.displayVal = t.val;
+            t.pop = 1;
+            t.mergeFlash = 1;
+          }
+        } else if (t.displayVal !== t.val) {
+          t.displayVal = t.val;
+        }
+        if (t.pop > 0) t.pop = Math.max(0, t.pop - dt * 5.8);
+        if (t.mergeFlash > 0) t.mergeFlash = Math.max(0, t.mergeFlash - dt * 6.5);
       }
       tiles = tiles.filter(t => !(t.dead && t.anim >= 1));
     }
@@ -248,18 +262,33 @@
       // Dessin des tuiles animées (les mortes dessous, les vivantes dessus)
       const ordered = [...tiles].sort((a, b) => (a.dead === b.dead ? 0 : (a.dead ? -1 : 1)));
       for (const t of ordered) {
-        const ease = 1 - Math.pow(1 - t.anim, 3);
+        const ease = 1 - Math.pow(1 - t.anim, 4);
         const curR = t.fromR + (t.r - t.fromR) * ease;
         const curC = t.fromC + (t.c - t.fromC) * ease;
         const cx = gap + curC * (cell + gap) + cell / 2;
         const cy = gap + curR * (cell + gap) + cell / 2;
 
-        const scale = (t.spawn > 0 ? t.spawn : 1) * (1 + Math.sin(t.pop * Math.PI) * 0.14);
+        // Courbe easeOutBack douce à l'apparition et rebond élastique fluide à la fusion
+        const spawnScale = t.spawn > 0 && t.spawn < 1
+          ? (1 - Math.pow(1 - t.spawn, 3)) * (1 + Math.sin(t.spawn * Math.PI) * 0.08)
+          : 1;
+        const popScale = t.pop > 0 ? (1 + Math.sin(t.pop * Math.PI) * 0.21) : 1;
+        const scale = spawnScale * popScale;
         const w = Math.round(cell * scale);
         const x = Math.round(cx - w / 2);
         const y = Math.round(cy - w / 2);
 
-        const [dark, main, fg] = COLORS[t.val] || ['#be185d', '#facc15', '#090b1c'];
+        const shownVal = t.displayVal || t.val;
+        const [dark, main, fg] = COLORS[shownVal] || ['#be185d', '#facc15', '#090b1c'];
+        if (t.mergeFlash > 0) {
+          const pad = Math.round((1 - t.mergeFlash) * 8) + 2;
+          ctx.save();
+          ctx.globalAlpha = t.mergeFlash * 0.55;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(x - pad, y - pad, w + pad * 2, w + pad * 2);
+          ctx.restore();
+        }
         ctx.fillStyle = dark;
         ctx.fillRect(x, y, w, w);
         ctx.fillStyle = main;
@@ -267,13 +296,21 @@
         ctx.fillStyle = 'rgba(255,255,255,0.24)';
         ctx.fillRect(x + 4, y + 4, Math.max(2, w - 8), 6);
 
+        if (t.mergeFlash > 0) {
+          ctx.save();
+          ctx.globalAlpha = t.mergeFlash * 0.32;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x + 3, y + 3, Math.max(2, w - 6), Math.max(2, w - 6));
+          ctx.restore();
+        }
+
         if (w > 24) {
           ctx.fillStyle = fg;
-          const fs = t.val >= 1024 ? Math.floor(w * 0.25) : Math.floor(w * 0.34);
+          const fs = shownVal >= 1024 ? Math.floor(w * 0.25) : Math.floor(w * 0.34);
           ctx.font = `700 ${fs}px Silkscreen, monospace`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(String(t.val), cx, cy + 2);
+          ctx.fillText(String(shownVal), cx, cy + 2);
         }
       }
     }
@@ -325,10 +362,10 @@
           gameOver = false;
           nextId = 1;
           tiles = st.tiles.map(t => ({
-            id: nextId++, val: Number(t.val) || 2,
+            id: nextId++, val: Number(t.val) || 2, displayVal: Number(t.val) || 2,
             r: Number(t.r) || 0, c: Number(t.c) || 0,
             fromR: Number(t.r) || 0, fromC: Number(t.c) || 0,
-            anim: 1, pop: 0, spawn: 1, dead: false
+            anim: 1, pop: 0, mergeDelay: 0, mergeFlash: 0, spawn: 1, dead: false
           }));
           scoreEl.textContent = score;
           overlay.classList.add('hidden');

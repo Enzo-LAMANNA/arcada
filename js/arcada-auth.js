@@ -1290,29 +1290,25 @@
 
     const onlinePill = document.createElement('span');
     onlinePill.className = 'arc-stat-pill arc-pill-online';
-    onlinePill.title = 'Joueurs actuellement en ligne sur Arcada';
+    onlinePill.title = 'Joueurs en ligne';
+    onlinePill.setAttribute('aria-label', 'Joueurs en ligne');
     const dot = document.createElement('span');
     dot.className = 'arc-online-dot';
     dot.setAttribute('aria-hidden', 'true');
-    const onlineLbl = document.createElement('span');
-    onlineLbl.className = 'arc-pill-lbl';
-    onlineLbl.textContent = 'EN LIGNE';
     const onlineVal = document.createElement('strong');
     onlineVal.className = 'arc-pill-val';
     onlineVal.textContent = onlineCount !== null ? onlineCount.toLocaleString('fr-FR') : '1';
-    onlinePill.append(dot, onlineLbl, onlineVal);
+    onlinePill.append(dot, onlineVal);
 
     const regPill = document.createElement('a');
     regPill.href = `${root}leaderboard.html?tab=players`;
     regPill.className = 'arc-stat-pill arc-pill-registered';
-    regPill.title = 'Voir tous les joueurs inscrits sur Arcada';
-    const regLbl = document.createElement('span');
-    regLbl.className = 'arc-pill-lbl';
-    regLbl.textContent = 'INSCRITS';
+    regPill.title = 'Joueurs inscrits';
+    regPill.setAttribute('aria-label', 'Joueurs inscrits');
     const regVal = document.createElement('strong');
     regVal.className = 'arc-pill-val';
     regVal.textContent = totalPlayersCache !== null ? totalPlayersCache.toLocaleString('fr-FR') : '—';
-    regPill.append(regLbl, regVal);
+    regPill.append(regVal);
 
     container.append(onlinePill, regPill);
 

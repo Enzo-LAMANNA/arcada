@@ -1777,17 +1777,12 @@
     succesLink.className = 'nav-link';
     succesLink.textContent = 'SUCCÈS';
 
-    const suggLink = document.createElement('a');
-    suggLink.href = '../../suggestions.html';
-    suggLink.className = 'nav-link';
-    suggLink.textContent = 'SUGGESTIONS';
-
     const profileLink = document.createElement('a');
     profileLink.href = '../../profile.html';
     profileLink.className = 'nav-link';
     profileLink.textContent = 'PROFIL';
 
-    navBar.append(homeLink, onlineLink, shopLink, lbLink, succesLink, suggLink, profileLink);
+    navBar.append(homeLink, onlineLink, shopLink, lbLink, succesLink, profileLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
