@@ -37,6 +37,7 @@
     #commandoCanvas {
       cursor: default;
       touch-action: none;
+      image-rendering: pixelated;
     }
     #commandoCanvas.is-playing {
       cursor: none;
@@ -54,7 +55,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>STEEL COMMANDO</h1>
-      <p>Catégorie ACTION — Run &amp; Gun 16-bit en zone industrielle : vagues ennemies, caisses d'armes et mini-boss mécaniques</p>
+      <p>Catégorie ACTION — Run &amp; Gun 16-bit : banlieue industrielle, pont urbain, base nocturne et mini-boss mécaniques</p>
     </div>
 
     <div class="controls-bar">
@@ -90,7 +91,7 @@
       <div class="overlay" id="overlay">
         <span class="overlay-badge" id="overlayBadge">RUN &amp; GUN ARCADE 16-BIT</span>
         <h2 class="overlay-title" id="overlayTitle">STEEL COMMANDO</h2>
-        <p class="overlay-sub" id="overlaySub">Traverse la zone industrielle en ruine, accroupis-toi (S / Bas) pour esquiver les tirs, détruis les caisses d'armes (Mitrailleuse, Tir Triple, Roquettes, Soin) et abats les mini-boss mécaniques !</p>
+        <p class="overlay-sub" id="overlaySub">Traverse la banlieue industrielle, le pont urbain et la base nocturne. Accroupis-toi (S / Bas) pour esquiver les tirs, détruis les caisses d'armes et abats les mini-boss mécaniques !</p>
         <button type="button" class="btn-start" id="btnStart">LANCER LA MISSION</button>
       </div>
     </div>
@@ -132,6 +133,28 @@
     const btnPause = document.getElementById('btnPause');
     const btnRestart = document.getElementById('btnRestart');
 
+    // ==================== COLOR LERP & SEEDED PRNG ====================
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function rgbStr(rgb) {
+      return `rgb(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])})`;
+    }
+    function lerpRgb(a, b, t) {
+      return [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+      ];
+    }
+    function hashSeed(n) {
+      let x = (n ^ 0x5bf03635) >>> 0;
+      x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0;
+      x = Math.imul(x ^ (x >>> 12), 0x297a2d39) >>> 0;
+      return ((x ^ (x >>> 15)) >>> 0) / 4294967296;
+    }
+
     // ==================== PIXEL ART ENGINE ====================
     function makeCanvas(w, h) {
       const c = document.createElement('canvas');
@@ -147,7 +170,7 @@
       const { c, g } = makeCanvas(w, h);
       for (let y = 0; y < h; y++) {
         const r = rows[y];
-        for (let x = 0; x < w; x++) {
+        for (let x = 0; x < r.length; x++) {
           const ch = r[x];
           if (ch === '.' || ch === ' ') continue;
           const col = pal[ch];
@@ -201,339 +224,817 @@
       for (let i = 0; i < maxHp; i++) heartsEl.appendChild(makeHeartSvg(i < hp));
     }
 
-    // ==================== 16-BIT PIXEL ART SPRITES ====================
-    // Commando Soldier (22x24 standing, 3-frame run + jump + crouch)
+    // ==================== 16-BIT PIXEL ART SPRITES (24x24 to 32x32) ====================
+    // 1. Hero Commando (24x26: idle0, idle1, 4-frame run, jump, crouch)
     const HERO_PAL = {
-      K: '#090b16', // 1px dark outline
-      H: '#92400e', // brown hair
-      R: '#ef4444', // iconic red headband
+      K: '#080b14', // 1px dark outline
+      h: '#b45309', // hair highlight
+      H: '#78350f', // hair mid
+      R: '#ef4444', // headband bright
       r: '#b91c1c', // headband shade
-      F: '#fed7aa', // skin light
-      f: '#fdba74', // skin shade
-      E: '#0f172a', // eyes
-      V: '#38bdf8', // steel tactical vest highlight
-      B: '#1d4ed8', // tactical armor blue-steel
-      D: '#1e3a8a', // deep armor shade
-      G: '#4d7c0f', // olive combat pants
-      g: '#365314', // pants shade
-      Y: '#facc15', // belt buckle
-      T: '#475569', // boot light
+      W: '#ffffff', // eye white / metal glint
+      F: '#fde6c4', // skin highlight
+      f: '#f3b784', // skin mid
+      s: '#d18a58', // skin shadow
+      E: '#0f172a', // pupil
+      C: '#7dd3fc', // armor specular
+      V: '#38bdf8', // armor light
+      B: '#1d4ed8', // tactical vest mid
+      D: '#1e3a8a', // tactical vest dark
+      P: '#64748b', // shoulder pad steel
+      p: '#334155', // steel shade
+      G: '#65a30d', // combat pants light
+      g: '#4d7c0f', // combat pants mid
+      o: '#365314', // combat pants shadow
+      Y: '#facc15', // belt gold buckle
+      y: '#ca8a04', // leather pouch
+      T: '#64748b', // boot light
       t: '#1e293b'  // boot dark
     };
 
-    const HERO_IDLE = [
-      '.......KKKKKKK........',
-      '......KHHHHHHHK.......',
-      '....KKRRRRRRRRRK......',
-      '...KrrRFFFFFFFFK......',
-      '..KrrKKFFFFEFWFK......',
-      '.....KFFFFfFFFFK......',
-      '......KFFFFFFfK.......',
-      '......KKKKKKKK........',
-      '.....KVVBBBBBDK.......',
-      '....KVVBBBBBBBDK......',
-      '....KBBBBBBBBBDK......',
-      '....KBBBBBBBBDDK......',
-      '....KDDYYYYYYDDK......',
-      '.....KGGGGGGGGK.......',
-      '.....KGGGggGGGK.......',
-      '.....KGGK..KGGK.......',
-      '.....KggK..KggK.......',
-      '.....KggK..KggK.......',
-      '.....KTTK..KTTK.......',
-      '....KTTtK..KTTtK......',
-      '....KKKKK..KKKKK......'
+    const HERO_IDLE0 = [
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '...KKRRRRRRRRRRRRK......',
+      '..KrrRRFFFFFFFffFK......',
+      '.KrrKKKFFFWWFEfFFK......',
+      '.KK...KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.......KFFssssFK........',
+      '......KKPPPPPPKK........',
+      '....KKPPCCVVBBDPK.......',
+      '...KPPCCVVBBBBBDPK......',
+      '...KpCVVBBBBBBBBDK......',
+      '...KppBBBBBBBBBDKK......',
+      '....KKBBBBBBBBDDK.......',
+      '.....KyyYYYYYYyyK.......',
+      '.....KGGGGGGggGGK.......',
+      '.....KGGGggooGGGK.......',
+      '.....KGGgoK..KggK.......',
+      '.....KggoK...KooK.......',
+      '.....KggoK...KooK.......',
+      '.....KTTtK...KTTtK......',
+      '....KTTTtK...KTTTtK.....',
+      '....KttttK...KttttK.....',
+      '....KKKKKK...KKKKKK.....',
+      '........................'
+    ];
+    const HERO_IDLE1 = [
+      '........................',
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '..KKKRRRRRRRRRRRRK......',
+      '.KrrRRRFFFFFFFffFK......',
+      'KrrKKKKFFFWWFEfFFK......',
+      '......KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.......KFFssssFK........',
+      '.....KKKPPPPPPKK........',
+      '....KPPCCVVBBBDK........',
+      '...KPPCCVVBBBBBDPK......',
+      '...KpCVVBBBBBBBBDK......',
+      '...KppBBBBBBBBBDKK......',
+      '.....KyyYYYYYYyyK.......',
+      '.....KGGGGGGggGGK.......',
+      '.....KGGGggooGGGK.......',
+      '.....KGGgoK..KggK.......',
+      '.....KggoK...KooK.......',
+      '.....KggoK...KooK.......',
+      '.....KTTtK...KTTtK......',
+      '....KTTTtK...KTTTtK.....',
+      '....KttttK...KttttK.....',
+      '....KKKKKK...KKKKKK.....',
+      '........................'
     ];
     const HERO_RUN0 = [
-      '.......KKKKKKK........',
-      '......KHHHHHHHK.......',
-      '...KKKRRRRRRRRRK......',
-      '..KrrRRFFFFFFFFK......',
-      '.KrrKKKFFFFEFWFK......',
-      '.....KFFFFfFFFFK......',
-      '......KFFFFFFfK.......',
-      '......KKKKKKKK........',
-      '.....KVVBBBBBDK.......',
-      '....KVVBBBBBBBDK......',
-      '....KBBBBBBBBBDK......',
-      '....KBBBBBBBBDDK......',
-      '....KDDYYYYYYDDK......',
-      '....KGGGGGGGGGGK......',
-      '...KGGGgKKKKgGGGK.....',
-      '..KGGKK......KKGGK....',
-      '..KggK........KggK....',
-      '.KTTK..........KTTK...',
-      '.KTTtK.........KTTtK..',
-      '.KKKKK.........KKKKK..',
-      '......................'
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '..KKKRRRRRRRRRRRRK......',
+      '.KrrRRRFFFFFFFffFK......',
+      'KrrKKKKFFFWWFEfFFK......',
+      '......KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.......KFFssssFK........',
+      '......KKPPPPPPKK........',
+      '....KKPPCCVVBBDPK.......',
+      '...KPPCCVVBBBBBDPK......',
+      '...KpCVVBBBBBBBBDK......',
+      '....KKBBBBBBBBDDK.......',
+      '.....KyyYYYYYYyyK.......',
+      '....KGGGGGGGGGggK.......',
+      '...KGGGgoKKKKogGGK......',
+      '..KGGgoKK....KKogGK.....',
+      '..KggoK........KooK.....',
+      '.KTTtK..........KTTK....',
+      '.KTTTtK.........KTTtK...',
+      '.KttttK.........KtttK...',
+      '.KKKKKK.........KKKKK...',
+      '........................',
+      '........................',
+      '........................'
     ];
     const HERO_RUN1 = [
-      '......................',
-      '.......KKKKKKK........',
-      '......KHHHHHHHK.......',
-      '....KKRRRRRRRRRK......',
-      '...KrrRFFFFFFFFK......',
-      '.....KKFFFFEFWFK......',
-      '.....KFFFFfFFFFK......',
-      '......KFFFFFFfK.......',
-      '......KKKKKKKK........',
-      '.....KVVBBBBBDK.......',
-      '....KVVBBBBBBBDK......',
-      '....KBBBBBBBBBDK......',
-      '....KDDYYYYYYDDK......',
-      '.....KGGGGGGGGK.......',
-      '......KGGggGGK........',
-      '......KggKKggK........',
-      '.....KTTK..KTTK.......',
-      '.....KTTtK.KTTtK......',
-      '.....KKKKK.KKKKK......',
-      '......................',
-      '......................'
+      '........................',
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '...KKRRRRRRRRRRRRK......',
+      '..KrrRRFFFFFFFffFK......',
+      '.....KKFFFWWFEfFFK......',
+      '......KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.......KFFssssFK........',
+      '......KKPPPPPPKK........',
+      '....KKPPCCVVBBDPK.......',
+      '...KPPCCVVBBBBBDPK......',
+      '...KpCVVBBBBBBBBDK......',
+      '....KKBBBBBBBBDDK.......',
+      '.....KyyYYYYYYyyK.......',
+      '.....KGGGGGGggGK........',
+      '......KGGggooGK.........',
+      '......KggoKooK..........',
+      '......KggK.KooK.........',
+      '.....KTTtK..KTTK........',
+      '.....KTTTtK.KTTtK.......',
+      '.....KttttK.KtttK.......',
+      '.....KKKKKK.KKKKK.......',
+      '........................',
+      '........................'
+    ];
+    const HERO_RUN2 = [
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '.KKKKRRRRRRRRRRRRK......',
+      'KrrRRRRFFFFFFFffFK......',
+      '.KKKKKKFFFWWFEfFFK......',
+      '......KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.......KFFssssFK........',
+      '......KKPPPPPPKK........',
+      '....KKPPCCVVBBDPK.......',
+      '...KPPCCVVBBBBBDPK......',
+      '...KpCVVBBBBBBBBDK......',
+      '....KKBBBBBBBBDDK.......',
+      '.....KyyYYYYYYyyK.......',
+      '....KGGggGGGGGGGK.......',
+      '...KggooKKKKKggGGK......',
+      '...KooKK.....KKgGGK.....',
+      '..KTTK.........KggK.....',
+      '.KTTtK..........KTTK....',
+      '.KtttK..........KTTtK...',
+      '.KKKKK..........KtttK...',
+      '................KKKKK...',
+      '........................',
+      '........................',
+      '........................'
+    ];
+    const HERO_RUN3 = HERO_RUN1;
+    const HERO_JUMP = [
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '..KKKRRRRRRRRRRRRK......',
+      '.KrrRRRFFFFFFFffFK......',
+      'KrrKKKKFFFWWFEfFFK......',
+      '......KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.......KFFssssFK........',
+      '......KKPPPPPPKK........',
+      '....KKPPCCVVBBDPK.......',
+      '...KPPCCVVBBBBBDPK......',
+      '...KpCVVBBBBBBBBDK......',
+      '....KKBBBBBBBBDDK.......',
+      '.....KyyYYYYYYyyK.......',
+      '....KGGGGGGGGggGK.......',
+      '...KGGGgoK..KggGGK......',
+      '...KggoKK....KKgGK......',
+      '..KTTtK.......KTTtK.....',
+      '..KtttK.......KtttK.....',
+      '..KKKKK.......KKKKK.....',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '........................'
     ];
     const HERO_CROUCH = [
-      '......................',
-      '......................',
-      '......................',
-      '......................',
-      '......................',
-      '.......KKKKKKK........',
-      '......KHHHHHHHK.......',
-      '....KKRRRRRRRRRK......',
-      '...KrrRFFFFFFFFK......',
-      '..KrrKKFFFFEFWFK......',
-      '.....KFFFFfFFFFK......',
-      '......KKKKKKKKK.......',
-      '....KKVVBBBBBBBDK.....',
-      '...KVVBBBBBBBBDDK.....',
-      '...KDDYYYYYYYYDDK.....',
-      '...KGGGGGGGGGGggK.....',
-      '...KggKKKKKKKggGK.....',
-      '..KTTtK....KTTttK.....',
-      '..KKKKK....KKKKKK.....',
-      '......................',
-      '......................'
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '........................',
+      '........KKKKKKK.........',
+      '......KKhhHHHHHKK.......',
+      '.....KhhHHHHHHHHHK......',
+      '...KKRRRRRRRRRRRRK......',
+      '..KrrRRFFFFFFFffFK......',
+      '.KrrKKKFFFWWFEfFFK......',
+      '......KFFfEEFFfFsK......',
+      '......KFFffffFFsK.......',
+      '.....KKKPPPPPPKKK.......',
+      '...KKPPCCVVBBBBDPK......',
+      '..KPPCCVVBBBBBBBDDK.....',
+      '..KpCVVBBBBBBBBBDDK.....',
+      '..KKKyyYYYYYYYYyyKK.....',
+      '...KGGGGGGGGGGggGGK.....',
+      '...KgggoKKKKKKgooGK.....',
+      '..KTTTtK.....KTTTtK.....',
+      '..KttttK.....KttttK.....',
+      '..KKKKKK.....KKKKKK.....',
+      '........................',
+      '........................'
     ];
 
     const SPR_HERO = {
-      idle: compileSprite(HERO_IDLE, HERO_PAL),
-      run: [compileSprite(HERO_RUN0, HERO_PAL), compileSprite(HERO_RUN1, HERO_PAL)],
+      idle: [compileSprite(HERO_IDLE0, HERO_PAL), compileSprite(HERO_IDLE1, HERO_PAL)],
+      run: [
+        compileSprite(HERO_RUN0, HERO_PAL),
+        compileSprite(HERO_RUN1, HERO_PAL),
+        compileSprite(HERO_RUN2, HERO_PAL),
+        compileSprite(HERO_RUN3, HERO_PAL)
+      ],
+      jump: compileSprite(HERO_JUMP, HERO_PAL),
       crouch: compileSprite(HERO_CROUCH, HERO_PAL)
     };
 
-    // Enemy 1: Crimson Trooper (20x22, 2 frames)
-    const TROOP_PAL = { K: '#0a0912', H: '#94a3b8', S: '#475569', D: '#1e293b', R: '#ef4444', r: '#991b1b', C: '#facc15', G: '#64748b' };
+    // 2. Crimson Trooper (24x26, 3 frames)
+    const TROOP_PAL = {
+      K: '#080912',
+      W: '#f8fafc', // specular
+      H: '#cbd5e1', // helmet light
+      S: '#64748b', // armor mid
+      D: '#334155', // armor dark
+      B: '#1e293b', // deep shade / boots
+      R: '#ef4444', // crimson pauldrons
+      r: '#991b1b', // crimson shade
+      Y: '#facc15', // glowing visor / buckle
+      O: '#f97316', // visor shadow
+      G: '#475569'  // rifle / belt steel
+    };
     const SPR_TROOPER = [
       compileSprite([
-        '......KKKKKKKK......',
-        '.....KHHHHHHHHK.....',
-        '....KHSSSSSSSSDK....',
-        '....KSSCCCSSSSDK....',
-        '....KSSCCCSSSSDK....',
-        '.....KDDDDDDDDK.....',
-        '....KKRRRRRRRRKK....',
-        '...KRRSSSSSSSSDDK...',
-        '...KRRSSSSSSSSDDK...',
-        '...KrrDDDDDDDDDDK...',
-        '....KGGYYYYYYGGK....',
-        '....KSSSSSSSSSSK....',
-        '....KSSKK..KKSSK....',
-        '...KSSK......KSSK...',
-        '...KDDK......KDDK...',
-        '..KDDDK......KDDDK..',
-        '..KKKKK......KKKKK..'
+        '........KKKKKKKK........',
+        '......KKWWHHHHHHKK......',
+        '.....KWWHHSSSSSSDDK.....',
+        '....KHHSSKKKKKKSSDK.....',
+        '....KHSSKOOYYWWKSDK.....',
+        '....KHSSKOOYYYYKSDK.....',
+        '.....KSSKKKKKKKKSDK.....',
+        '......KDDDDDDDDDDK......',
+        '....KKRRRRSSSSRRRRKK....',
+        '...KRRWWRSSSSSSDDrrK....',
+        '...KRRRRRSSSSSSSDDrK....',
+        '...KrrDDSSDDDDSSDDDK....',
+        '....KKDDGGGGGGGGDDK.....',
+        '.....KGGYYGGGGYYGGK.....',
+        '.....KSSSSSSSSSSDDK.....',
+        '....KSSSSDDKKDDSSSSK....',
+        '...KSSDDKK....KKDDSSK...',
+        '...KDDDK........KDDDK...',
+        '..KBBBK..........KBBBK..',
+        '..KBBGGK.........KBGGBK.',
+        '..KBBBBK.........KBBBBK.',
+        '..KKKKKK.........KKKKKK.',
+        '........................',
+        '........................'
       ], TROOP_PAL),
       compileSprite([
-        '......KKKKKKKK......',
-        '.....KHHHHHHHHK.....',
-        '....KHSSSSSSSSDK....',
-        '....KSSCCCSSSSDK....',
-        '....KSSCCCSSSSDK....',
-        '.....KDDDDDDDDK.....',
-        '....KKRRRRRRRRKK....',
-        '...KRRSSSSSSSSDDK...',
-        '...KRRSSSSSSSSDDK...',
-        '...KrrDDDDDDDDDDK...',
-        '....KGGYYYYYYGGK....',
-        '.....KSSSSSSSSK.....',
-        '.....KSSK..KSSK.....',
-        '.....KDDK..KDDK.....',
-        '....KDDDK..KDDDK....',
-        '....KKKKK..KKKKK....',
-        '....................'
+        '........................',
+        '........KKKKKKKK........',
+        '......KKWWHHHHHHKK......',
+        '.....KWWHHSSSSSSDDK.....',
+        '....KHHSSKKKKKKSSDK.....',
+        '....KHSSKOOYYWWKSDK.....',
+        '....KHSSKOOYYYYKSDK.....',
+        '.....KSSKKKKKKKKSDK.....',
+        '......KDDDDDDDDDDK......',
+        '....KKRRRRSSSSRRRRKK....',
+        '...KRRWWRSSSSSSDDrrK....',
+        '...KRRRRRSSSSSSSDDrK....',
+        '...KrrDDSSDDDDSSDDDK....',
+        '....KKDDGGGGGGGGDDK.....',
+        '.....KGGYYGGGGYYGGK.....',
+        '.....KSSSSSSSSDDK.......',
+        '......KSSDDKKDDK........',
+        '......KDDK..KDDK........',
+        '.....KBBBK..KBBBK.......',
+        '.....KBGGBK.KBGGBK......',
+        '.....KBBBBK.KBBBBK......',
+        '.....KKKKKK.KKKKKK......',
+        '........................',
+        '........................'
+      ], TROOP_PAL),
+      compileSprite([
+        '........KKKKKKKK........',
+        '......KKWWHHHHHHKK......',
+        '.....KWWHHSSSSSSDDK.....',
+        '....KHHSSKKKKKKSSDK.....',
+        '....KHSSKOOYYWWKSDK.....',
+        '....KHSSKOOYYYYKSDK.....',
+        '.....KSSKKKKKKKKSDK.....',
+        '......KDDDDDDDDDDK......',
+        '....KKRRRRSSSSRRRRKK....',
+        '...KRRWWRSSSSSSDDrrK....',
+        '...KRRRRRSSSSSSSDDrK....',
+        '...KrrDDSSDDDDSSDDDK....',
+        '....KKDDGGGGGGGGDDK.....',
+        '.....KGGYYGGGGYYGGK.....',
+        '.....KSSSSSSDDDDDDK.....',
+        '....KDDDDKK..KKSSSSK....',
+        '...KDDDK........KSSDK...',
+        '...KBBK..........KDDK...',
+        '..KBBGBK.........KBBBK..',
+        '..KBBBBK.........KBGGBK.',
+        '..KKKKKK.........KBBBBK.',
+        '.................KKKKKK.',
+        '........................',
+        '........................'
       ], TROOP_PAL)
     ];
 
-    // Enemy 2: Assault Drone (22x18, 2 frames)
-    const DRONE_PAL = { K: '#090b16', W: '#e2e8f0', S: '#94a3b8', M: '#475569', D: '#1e293b', R: '#ff1b7c', Y: '#facc15', C: '#38bdf8' };
-    const SPR_DRONE = [
-      compileSprite([
-        '..KKKKKK......KKKKKK..',
-        '.KCCCCCCK....KCCCCCCK.',
-        '...KKKK..KKKK..KKKK...',
-        '.......KKWWWWKK.......',
-        '.....KKWWSSSSMMKK.....',
-        '....KWWSSSSSSSSDDK....',
-        '...KWSSTTRRRRMMMSDK...',
-        '...KWSSMRWYYRMMMSDK...',
-        '...KSMMMRRRRMMMMDDK...',
-        '....KMMDDDDDDDDDDK....',
-        '.....KKDDDDDDDDKK.....',
-        '.......KK.KK.KK.......',
-        '........KYYYK.........'
-      ], DRONE_PAL),
-      compileSprite([
-        '....KKKK......KKKK....',
-        '...KWWWWK....KWWWWK...',
-        '...KKKK..KKKK..KKKK...',
-        '.......KKWWWWKK.......',
-        '.....KKWWSSSSMMKK.....',
-        '....KWWSSSSSSSSDDK....',
-        '...KWSSTTRRRRMMMSDK...',
-        '...KWSSMRWYYRMMMSDK...',
-        '...KSMMMRRRRMMMMDDK...',
-        '....KMMDDDDDDDDDDK....',
-        '.....KKDDDDDDDDKK.....',
-        '.......KK.KK.KK.......',
-        '.......KYYYYYK........'
-      ], DRONE_PAL)
+    // 3. Assault Drone (26x22, 3-frame animated twin rotors & optic)
+    const DRONE_PAL = {
+      K: '#080b14',
+      W: '#ffffff',
+      L: '#e2e8f0',
+      S: '#94a3b8',
+      M: '#475569',
+      D: '#1e293b',
+      C: '#38bdf8',
+      c: '#0284c7',
+      R: '#ff1b7c',
+      r: '#9d174d',
+      Y: '#facc15',
+      O: '#f97316'
+    };
+    const DRONE_BODY = [
+      '.......KKKK....KKKK.......',
+      '......KMMDK....KMDMK......',
+      '......KKKKKKKKKKKMMK......',
+      '.....KLLWWWWWWSSSSMMK.....',
+      '...KKLWWSSSSSSSSSSMMDK....',
+      '..KLWWSSMMKKKKKKMMSSMDK...',
+      '.KLWSSMMKKrrRRrrKKMMSSDK..',
+      '.KLSSMMKrRRWYYRRrKMMSSDK..',
+      '.KSMMMMKrRRYYYYRrKMMMDDK..',
+      '.KSMMMMMKKrrRRrrKKMMMDDK..',
+      '..KMMMMMMKKKKKKKKMMMDDK...',
+      '...KDDDDDDDDDDDDDDDDDK....',
+      '....KKDDMMKKKKKKMMDDK.....',
+      '......KKMMKDDDDKMMKK......',
+      '........KKKOOOOOKK........',
+      '..........KYYYYK..........'
     ];
+    const DRONE_ROTORS = [
+      ['.KKKKKKKK........KKKKKKKK.', 'KCCWWWWCCK......KCCWWWWCCK'],
+      ['...KKKKKK........KKKKKK...', '..KccCCccK......KccCCccK..'],
+      ['.....KKKK........KKKK.....', '....KWWWWK......KWWWWK....']
+    ];
+    const SPR_DRONE = DRONE_ROTORS.map((rot) => compileSprite([...rot, ...DRONE_BODY], DRONE_PAL));
 
-    // Enemy 3: Armored Turret (22x20)
-    const TURRET_PAL = { K: '#090b16', L: '#cbd5e1', M: '#64748b', D: '#334155', B: '#1e293b', R: '#ef4444', Y: '#facc15' };
-    const SPR_TURRET = compileSprite([
-      '......KKKKKKKKKK......',
-      '....KKLLLLMMMMMMKK....',
-      '...KLLMMMMMMMMMMDDK...',
-      '..KLMMRRYMMMMMMMMDDK..',
-      '..KLMMRYMMMMMMMMMDDK..',
-      '..KMMMMMMMMMMMMMMDDK..',
-      '...KDDDDDDDDDDDDDDK...',
-      '....KKKKKKKKKKKKKK....',
-      '...KYYBBYYBBYYBBYYK...',
-      '..KBBMMMMMMMMMMMMBBK..',
-      '.KBBDDDDDDDDDDDDDDBBK.',
-      'KBBBBBBBBBBBBBBBBBBBBK',
-      'KKKKKKKKKKKKKKKKKKKKKK'
+    // 4. Armored Turret (26x22, idle + charge telegraph)
+    const TURRET_PAL = {
+      K: '#080b14',
+      W: '#f8fafc',
+      L: '#cbd5e1',
+      S: '#94a3b8',
+      M: '#475569',
+      D: '#1e293b',
+      R: '#ef4444',
+      r: '#991b1b',
+      Y: '#facc15',
+      O: '#f97316'
+    };
+    const SPR_TURRET_BASE = compileSprite([
+      '........KKKKKKKKKK........',
+      '......KKWWLLLLSSSSKK......',
+      '.....KWWLLLLSSSSSSSSK.....',
+      '....KLLSSKKKKKKKKSSMDK....',
+      '....KLSSKrrRRRRrrKSMDK....',
+      '...KLLSSKrRRWWYYrKSMDDK...',
+      '...KLSSSKrrRRRRrrKSMDDK...',
+      '...KSSSSMKKKKKKKKSMDDDK...',
+      '....KMMMMMMMMMMMMMDDDK....',
+      '.....KDDDDDDDDDDDDDDK.....',
+      '....KKKKKKKKKKKKKKKKKK....',
+      '...KYYDDYYDDYYDDYYDDYYK...',
+      '..KDDYYDDYYDDYYDDYYDDYYK..',
+      '..KMMMMMMMMMMMMMMMMMMMMK..',
+      '.KMMLLLLSSSSSSSSSSMMMMMDK.',
+      '.KMMDDDDDDDDDDDDDDDDDDDDK.',
+      'KDDDDDDDDDDDDDDDDDDDDDDDDK',
+      'KKKKKKKKKKKKKKKKKKKKKKKKKK'
     ], TURRET_PAL);
 
-    // Enemy 4: Iron Mech Mini-Boss (28x28)
-    const MECH_PAL = { K: '#070914', W: '#f8fafc', L: '#cbd5e1', S: '#64748b', D: '#334155', B: '#1e293b', R: '#ef4444', r: '#991b1b', Y: '#facc15', O: '#f97316' };
-    const SPR_MECH = [
-      compileSprite([
-        '........KKKKKKKKKKKK........',
-        '......KKLLLLSSSSSSSSKK......',
-        '.....KLLSSSSSSSSSSSSDDK.....',
-        '....KLSSKKKKKKKKKKKKSSDK....',
-        '....KLSSKRRWWYYYYRRKSSDK....',
-        '....KLSSKRRRRYYYYRRKSSDK....',
-        '....KSSSKKKKKKKKKKKKSSDK....',
-        '..KKLLLLSSSSSSSSSSSSLLDDKK..',
-        '.KLLSSSSSSSSSSSSSSSSSSSSDDK.',
-        'KLLSSYYBBYYBBYYBBYYBBYYSSDDK',
-        'KSSSMMMMMMMMMMMMMMMMMMMMSDDK',
-        'KSSSKBBBKKKKKKKKKKKKBBBKSDDK',
-        'KDDDKBBBKOYYYYYYYYOKBBBKDDDK',
-        '.KKKKBBBKKKKKKKKKKKKBBBKKKK.',
-        '....KSSSDDDDDDDDDDDDSSDK....',
-        '....KSSSDDDDDDDDDDDDSSDK....',
-        '.....KKDDDK......KDDDKK.....',
-        '....KSSDDDK......KDDDSSK....',
-        '....KSSDDDK......KDDDSSK....',
-        '...KLLDDDDK......KDDDDLLK...',
-        '..KLLBBBBBK......KBBBBBLLK..',
-        '..KKKKKKKKK......KKKKKKKKK..'
-      ], MECH_PAL),
-      compileSprite([
-        '........KKKKKKKKKKKK........',
-        '......KKLLLLSSSSSSSSKK......',
-        '.....KLLSSSSSSSSSSSSDDK.....',
-        '....KLSSKKKKKKKKKKKKSSDK....',
-        '....KLSSKRRWWYYYYRRKSSDK....',
-        '....KLSSKRRRRYYYYRRKSSDK....',
-        '....KSSSKKKKKKKKKKKKSSDK....',
-        '..KKLLLLSSSSSSSSSSSSLLDDKK..',
-        '.KLLSSSSSSSSSSSSSSSSSSSSDDK.',
-        'KLLSSYYBBYYBBYYBBYYBBYYSSDDK',
-        'KSSSMMMMMMMMMMMMMMMMMMMMSDDK',
-        'KSSSKBBBKKKKKKKKKKKKBBBKSDDK',
-        'KDDDKBBBKOYYYYYYYYOKBBBKDDDK',
-        '.KKKKBBBKKKKKKKKKKKKBBBKKKK.',
-        '....KSSSDDDDDDDDDDDDSSDK....',
-        '....KSSSDDDDDDDDDDDDSSDK....',
-        '.....KKDDDK......KDDDKK.....',
-        '.....KSSDDK......KDDSSK.....',
-        '....KLLDDDK......KDDDLLK....',
-        '...KLLBBBBK......KBBBBLLK...',
-        '...KKKKKKKK......KKKKKKKK...',
-        '............................'
-      ], MECH_PAL)
-    ];
+    // 5. Iron Mech Mini-Boss (32x32, 3-frame heavy walk + reactor pulse)
+    const MECH_PAL = {
+      K: '#060812',
+      W: '#ffffff',
+      L: '#e2e8f0',
+      S: '#94a3b8',
+      M: '#64748b',
+      D: '#334155',
+      B: '#1e293b',
+      R: '#ef4444',
+      r: '#991b1b',
+      Y: '#facc15',
+      O: '#f97316',
+      C: '#38bdf8'
+    };
+    function buildMechFrame(legShift, coreBright) {
+      const c1 = coreBright ? 'W' : 'Y';
+      const c2 = coreBright ? 'C' : 'O';
+      const upper = [
+        '..........KKKKKKKKKKKK..........',
+        '........KKWWLLLLSSSSSSKK........',
+        '.......KWWLLLLSSSSSSSSDDK.......',
+        '......KLLSSKKKKKKKKKKSSDDK......',
+        '.....KLLSSKrrRRWWYYRRKSSDDK.....',
+        '.....KLSSSKrrRRRRYYRRKSSDDK.....',
+        '.....KSSSSKKKKKKKKKKKKSSDDK.....',
+        '...KKLLLLSSSSSSSSSSSSSSLLDDKK...',
+        '..KWWLLLLSSSSSSSSSSSSSSSSSSDDK..',
+        '.KLLSSYYBBYYBBYYBBYYBBYYBBSSDDK.',
+        'KLLSSMMMMMMMMMMMMMMMMMMMMMMSSDDK',
+        'KSSSMMMKKKKBBBBBBBBBBKKKKMMMSDDK',
+        `KSSSMMKBBBK${c2}${c2}${c1}${c1}${c1}${c1}${c2}${c2}KBBBKMMMMSDDK`,
+        `KDDDMMKBBBK${c2}${c1}${c1}WW${c1}${c1}${c2}KBBBKMMMMDDDK`,
+        `KDDDMMKBBBK${c2}${c2}${c1}${c1}${c1}${c1}${c2}${c2}KBBBKMMMMDDDK`,
+        '.KKKKMMKKKKBBBBBBBBBBKKKKMMKKKK.',
+        '...KSSSMMMMMMMMMMMMMMMMMMMSSDK..',
+        '...KSSSDDDDDDDDDDDDDDDDDDDSSDK..',
+        '....KKDDDDDKKKKKKKKKKDDDDDDKK...',
+        '.....KSSSSDK........KDDDDSSK....'
+      ];
+      let legs;
+      if (legShift === 0) {
+        legs = [
+          '....KLLSSDDK........KDDSSLLK....',
+          '....KSSDDDDK........KDDDDSSK....',
+          '....KMMDDDDK........KDDDDMMK....',
+          '...KLLDDDDDK........KDDDDDLLK...',
+          '...KSSBBBBBK........KBBBBBSSK...',
+          '..KLLBBBBBBK........KBBBBBBLLK..',
+          '..KDDDDDDDDK........KDDDDDDDDK..',
+          '..KKKKKKKKKK........KKKKKKKKKK..'
+        ];
+      } else if (legShift === 1) {
+        legs = [
+          '.....KLLSSDK........KDDSSLLK....',
+          '.....KSSDDDK........KDDDDSSK....',
+          '.....KMMDDDK........KDDDDMMK....',
+          '....KLLDDDDK........KDDDDDLLK...',
+          '....KSSBBBBK........KBBBBBSSK...',
+          '....KDDDDDDK........KBBBBBBLLK..',
+          '....KKKKKKKK........KDDDDDDDDK..',
+          '....................KKKKKKKKKK..'
+        ];
+      } else {
+        legs = [
+          '....KLLSSDDK........KDDSSLLK....',
+          '....KSSDDDDK........KDDDSSK.....',
+          '....KMMDDDDK........KDDDMMK.....',
+          '...KLLDDDDDK........KDDDLLK.....',
+          '...KSSBBBBBK........KBBBSSK.....',
+          '..KLLBBBBBBK........KDDDDDK.....',
+          '..KDDDDDDDDK........KKKKKKK.....',
+          '..KKKKKKKKKK....................'
+        ];
+      }
+      return compileSprite([...upper, ...legs], MECH_PAL);
+    }
+    const SPR_MECH = [buildMechFrame(0, true), buildMechFrame(1, false), buildMechFrame(2, true)];
 
-    // Supply Crate (18x18)
-    const CRATE_PAL = { K: '#180e04', L: '#fbbf24', M: '#d97706', D: '#92400e', S: '#64748b', W: '#fef08a' };
+    // 6. Reinforced Supply Crate (24x22)
+    const CRATE_PAL = {
+      K: '#160d05',
+      W: '#fef9c3',
+      L: '#fbbf24',
+      M: '#d97706',
+      D: '#92400e',
+      B: '#451a03',
+      S: '#94a3b8',
+      s: '#475569'
+    };
     const SPR_CRATE = compileSprite([
-      'KKKKKKKKKKKKKKKKKK',
-      'KLLLLLLLLLLLLLLMMK',
-      'KLKKKKKKKKKKKKKKDK',
-      'KLKMMWMMMMMMMWMKDK',
-      'KLKMMMMMMMMMMMMKDK',
-      'KLKMMKKKKKKKKMMKDK',
-      'KLKMMKSSSSSSKMMKDK',
-      'KLKMMKSWLLWSKMMKDK',
-      'KLKMMKSSSSSSKMMKDK',
-      'KLKMMKKKKKKKKMMKDK',
-      'KLKMMMMMMMMMMMMKDK',
-      'KLKMMWMMMMMMMWMKDK',
-      'KLKKKKKKKKKKKKKKDK',
-      'KDDDDDDDDDDDDDDDDK',
-      'KKKKKKKKKKKKKKKKKK'
+      'KKKKKKKKKKKKKKKKKKKKKKKK',
+      'KSSSSLLLLLLLLLLLLLLSSSSK',
+      'KSWWsKKKKKKKKKKKKKKsSSsK',
+      'KSSsKMMLLLLLLLLLLMMKsDsK',
+      'KssKKMMLMMMMMMMMDMMKKssK',
+      'KLKMMMMMMDDDDDDMMMMMMKDK',
+      'KLKMMMMMKKKKKKKKMMMMMKDK',
+      'KLKMMMMKSSSSSSSSKMMMMKDK',
+      'KLKMMMMKSWWLLWWSKMMMMKDK',
+      'KLKMMMMKSWLLLLWSKMMMMKDK',
+      'KLKMMMMKSssMMssSKMMMMKDK',
+      'KLKMMMMKSSSSSSSSKMMMMKDK',
+      'KLKMMMMMKKKKKKKKMMMMMKDK',
+      'KLKMMMMMMDDDDDDMMMMMMKDK',
+      'KssKKMMDDDDDDDDDDMMKKssK',
+      'KSSsKMMBBBBBBBBBBMMKsDsK',
+      'KSssKKKKKKKKKKKKKKKKsDsK',
+      'KSSSSDDDDDDDDDDDDDDSSSSK',
+      'KKKKKKKKKKKKKKKKKKKKKKKK'
     ], CRATE_PAL);
 
-    // Pickup Badge Sprite Generator (16x16)
-    function buildPickupSpr(bg, hi, dark, letterRows) {
-      const pal = { K: '#090d22', B: bg, H: hi, D: dark, W: '#ffffff' };
-      const base = [
-        '..KKKKKKKKKKKK..',
-        '.KHHHHHHHHHHBBK.',
-        'KHBBBBBBBBBBBBBK',
-        'KHBBBBBBBBBBBBBK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KDDDDDDDDDDDDDDK',
-        '.KKKKKKKKKKKKKK.'
+    // 7. Pickups (18x16 crisp detailed badges)
+    function buildPickupSpr(bg, hi, dark, iconRows) {
+      const pal = { K: '#080b18', B: bg, H: hi, D: dark, W: '#ffffff', S: '#cbd5e1' };
+      const { c, g } = makeCanvas(18, 16);
+      const frame = [
+        '..KKKKKKKKKKKKKK..',
+        '.KHHHHHHHHHHHHBBK.',
+        'KHBBBBBBBBBBBBBBBK',
+        'KHBBBBBBBBBBBBBBBK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KDDDDDDDDDDDDDDDDK',
+        '.KDDDDDDDDDDDDDDK.',
+        '..KKKKKKKKKKKKKK..'
       ];
-      const { c, g } = makeCanvas(16, 13);
-      for (let y = 0; y < base.length; y++) {
-        for (let x = 0; x < 16; x++) {
-          const ch = base[y][x];
+      for (let y = 0; y < frame.length; y++) {
+        for (let x = 0; x < 18; x++) {
+          const ch = frame[y][x];
           if (ch === '.') continue;
           g.fillStyle = pal[ch];
           g.fillRect(x, y, 1, 1);
         }
       }
-      g.fillStyle = '#ffffff';
-      for (let y = 0; y < letterRows.length; y++) {
-        for (let x = 0; x < letterRows[y].length; x++) {
-          if (letterRows[y][x] === 'W') {
-            g.fillStyle = '#090d22'; g.fillRect(x + 5, y + 4, 2, 2);
-            g.fillStyle = '#ffffff'; g.fillRect(x + 5, y + 3, 1, 1);
+      for (let y = 0; y < iconRows.length; y++) {
+        for (let x = 0; x < iconRows[y].length; x++) {
+          if (iconRows[y][x] === 'W') {
+            g.fillStyle = '#080b18'; g.fillRect(x + 5, y + 5, 2, 2);
+            g.fillStyle = '#ffffff'; g.fillRect(x + 5, y + 4, 1, 1);
           }
         }
       }
       return c;
     }
-
     const SPR_PICKUPS = {
-      heavy:  buildPickupSpr('#f59e0b', '#fef08a', '#b45309', ['W...W','W...W','WWWWW','W...W','W...W']),
-      spread: buildPickupSpr('#38bdf8', '#bae6fd', '#0369a1', ['.WWWW','W....','.WWW.','....W','WWWW.']),
-      rocket: buildPickupSpr('#ef4444', '#fca5a5', '#991b1b', ['WWWW.','W...W','WWWW.','W..W.','W...W']),
-      heal:   buildPickupSpr('#22c55e', '#86efac', '#15803d', ['..W..','..W..','WWWWW','..W..','..W..'])
+      heavy:  buildPickupSpr('#f59e0b', '#fef08a', '#b45309', ['W....W','W....W','WWWWWW','W....W','W....W','W....W']),
+      spread: buildPickupSpr('#0284c7', '#bae6fd', '#0c4a6e', ['.WWWW.','W....W','WW....','..WWW.','.....W','WWWWW.']),
+      rocket: buildPickupSpr('#dc2626', '#fca5a5', '#7f1d1d', ['WWWWW.','W....W','WWWWW.','W..WW.','W...W.','W....W']),
+      heal:   buildPickupSpr('#16a34a', '#86efac', '#14532d', ['..WW..','..WW..','WWWWWW','WWWWWW','..WW..','..WW..'])
     };
+
+    // 8. Pre-rendered 5-frame 16-bit Pixel Art Explosions (32x32)
+    function buildExplosionFrames() {
+      const frames = [];
+      for (let f = 0; f < 5; f++) {
+        const { c, g } = makeCanvas(32, 32);
+        const t = f / 4;
+        const lobes = [
+          [16, 16, 11 * (0.45 + t * 0.7)],
+          [11, 13, 7 * (0.4 + t * 0.75)],
+          [21, 14, 7 * (0.4 + t * 0.75)],
+          [14, 21, 6 * (0.35 + t * 0.8)],
+          [20, 20, 6 * (0.35 + t * 0.8)]
+        ];
+        // Outer dark smoke outline
+        lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r + 2, r + 2, f < 3 ? '#1e1b2e' : '#334155'));
+        // Red-orange fire body
+        if (f < 4) {
+          lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r, r, f === 3 ? '#475569' : '#ea580c'));
+        } else {
+          lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r * 0.85, r * 0.85, '#64748b'));
+        }
+        // Bright yellow core
+        if (f < 3) {
+          lobes.forEach(([x, y, r]) => pxEllipse(g, x, y - 1, r * 0.65, r * 0.65, '#facc15'));
+        }
+        // White hot flash
+        if (f < 2) {
+          pxEllipse(g, 16, 15, 6 - f * 2, 6 - f * 2, '#ffffff');
+        }
+        frames.push(c);
+      }
+      return frames;
+    }
+    const SPR_EXPLOSIONS = buildExplosionFrames();
+
+    // 9. Pre-rendered Weapon Sprites (26x11)
+    function buildWeaponSprites() {
+      const defs = {
+        rifle:  { body: '#475569', hi: '#cbd5e1', acc: '#38bdf8', len: 20, thick: 5 },
+        heavy:  { body: '#334155', hi: '#e2e8f0', acc: '#facc15', len: 24, thick: 7 },
+        spread: { body: '#1e293b', hi: '#94a3b8', acc: '#22d3ee', len: 21, thick: 6 },
+        rocket: { body: '#365314', hi: '#84cc16', acc: '#f97316', len: 25, thick: 8 }
+      };
+      const out = {};
+      Object.keys(defs).forEach((k) => {
+        const d = defs[k];
+        const { c, g } = makeCanvas(30, 14);
+        const top = Math.floor((14 - d.thick) / 2);
+        // 1px dark outline
+        g.fillStyle = '#080b14';
+        g.fillRect(1, top - 1, d.len + 2, d.thick + 2);
+        g.fillRect(5, top + d.thick, 5, 4);
+        // Main receiver & barrel
+        g.fillStyle = d.body;
+        g.fillRect(2, top, d.len, d.thick);
+        g.fillStyle = d.hi;
+        g.fillRect(2, top, d.len - 2, 2);
+        g.fillStyle = d.acc;
+        g.fillRect(7, top + 2, 8, Math.max(2, d.thick - 4));
+        // Grip
+        g.fillStyle = '#1e293b';
+        g.fillRect(6, top + d.thick, 3, 3);
+        if (k === 'rocket') {
+          g.fillStyle = '#ef4444';
+          g.fillRect(d.len + 1, top + 1, 3, d.thick - 2);
+        }
+        out[k] = c;
+      });
+      return out;
+    }
+    const SPR_WEAPONS = buildWeaponSprites();
+
+    // ==================== SMOOTH BIOMES & WORLD-ANCHORED SCENERY ====================
+    // 0: Banlieue industrielle -> 1: Pont urbain -> 2: Base nocturne
+    const BIOMES = [
+      {
+        name: 'BANLIEUE INDUSTRIELLE',
+        sky: ['#0f162b', '#1b2240', '#312347', '#542642', '#823836', '#b85c32'],
+        sun: '#f97316',
+        sunCore: '#fde047',
+        farFill: '#181a30',
+        farEdge: '#2c2f54',
+        winWarm: '#f59e0b',
+        winCool: '#38bdf8',
+        midFill: '#21253a',
+        midHi: '#394163',
+        midAcc: '#dc2626',
+        mist: '#b85c32',
+        groundTop: '#526075',
+        groundMid: '#374154',
+        groundDark: '#1e2638',
+        curbA: '#facc15',
+        curbB: '#0f172a',
+        catwalkTop: '#94a3b8',
+        catwalkMid: '#475569'
+      },
+      {
+        name: 'PONT URBAIN',
+        sky: ['#0b1630', '#13284f', '#1e3f70', '#2b598a', '#4a7ea6', '#7ba4bd'],
+        sun: '#fb923c',
+        sunCore: '#fef08a',
+        farFill: '#14203b',
+        farEdge: '#283d6b',
+        winWarm: '#fde047',
+        winCool: '#67e8f9',
+        midFill: '#1e2d4a',
+        midHi: '#3b5685',
+        midAcc: '#f59e0b',
+        mist: '#5c87a8',
+        groundTop: '#64748b',
+        groundMid: '#3f4f66',
+        groundDark: '#1e293b',
+        curbA: '#38bdf8',
+        curbB: '#172554',
+        catwalkTop: '#cbd5e1',
+        catwalkMid: '#475569'
+      },
+      {
+        name: 'BASE NOCTURNE',
+        sky: ['#050814', '#091026', '#0f1b38', '#15294a', '#1b3859', '#224763'],
+        sun: '#cbd5e1',
+        sunCore: '#ffffff',
+        farFill: '#0b1224',
+        farEdge: '#1c2f4f',
+        winWarm: '#4ade80',
+        winCool: '#22d3ee',
+        midFill: '#121e33',
+        midHi: '#274263',
+        midAcc: '#22c55e',
+        mist: '#1e3a5f',
+        groundTop: '#475569',
+        groundMid: '#263347',
+        groundDark: '#0f172a',
+        curbA: '#4ade80',
+        curbB: '#090d1a',
+        catwalkTop: '#64748b',
+        catwalkMid: '#334155'
+      }
+    ];
+
+    function parseBiomePalette(b) {
+      return {
+        sky: b.sky.map(hexToRgb),
+        sun: hexToRgb(b.sun),
+        sunCore: hexToRgb(b.sunCore),
+        farFill: hexToRgb(b.farFill),
+        farEdge: hexToRgb(b.farEdge),
+        winWarm: hexToRgb(b.winWarm),
+        winCool: hexToRgb(b.winCool),
+        midFill: hexToRgb(b.midFill),
+        midHi: hexToRgb(b.midHi),
+        midAcc: hexToRgb(b.midAcc),
+        mist: hexToRgb(b.mist),
+        groundTop: hexToRgb(b.groundTop),
+        groundMid: hexToRgb(b.groundMid),
+        groundDark: hexToRgb(b.groundDark),
+        curbA: hexToRgb(b.curbA),
+        curbB: hexToRgb(b.curbB),
+        catwalkTop: hexToRgb(b.catwalkTop),
+        catwalkMid: hexToRgb(b.catwalkMid)
+      };
+    }
+    const BIOME_PALS = BIOMES.map(parseBiomePalette);
+    let curPal = parseBiomePalette(BIOMES[0]);
+    let targetBiomeIdx = 0;
+
+    function updateBiomeColors(dt) {
+      const dst = BIOME_PALS[targetBiomeIdx];
+      // Smooth RGB lerp over ~3.6 seconds (zero harsh flashes)
+      const rate = Math.min(1, dt * 0.85);
+      for (let i = 0; i < curPal.sky.length; i++) {
+        curPal.sky[i] = lerpRgb(curPal.sky[i], dst.sky[i], rate);
+      }
+      const keysRgb = [
+        'sun','sunCore','farFill','farEdge','winWarm','winCool','midFill','midHi',
+        'midAcc','mist','groundTop','groundMid','groundDark','curbA','curbB','catwalkTop','catwalkMid'
+      ];
+      for (let i = 0; i < keysRgb.length; i++) {
+        const k = keysRgb[i];
+        curPal[k] = lerpRgb(curPal[k], dst[k], rate);
+      }
+    }
+
+    // World-anchored deterministic skyline & mid structures (ZERO window flicker!)
+    const FAR_SPAN = 1920; // wraps cleanly at world parallax coordinate
+    const farBuildings = [];
+    (function initFarSkyline() {
+      let wx = 0;
+      let id = 1;
+      while (wx < FAR_SPAN) {
+        const r1 = hashSeed(id * 31 + 7);
+        const r2 = hashSeed(id * 67 + 13);
+        const r3 = hashSeed(id * 97 + 29);
+        const bw = 64 + Math.floor(r1 * 48);
+        const bh = 160 + Math.floor(r2 * 165);
+        const top = GROUND_Y - bh;
+        const roofStyle = Math.floor(r3 * 4); // 0: antenna, 1: water tank, 2: stepped, 3: twin stack
+        const windows = [];
+        const cols = Math.floor((bw - 18) / 14);
+        const rows = Math.floor((bh - 72) / 18);
+        for (let ry = 0; ry < rows; ry++) {
+          for (let rx = 0; rx < cols; rx++) {
+            const wh = hashSeed(id * 1009 + ry * 43 + rx * 17);
+            if (wh < 0.34) {
+              windows.push({
+                lx: 10 + rx * 14,
+                ly: 20 + ry * 18,
+                warm: hashSeed(id * 733 + ry * 29 + rx * 11) < 0.62
+              });
+            }
+          }
+        }
+        farBuildings.push({ id, wx, bw, top, bh, roofStyle, windows });
+        wx += bw + 10 + Math.floor(hashSeed(id * 151) * 14);
+        id++;
+      }
+    })();
+
+    const MID_SPAN = 1680;
+    const midProps = [];
+    (function initMidLayer() {
+      let id = 1;
+      for (let wx = 0; wx < MID_SPAN; wx += 280) {
+        midProps.push({
+          id,
+          wx,
+          hasStack: hashSeed(id * 41) < 0.65,
+          hasRadar: hashSeed(id * 89) < 0.5,
+          lampOffset: 80 + Math.floor(hashSeed(id * 127) * 90)
+        });
+        id++;
+      }
+    })();
+
+    const clouds = [];
+    (function initClouds() {
+      for (let i = 0; i < 8; i++) {
+        clouds.push({
+          wx: i * 240 + hashSeed(i * 53) * 90,
+          wy: 44 + (i % 4) * 38,
+          w: 72 + (i % 3) * 28,
+          h: 16 + (i % 2) * 8,
+          spd: 6 + (i % 3) * 3
+        });
+      }
+    })();
 
     // ==================== GAME STATE ====================
     let running = false;
@@ -541,6 +1042,7 @@
     let gameOver = false;
     let animClock = 0;
     let lastTime = 0;
+    let elapsedTime = 0;
 
     let score = 0;
     let sector = 1;
@@ -554,12 +1056,13 @@
     let bannerText = '';
     let bannerCol = '#facc15';
     let bannerTimer = 0;
+    let segmentCount = 0;
 
     const WEAPONS = {
-      rifle:  { name: 'FUSIL',       col: '#38bdf8', cd: 0.16, ammo: Infinity },
-      heavy:  { name: 'MITRAILLEUSE', col: '#facc15', cd: 0.085, ammo: 110 },
-      spread: { name: 'TIR TRIPLE',  col: '#22d3ee', cd: 0.22, ammo: 55 },
-      rocket: { name: 'ROQUETTES',   col: '#f97316', cd: 0.34, ammo: 26 }
+      rifle:  { name: 'FUSIL',        col: '#38bdf8', cd: 0.16, ammo: Infinity },
+      heavy:  { name: 'MITRAILLEUSE', col: '#facc15', cd: 0.085, ammo: 115 },
+      spread: { name: 'TIR TRIPLE',   col: '#22d3ee', cd: 0.22, ammo: 58 },
+      rocket: { name: 'ROQUETTES',    col: '#f97316', cd: 0.34, ammo: 28 }
     };
 
     const player = {
@@ -586,8 +1089,9 @@
     let explosions = [];
     let particles = [];
     let popups = [];
-    let nextGenX = 420;
-    let nextBossX = 1800;
+    let landmarks = []; // natural transition elements (bridge gates, base checkpoints)
+    let nextGenX = 480;
+    let nextBossX = 2450;
 
     const keys = Object.create(null);
     let mouseDown = false;
@@ -639,7 +1143,7 @@
       shakeTime = Math.max(shakeTime, dur);
     }
 
-    function showBanner(text, col, dur = 1.6) {
+    function showBanner(text, col, dur = 1.8) {
       bannerText = text;
       bannerCol = col;
       bannerTimer = dur;
@@ -661,11 +1165,11 @@
       }
     }
 
-    function spawnExplosion(x, y, radius = 34) {
-      explosions.push({ x, y, r: radius, life: 0.36, maxLife: 0.36 });
-      spawnParticles(x, y, '#f97316', 12, 220);
-      spawnParticles(x, y, '#facc15', 8, 160);
-      spawnParticles(x, y, '#475569', 6, 110);
+    function spawnExplosion(x, y, size = 56) {
+      explosions.push({ x, y, size, life: 0.38, maxLife: 0.38 });
+      spawnParticles(x, y, '#f97316', 10, 210);
+      spawnParticles(x, y, '#facc15', 7, 155);
+      spawnParticles(x, y, '#475569', 5, 105);
     }
 
     function spawnPopup(x, y, text, col) {
@@ -673,8 +1177,8 @@
     }
 
     function getGunOrigin() {
-      const yOff = player.crouching ? -19 : -31;
-      return { x: player.x + player.facing * 6, y: player.y + yOff };
+      const yOff = player.crouching ? -19 : -30;
+      return { x: player.x + player.facing * 5, y: player.y + yOff };
     }
 
     function updateAim() {
@@ -691,7 +1195,6 @@
           player.facing = dx >= 0 ? 1 : -1;
         }
       } else {
-        // 8-directional crisp keyboard aim
         let ax = 0, ay = 0;
         if (keys.left) ax -= 1;
         if (keys.right) ax += 1;
@@ -709,97 +1212,153 @@
       }
     }
 
-    // ==================== SECTOR / WAVE GENERATOR ====================
+    // ==================== PROGRESSIVE DIFFICULTY & SEGMENT GENERATOR ====================
+    function getDifficultyFactor() {
+      // Smooth ramp: gentle during the first 30 seconds, then steady escalation
+      const timeRamp = Math.min(1, elapsedTime / 30);
+      const lateRamp = Math.max(0, (elapsedTime - 30) / 90);
+      return timeRamp * 0.45 + Math.min(1.4, (sector - 1) * 0.28 + lateRamp * 0.6);
+    }
+
     function generateSegment() {
       const sx = nextGenX;
-      const diff = Math.min(1.5, (sector - 1) * 0.25 + sx / 9000);
+      segmentCount++;
+      const earlyWarmup = segmentCount <= 3 || elapsedTime < 30;
+      const diff = getDifficultyFactor();
 
-      // Steel catwalk platforms
-      const p1x = sx + 80;
-      const p1w = 180 + Math.floor(Math.random() * 80);
-      const p1y = GROUND_Y - (104 + Math.floor(Math.random() * 24));
+      // Steel catwalk platform
+      const p1x = sx + 90;
+      const p1w = 185 + Math.floor(Math.random() * 70);
+      const p1y = GROUND_Y - (102 + Math.floor(Math.random() * 20));
       platforms.push({ x: p1x, y: p1y, w: p1w });
 
-      if (Math.random() < 0.55) {
-        platforms.push({ x: sx + 340, y: GROUND_Y - 172, w: 150 });
+      if (!earlyWarmup && Math.random() < 0.5) {
+        platforms.push({ x: sx + 350, y: GROUND_Y - 168, w: 150 });
       }
 
-      // Supply crate (always generous & fun to shoot!)
-      if (Math.random() < 0.78) {
-        const onPlat = Math.random() < 0.45;
+      // Accessible supply crates (guaranteed heal or weapon early!)
+      if (segmentCount === 1) {
+        crates.push({ x: sx + 140, y: GROUND_Y, hp: 2, flash: 0, guaranteed: 'heavy' });
+      } else if (segmentCount === 2) {
+        crates.push({ x: sx + 220, y: GROUND_Y, hp: 2, flash: 0, guaranteed: 'heal' });
+      } else if (Math.random() < (earlyWarmup ? 0.85 : 0.72)) {
+        const onPlat = !earlyWarmup && Math.random() < 0.4;
         crates.push({
-          x: onPlat ? (p1x + p1w * 0.5) : (sx + 250),
+          x: onPlat ? (p1x + p1w * 0.5) : (sx + 240),
           y: onPlat ? p1y : GROUND_Y,
           hp: 2,
-          flash: 0
-        });
-      }
-
-      // Spawn varied enemies
-      const troopCount = 2 + Math.floor(Math.random() * 2 + diff * 0.8);
-      for (let i = 0; i < troopCount; i++) {
-        const tx = sx + 120 + i * 115 + Math.random() * 40;
-        const onP = i === 0 && Math.random() < 0.5;
-        enemies.push({
-          type: 'trooper',
-          x: onP ? p1x + 40 : tx,
-          y: onP ? p1y : GROUND_Y,
-          hp: 2 + Math.floor(diff * 0.8),
-          maxHp: 2 + Math.floor(diff * 0.8),
-          r: 18,
-          fireCd: 1.0 + Math.random() * 1.1,
-          speed: 75 + diff * 25,
-          facing: -1,
-          anim: Math.random() * 6,
           flash: 0,
-          score: 120
+          guaranteed: null
         });
       }
 
-      // Turret
-      if (Math.random() < 0.72) {
-        const onP = Math.random() < 0.45;
-        enemies.push({
-          type: 'turret',
-          x: onP ? (p1x + p1w - 34) : (sx + 440),
-          y: onP ? p1y : GROUND_Y,
-          hp: 4 + Math.floor(diff * 1.5),
-          maxHp: 4 + Math.floor(diff * 1.5),
-          r: 20,
-          fireCd: 1.3 + Math.random() * 0.8,
-          telegraph: 0,
-          facing: -1,
-          anim: 0,
-          flash: 0,
-          score: 220
-        });
+      // Progressive enemy wave sizing
+      if (earlyWarmup) {
+        // First 30s: 1 to 2 slow troopers with generous shot spacing
+        const troopCount = segmentCount === 1 ? 1 : (Math.random() < 0.55 ? 2 : 1);
+        for (let i = 0; i < troopCount; i++) {
+          const tx = sx + 220 + i * 190;
+          enemies.push({
+            type: 'trooper',
+            x: tx,
+            y: GROUND_Y,
+            hp: 2,
+            maxHp: 2,
+            r: 18,
+            fireCd: 1.9 + i * 0.85 + Math.random() * 0.7,
+            speed: 52 + segmentCount * 6,
+            facing: -1,
+            anim: Math.random() * 6,
+            flash: 0,
+            score: 120
+          });
+        }
+        // Introduce a single gentle drone only from segment 3 onward
+        if (segmentCount >= 3 && Math.random() < 0.55) {
+          enemies.push({
+            type: 'drone',
+            x: sx + 380,
+            y: 175,
+            baseY: 175,
+            hp: 2,
+            maxHp: 2,
+            r: 18,
+            fireCd: 2.3 + Math.random() * 0.8,
+            speed: 68,
+            facing: -1,
+            anim: Math.random() * 6,
+            flash: 0,
+            score: 180
+          });
+        }
+      } else {
+        // Post-warmup progressive pressure
+        const troopCount = 2 + Math.floor(Math.random() * 1.6 + diff * 0.65);
+        for (let i = 0; i < troopCount; i++) {
+          const tx = sx + 130 + i * 125 + Math.random() * 36;
+          const onP = i === 0 && Math.random() < 0.45;
+          const thp = 2 + Math.floor(diff * 0.75);
+          enemies.push({
+            type: 'trooper',
+            x: onP ? p1x + 48 : tx,
+            y: onP ? p1y : GROUND_Y,
+            hp: thp,
+            maxHp: thp,
+            r: 18,
+            fireCd: Math.max(1.05, 1.85 - diff * 0.35) + Math.random() * 0.7,
+            speed: 72 + diff * 22,
+            facing: -1,
+            anim: Math.random() * 6,
+            flash: 0,
+            score: 120
+          });
+        }
+
+        if (Math.random() < Math.min(0.75, 0.42 + diff * 0.2)) {
+          const onP = Math.random() < 0.45;
+          const turHp = 3 + Math.floor(diff * 1.4);
+          enemies.push({
+            type: 'turret',
+            x: onP ? (p1x + p1w - 38) : (sx + 455),
+            y: onP ? p1y : GROUND_Y,
+            hp: turHp,
+            maxHp: turHp,
+            r: 20,
+            fireCd: Math.max(1.25, 2.05 - diff * 0.3) + Math.random() * 0.6,
+            telegraph: 0,
+            facing: -1,
+            anim: 0,
+            flash: 0,
+            score: 220
+          });
+        }
+
+        const droneCount = (diff > 0.9 && Math.random() < 0.42) ? 2 : 1;
+        for (let i = 0; i < droneCount; i++) {
+          const dhp = 2 + Math.floor(diff * 0.9);
+          enemies.push({
+            type: 'drone',
+            x: sx + 300 + i * 150,
+            y: 160 + Math.random() * 70,
+            baseY: 160 + Math.random() * 70,
+            hp: dhp,
+            maxHp: dhp,
+            r: 18,
+            fireCd: Math.max(1.3, 2.0 - diff * 0.3) + Math.random() * 0.7,
+            speed: 82 + diff * 22,
+            facing: -1,
+            anim: Math.random() * 6,
+            flash: 0,
+            score: 180
+          });
+        }
       }
 
-      // Assault Drone(s)
-      const droneCount = Math.random() < 0.45 ? 2 : 1;
-      for (let i = 0; i < droneCount; i++) {
-        enemies.push({
-          type: 'drone',
-          x: sx + 280 + i * 140,
-          y: 165 + Math.random() * 75,
-          baseY: 165 + Math.random() * 75,
-          hp: 3 + Math.floor(diff),
-          maxHp: 3 + Math.floor(diff),
-          r: 18,
-          fireCd: 1.4 + Math.random() * 0.9,
-          speed: 90 + diff * 25,
-          facing: -1,
-          anim: Math.random() * 6,
-          flash: 0,
-          score: 180
-        });
-      }
-
-      nextGenX = sx + 560;
+      nextGenX = sx + 590;
     }
 
     function spawnMiniBoss(bx) {
-      const bossHp = 26 + sector * 12;
+      const bossHp = 24 + sector * 12;
       bossLockX = bx - 660;
       enemies.push({
         type: 'boss',
@@ -808,14 +1367,14 @@
         hp: bossHp,
         maxHp: bossHp,
         r: 40,
-        fireCd: 1.2,
+        fireCd: 1.5,
         phaseTimer: 0,
         facing: -1,
         anim: 0,
         flash: 0,
         score: 1200 + sector * 400
       });
-      showBanner(`ALERTE : MINI-BOSS SECTEUR ${sector} !`, '#ff1b7c', 2.0);
+      showBanner(`ALERTE : MINI-BOSS SECTEUR ${sector}`, '#ff1b7c', 2.0);
       triggerShake(6, 0.25);
       playSfx('start');
     }
@@ -824,8 +1383,12 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      elapsedTime = 0;
+      segmentCount = 0;
       score = 0;
       sector = 1;
+      targetBiomeIdx = 0;
+      curPal = parseBiomePalette(BIOMES[0]);
       hp = MAX_HP;
       camX = 0;
       maxCamX = 0;
@@ -856,10 +1419,11 @@
       explosions = [];
       particles = [];
       popups = [];
-      nextGenX = 420;
-      nextBossX = 1750;
+      landmarks = [];
+      nextGenX = 480;
+      nextBossX = 2450;
 
-      while (nextGenX < 2000) generateSegment();
+      while (nextGenX < 2100) generateSegment();
 
       scoreEl.textContent = '0';
       sectorEl.textContent = '1';
@@ -871,12 +1435,12 @@
       if (showTitle) {
         overlayBadge.textContent = 'RUN & GUN ARCADE 16-BIT';
         overlayTitle.textContent = 'STEEL COMMANDO';
-        overlaySub.textContent = 'Élimine fantassins, drones, tourelles et mini-boss mécaniques ! Tire sur les caisses jaunes pour débloquer Mitrailleuse, Tir Triple, Roquettes et Soins.';
+        overlaySub.textContent = 'Démarre en douceur en banlieue industrielle, franchis le pont urbain puis infiltre la base nocturne. Détruis les caisses pour récupérer soins et armes lourdes !';
         btnStart.textContent = 'LANCER LA MISSION';
         overlay.classList.remove('hidden');
       } else {
         overlay.classList.add('hidden');
-        showBanner('SECTEUR 1 — MISSION LANCÉE !', '#facc15', 1.4);
+        showBanner('SECTEUR 1 — BANLIEUE INDUSTRIELLE', '#facc15', 1.7);
         playSfx('start');
       }
     }
@@ -884,7 +1448,6 @@
     function triggerJump() {
       if (!running || paused || gameOver) return;
       if (!player.onGround) return;
-      // Drop through catwalk if holding Down + Space
       if (keys.down && player.y < GROUND_Y - 10) {
         player.y += 10;
         player.onGround = false;
@@ -907,27 +1470,27 @@
 
       const origin = getGunOrigin();
       const baseAng = Math.atan2(player.aimY, player.aimX);
-      const muzX = origin.x + Math.cos(baseAng) * 20;
-      const muzY = origin.y + Math.sin(baseAng) * 20;
+      const muzX = origin.x + Math.cos(baseAng) * 22;
+      const muzY = origin.y + Math.sin(baseAng) * 22;
 
       if (player.weapon === 'spread') {
         [-0.20, 0, 0.20].forEach((off) => {
           const a = baseAng + off;
           bullets.push({
             x: muzX, y: muzY,
-            vx: Math.cos(a) * 650, vy: Math.sin(a) * 650,
-            dmg: 1.2, r: 6, col: '#22d3ee', kind: 'spread', life: 1.0
+            vx: Math.cos(a) * 660, vy: Math.sin(a) * 660,
+            dmg: 1.25, r: 6, col: '#22d3ee', kind: 'spread', life: 1.0
           });
         });
       } else if (player.weapon === 'rocket') {
         bullets.push({
           x: muzX, y: muzY,
-          vx: Math.cos(baseAng) * 520, vy: Math.sin(baseAng) * 520,
+          vx: Math.cos(baseAng) * 530, vy: Math.sin(baseAng) * 530,
           dmg: 4.5, r: 8, col: '#f97316', kind: 'rocket', life: 1.4
         });
         triggerShake(2.5, 0.08);
       } else if (player.weapon === 'heavy') {
-        const jit = (Math.random() - 0.5) * 0.09;
+        const jit = (Math.random() - 0.5) * 0.08;
         const a = baseAng + jit;
         bullets.push({
           x: muzX, y: muzY,
@@ -937,7 +1500,7 @@
       } else {
         bullets.push({
           x: muzX, y: muzY,
-          vx: Math.cos(baseAng) * 690, vy: Math.sin(baseAng) * 690,
+          vx: Math.cos(baseAng) * 700, vy: Math.sin(baseAng) * 700,
           dmg: 1.0, r: 5, col: '#67e8f9', kind: 'rifle', life: 1.0
         });
       }
@@ -959,14 +1522,14 @@
       if (player.invuln > 0) return;
       hp--;
       renderHearts(hp, MAX_HP);
-      player.invuln = 1.45;
+      player.invuln = 1.55;
       triggerShake(6, 0.24);
       spawnParticles(player.x, player.y - 24, '#ef4444', 16, 190);
       playSfx('hurt');
       if (hp <= 0) {
         running = false;
         gameOver = true;
-        spawnExplosion(player.x, player.y - 24, 46);
+        spawnExplosion(player.x, player.y - 24, 72);
         saveBest(score);
         window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
         overlayBadge.textContent = `SECTEUR ${sector} ATTEINT`;
@@ -986,24 +1549,29 @@
       spawnParticles(hitX, hitY, '#facc15', 5, 130);
       if (e.hp <= 0) {
         addScore(e.score, e.type === 'boss');
-        spawnPopup(e.x, e.y - (e.type === 'boss' ? 76 : 38), `+${e.score}`, e.type === 'boss' ? '#facc15' : '#fef08a');
+        spawnPopup(e.x, e.y - (e.type === 'boss' ? 80 : 38), `+${e.score}`, e.type === 'boss' ? '#facc15' : '#fef08a');
         if (e.type === 'boss') {
-          spawnExplosion(e.x, e.y - 44, 68);
-          spawnExplosion(e.x - 24, e.y - 26, 44);
-          spawnExplosion(e.x + 26, e.y - 54, 44);
+          spawnExplosion(e.x, e.y - 46, 96);
+          spawnExplosion(e.x - 28, e.y - 28, 64);
+          spawnExplosion(e.x + 28, e.y - 58, 64);
           triggerShake(9, 0.4);
           bossLockX = null;
           sector++;
           sectorEl.textContent = String(sector);
-          nextBossX = camX + 2150;
-          // Boss drops a guaranteed medkit + weapon!
-          pickups.push({ x: e.x - 22, y: e.y - 20, vy: -220, kind: 'heal', life: 14 });
+          targetBiomeIdx = (sector - 1) % BIOMES.length;
+          // Place a natural architectural transition landmark ahead
+          landmarks.push({
+            wx: camX + W + 180,
+            kind: targetBiomeIdx === 1 ? 'bridge_gate' : (targetBiomeIdx === 2 ? 'base_gate' : 'factory_arch')
+          });
+          nextBossX = camX + 2350;
+          pickups.push({ x: e.x - 24, y: e.y - 20, vy: -220, kind: 'heal', life: 16 });
           const wKinds = ['heavy', 'spread', 'rocket'];
-          pickups.push({ x: e.x + 22, y: e.y - 20, vy: -240, kind: wKinds[sector % 3], life: 14 });
-          showBanner(`BOSS DÉTRUIT ! SECTEUR ${sector}`, '#4ade80', 1.8);
+          pickups.push({ x: e.x + 24, y: e.y - 20, vy: -240, kind: wKinds[sector % 3], life: 16 });
+          showBanner(`SECTEUR ${sector} — ${BIOMES[targetBiomeIdx].name}`, '#4ade80', 2.2);
           playSfx('win');
         } else {
-          spawnExplosion(e.x, e.y - (e.type === 'drone' ? 0 : 20), 30);
+          spawnExplosion(e.x, e.y - (e.type === 'drone' ? 0 : 22), 54);
           triggerShake(2.5, 0.1);
           playSfx('hit');
         }
@@ -1012,6 +1580,14 @@
     }
 
     function update(dt) {
+      elapsedTime += dt;
+      updateBiomeColors(dt);
+
+      // Drift atmospheric clouds slowly
+      for (let i = 0; i < clouds.length; i++) {
+        clouds[i].wx -= clouds[i].spd * dt;
+      }
+
       if (player.fireCd > 0) player.fireCd = Math.max(0, player.fireCd - dt);
       if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
       if (player.recoil > 0) player.recoil = Math.max(0, player.recoil - dt * 8);
@@ -1022,13 +1598,12 @@
       if (keys.left) mx -= 1;
       if (keys.right) mx += 1;
 
-      const moveSpd = player.crouching ? 95 : 255;
+      const moveSpd = player.crouching ? 95 : 258;
       player.vx = mx * moveSpd;
       player.x += player.vx * dt;
       if (mx !== 0 && !usingMouseAim) player.facing = mx > 0 ? 1 : -1;
       if (mx !== 0 && player.onGround) player.runAnim += dt * 11;
 
-      // Clamp player inside active screen bounds
       const minX = camX + 28;
       const maxX = bossLockX !== null ? (bossLockX + W - 36) : (camX + W - 40);
       player.x = Math.max(minX, Math.min(maxX, player.x));
@@ -1071,7 +1646,7 @@
         player.onGround = true;
       }
 
-      // Forward-scrolling camera (locks during Mini-Boss fight)
+      // Forward camera
       if (bossLockX !== null) {
         camX += (bossLockX - camX) * Math.min(1, dt * 5);
       } else {
@@ -1083,7 +1658,6 @@
         }
       }
 
-      // Procedural segment streaming
       while (nextGenX < camX + W + 900) generateSegment();
 
       updateAim();
@@ -1100,19 +1674,23 @@
         }
         let hit = false;
 
-        // Hit supply crate?
         for (let ci = crates.length - 1; ci >= 0; ci--) {
           const cr = crates[ci];
-          if (Math.abs(b.x - cr.x) < 22 && Math.abs(b.y - (cr.y - 18)) < 22) {
+          if (Math.abs(b.x - cr.x) < 24 && Math.abs(b.y - (cr.y - 20)) < 24) {
             cr.hp -= b.dmg;
             cr.flash = 0.12;
             spawnParticles(b.x, b.y, '#fbbf24', 5, 130);
             hit = true;
             if (cr.hp <= 0) {
-              spawnExplosion(cr.x, cr.y - 18, 24);
-              const roll = Math.random();
-              const kind = (hp < MAX_HP && roll < 0.30) ? 'heal' : (roll < 0.56 ? 'heavy' : (roll < 0.80 ? 'spread' : 'rocket'));
-              pickups.push({ x: cr.x, y: cr.y - 16, vy: -240, kind, life: 12 });
+              spawnExplosion(cr.x, cr.y - 20, 44);
+              let kind = cr.guaranteed;
+              if (!kind) {
+                const roll = Math.random();
+                kind = (hp < MAX_HP && roll < 0.36) ? 'heal' : (roll < 0.58 ? 'heavy' : (roll < 0.80 ? 'spread' : 'rocket'));
+              } else if (kind === 'heal' && hp >= MAX_HP) {
+                kind = 'spread';
+              }
+              pickups.push({ x: cr.x, y: cr.y - 16, vy: -240, kind, life: 14 });
               addScore(50);
               crates.splice(ci, 1);
               playSfx('coin');
@@ -1121,20 +1699,19 @@
           }
         }
 
-        // Hit enemy?
         if (!hit) {
           for (let ei = enemies.length - 1; ei >= 0; ei--) {
             const e = enemies[ei];
-            const ey = e.type === 'drone' ? e.y : (e.type === 'boss' ? e.y - 44 : e.y - 22);
+            const ey = e.type === 'drone' ? e.y : (e.type === 'boss' ? e.y - 46 : e.y - 24);
             if (Math.hypot(b.x - e.x, b.y - ey) < e.r + b.r) {
               hit = true;
               if (b.kind === 'rocket') {
-                spawnExplosion(b.x, b.y, 54);
+                spawnExplosion(b.x, b.y, 78);
                 triggerShake(5, 0.16);
                 for (let k = enemies.length - 1; k >= 0; k--) {
                   const oe = enemies[k];
-                  const oey = oe.type === 'drone' ? oe.y : (oe.type === 'boss' ? oe.y - 44 : oe.y - 22);
-                  if (Math.hypot(b.x - oe.x, b.y - oey) < 76 + oe.r) {
+                  const oey = oe.type === 'drone' ? oe.y : (oe.type === 'boss' ? oe.y - 46 : oe.y - 24);
+                  if (Math.hypot(b.x - oe.x, b.y - oey) < 78 + oe.r) {
                     damageEnemy(k, b.dmg, b.x, b.y);
                   }
                 }
@@ -1148,14 +1725,14 @@
 
         if (hit || b.life <= 0 || b.y > GROUND_Y || b.x < camX - 40 || b.x > camX + W + 40) {
           if (!hit && b.kind === 'rocket' && b.y >= GROUND_Y) {
-            spawnExplosion(b.x, GROUND_Y - 6, 46);
+            spawnExplosion(b.x, GROUND_Y - 6, 64);
           }
           bullets.splice(i, 1);
         }
       }
 
       // Enemy bullets
-      const pHitY = player.crouching ? (player.y - 14) : (player.y - 26);
+      const pHitY = player.crouching ? (player.y - 14) : (player.y - 27);
       const pHitR = player.crouching ? 11 : 15;
       for (let i = enemyBullets.length - 1; i >= 0; i--) {
         const eb = enemyBullets[i];
@@ -1172,7 +1749,7 @@
         }
       }
 
-      // Pickups physics & collect
+      // Pickups
       for (let i = pickups.length - 1; i >= 0; i--) {
         const pk = pickups[i];
         pk.life -= dt;
@@ -1185,12 +1762,12 @@
             pk.y = pl.y; pk.vy = 0;
           }
         }
-        if (Math.hypot(player.x - pk.x, (player.y - 20) - (pk.y - 12)) < 32) {
+        if (Math.hypot(player.x - pk.x, (player.y - 20) - (pk.y - 14)) < 34) {
           if (pk.kind === 'heal') {
             if (hp < MAX_HP) {
               hp++;
               renderHearts(hp, MAX_HP);
-              spawnPopup(pk.x, pk.y - 28, '+1 VIE !', '#4ade80');
+              spawnPopup(pk.x, pk.y - 28, '+1 VIE', '#4ade80');
             } else {
               addScore(250);
               spawnPopup(pk.x, pk.y - 28, '+250 PTS', '#4ade80');
@@ -1209,100 +1786,96 @@
         if (pk.life <= 0 || pk.x < camX - 120) pickups.splice(i, 1);
       }
 
-      // Enemies AI
+      // Enemies AI with gentle early scaling
+      const diff = getDifficultyFactor();
+      const bulletSpdMult = elapsedTime < 30 ? (0.72 + (elapsedTime / 30) * 0.22) : Math.min(1.25, 0.94 + diff * 0.16);
       for (let i = enemies.length - 1; i >= 0; i--) {
         const e = enemies[i];
         if (e.x < camX - 180) { enemies.splice(i, 1); continue; }
         if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
-        e.anim += dt * 6;
-        // Only activate enemies near viewport
+        e.anim += dt * 7;
         if (e.x > camX + W + 90) continue;
 
         const dx = player.x - e.x;
         e.facing = dx >= 0 ? 1 : -1;
 
         if (e.type === 'trooper') {
-          if (Math.abs(dx) > 190) {
+          if (Math.abs(dx) > 195) {
             e.x += e.facing * e.speed * dt;
           }
           e.fireCd -= dt;
           if (e.fireCd <= 0 && Math.abs(dx) < 520) {
-            e.fireCd = Math.max(1.05, 1.9 - sector * 0.1);
-            // Shoot horizontally at chest height (so crouching ducks under it!)
+            e.fireCd = elapsedTime < 30 ? 2.4 : Math.max(1.1, 2.0 - diff * 0.35);
             enemyBullets.push({
-              x: e.x + e.facing * 16, y: e.y - 28,
-              vx: e.facing * (285 + sector * 18), vy: 0,
-              r: 5, col: '#ff1b7c', life: 2.4
+              x: e.x + e.facing * 16, y: e.y - 29,
+              vx: e.facing * 270 * bulletSpdMult, vy: 0,
+              r: 5, col: '#ff1b7c', life: 2.6
             });
           }
         } else if (e.type === 'drone') {
-          const targetX = player.x + (i % 2 === 0 ? 140 : -110);
+          const targetX = player.x + (i % 2 === 0 ? 145 : -115);
           e.x += Math.sign(targetX - e.x) * Math.min(Math.abs(targetX - e.x), e.speed * dt);
-          e.y = e.baseY + Math.sin(e.anim * 0.85) * 26;
+          e.y = e.baseY + Math.sin(e.anim * 0.85) * 24;
           e.fireCd -= dt;
           if (e.fireCd <= 0 && Math.abs(dx) < 540) {
-            e.fireCd = Math.max(1.2, 2.1 - sector * 0.1);
+            e.fireCd = elapsedTime < 30 ? 2.5 : Math.max(1.25, 2.15 - diff * 0.32);
             const ang = Math.atan2((player.y - 24) - e.y, player.x - e.x);
-            const spd = 255 + sector * 16;
+            const spd = 240 * bulletSpdMult;
             enemyBullets.push({
-              x: e.x, y: e.y + 8,
+              x: e.x, y: e.y + 10,
               vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
               r: 5, col: '#facc15', life: 2.8
             });
           }
         } else if (e.type === 'turret') {
           e.fireCd -= dt;
-          if (e.fireCd <= 0.35 && e.fireCd > 0) e.telegraph = 1;
-          else e.telegraph = 0;
+          e.telegraph = (e.fireCd <= 0.4 && e.fireCd > 0) ? 1 : 0;
           if (e.fireCd <= 0 && Math.abs(dx) < 560) {
-            e.fireCd = Math.max(1.3, 2.2 - sector * 0.1);
-            const ang = Math.atan2((player.y - 24) - (e.y - 24), player.x - e.x);
+            e.fireCd = Math.max(1.35, 2.25 - diff * 0.3);
+            const ang = Math.atan2((player.y - 24) - (e.y - 26), player.x - e.x);
             [-0.12, 0.12].forEach((off) => {
               enemyBullets.push({
-                x: e.x, y: e.y - 24,
-                vx: Math.cos(ang + off) * 270, vy: Math.sin(ang + off) * 270,
-                r: 5, col: '#f97316', life: 2.5
+                x: e.x, y: e.y - 26,
+                vx: Math.cos(ang + off) * 260 * bulletSpdMult,
+                vy: Math.sin(ang + off) * 260 * bulletSpdMult,
+                r: 5, col: '#f97316', life: 2.6
               });
             });
           }
         } else if (e.type === 'boss') {
           e.phaseTimer += dt;
-          // Patrol right side of arena
-          const anchorX = (bossLockX !== null ? bossLockX : camX) + W - 150 + Math.sin(e.phaseTimer * 1.1) * 75;
-          e.x += (anchorX - e.x) * Math.min(1, dt * 2.4);
+          const anchorX = (bossLockX !== null ? bossLockX : camX) + W - 150 + Math.sin(e.phaseTimer * 1.05) * 70;
+          e.x += (anchorX - e.x) * Math.min(1, dt * 2.2);
           e.fireCd -= dt;
           if (e.fireCd <= 0) {
-            e.fireCd = Math.max(0.85, 1.45 - sector * 0.08);
-            const pattern = Math.floor(e.phaseTimer / 3) % 2;
+            e.fireCd = Math.max(0.95, 1.55 - sector * 0.08);
+            const pattern = Math.floor(e.phaseTimer / 3.2) % 2;
             if (pattern === 0) {
-              // Spread plasma fan
-              const base = Math.atan2((player.y - 24) - (e.y - 54), player.x - e.x);
-              [-0.28, -0.1, 0.1, 0.28].forEach((off) => {
+              const base = Math.atan2((player.y - 24) - (e.y - 58), player.x - e.x);
+              [-0.26, -0.09, 0.09, 0.26].forEach((off) => {
                 enemyBullets.push({
-                  x: e.x - 26, y: e.y - 54,
-                  vx: Math.cos(base + off) * 275, vy: Math.sin(base + off) * 275,
+                  x: e.x - 28, y: e.y - 58,
+                  vx: Math.cos(base + off) * 260, vy: Math.sin(base + off) * 260,
                   r: 6, col: '#ff1b7c', life: 3.2
                 });
               });
             } else {
-              // Dual horizontal heavy shells (duckable/jumpable!)
-              enemyBullets.push({ x: e.x - 32, y: e.y - 28, vx: -340, vy: 0, r: 7, col: '#facc15', life: 3.0 });
-              enemyBullets.push({ x: e.x - 32, y: e.y - 62, vx: -310, vy: 0, r: 7, col: '#f97316', life: 3.0 });
+              enemyBullets.push({ x: e.x - 34, y: e.y - 29, vx: -320, vy: 0, r: 7, col: '#facc15', life: 3.0 });
+              enemyBullets.push({ x: e.x - 34, y: e.y - 64, vx: -295, vy: 0, r: 7, col: '#f97316', life: 3.0 });
             }
             playSfx('blip');
           }
         }
 
-        // Contact damage
-        const ey = e.type === 'drone' ? e.y : (e.type === 'boss' ? e.y - 44 : e.y - 22);
+        const ey = e.type === 'drone' ? e.y : (e.type === 'boss' ? e.y - 46 : e.y - 24);
         if (Math.hypot(player.x - e.x, pHitY - ey) < e.r + pHitR - 4) {
           hurtPlayer();
         }
       }
 
-      // Cull old crates & platforms
       crates = crates.filter((c) => c.x > camX - 100);
       platforms = platforms.filter((p) => p.x + p.w > camX - 120);
+      landmarks = landmarks.filter((lm) => lm.wx > camX - 240);
     }
 
     function updateFX(dt) {
@@ -1333,29 +1906,19 @@
       }
     }
 
-    function drawRifle(px, py, ang, weaponKind, recoil) {
+    function drawWeaponSprite(px, py, ang, weaponKind, recoil) {
       ctx.save();
       ctx.translate(Math.round(px), Math.round(py));
       const flipY = Math.cos(ang) < 0 ? -1 : 1;
       ctx.rotate(ang);
       ctx.scale(1, flipY);
       const rk = Math.round(-recoil * 3);
-      ctx.fillStyle = '#090b16';
-      ctx.fillRect(rk - 2, -5, 24, 9);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(rk, -4, 20, 6);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(rk, -4, 18, 2);
-      ctx.fillStyle = WEAPONS[weaponKind].col;
-      ctx.fillRect(rk + 6, -2, 8, 2);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(rk + 4, 2, 4, 4);
+      ctx.drawImage(SPR_WEAPONS[weaponKind], rk - 4, -7, 30, 14);
       if (recoil > 0.6) {
-        // Muzzle flash
         ctx.fillStyle = '#facc15';
-        ctx.fillRect(rk + 21, -5, 8, 9);
+        ctx.fillRect(rk + 24, -5, 9, 9);
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(rk + 22, -3, 5, 5);
+        ctx.fillRect(rk + 25, -3, 5, 5);
       }
       ctx.restore();
     }
@@ -1364,129 +1927,239 @@
       const cX = Math.round(camX);
 
       ctx.save();
-      let sx = 0, sy = 0;
       if (shakeTime > 0) {
-        sx = Math.round((Math.random() * 2 - 1) * shakeAmp);
-        sy = Math.round((Math.random() * 2 - 1) * shakeAmp);
-        ctx.translate(sx, sy);
+        ctx.translate(Math.round((Math.random() * 2 - 1) * shakeAmp), Math.round((Math.random() * 2 - 1) * shakeAmp));
       }
 
-      // 1. Stepped Twilight Industrial Sky
-      const skyBands = ['#0c1226', '#171d3a', '#2b1e42', '#4c1d3d', '#7c2d34', '#b4532a'];
-      const bH = Math.ceil(GROUND_Y / skyBands.length);
-      for (let i = 0; i < skyBands.length; i++) {
-        ctx.fillStyle = skyBands[i];
+      // 1. Smoothly Interpolated Stepped 16-bit Sky
+      const bH = Math.ceil(GROUND_Y / curPal.sky.length);
+      for (let i = 0; i < curPal.sky.length; i++) {
+        ctx.fillStyle = rgbStr(curPal.sky[i]);
         ctx.fillRect(0, i * bH, W, bH + 1);
       }
 
-      // Distant glowing ember sun low on horizon
-      pxEllipse(ctx, 680, 290, 56, 56, 'rgba(249, 115, 22, 0.25)');
-      pxEllipse(ctx, 680, 290, 36, 36, '#f97316');
-      pxEllipse(ctx, 678, 286, 20, 20, '#fde047');
-
-      // 2. Parallax Layer 1: Far Ruined Skyline
-      const farOff = -(cX * 0.14) % 320;
-      for (let bx = farOff - 320; bx < W + 320; bx += 320) {
-        const buildings = [
-          [0, 150, 74, 290], [82, 190, 62, 250], [152, 124, 86, 316], [246, 178, 66, 262]
-        ];
-        buildings.forEach(([ox, top, bw, bh], idx) => {
-          const rx = Math.round(bx + ox);
-          ctx.fillStyle = '#13162b';
-          ctx.fillRect(rx, top, bw, bh);
-          ctx.fillStyle = '#202647';
-          ctx.fillRect(rx, top, 4, bh);
-          // Jagged broken roof notch
-          ctx.fillStyle = skyBands[2];
-          ctx.fillRect(rx + 18, top, 18, 12);
-          // Lit amber/cyan pixel windows
-          for (let wy = top + 20; wy < GROUND_Y - 60; wy += 18) {
-            for (let wx = rx + 10; wx < rx + bw - 12; wx += 14) {
-              if (((wx + wy + idx) % 5) === 0) {
-                ctx.fillStyle = ((wx + idx) % 2 === 0) ? '#f59e0b' : '#38bdf8';
-                ctx.fillRect(wx, wy, 6, 8);
-              }
-            }
-          }
-        });
+      // Subtle stars when near Base Nocturne
+      if (curPal.sky[0][0] < 16) {
+        const starAlpha = Math.max(0, Math.min(0.85, (16 - curPal.sky[0][0]) / 11));
+        ctx.fillStyle = `rgba(224,242,254,${starAlpha.toFixed(2)})`;
+        for (let i = 0; i < 28; i++) {
+          const sx = Math.round(hashSeed(i * 19 + 3) * W);
+          const sy = Math.round(hashSeed(i * 37 + 11) * 180);
+          ctx.fillRect(sx, sy, (i % 4 === 0) ? 2 : 1, (i % 4 === 0) ? 2 : 1);
+        }
       }
 
-      // 3. Parallax Layer 2: Industrial Steel Girders & Factory Ruins
-      const midOff = -(cX * 0.38) % 280;
-      for (let gx = midOff - 280; gx < W + 280; gx += 280) {
-        const rx = Math.round(gx);
-        // Rusted overpass pillar
-        ctx.fillStyle = '#1e2236';
-        ctx.fillRect(rx + 20, 250, 34, GROUND_Y - 250);
-        ctx.fillStyle = '#333a57';
-        ctx.fillRect(rx + 24, 250, 8, GROUND_Y - 250);
-        // Horizontal truss beam
-        ctx.fillStyle = '#181c2e';
-        ctx.fillRect(rx, 240, 280, 18);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(rx, 240, 280, 3);
-        for (let tx = 0; tx < 280; tx += 28) {
-          ctx.fillStyle = '#27304d';
-          ctx.fillRect(rx + tx + 8, 244, 12, 10);
+      // Sun / Moon pixel disc
+      const sunCol = rgbStr(curPal.sun);
+      const sunCore = rgbStr(curPal.sunCore);
+      ctx.globalAlpha = 0.22;
+      pxEllipse(ctx, 700, 148, 52, 52, sunCol);
+      ctx.globalAlpha = 1;
+      pxEllipse(ctx, 700, 148, 32, 32, sunCol);
+      pxEllipse(ctx, 696, 144, 18, 18, sunCore);
+
+      // Slow atmospheric clouds (world-anchored)
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = rgbStr(curPal.mist);
+      for (let i = 0; i < clouds.length; i++) {
+        const cl = clouds[i];
+        const cx = ((cl.wx - cX * 0.05) % (W + 220) + (W + 220)) % (W + 220) - 110;
+        ctx.fillRect(Math.round(cx), cl.wy, cl.w, cl.h);
+        ctx.fillRect(Math.round(cx + 12), cl.wy - 6, cl.w - 24, 6);
+      }
+      ctx.globalAlpha = 1;
+
+      // 2. Parallax Layer 1: World-Anchored Far Skyline (ZERO window flicker!)
+      const farFill = rgbStr(curPal.farFill);
+      const farEdge = rgbStr(curPal.farEdge);
+      const winWarm = rgbStr(curPal.winWarm);
+      const winCool = rgbStr(curPal.winCool);
+      const farScroll = cX * 0.12;
+      const farBaseCycle = Math.floor(farScroll / FAR_SPAN) * FAR_SPAN;
+      for (let cycle = farBaseCycle - FAR_SPAN; cycle <= farBaseCycle + FAR_SPAN; cycle += FAR_SPAN) {
+        for (let i = 0; i < farBuildings.length; i++) {
+          const b = farBuildings[i];
+          const sx = Math.round(cycle + b.wx - farScroll);
+          if (sx + b.bw < -20 || sx > W + 20) continue;
+          ctx.fillStyle = farFill;
+          ctx.fillRect(sx, b.top, b.bw, b.bh);
+          ctx.fillStyle = farEdge;
+          ctx.fillRect(sx, b.top, 4, b.bh);
+          ctx.fillRect(sx, b.top, b.bw, 3);
+          // Fixed roof details
+          if (b.roofStyle === 0) {
+            ctx.fillStyle = farEdge;
+            ctx.fillRect(sx + Math.floor(b.bw * 0.5), b.top - 22, 2, 22);
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(sx + Math.floor(b.bw * 0.5) - 1, b.top - 24, 4, 3);
+          } else if (b.roofStyle === 1) {
+            ctx.fillStyle = farFill;
+            ctx.fillRect(sx + 10, b.top - 16, 20, 12);
+            ctx.fillStyle = farEdge;
+            ctx.fillRect(sx + 12, b.top - 4, 3, 4);
+            ctx.fillRect(sx + 25, b.top - 4, 3, 4);
+          } else if (b.roofStyle === 2) {
+            ctx.fillStyle = farFill;
+            ctx.fillRect(sx + 8, b.top - 10, b.bw - 16, 10);
+          } else {
+            ctx.fillStyle = farFill;
+            ctx.fillRect(sx + 10, b.top - 20, 10, 20);
+            ctx.fillRect(sx + 26, b.top - 14, 10, 14);
+          }
+          // Pre-computed world-anchored windows (NEVER recomputed per frame!)
+          for (let w = 0; w < b.windows.length; w++) {
+            const win = b.windows[w];
+            ctx.fillStyle = win.warm ? winWarm : winCool;
+            ctx.fillRect(sx + win.lx, b.top + win.ly, 6, 8);
+          }
         }
-        // Factory smokestack
-        ctx.fillStyle = '#26293d';
-        ctx.fillRect(rx + 180, 170, 26, 70);
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(rx + 180, 182, 26, 5);
+      }
+
+      // Horizon atmospheric mist band for smooth depth separation
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = rgbStr(curPal.mist);
+      ctx.fillRect(0, GROUND_Y - 78, W, 78);
+      ctx.globalAlpha = 1;
+
+      // 3. Parallax Layer 2: World-Anchored Mid Industrial / Bridge / Base Structures
+      const midFill = rgbStr(curPal.midFill);
+      const midHi = rgbStr(curPal.midHi);
+      const midAcc = rgbStr(curPal.midAcc);
+      const midScroll = cX * 0.32;
+      const midBaseCycle = Math.floor(midScroll / MID_SPAN) * MID_SPAN;
+      for (let cycle = midBaseCycle - MID_SPAN; cycle <= midBaseCycle + MID_SPAN; cycle += MID_SPAN) {
+        for (let i = 0; i < midProps.length; i++) {
+          const mp = midProps[i];
+          const sx = Math.round(cycle + mp.wx - midScroll);
+          if (sx + 280 < -40 || sx > W + 40) continue;
+
+          // Heavy support pillar
+          ctx.fillStyle = midFill;
+          ctx.fillRect(sx + 20, 248, 34, GROUND_Y - 248);
+          ctx.fillStyle = midHi;
+          ctx.fillRect(sx + 24, 248, 8, GROUND_Y - 248);
+
+          // Horizontal overpass / bridge truss beam
+          ctx.fillStyle = midFill;
+          ctx.fillRect(sx, 238, 280, 18);
+          ctx.fillStyle = midHi;
+          ctx.fillRect(sx, 238, 280, 3);
+          for (let tx = 0; tx < 280; tx += 28) {
+            ctx.fillStyle = '#0c1020';
+            ctx.fillRect(sx + tx + 8, 243, 12, 9);
+          }
+
+          // Biome-contextual silhouette details (smoothly tinted by curPal)
+          if (targetBiomeIdx === 1) {
+            // Urban Bridge suspension tower & diagonal pixel cables
+            ctx.fillStyle = midFill;
+            ctx.fillRect(sx + 26, 130, 22, 110);
+            ctx.fillStyle = midHi;
+            ctx.fillRect(sx + 30, 130, 6, 110);
+            ctx.fillStyle = midHi;
+            for (let k = 0; k < 24; k++) {
+              ctx.fillRect(sx + 48 + k * 4, 146 + k * 4, 3, 2);
+              ctx.fillRect(sx + 24 - k * 3, 146 + k * 4, 3, 2);
+            }
+          } else if (targetBiomeIdx === 2) {
+            // Night base radar dish / fortified wall bunker
+            if (mp.hasRadar) {
+              ctx.fillStyle = midFill;
+              ctx.fillRect(sx + 174, 188, 34, 50);
+              ctx.fillStyle = midHi;
+              ctx.fillRect(sx + 186, 166, 10, 22);
+              ctx.fillStyle = midAcc;
+              ctx.fillRect(sx + 188, 162, 6, 4);
+            }
+          } else if (mp.hasStack) {
+            // Industrial smokestack
+            ctx.fillStyle = midFill;
+            ctx.fillRect(sx + 180, 168, 26, 70);
+            ctx.fillStyle = midHi;
+            ctx.fillRect(sx + 184, 168, 6, 70);
+            ctx.fillStyle = midAcc;
+            ctx.fillRect(sx + 180, 180, 26, 5);
+          }
+
+          // Streetlamp on overpass
+          ctx.fillStyle = midHi;
+          ctx.fillRect(sx + mp.lampOffset, 214, 3, 24);
+          ctx.fillRect(sx + mp.lampOffset, 214, 10, 3);
+          ctx.fillStyle = winWarm;
+          ctx.fillRect(sx + mp.lampOffset + 6, 217, 5, 3);
+        }
       }
 
       // 4. World Space Foreground
       ctx.save();
       ctx.translate(-cX, 0);
 
-      // Ground concrete & asphalt highway
+      // Transition Landmarks (arches / bridge entry / base perimeter gate)
+      for (let i = 0; i < landmarks.length; i++) {
+        const lm = landmarks[i];
+        if (lm.wx < cX - 180 || lm.wx > cX + W + 180) continue;
+        ctx.fillStyle = '#080b14';
+        ctx.fillRect(lm.wx - 8, 120, 40, GROUND_Y - 120);
+        ctx.fillStyle = midFill;
+        ctx.fillRect(lm.wx - 4, 124, 32, GROUND_Y - 124);
+        ctx.fillStyle = midHi;
+        ctx.fillRect(lm.wx, 124, 8, GROUND_Y - 124);
+        ctx.fillStyle = midAcc;
+        ctx.fillRect(lm.wx - 4, 150, 32, 8);
+        ctx.fillRect(lm.wx - 4, 174, 32, 6);
+      }
+
+      // Ground Concrete / Bridge Deck / Steel Floor
       const gStart = Math.floor(cX / 32) * 32 - 32;
       const gEnd = cX + W + 64;
-      ctx.fillStyle = '#090b16';
+      ctx.fillStyle = '#080b14';
       ctx.fillRect(gStart, GROUND_Y - 2, gEnd - gStart, 3);
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = rgbStr(curPal.groundTop);
       ctx.fillRect(gStart, GROUND_Y, gEnd - gStart, 8);
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = rgbStr(curPal.groundMid);
       ctx.fillRect(gStart, GROUND_Y + 8, gEnd - gStart, 18);
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = rgbStr(curPal.groundDark);
       ctx.fillRect(gStart, GROUND_Y + 26, gEnd - gStart, H - GROUND_Y);
 
-      // Yellow/black industrial curb stripes & concrete seams
+      const curbA = rgbStr(curPal.curbA);
+      const curbB = rgbStr(curPal.curbB);
       for (let tx = gStart; tx < gEnd; tx += 32) {
-        ctx.fillStyle = ((tx / 32) % 2 === 0) ? '#facc15' : '#0f172a';
+        const idx = Math.floor(tx / 32);
+        ctx.fillStyle = ((idx & 1) === 0) ? curbA : curbB;
         ctx.fillRect(tx, GROUND_Y, 16, 4);
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = '#0d1322';
         ctx.fillRect(tx, GROUND_Y + 8, 2, 18);
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = rgbStr(curPal.groundTop);
         ctx.fillRect(tx + 8, GROUND_Y + 14, 12, 3);
       }
 
       // Steel Catwalk Platforms
+      const catTop = rgbStr(curPal.catwalkTop);
+      const catMid = rgbStr(curPal.catwalkMid);
       for (let i = 0; i < platforms.length; i++) {
         const pl = platforms[i];
         if (pl.x + pl.w < cX - 20 || pl.x > cX + W + 20) continue;
-        ctx.fillStyle = '#090b16';
+        ctx.fillStyle = '#080b14';
         ctx.fillRect(pl.x - 2, pl.y - 2, pl.w + 4, 18);
-        ctx.fillStyle = '#94a3b8';
+        ctx.fillStyle = catTop;
         ctx.fillRect(pl.x, pl.y, pl.w, 4);
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = catMid;
         ctx.fillRect(pl.x, pl.y + 4, pl.w, 10);
         for (let px = 0; px < pl.w; px += 16) {
-          ctx.fillStyle = '#1e293b';
+          ctx.fillStyle = '#141c2e';
           ctx.fillRect(pl.x + px + 4, pl.y + 6, 8, 6);
         }
       }
 
-      // Supply Crates
+      // Supply Crates (24x22 detailed sprite)
       for (let i = 0; i < crates.length; i++) {
         const cr = crates[i];
         if (cr.x < cX - 40 || cr.x > cX + W + 40) continue;
-        pxEllipse(ctx, Math.round(cr.x), Math.round(cr.y + 2), 18, 4, 'rgba(5, 8, 20, 0.5)');
-        ctx.drawImage(SPR_CRATE, Math.round(cr.x - 18), Math.round(cr.y - 34), 36, 34);
+        pxEllipse(ctx, Math.round(cr.x), Math.round(cr.y + 2), 20, 4, 'rgba(5, 8, 20, 0.5)');
+        ctx.drawImage(SPR_CRATE, Math.round(cr.x - 20), Math.round(cr.y - 36), 40, 36);
         if (cr.flash > 0) {
           ctx.fillStyle = 'rgba(255,255,255,0.6)';
-          ctx.fillRect(Math.round(cr.x - 16), Math.round(cr.y - 32), 32, 30);
+          ctx.fillRect(Math.round(cr.x - 18), Math.round(cr.y - 34), 36, 32);
         }
       }
 
@@ -1494,81 +2167,99 @@
       for (let i = 0; i < pickups.length; i++) {
         const pk = pickups[i];
         const bob = Math.round(Math.sin(animClock * 6 + i) * 3);
-        pxEllipse(ctx, Math.round(pk.x), Math.round(pk.y + 1), 13, 4, 'rgba(5, 8, 20, 0.45)');
-        ctx.drawImage(SPR_PICKUPS[pk.kind], Math.round(pk.x - 16), Math.round(pk.y - 28 + bob), 32, 26);
+        pxEllipse(ctx, Math.round(pk.x), Math.round(pk.y + 1), 14, 4, 'rgba(5, 8, 20, 0.45)');
+        ctx.drawImage(SPR_PICKUPS[pk.kind], Math.round(pk.x - 18), Math.round(pk.y - 32 + bob), 36, 32);
       }
 
-      // Enemies
+      // Enemies (Detailed 16-bit sprites)
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
         if (e.x < cX - 120 || e.x > cX + W + 120) continue;
-        const fi = Math.floor(e.anim) % 2;
 
         if (e.type === 'trooper') {
-          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 2), 16, 4, 'rgba(5, 8, 20, 0.5)');
+          const fi = Math.floor(e.anim) % SPR_TROOPER.length;
+          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 2), 18, 4, 'rgba(5, 8, 20, 0.5)');
           ctx.save();
           ctx.translate(Math.round(e.x), Math.round(e.y));
           if (e.facing < 0) ctx.scale(-1, 1);
-          ctx.drawImage(SPR_TROOPER[fi], -20, -44, 40, 44);
+          ctx.drawImage(SPR_TROOPER[fi], -24, -48, 48, 48);
           ctx.restore();
         } else if (e.type === 'drone') {
-          pxEllipse(ctx, Math.round(e.x), GROUND_Y + 2, 14, 4, 'rgba(5, 8, 20, 0.25)');
-          ctx.drawImage(SPR_DRONE[fi], Math.round(e.x - 22), Math.round(e.y - 18), 44, 34);
+          const fi = Math.floor(e.anim * 2.5) % SPR_DRONE.length;
+          pxEllipse(ctx, Math.round(e.x), GROUND_Y + 2, 16, 4, 'rgba(5, 8, 20, 0.28)');
+          ctx.drawImage(SPR_DRONE[fi], Math.round(e.x - 26), Math.round(e.y - 22), 52, 44);
         } else if (e.type === 'turret') {
-          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 2), 20, 5, 'rgba(5, 8, 20, 0.5)');
-          ctx.drawImage(SPR_TURRET, Math.round(e.x - 22), Math.round(e.y - 34), 44, 34);
+          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 2), 24, 5, 'rgba(5, 8, 20, 0.5)');
+          ctx.drawImage(SPR_TURRET_BASE, Math.round(e.x - 26), Math.round(e.y - 36), 52, 36);
+          // Aimed turret cannon barrel
+          const ang = Math.atan2((player.y - 24) - (e.y - 26), player.x - e.x);
+          ctx.save();
+          ctx.translate(Math.round(e.x), Math.round(e.y - 26));
+          ctx.rotate(ang);
+          ctx.fillStyle = '#080b14';
+          ctx.fillRect(0, -5, 22, 10);
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(2, -3, 18, 6);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(2, -3, 16, 2);
+          ctx.restore();
           if (e.telegraph) {
-            pxEllipse(ctx, Math.round(e.x + e.facing * 18), Math.round(e.y - 24), 5, 5, '#ff1b7c');
+            pxEllipse(ctx, Math.round(e.x + Math.cos(ang) * 20), Math.round(e.y - 26 + Math.sin(ang) * 20), 6, 6, '#ff1b7c');
+            pxEllipse(ctx, Math.round(e.x + Math.cos(ang) * 20), Math.round(e.y - 26 + Math.sin(ang) * 20), 3, 3, '#ffffff');
           }
         } else if (e.type === 'boss') {
-          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 3), 42, 9, 'rgba(5, 8, 20, 0.6)');
-          ctx.drawImage(SPR_MECH[fi], Math.round(e.x - 46), Math.round(e.y - 88), 92, 88);
-          // Boss HP Bar
-          const bw = 90;
-          ctx.fillStyle = '#090b16';
-          ctx.fillRect(Math.round(e.x - bw / 2 - 2), Math.round(e.y - 102), bw + 4, 10);
+          const fi = Math.floor(e.anim * 0.8) % SPR_MECH.length;
+          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 3), 46, 9, 'rgba(5, 8, 20, 0.6)');
+          ctx.drawImage(SPR_MECH[fi], Math.round(e.x - 48), Math.round(e.y - 96), 96, 96);
+          const bw = 96;
+          ctx.fillStyle = '#080b14';
+          ctx.fillRect(Math.round(e.x - bw / 2 - 2), Math.round(e.y - 110), bw + 4, 10);
           ctx.fillStyle = '#ff1b7c';
-          ctx.fillRect(Math.round(e.x - bw / 2), Math.round(e.y - 100), Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 6);
+          ctx.fillRect(Math.round(e.x - bw / 2), Math.round(e.y - 108), Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 6);
+          ctx.fillStyle = '#fda4af';
+          ctx.fillRect(Math.round(e.x - bw / 2), Math.round(e.y - 108), Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 2);
         }
 
         if (e.flash > 0) {
-          ctx.globalAlpha = 0.55;
-          const ey = e.type === 'drone' ? e.y : (e.type === 'boss' ? e.y - 44 : e.y - 22);
-          pxEllipse(ctx, Math.round(e.x), Math.round(ey), e.r * 0.8, e.r * 0.8, '#ffffff');
+          ctx.globalAlpha = 0.52;
+          const ey = e.type === 'drone' ? e.y : (e.type === 'boss' ? e.y - 46 : e.y - 24);
+          pxEllipse(ctx, Math.round(e.x), Math.round(ey), e.r * 0.85, e.r * 0.85, '#ffffff');
           ctx.globalAlpha = 1;
         }
       }
 
-      // Player Commando
+      // Player Commando (24x26 crisp multi-frame)
       const pShadowScale = Math.max(0.45, 1 - (GROUND_Y - player.y) / 220);
-      pxEllipse(ctx, Math.round(player.x), Math.round(player.y + 2), Math.round(16 * pShadowScale), Math.round(5 * pShadowScale), 'rgba(5, 8, 20, 0.52)');
+      pxEllipse(ctx, Math.round(player.x), Math.round(player.y + 2), Math.round(18 * pShadowScale), Math.round(5 * pShadowScale), 'rgba(5, 8, 20, 0.52)');
       const blinkHide = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
       if (!blinkHide) {
-        let spr = SPR_HERO.idle;
+        let spr;
         if (player.crouching) spr = SPR_HERO.crouch;
-        else if (!player.onGround || Math.abs(player.vx) > 10) spr = SPR_HERO.run[Math.floor(player.runAnim) % SPR_HERO.run.length];
+        else if (!player.onGround) spr = SPR_HERO.jump;
+        else if (Math.abs(player.vx) > 10) spr = SPR_HERO.run[Math.floor(player.runAnim) % SPR_HERO.run.length];
+        else spr = SPR_HERO.idle[Math.floor(animClock * 3) % SPR_HERO.idle.length];
 
         ctx.save();
         ctx.translate(Math.round(player.x), Math.round(player.y));
         if (player.facing < 0) ctx.scale(-1, 1);
-        ctx.drawImage(spr, -22, -46, 44, 46);
+        ctx.drawImage(spr, -24, -52, 48, 52);
         ctx.restore();
 
         const origin = getGunOrigin();
         const ang = Math.atan2(player.aimY, player.aimX);
-        drawRifle(origin.x, origin.y, ang, player.weapon, player.recoil);
+        drawWeaponSprite(origin.x, origin.y, ang, player.weapon, player.recoil);
       }
 
       // Player Bullets
       for (let i = 0; i < bullets.length; i++) {
         const b = bullets[i];
         if (b.kind === 'rocket') {
-          pxEllipse(ctx, Math.round(b.x), Math.round(b.y), 9, 6, '#090b16');
+          pxEllipse(ctx, Math.round(b.x), Math.round(b.y), 9, 6, '#080b14');
           pxEllipse(ctx, Math.round(b.x), Math.round(b.y), 7, 4, '#f97316');
           ctx.fillStyle = '#fef08a';
           ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 2), 4, 4);
         } else {
-          pxEllipse(ctx, Math.round(b.x), Math.round(b.y), b.r + 2, b.r + 1, '#090b16');
+          pxEllipse(ctx, Math.round(b.x), Math.round(b.y), b.r + 2, b.r + 1, '#080b14');
           pxEllipse(ctx, Math.round(b.x), Math.round(b.y), b.r, b.r - 1, b.col);
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(Math.round(b.x - 1), Math.round(b.y - 1), 3, 2);
@@ -1578,30 +2269,26 @@
       // Enemy Bullets
       for (let i = 0; i < enemyBullets.length; i++) {
         const eb = enemyBullets[i];
-        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.r + 2, eb.r + 2, '#090b16');
+        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.r + 2, eb.r + 2, '#080b14');
         pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.r, eb.r, eb.col);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(Math.round(eb.x - 1), Math.round(eb.y - 1), 2, 2);
       }
 
-      // Multi-stage Pixel Explosions
+      // Pre-rendered Multi-Frame Pixel Art Explosions
       for (let i = 0; i < explosions.length; i++) {
         const ex = explosions[i];
         const t = 1 - ex.life / ex.maxLife;
-        const r = Math.max(4, ex.r * (0.4 + t * 0.9));
-        ctx.globalAlpha = Math.max(0, 1 - t * 0.85);
-        pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r + 3, r + 3, '#1e1b2e');
-        pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r, r, '#ea580c');
-        pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r * 0.68, r * 0.68, '#facc15');
-        if (t < 0.5) pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r * 0.36, r * 0.36, '#ffffff');
+        const fi = Math.min(SPR_EXPLOSIONS.length - 1, Math.floor(t * SPR_EXPLOSIONS.length));
+        const half = Math.round(ex.size * 0.5);
+        ctx.drawImage(SPR_EXPLOSIONS[fi], Math.round(ex.x - half), Math.round(ex.y - half), ex.size, ex.size);
       }
-      ctx.globalAlpha = 1;
 
       // Particles
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = '#090b16';
+        ctx.fillStyle = '#080b14';
         ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), p.size + 2, p.size + 2);
         ctx.fillStyle = p.col;
         ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
@@ -1621,9 +2308,9 @@
       }
       ctx.globalAlpha = 1;
 
-      ctx.restore(); // end world space
+      ctx.restore();
 
-      // Pixel-art crosshair reticle (mouse mode)
+      // Pixel-art crosshair reticle
       const isPlaying = running && !paused && !gameOver && overlay.classList.contains('hidden');
       if (isPlaying && usingMouseAim && mouseInsideCanvas) {
         const cx = Math.round(mouseCanvasX);
@@ -1645,7 +2332,7 @@
 
       // Banner
       if (bannerTimer > 0 && bannerText) {
-        ctx.font = '700 20px Silkscreen, monospace';
+        ctx.font = '700 19px Silkscreen, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#050816';
@@ -1667,6 +2354,7 @@
         update(dt);
         updateFX(dt);
       } else {
+        updateBiomeColors(dt * 0.5);
         updateFX(dt * 0.4);
       }
       syncCanvasCursor();

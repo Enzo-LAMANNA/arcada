@@ -41,6 +41,7 @@
     }
     #jetCanvas {
       touch-action: none;
+      image-rendering: pixelated;
     }
   </style>
 </head>
@@ -55,7 +56,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>JET BLITZ</h1>
-      <p>Catégorie ACTION — Shoot'em up aérien vertical 16-bit : océans, porte-avions, canyons, power-ups et boss célestes</p>
+      <p>Catégorie ACTION — Shoot'em up aérien 16-bit : océan animé, littoral, canyons, nuit étoilée et boss célestes</p>
     </div>
 
     <div class="controls-bar">
@@ -95,7 +96,7 @@
       <div class="overlay" id="overlay">
         <span class="overlay-badge" id="overlayBadge">SHOOT'EM UP VERTICAL 16-BIT</span>
         <h2 class="overlay-title" id="overlayTitle">JET BLITZ</h2>
-        <p class="overlay-sub" id="overlaySub">Pilote ton chasseur supersonique au-dessus de l'océan, des porte-avions et des canyons ! Récupère Laser, Double Canon et Missiles Guidés, et déclenche la Bombe Nova (Espace) pour pulvériser les tirs ennemis !</p>
+        <p class="overlay-sub" id="overlaySub">Survole l'océan, le littoral, les canyons et la nuit étoilée aux commandes de ton chasseur supersonique ! Récupère Double Canon, Laser et Missiles Guidés, et déclenche la Bombe Nova (Espace).</p>
         <button type="button" class="btn-start" id="btnStart">DÉCOLLER</button>
       </div>
     </div>
@@ -137,6 +138,30 @@
     const btnPause = document.getElementById('btnPause');
     const btnRestart = document.getElementById('btnRestart');
 
+    // ==================== COLOR LERP & SEEDED PRNG ====================
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function rgbStr(rgb, a = 1) {
+      return a < 1
+        ? `rgba(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])},${a.toFixed(2)})`
+        : `rgb(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])})`;
+    }
+    function lerpRgb(a, b, t) {
+      return [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+      ];
+    }
+    function hashSeed(n) {
+      let x = (n ^ 0x45d9f3b) >>> 0;
+      x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+      x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+      return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+    }
+
     // ==================== PIXEL ART ENGINE ====================
     function makeCanvas(w, h) {
       const c = document.createElement('canvas');
@@ -152,7 +177,7 @@
       const { c, g } = makeCanvas(w, h);
       for (let y = 0; y < h; y++) {
         const r = rows[y];
-        for (let x = 0; x < w; x++) {
+        for (let x = 0; x < r.length; x++) {
           const ch = r[x];
           if (ch === '.' || ch === ' ') continue;
           const col = pal[ch];
@@ -199,67 +224,83 @@
       for (let i = 0; i < maxHp; i++) heartsEl.appendChild(makeHeartSvg(i < hp));
     }
 
-    // ==================== 16-BIT PIXEL ART AIRCRAFT SPRITES ====================
-    // Player Supersonic Fighter Jet (24x24, center + banked left + banked right)
+    // ==================== 16-BIT AIRCRAFT & SCENERY SPRITES ====================
+    // 1. Player Supersonic Fighter Jet (28x28, Center / Bank Left / Bank Right)
     const JET_PAL = {
-      K: '#070b1a', // 1px outline
-      W: '#ffffff', // nose/canopy glint
-      L: '#e2e8f0', // silver fuselage highlight
-      S: '#94a3b8', // fuselage mid-steel
-      D: '#475569', // wing underside shade
-      B: '#2563eb', // cobalt racing stripe
-      C: '#22d3ee', // cyan glass canopy
-      c: '#0284c7', // canopy shade
-      R: '#ff1b7c', // neon wingtip insignia
-      Y: '#facc15', // thruster flame core
-      O: '#f97316'  // thruster outer
+      K: '#060a16', // 1px dark outline
+      W: '#ffffff', // specular glint
+      L: '#f1f5f9', // fuselage bright silver
+      S: '#94a3b8', // fuselage mid steel
+      M: '#64748b', // wing mid-dark
+      D: '#334155', // wing deep shadow
+      C: '#67e8f9', // canopy bright cyan
+      c: '#0284c7', // canopy deep blue
+      B: '#2563eb', // racing cobalt
+      b: '#1e3a8a', // cobalt shadow
+      R: '#ff1b7c', // neon crimson insignia
+      r: '#9d174d', // insignia shade
+      G: '#1e293b'  // exhaust nozzle
     };
 
     const JET_CENTER = [
-      '...........KK...........',
-      '..........KWWK..........',
-      '.........KWWLLK.........',
-      '.........KLLSSK.........',
-      '........KLLCCSSK........',
-      '........KLWCCcSK........',
-      '........KLCccCSK........',
-      '.......KLLBBBBSSK.......',
-      '......KKLBBBBBBSDKK.....',
-      '....KKLLBBBBBBBBSDDKK...',
-      '..KKRRLSSBBBBBBSSDRRKK..',
-      '.KRRRRLLLBBBBBBSSDRRRRK.',
-      'KRRLLLLSSBBBBBBSSDDDDDDK',
-      'KLLSSSSSSBBBBBBSSDDDDDDK',
-      'KDDDDDKKLBBBBBBSDKKDDDDK',
-      '.KKKKK..KLBBBBSDK..KKKK.',
-      '.......KKLBBBBSDKK......',
-      '.....KKLLBBBBBBSDDKK....',
-      '....KLLSSKKBBKKSSDDDK...',
-      '....KDDDDK.KK.KDDDDDK...',
-      '.....KKKK......KKKKK....'
+      '.............KK.............',
+      '............KWWK............',
+      '...........KWWLLK...........',
+      '...........KLLSSK...........',
+      '..........KLLSSMMK..........',
+      '..........KLCCCSSK..........',
+      '.........KLWWCCcSMK.........',
+      '.........KLWCCccSMK.........',
+      '........KLLcCCccSMMK........',
+      '........KLLBBBBBBSMK........',
+      '.......KKLBBBBBBBBMK........',
+      '.....KKLLSSBBBBBBSMMKK......',
+      '...KKRRLSSBBBBBBBBSMRRKK....',
+      '..KRRRRLLSSBBBBBBSSMRRRRK...',
+      '.KRRLWWLLSSBBBBBBSSMMDrRRK..',
+      'KRRLLLLLSSSBBBBBBSSMMDDDDDK.',
+      'KLLSSSSSMMMBBBBBBSMMDDDDDDK.',
+      'KDDDDDKKKLLBBBBBBSMKKKDDDDK.',
+      '.KKKKK..KKLBBBBBBMKK..KKKK..',
+      '........KLLBBBBBBMMK........',
+      '......KKLLSSBBBBSMMKK.......',
+      '....KKLLSSMMBBBBMMDDRK......',
+      '...KLLSSDDKKBBBBKKDDDMK.....',
+      '...KDDDDKK.KGGGGK.KKDDK.....',
+      '....KKKK...KGKKGK...KK......',
+      '...........KGGGGK...........',
+      '............KKKK............',
+      '............................'
     ];
     const JET_LEFT = [
-      '..........KK............',
-      '.........KWWK...........',
-      '........KWWLLK..........',
-      '........KLLSSK..........',
-      '.......KLLCCSSK.........',
-      '.......KLWCCcSK.........',
-      '.......KLCccCSK.........',
-      '......KLLBBBBSSK........',
-      '.....KKLBBBBBBSDK.......',
-      '...KKLLBBBBBBBBSDDK.....',
-      '.KKRRLLSSBBBBBBSSDRKK...',
-      'KRRRLLLLBBBBBBBBSSDRRK..',
-      'KLLSSSSSBBBBBBBBSSDDDDK.',
-      'KDDDDKKLBBBBBBBBSDKKDDK.',
-      '.KKKK..KLBBBBBBSDK..KK..',
-      '......KKLBBBBBBSDKK.....',
-      '.....KLLBBBBBBBBSDDK....',
-      '.....KDDDK.KK.KDDDDK....',
-      '......KKK......KKKK.....',
-      '........................',
-      '........................'
+      '............KK..............',
+      '...........KWWK.............',
+      '..........KWWLLK............',
+      '..........KLLSSK............',
+      '.........KLLSSMMK...........',
+      '.........KLCCCSSK...........',
+      '........KLWWCCcSMK..........',
+      '........KLWCCccSMK..........',
+      '.......KLLcCCccSMK..........',
+      '.......KLLBBBBBBMK..........',
+      '......KKLBBBBBBBBMK.........',
+      '....KKLLSSBBBBBBSMMK........',
+      '..KKRRLSSBBBBBBBBSMRK.......',
+      '.KRRRRLLSSBBBBBBSSMRRK......',
+      'KRRLWWLLSSBBBBBBSSMDDRK.....',
+      'KLLSSSSSMMBBBBBBSSMMDDDK....',
+      'KDDDDKKKLLBBBBBBSMMKKDDK....',
+      '.KKKK..KKLBBBBBBMKK..KK.....',
+      '.......KLLBBBBBBMMK.........',
+      '.....KKLLSSBBBBSMMK.........',
+      '....KLLSSMMBBBBMDDK.........',
+      '....KDDDKK.KGGGGK.KK........',
+      '.....KKK...KGKKGK...........',
+      '...........KGGGGK...........',
+      '............KKKK............',
+      '............................',
+      '............................',
+      '............................'
     ];
     const JET_RIGHT = JET_LEFT.map((row) => row.split('').reverse().join(''));
 
@@ -269,160 +310,371 @@
       right: compileSprite(JET_RIGHT, JET_PAL)
     };
 
-    // Enemy 1: Crimson Scout Dart (18x18, pointing down)
-    const SCOUT_PAL = { K: '#11060b', H: '#fca5a5', R: '#ef4444', D: '#991b1b', S: '#cbd5e1', Y: '#facc15', C: '#fef08a' };
-    const SPR_SCOUT = compileSprite([
-      '....KK......KK....',
-      '...KDDK....KDDK...',
-      '..KRRDDKKKKDDRRK..',
-      '.KHRRRRRRRRRRRDDK.',
-      'KHHHRRRRSSRRRRDDDK',
-      'KRRKKRRRCCRRRRKKDK',
-      '.KK..KRRCYRRRK..KK',
-      '.....KRRCCRRDK....',
-      '......KRRRRDK.....',
-      '......KRRRRDK.....',
-      '.......KRRDK......',
-      '.......KRRDK......',
-      '........KDK.......',
-      '........KK........'
-    ], SCOUT_PAL);
+    // Animated twin thruster flame sprites (14x12, 3 frames)
+    const FLAME_PAL = { W: '#ffffff', C: '#67e8f9', Y: '#fef08a', O: '#f97316', R: '#ef4444' };
+    const SPR_FLAME = [
+      compileSprite([
+        '..WCCW..WCCW..',
+        '.OCWWCOOCWWCO.',
+        '.OYYYYOOYYYYO.',
+        '..ROOR..ROOR..',
+        '...RR....RR...',
+        '..............'
+      ], FLAME_PAL),
+      compileSprite([
+        '..WCCW..WCCW..',
+        '.OCWWCOOCWWCO.',
+        '.OYYYYOOYYYYO.',
+        '.ROYYORROYYOR.',
+        '..ROOR..ROOR..',
+        '...RR....RR...'
+      ], FLAME_PAL),
+      compileSprite([
+        '..CWWC..CWWC..',
+        '.OYYYYOOYYYYO.',
+        '..OYYO..OYYO..',
+        '...RR....RR...',
+        '..............',
+        '..............'
+      ], FLAME_PAL)
+    ];
 
-    // Enemy 2: Twin-Engine Heavy Bomber (26x20, pointing down)
-    const BOMB_PAL = { K: '#0a0f0a', L: '#86efac', G: '#16a34a', D: '#166534', S: '#cbd5e1', M: '#64748b', Y: '#facc15', R: '#ef4444' };
-    const SPR_BOMBER = compileSprite([
-      '.........KKKKKKKK.........',
-      '........KLLGGGGDDK........',
-      '....KKKKKLGGGGGGDKKKKK....',
-      '...KSSKKKLLGGGGDDKKKSSK...',
-      '.KKLGGGGGGLLLLGGGGGGGDDKK.',
-      'KLLGGGGGGGLRRGGGGGGGGGGDDK',
-      'KGGSSGGGGGLYYGGGGGGSSGGDDK',
-      'KGGMMGGGGGLYYGGGGGGMMGGDDK',
-      'KDDMMDDDDDLGGDDDDDDMMDDDK.',
-      '.KKMMKKKKKLGGKKKKKKMMKK...',
-      '...KK....KGGGGK....KK.....',
-      '.........KGGGGK...........',
-      '........KLLGGDDK..........',
-      '.......KGGGGGGDDK.........',
-      '........KKKKKKKK..........'
-    ], BOMB_PAL);
+    // 2. Enemy 1: Crimson Dart Interceptor (24x22, pointing down, 2 frames)
+    const SCOUT_PAL = {
+      K: '#12050a',
+      W: '#ffffff',
+      H: '#fecaca',
+      R: '#ef4444',
+      M: '#dc2626',
+      D: '#7f1d1d',
+      S: '#cbd5e1',
+      C: '#38bdf8',
+      Y: '#facc15',
+      O: '#f97316'
+    };
+    function buildScout(f) {
+      const ex = f === 0 ? 'YY' : 'OO';
+      return compileSprite([
+        `......KK........KK......`,
+        `.....K${ex}K......K${ex}K.....`,
+        `....KDDDDK....KDDDDK....`,
+        `...KRRDDDDKKKKDDDDRRK...`,
+        `..KHRRRRRRRRRRRRRRDDDK..`,
+        `.KHHWWMMRRRRRRRRMMDDDDK.`,
+        `KHHHMMMMMRRSSRRMMMMDDDDK`,
+        `KRRKKMMMMRCCCCRMMMMKKDDK`,
+        `.KK..KMMMRCWCCRMMMDK.KK.`,
+        `.....KMMMRCCCCRMMDK.....`,
+        `......KMMRRRRRRMDK......`,
+        `.......KMRRRRRRDK.......`,
+        `.......KMRRWWMRDK.......`,
+        `........KMRRRRDK........`,
+        `........KMRRRMDK........`,
+        `.........KRRMDK.........`,
+        `.........KRMMDK.........`,
+        `..........KDDK..........`,
+        `..........KDK...........`,
+        `...........K............`
+      ], SCOUT_PAL);
+    }
+    const SPR_SCOUT = [buildScout(0), buildScout(1)];
 
-    // Enemy 3: Stealth Violet Ace (22x20, pointing down)
-    const ACE_PAL = { K: '#0a0616', L: '#d8b4fe', P: '#9333ea', D: '#581c87', C: '#38bdf8', W: '#ffffff', R: '#ff1b7c' };
-    const SPR_ACE = compileSprite([
-      '.......KKKKKKKK.......',
-      '......KLLPPPPDDK......',
-      '.....KLLPPPPPPDDK.....',
-      '....KLLPPCCCCPPDDK....',
-      '...KLLPPCCWWCCPPDDK...',
-      '..KRRPPPPPCCPPPPPDDK..',
-      '.KRRPPPPPPPPPPPPPPRRK.',
-      'KLLPPPPPPKKKKPPPPPPDDK',
-      'KPPDDKKK..KK..KKKDDPPK',
-      'KDDKK............KKDDK',
-      'KKK................KKK',
-      '.........KLLK.........',
-      '.........KPPK.........',
-      '..........KK..........'
-    ], ACE_PAL);
+    // 3. Enemy 2: Twin-Engine Heavy Bomber (32x24, pointing down, 2 frames)
+    const BOMB_PAL = {
+      K: '#080e0a',
+      W: '#f0fdf4',
+      L: '#86efac',
+      G: '#16a34a',
+      M: '#15803d',
+      D: '#14532d',
+      S: '#cbd5e1',
+      s: '#64748b',
+      Y: '#facc15',
+      O: '#f97316',
+      R: '#ef4444'
+    };
+    function buildBomber(f) {
+      const prop = f === 0 ? 'WWWW' : 'sWWs';
+      return compileSprite([
+        '............KKKKKKKK............',
+        '...........KLLGGGGDDK...........',
+        '.....KKKKKKLGGGGGGGGDKKKKKK.....',
+        `....K${prop}KKLLGGGGGGDDKK${prop}K....`,
+        '..KKLGGSSGGLLGGGGGGGGGGSSGGDKK..',
+        '.KLLGGGssGGLRRRRRRRRGGssGGGGDDK.',
+        'KLLGGGGGGGLRRYYYYYYRRGGGGGGGGDDK',
+        'KGGSSGGGGGLRYYWWWWYYRGGGGSSGGDDK',
+        'KGGssGGGGGLRYYYYYYYYRGGGGssGGDDK',
+        'KMMssMMMMMLGGMMYYMMGGMMMMssMMDDK',
+        'KDDssDDDDDLGGGGGGGGGGDDDDssDDDDK',
+        '.KKssKKKKKLLGGGGGGGGDKKKKssKKKK.',
+        '...KK.....KLLGGGGGGDK....KK.....',
+        '...........KGGGGGGDK............',
+        '..........KLLGGGGDDK............',
+        '.........KLLGGGGGGDDK...........',
+        '........KGGGGGGGGGGDDK..........',
+        '........KDDKKKKKKKKDDK..........',
+        '.........KK........KK...........'
+      ], BOMB_PAL);
+    }
+    const SPR_BOMBER = [buildBomber(0), buildBomber(1)];
 
-    // Boss: Sky Dreadnought Fortress (38x24, pointing down)
-    const BOSS_PAL = { K: '#070914', W: '#ffffff', L: '#cbd5e1', S: '#64748b', D: '#334155', B: '#1e293b', R: '#ef4444', O: '#f97316', Y: '#facc15', C: '#22d3ee' };
-    const SPR_BOSS = compileSprite([
-      '..............KKKKKKKKKK..............',
-      '............KKLLLLSSSSSSKK............',
-      '.....KKKKKKKLLSSSSSSSSSSDDKKKKKKK.....',
-      '....KLLSSSSSLLSSRRYYRRSSDDSSSSSDDK....',
-      '..KKLLSSSSSSSSSSRRWWRRSSSSSSSSSSDDKK..',
-      '.KLLSSCCSSSSSSSSSSRRSSSSSSSSSSCCSSDDK.',
-      'KLLSSCCCCSSSSSSLLLLLLLLSSSSSSCCCCSSDDK',
-      'KSSSKCCCCKSSSSLLBBBBBBLLSSSSKCCCCKSDDK',
-      'KSSSKKKKKKSSSLBBCCCCCCBBLSSSKKKKKKSDDK',
-      'KSSSMMMMMMSSSLBCCWWWWCCBLSSSMMMMMMSDDK',
-      'KDDDRRYYRRDDDLBCCCCCCCCBLDDDRRYYRRDDDK',
-      '.KKKDDDDDDKKKLBBCCCCCCBBLKKKDDDDDDKKK.',
-      '...KSSDDDDK...LLBBBBBBLL...KDDDDSSK...',
-      '...KSSDDDDK....LLLLLLLL....KDDDDSSK...',
-      '....KDDDDK......KSSSSK......KDDDDK....',
-      '....KRRDDK......KSSSSK......KDDRRK....',
-      '.....KKKK.......KDDDDK.......KKKK.....',
-      '.................KKKK.................'
-    ], BOSS_PAL);
+    // 4. Enemy 3: Stealth Violet Ace (26x24, pointing down, 2 frames)
+    const ACE_PAL = {
+      K: '#090514',
+      W: '#ffffff',
+      L: '#e9d5ff',
+      P: '#9333ea',
+      M: '#7e22ce',
+      D: '#4c1d95',
+      C: '#38bdf8',
+      c: '#0284c7',
+      R: '#ff1b7c',
+      Y: '#facc15'
+    };
+    function buildAce(f) {
+      const tip = f === 0 ? 'C' : 'Y';
+      return compileSprite([
+        '.........KKKKKKKK.........',
+        '........KLLPPPPDDK........',
+        '.......KLLPPPPPPDDK.......',
+        '......KLLPPCCCCPPDDK......',
+        '.....KLLPPCWWWWCPPDDK.....',
+        '....KLLPPPCCccCCPPPDDK....',
+        '...KRRPPPPPPCCPPPPPPDDK...',
+        '..KRRWPPPPPPPPPPPPPPPRRK..',
+        '.KLLPPPPPPPMMMMPPPPPPPDDK.',
+        `K${tip}PPPPPPPMMKKKKMMPPPPPPP${tip}K`,
+        'KPPDDKKK...KK...KKKDDPPK..',
+        'KDDKK.....KLLK.....KKDDK..',
+        '.KK.......KPPK.......KK...',
+        '..........KPPK............',
+        '...........KDK............',
+        '...........KK.............'
+      ], ACE_PAL);
+    }
+    const SPR_ACE = [buildAce(0), buildAce(1)];
 
-    // Scrolling Aircraft Carrier Prop (52x120 pre-rendered offscreen!)
+    // 5. Boss: Sky Dreadnought Fortress (44x30, pointing down, 2 frames)
+    const BOSS_PAL = {
+      K: '#060812',
+      W: '#ffffff',
+      L: '#e2e8f0',
+      S: '#94a3b8',
+      M: '#64748b',
+      D: '#334155',
+      B: '#1e293b',
+      R: '#ef4444',
+      O: '#f97316',
+      Y: '#facc15',
+      C: '#22d3ee',
+      c: '#0284c7'
+    };
+    function buildBoss(f) {
+      const g1 = f === 0 ? 'W' : 'C';
+      const g2 = f === 0 ? 'C' : 'c';
+      return compileSprite([
+        '................KKKKKKKKKKKK................',
+        '..............KKWWLLLLSSSSSSKK..............',
+        '......KKKKKKKKLLSSSSSSSSSSSSDDKKKKKKKK......',
+        '.....KWWLLLLSSLLSSRRYYYYRRSSDDSSSSSSDDK.....',
+        '...KKLLSSSSSSSSSSSRRYWWYRRSSSSSSSSSSSSDDKK..',
+        '..KLLSSCCSSSSSSSSSSSRRRRSSSSSSSSSSSSCCSSDDK.',
+        '.KLLSSCCCCSSSSSSSLLLLLLLLLLSSSSSSSCCCCSSDDK.',
+        'KLLSSCCWWCCSSSSLLBBBBBBBBBBLLSSSSCCWWCCSSDDK',
+        'KSSSKCCCCCCKSSLLBBCCCCCCCCBBLLSSKCCCCCCKSDDK',
+        `KSSSKKKKKKKKSSLBB${g2}CC${g1}${g1}${g1}${g1}CC${g2}BBLSSKKKKKKKKSDDK`,
+        `KSSSMMMMMMMSSLBC${g1}${g1}WWWWWW${g1}${g1}CBLSSMMMMMMMMMSDDK`,
+        `KDDDRROYYORRDDLB${g2}CC${g1}${g1}${g1}${g1}CC${g2}BBLDDRROYYORRDDDDK`,
+        '.KKKKDDDDDDKKKLLBBCCCCCCCCBBLLKKKDDDDDDKKKK.',
+        '...KLLSSDDDDK..LLBBBBBBBBBBLL..KDDDDSSLLK...',
+        '...KSSDDDDDDK...LLLLLLLLLLLL...KDDDDDDSSK...',
+        '....KSSDDDDK.....KKSSSSSSKK.....KDDDDSSK....',
+        '....KRRDDDDK......KSSSSSSK......KDDDDRRK....',
+        '.....KRRDDK.......KMMMMMMK.......KDDRRK.....',
+        '......KKKK........KDDDDDDK........KKKK......',
+        '...................KDDDDK...................',
+        '....................KKKK....................'
+      ], BOSS_PAL);
+    }
+    const SPR_BOSS = [buildBoss(0), buildBoss(1)];
+
+    // 6. Detailed Pre-rendered Aircraft Carrier (72x168)
     function buildCarrierCanvas() {
-      const { c, g } = makeCanvas(58, 136);
-      // Wake foam behind ship
-      g.fillStyle = 'rgba(224, 242, 254, 0.35)';
-      g.fillRect(10, 124, 38, 12);
-      g.fillRect(14, 118, 30, 8);
+      const { c, g } = makeCanvas(72, 168);
+      // Soft hull water shadow
+      g.fillStyle = 'rgba(4, 15, 36, 0.42)';
+      g.fillRect(16, 14, 48, 134);
       // Dark hull outline
-      g.fillStyle = '#09152b';
-      g.fillRect(8, 6, 42, 118);
-      g.fillRect(14, 2, 30, 6);
-      // Flight deck concrete steel
+      g.fillStyle = '#071226';
+      g.fillRect(10, 10, 48, 134);
+      g.fillRect(16, 4, 36, 8);
+      g.fillRect(20, 2, 28, 4);
+      // Flight deck steel with layered shading
       g.fillStyle = '#334155';
-      g.fillRect(10, 8, 38, 114);
-      g.fillRect(16, 4, 26, 6);
+      g.fillRect(12, 12, 44, 130);
+      g.fillRect(18, 6, 32, 8);
       g.fillStyle = '#475569';
-      g.fillRect(12, 10, 14, 110);
-      // Runway dashed centerline & landing markings
-      g.fillStyle = '#facc15';
-      for (let y = 14; y < 114; y += 14) g.fillRect(26, y, 2, 7);
-      g.fillStyle = '#f8fafc';
-      g.fillRect(14, 108, 24, 2);
-      g.fillRect(14, 114, 24, 2);
-      // Control tower island on right side
-      g.fillStyle = '#0f172a';
-      g.fillRect(38, 34, 12, 36);
+      g.fillRect(14, 14, 18, 126);
+      g.fillStyle = '#1e293b';
+      g.fillRect(46, 14, 8, 126);
+      // Slanted landing strip & dashed yellow centerline
       g.fillStyle = '#64748b';
-      g.fillRect(40, 36, 8, 32);
+      g.fillRect(18, 22, 24, 112);
+      g.fillStyle = '#facc15';
+      for (let y = 16; y < 134; y += 14) g.fillRect(29, y, 2, 8);
+      // Red & white safety edge stripes
+      for (let y = 16; y < 136; y += 12) {
+        g.fillStyle = ((y / 12) % 2 === 0) ? '#ef4444' : '#f8fafc';
+        g.fillRect(13, y, 2, 6);
+      }
+      // Arresting wires
+      g.fillStyle = '#0f172a';
+      g.fillRect(16, 118, 28, 1);
+      g.fillRect(16, 124, 28, 1);
+      g.fillRect(16, 130, 28, 1);
+      // Starboard Command Island Tower
+      g.fillStyle = '#090d1a';
+      g.fillRect(45, 42, 15, 44);
+      g.fillStyle = '#64748b';
+      g.fillRect(47, 44, 11, 40);
       g.fillStyle = '#94a3b8';
-      g.fillRect(41, 37, 4, 14);
+      g.fillRect(48, 45, 5, 36);
       g.fillStyle = '#38bdf8';
-      g.fillRect(42, 42, 5, 4);
-      // Parked tiny jets on deck
-      g.fillStyle = '#94a3b8';
-      g.fillRect(14, 22, 6, 8);
-      g.fillRect(14, 42, 6, 8);
+      g.fillRect(49, 52, 7, 5);
+      g.fillStyle = '#facc15';
+      g.fillRect(52, 66, 4, 4);
+      // Parked mini-jets on deck
+      [26, 48, 92].forEach((py) => {
+        g.fillStyle = '#0f172a';
+        g.fillRect(15, py, 9, 10);
+        g.fillStyle = '#cbd5e1';
+        g.fillRect(16, py + 1, 7, 8);
+        g.fillStyle = '#38bdf8';
+        g.fillRect(18, py + 2, 3, 2);
+      });
       return c;
     }
     const SPR_CARRIER = buildCarrierCanvas();
 
-    // Parallax Cloud sprite (40x18)
-    const SPR_CLOUD = compileSprite([
-      '..........KKKKKKKKKK....................',
-      '.......KKKWWWWWWWWWWKKK.................',
-      '.....KKWWWWWWWWWWWWWWWWKK....KKKKKK.....',
-      '...KKWWWWWWWWWWWWWWWWWWWWKKKKWWWWWWKK...',
-      '..KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK..',
-      '.KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.',
-      'KWWWWWWWWLLLLLLLLLLLLLLLLLLLLLLLLWWWWWWK',
-      '.KLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLK.',
-      '..KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK..'
-    ], { K: '#bae6fd', W: '#ffffff', L: '#e0f2fe' });
+    // 7. Detailed Organic 16-bit Coral Island Sprites (2 unique islands, 76x64)
+    function buildIslandCanvas(seed) {
+      const { c, g } = makeCanvas(76, 64);
+      const cx = 38, cy = 32;
+      for (let y = 2; y < 62; y++) {
+        for (let x = 2; x < 74; x++) {
+          const dx = (x - cx) / 30;
+          const dy = (y - cy) / 23;
+          const ang = Math.atan2(dy, dx);
+          const wob = 0.14 * Math.sin(ang * 3 + seed) + 0.09 * Math.cos(ang * 5 - seed * 1.7);
+          const d = Math.hypot(dx, dy) + wob;
+          if (d < 1.12) {
+            if (d > 0.96) g.fillStyle = '#0ea5e9'; // shallow lagoon reef
+            else if (d > 0.89) g.fillStyle = '#bae6fd'; // surf foam edge
+            else if (d > 0.72) g.fillStyle = ((x + y) % 3 === 0) ? '#fde047' : '#facc15'; // golden sandy beach
+            else if (d > 0.66) g.fillStyle = '#ca8a04'; // wet sand ridge
+            else if (d > 0.42) g.fillStyle = ((x * 3 + y * 5) % 7 === 0) ? '#15803d' : '#16a34a'; // emerald vegetation
+            else if (d > 0.22) g.fillStyle = '#22c55e'; // raised forest canopy
+            else g.fillStyle = '#4ade80'; // sunlit hilltop
+            g.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      // Tiny palm foliage clusters & cliff shadow pixels
+      for (let i = 0; i < 6; i++) {
+        const px = Math.round(cx + Math.cos(seed + i * 1.1) * 11);
+        const py = Math.round(cy + Math.sin(seed + i * 1.3) * 7);
+        g.fillStyle = '#14532d'; g.fillRect(px - 2, py + 2, 5, 2);
+        g.fillStyle = '#4ade80'; g.fillRect(px - 2, py - 1, 5, 3);
+        g.fillStyle = '#86efac'; g.fillRect(px - 1, py - 2, 3, 2);
+      }
+      return c;
+    }
+    const SPR_ISLANDS = [buildIslandCanvas(1.2), buildIslandCanvas(3.7)];
 
-    // Power-up capsules (16x13)
+    // 8. Detailed Mesa / Rock Butte for Canyon biome (70x58)
+    function buildMesaCanvas(seed) {
+      const { c, g } = makeCanvas(70, 58);
+      const cx = 35, cy = 29;
+      for (let y = 2; y < 56; y++) {
+        for (let x = 2; x < 68; x++) {
+          const dx = (x - cx) / 28;
+          const dy = (y - cy) / 21;
+          const ang = Math.atan2(dy, dx);
+          const wob = 0.12 * Math.sin(ang * 4 + seed) + 0.08 * Math.cos(ang * 6 - seed);
+          const d = Math.hypot(dx, dy) + wob;
+          if (d < 1.05) {
+            if (d > 0.88) g.fillStyle = '#431407'; // cliff shadow
+            else if (d > 0.65) g.fillStyle = '#9a3412'; // lower terrace
+            else if (d > 0.42) g.fillStyle = '#c2410c'; // upper rock wall
+            else g.fillStyle = ((x + y) % 5 === 0) ? '#fb923c' : '#ea580c'; // mesa flat top
+            g.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      return c;
+    }
+    const SPR_MESAS = [buildMesaCanvas(0.7), buildMesaCanvas(2.9)];
+
+    // 9. Parallax Pixel Clouds (2 sizes, soft 16-bit shading)
+    const SPR_CLOUD_LG = compileSprite([
+      '............KKKKKKKKKK..................',
+      '.........KKKWWWWWWWWWWKKK...............',
+      '.......KKWWWWWWWWWWWWWWWWKK...KKKKKK....',
+      '.....KKWWWWWWWWWWWWWWWWWWWWKKKWWWWWWKK..',
+      '...KKWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.',
+      '..KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK',
+      '.KWWWWWWWWWWLLLLLLLLLLLLLLLLLLLLWWWWWWLK',
+      'KWWWWLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLK',
+      'KLLLLLSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSK',
+      '.KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.'
+    ], { K: '#94a3b8', W: '#ffffff', L: '#e2e8f0', S: '#cbd5e1' });
+
+    // 10. Pre-rendered 5-frame Pixel Art Explosions (32x32)
+    function buildExplosionFrames() {
+      const frames = [];
+      for (let f = 0; f < 5; f++) {
+        const { c, g } = makeCanvas(32, 32);
+        const t = f / 4;
+        const lobes = [
+          [16, 16, 11 * (0.45 + t * 0.7)],
+          [11, 13, 7 * (0.4 + t * 0.75)],
+          [21, 14, 7 * (0.4 + t * 0.75)],
+          [14, 21, 6 * (0.35 + t * 0.8)],
+          [20, 20, 6 * (0.35 + t * 0.8)]
+        ];
+        lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r + 2, r + 2, f < 3 ? '#1e1b2e' : '#334155'));
+        lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r, r, f >= 3 ? '#64748b' : '#ea580c'));
+        if (f < 3) lobes.forEach(([x, y, r]) => pxEllipse(g, x, y - 1, r * 0.65, r * 0.65, '#facc15'));
+        if (f < 2) pxEllipse(g, 16, 15, 6 - f * 2, 6 - f * 2, '#ffffff');
+        frames.push(c);
+      }
+      return frames;
+    }
+    const SPR_EXPLOSIONS = buildExplosionFrames();
+
+    // 11. Power-up Capsules (18x15)
     function buildPowerupSpr(bg, hi, dark, letterRows) {
-      const { c, g } = makeCanvas(16, 13);
+      const { c, g } = makeCanvas(18, 15);
       const pal = { K: '#080c1e', B: bg, H: hi, D: dark };
       const rows = [
-        '..KKKKKKKKKKKK..',
-        '.KHHHHHHHHHHBBK.',
-        'KHBBBBBBBBBBBBBK',
-        'KHBBBBBBBBBBBBBK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KBBBBBBBBBBBBBDK',
-        'KDDDDDDDDDDDDDDK',
-        '.KKKKKKKKKKKKKK.'
+        '..KKKKKKKKKKKKKK..',
+        '.KHHHHHHHHHHHHBBK.',
+        'KHBBBBBBBBBBBBBBBK',
+        'KHBBBBBBBBBBBBBBBK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KBBBBBBBBBBBBBBBDK',
+        'KDDDDDDDDDDDDDDDDK',
+        '.KDDDDDDDDDDDDDDK.',
+        '..KKKKKKKKKKKKKK..'
       ];
       for (let y = 0; y < rows.length; y++) {
-        for (let x = 0; x < 16; x++) {
+        for (let x = 0; x < 18; x++) {
           const ch = rows[y][x];
           if (ch === '.') continue;
           g.fillStyle = pal[ch];
@@ -432,8 +684,8 @@
       for (let y = 0; y < letterRows.length; y++) {
         for (let x = 0; x < letterRows[y].length; x++) {
           if (letterRows[y][x] === 'W') {
-            g.fillStyle = '#080c1e'; g.fillRect(x + 5, y + 4, 2, 2);
-            g.fillStyle = '#ffffff'; g.fillRect(x + 5, y + 3, 1, 1);
+            g.fillStyle = '#080c1e'; g.fillRect(x + 6, y + 5, 2, 2);
+            g.fillStyle = '#ffffff'; g.fillRect(x + 6, y + 4, 1, 1);
           }
         }
       }
@@ -445,6 +697,107 @@
       missile: buildPowerupSpr('#a855f7', '#e9d5ff', '#6b21a8', ['W...W','WW.WW','W.W.W','W...W','W...W']),
       heal:    buildPowerupSpr('#22c55e', '#86efac', '#15803d', ['..W..','..W..','WWWWW','..W..','..W..'])
     };
+
+    // ==================== SMOOTH BIOMES & ANIMATED OCEAN SYSTEM ====================
+    // 0: Océan -> 1: Littoral / Plage -> 2: Canyon -> 3: Nuages / Nuit
+    const BIOMES = [
+      {
+        name: 'OCÉAN PACIFIQUE',
+        baseA: '#082f49', baseB: '#0c4a6e', baseC: '#075985', baseD: '#0369a1',
+        waveDark: '#063d61', waveMid: '#0ea5e9', waveFoam: '#e0f2fe',
+        landA: '#facc15', landB: '#16a34a',
+        cloudTint: 0.34,
+        starAlpha: 0
+      },
+      {
+        name: 'LITTORAL & CÔTE',
+        baseA: '#075985', baseB: '#0284c7', baseC: '#0ea5e9', baseD: '#38bdf8',
+        waveDark: '#0369a1', waveMid: '#7dd3fc', waveFoam: '#ffffff',
+        landA: '#fde047', landB: '#22c55e',
+        cloudTint: 0.28,
+        starAlpha: 0
+      },
+      {
+        name: 'CANYON CRÉPUSCULE',
+        baseA: '#5c210e', baseB: '#7c2d12', baseC: '#9a3412', baseD: '#b44318',
+        waveDark: '#431407', waveMid: '#c2410c', waveFoam: '#fb923c',
+        landA: '#ea580c', landB: '#7c2d12',
+        cloudTint: 0.30,
+        starAlpha: 0
+      },
+      {
+        name: 'STRATOSPHÈRE NOCTURNE',
+        baseA: '#070b1c', baseB: '#0f172a', baseC: '#172554', baseD: '#1e1b4b',
+        waveDark: '#0b1126', waveMid: '#312e81', waveFoam: '#67e8f9',
+        landA: '#1e293b', landB: '#334155',
+        cloudTint: 0.56,
+        starAlpha: 0.9
+      }
+    ];
+
+    function parseBiome(b) {
+      return {
+        baseA: hexToRgb(b.baseA),
+        baseB: hexToRgb(b.baseB),
+        baseC: hexToRgb(b.baseC),
+        baseD: hexToRgb(b.baseD),
+        waveDark: hexToRgb(b.waveDark),
+        waveMid: hexToRgb(b.waveMid),
+        waveFoam: hexToRgb(b.waveFoam),
+        landA: hexToRgb(b.landA),
+        landB: hexToRgb(b.landB),
+        cloudTint: b.cloudTint,
+        starAlpha: b.starAlpha
+      };
+    }
+    const BIOME_PALS = BIOMES.map(parseBiome);
+    let curPal = parseBiome(BIOMES[0]);
+    let biomeIdx = 0;
+
+    // Smooth per-feature weights (0..1) so ocean waves, coastline, canyon river & stars cross-fade gracefully over ~3.8s!
+    const biomeWeights = [1, 0, 0, 0];
+
+    function updateBiomeInterpolation(dt) {
+      const rate = Math.min(1, dt * 0.78);
+      const dst = BIOME_PALS[biomeIdx];
+      ['baseA','baseB','baseC','baseD','waveDark','waveMid','waveFoam','landA','landB'].forEach((k) => {
+        curPal[k] = lerpRgb(curPal[k], dst[k], rate);
+      });
+      curPal.cloudTint += (dst.cloudTint - curPal.cloudTint) * rate;
+      curPal.starAlpha += (dst.starAlpha - curPal.starAlpha) * rate;
+      for (let i = 0; i < 4; i++) {
+        const target = (i === biomeIdx) ? 1 : 0;
+        biomeWeights[i] += (target - biomeWeights[i]) * rate;
+      }
+    }
+
+    // World-anchored ocean waves (fixed worldX, worldY, seed -> ZERO flicker!)
+    const WAVE_SPAN_Y = 768;
+    const oceanWaves = [];
+    (function initOceanWaves() {
+      for (let i = 0; i < 68; i++) {
+        oceanWaves.push({
+          wx: Math.round(hashSeed(i * 41 + 3) * (W - 40) + 20),
+          wy: Math.round(hashSeed(i * 83 + 17) * WAVE_SPAN_Y),
+          w: 18 + Math.floor(hashSeed(i * 107) * 26),
+          layer: i % 2, // 0: deep swell, 1: bright crest & foam
+          phase: hashSeed(i * 193) * Math.PI * 2
+        });
+      }
+    })();
+
+    // World-anchored stars for night biome
+    const stars = [];
+    (function initStars() {
+      for (let i = 0; i < 54; i++) {
+        stars.push({
+          x: Math.round(hashSeed(i * 29 + 5) * W),
+          y: Math.round(hashSeed(i * 71 + 13) * H),
+          big: i % 5 === 0,
+          phase: hashSeed(i * 113) * 6.28
+        });
+      }
+    })();
 
     // ==================== GAME STATE ====================
     let running = false;
@@ -472,7 +825,7 @@
       bank: 0,
       fireCd: 0,
       missileCd: 0,
-      weapon: 'canon', // 'canon' | 'double' | 'laser'
+      weapon: 'canon',
       weaponLvl: 1,
       hasMissiles: false,
       bombCharge: 100,
@@ -489,8 +842,9 @@
     let particles = [];
     let shockwaves = [];
     let popups = [];
-    let props = []; // carriers, islands, canyon ridges
+    let props = [];
     let clouds = [];
+    let transitionBands = []; // physical shoreline / cloudbank transitions scrolling naturally
 
     const keys = Object.create(null);
     let mouseDown = false;
@@ -532,7 +886,7 @@
       shakeTime = Math.max(shakeTime, dur);
     }
 
-    function showBanner(text, col, dur = 1.6) {
+    function showBanner(text, col, dur = 1.8) {
       bannerText = text;
       bannerCol = col;
       bannerTimer = dur;
@@ -553,10 +907,10 @@
       }
     }
 
-    function spawnExplosion(x, y, r = 28) {
-      explosions.push({ x, y, r, life: 0.34, maxLife: 0.34 });
-      spawnParticles(x, y, '#f97316', 10, 210);
-      spawnParticles(x, y, '#facc15', 7, 150);
+    function spawnExplosion(x, y, size = 48) {
+      explosions.push({ x, y, size, life: 0.36, maxLife: 0.36 });
+      spawnParticles(x, y, '#f97316', 9, 210);
+      spawnParticles(x, y, '#facc15', 6, 150);
     }
 
     function spawnPopup(x, y, text, col) {
@@ -565,20 +919,21 @@
 
     function initScenery() {
       props = [
-        { kind: 'carrier', x: 140, y: 120 },
-        { kind: 'island', x: 540, y: 380, r: 44 },
-        { kind: 'carrier', x: 480, y: -220 },
-        { kind: 'island', x: 160, y: -40, r: 36 }
+        { kind: 'carrier', x: 138, y: 120, variant: 0 },
+        { kind: 'island', x: 540, y: 370, variant: 0 },
+        { kind: 'carrier', x: 495, y: -230, variant: 0 },
+        { kind: 'island', x: 175, y: -60, variant: 1 }
       ];
       clouds = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         clouds.push({
-          x: Math.random() * W,
-          y: Math.random() * H,
+          x: Math.round(hashSeed(i * 47 + 9) * W),
+          y: Math.round(hashSeed(i * 61 + 23) * H),
           scale: 2 + (i % 2),
-          speed: 130 + (i % 3) * 35
+          speed: 118 + (i % 3) * 34
         });
       }
+      transitionBands = [];
     }
 
     function resetGame(showTitle) {
@@ -587,10 +942,13 @@
       gameOver = false;
       score = 0;
       wave = 1;
+      biomeIdx = 0;
+      curPal = parseBiome(BIOMES[0]);
+      biomeWeights[0] = 1; biomeWeights[1] = 0; biomeWeights[2] = 0; biomeWeights[3] = 0;
       hp = MAX_HP;
       scrollY = 0;
-      waveTimer = 17;
-      spawnTimer = 0.8;
+      waveTimer = 18;
+      spawnTimer = 0.85;
       bossActive = false;
 
       player.x = W / 2;
@@ -627,12 +985,12 @@
       if (showTitle) {
         overlayBadge.textContent = 'SHOOT\'EM UP VERTICAL 16-BIT';
         overlayTitle.textContent = 'JET BLITZ';
-        overlaySub.textContent = 'Abats les escadrilles ennemies et les boss aériens ! Ramasse les capsules Double Canon, Laser et Missiles Guidés, et déclenche la Bombe Nova (Espace).';
+        overlaySub.textContent = 'Abats les escadrilles ennemies et les boss aériens au-dessus de l\'océan, du littoral, des canyons et de la nuit ! Ramasse Double Canon, Laser et Missiles Guidés.';
         btnStart.textContent = 'DÉCOLLER';
         overlay.classList.remove('hidden');
       } else {
         overlay.classList.add('hidden');
-        showBanner('VAGUE 1 — PACIFIQUE', '#38bdf8', 1.4);
+        showBanner('VAGUE 1 — OCÉAN PACIFIQUE', '#38bdf8', 1.6);
         playSfx('start');
       }
     }
@@ -643,7 +1001,6 @@
       const diff = 1 + (wave - 1) * 0.14;
 
       if (roll < 0.48) {
-        // V-Formation of 5 crimson scouts
         const cx = 120 + Math.random() * (W - 240);
         for (let i = 0; i < 5; i++) {
           const offset = i - 2;
@@ -652,19 +1009,18 @@
             x: cx + offset * 48,
             y: -36 - Math.abs(offset) * 32,
             vx: 0,
-            vy: 145 * Math.min(1.5, diff),
+            vy: 142 * Math.min(1.5, diff),
             hp: Math.ceil(1.5 * diff),
             maxHp: Math.ceil(1.5 * diff),
-            r: 16,
-            fireCd: 0.9 + Math.random() * 1.1,
+            r: 17,
+            fireCd: 0.95 + Math.random() * 1.1,
             phase: i * 0.6,
             flash: 0,
-            dropPow: i === 2 && Math.random() < 0.35,
+            dropPow: i === 2 && Math.random() < 0.38,
             score: 100
           });
         }
       } else if (roll < 0.78) {
-        // Twin Heavy Bombers with guaranteed power-up chance
         const count = wave >= 3 ? 2 : 1;
         for (let i = 0; i < count; i++) {
           const bx = count === 1 ? (140 + Math.random() * (W - 280)) : (180 + i * 340);
@@ -672,11 +1028,11 @@
             type: 'bomber',
             x: bx, y: -50 - i * 40,
             vx: (i % 2 === 0 ? 1 : -1) * 35,
-            vy: 82 * Math.min(1.35, diff),
+            vy: 80 * Math.min(1.35, diff),
             hp: Math.ceil(6 * diff),
             maxHp: Math.ceil(6 * diff),
-            r: 24,
-            fireCd: 1.0 + Math.random() * 0.6,
+            r: 25,
+            fireCd: 1.05 + Math.random() * 0.6,
             phase: Math.random() * 6,
             flash: 0,
             dropPow: true,
@@ -684,7 +1040,6 @@
           });
         }
       } else {
-        // 3 Stealth Violet Aces swooping in
         const side = Math.random() < 0.5 ? 1 : -1;
         for (let i = 0; i < 3; i++) {
           enemies.push({
@@ -692,11 +1047,11 @@
             x: side > 0 ? 100 + i * 65 : W - 100 - i * 65,
             y: -40 - i * 48,
             vx: side * 75,
-            vy: 125 * Math.min(1.45, diff),
+            vy: 122 * Math.min(1.45, diff),
             hp: Math.ceil(3.5 * diff),
             maxHp: Math.ceil(3.5 * diff),
             r: 19,
-            fireCd: 0.7 + i * 0.25,
+            fireCd: 0.75 + i * 0.25,
             phase: i * 1.1,
             flash: 0,
             dropPow: i === 0 && Math.random() < 0.45,
@@ -714,18 +1069,18 @@
         x: W / 2,
         y: -90,
         targetY: 112,
-        vx: 90,
+        vx: 88,
         vy: 0,
         hp: bossHp,
         maxHp: bossHp,
-        r: 46,
-        fireCd: 1.1,
+        r: 48,
+        fireCd: 1.15,
         patternTimer: 0,
         flash: 0,
         dropPow: true,
         score: 1800 + wave * 450
       });
-      showBanner(`ALERTE : BOSS AÉRIEN VAGUE ${wave} !`, '#ff1b7c', 2.0);
+      showBanner(`ALERTE : BOSS AÉRIEN VAGUE ${wave}`, '#ff1b7c', 2.0);
       triggerShake(6, 0.28);
       playSfx('start');
     }
@@ -739,17 +1094,15 @@
       triggerShake(8, 0.35);
       shockwaves.push({ x: player.x, y: player.y, r: 16, maxR: 520, col: '#facc15', life: 0.42, maxLife: 0.42 });
       shockwaves.push({ x: player.x, y: player.y, r: 8, maxR: 420, col: '#38bdf8', life: 0.34, maxLife: 0.34 });
-      // Vaporize all enemy bullets into score sparks!
       for (let i = 0; i < enemyBullets.length; i++) {
         spawnParticles(enemyBullets[i].x, enemyBullets[i].y, '#38bdf8', 3, 120);
       }
       if (enemyBullets.length > 0) addScore(enemyBullets.length * 10);
       enemyBullets.length = 0;
-      // Heavy EMP damage to all enemies
       for (let i = enemies.length - 1; i >= 0; i--) {
         damageEnemy(i, 12, enemies[i].x, enemies[i].y);
       }
-      showBanner('BOMBE NOVA !', '#fef08a', 0.9);
+      showBanner('BOMBE NOVA', '#fef08a', 0.9);
       playSfx('win');
     }
 
@@ -759,7 +1112,7 @@
         if (player.weapon === 'laser') {
           player.fireCd = 0.13;
           const beamW = player.weaponLvl >= 2 ? 9 : 6;
-          bullets.push({ x: player.x, y: player.y - 24, vx: 0, vy: -860, dmg: 2.1 + player.weaponLvl * 0.4, r: beamW, col: '#22d3ee', kind: 'laser' });
+          bullets.push({ x: player.x, y: player.y - 26, vx: 0, vy: -860, dmg: 2.1 + player.weaponLvl * 0.4, r: beamW, col: '#22d3ee', kind: 'laser' });
           if (player.weaponLvl >= 3) {
             bullets.push({ x: player.x - 16, y: player.y - 12, vx: -45, vy: -820, dmg: 1.1, r: 4, col: '#67e8f9', kind: 'laser' });
             bullets.push({ x: player.x + 16, y: player.y - 12, vx: 45, vy: -820, dmg: 1.1, r: 4, col: '#67e8f9', kind: 'laser' });
@@ -774,7 +1127,7 @@
           }
         } else {
           player.fireCd = 0.13;
-          bullets.push({ x: player.x, y: player.y - 22, vx: 0, vy: -740, dmg: 1.3, r: 5, col: '#67e8f9', kind: 'bullet' });
+          bullets.push({ x: player.x, y: player.y - 24, vx: 0, vy: -740, dmg: 1.3, r: 5, col: '#67e8f9', kind: 'bullet' });
           if (player.weaponLvl >= 2) {
             bullets.push({ x: player.x - 13, y: player.y - 12, vx: -45, vy: -720, dmg: 0.9, r: 4, col: '#38bdf8', kind: 'bullet' });
             bullets.push({ x: player.x + 13, y: player.y - 12, vx: 45, vy: -720, dmg: 0.9, r: 4, col: '#38bdf8', kind: 'bullet' });
@@ -807,22 +1160,28 @@
         spawnPopup(e.x, e.y - 14, `+${e.score}`, e.type === 'boss' ? '#facc15' : '#fef08a');
         if (e.type === 'boss') {
           bossActive = false;
-          spawnExplosion(e.x, e.y, 64);
-          spawnExplosion(e.x - 32, e.y - 14, 42);
-          spawnExplosion(e.x + 32, e.y + 12, 42);
+          spawnExplosion(e.x, e.y, 92);
+          spawnExplosion(e.x - 36, e.y - 14, 62);
+          spawnExplosion(e.x + 36, e.y + 12, 62);
           triggerShake(9, 0.42);
           wave++;
           waveEl.textContent = String(wave);
           waveTimer = 18;
-          const biomeNames = ['PACIFIQUE', 'CANYON ROUGE', 'STRATOSPHÈRE'];
-          showBanner(`BOSS VAINCU ! VAGUE ${wave} — ${biomeNames[(wave - 1) % 3]}`, '#4ade80', 1.9);
-          // Boss always drops a heal + weapon power-up
+          const prevBiome = biomeIdx;
+          biomeIdx = (wave - 1) % BIOMES.length;
+          // Natural scrolling transition strip (shoreline, cliff edge, or cloud bank)
+          transitionBands.push({
+            y: -140,
+            fromBiome: prevBiome,
+            toBiome: biomeIdx
+          });
+          showBanner(`VAGUE ${wave} — ${BIOMES[biomeIdx].name}`, '#4ade80', 2.2);
           powerups.push({ x: e.x - 24, y: e.y, vy: 85, kind: 'heal' });
           const pKinds = ['double', 'laser', 'missile'];
           powerups.push({ x: e.x + 24, y: e.y, vy: 85, kind: pKinds[wave % 3] });
           playSfx('win');
         } else {
-          spawnExplosion(e.x, e.y, e.type === 'bomber' ? 38 : 24);
+          spawnExplosion(e.x, e.y, e.type === 'bomber' ? 60 : 44);
           triggerShake(e.type === 'bomber' ? 3.5 : 1.5, 0.1);
           if (e.dropPow) {
             const r = Math.random();
@@ -841,12 +1200,12 @@
       renderHearts(hp, MAX_HP);
       player.invuln = 1.65;
       triggerShake(6, 0.25);
-      spawnExplosion(player.x, player.y, 32);
+      spawnExplosion(player.x, player.y, 52);
       playSfx('hurt');
       if (hp <= 0) {
         running = false;
         gameOver = true;
-        spawnExplosion(player.x, player.y, 56);
+        spawnExplosion(player.x, player.y, 82);
         saveBest(score);
         window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
         overlayBadge.textContent = `VAGUE ${wave} ATTEINTE`;
@@ -859,23 +1218,34 @@
     }
 
     function update(dt) {
-      scrollY += 95 * dt;
+      scrollY += 96 * dt;
+      updateBiomeInterpolation(dt);
+
       if (player.fireCd > 0) player.fireCd = Math.max(0, player.fireCd - dt);
       if (player.missileCd > 0) player.missileCd = Math.max(0, player.missileCd - dt);
       if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
       if (player.dodgeRoll > 0) player.dodgeRoll = Math.max(0, player.dodgeRoll - dt);
 
-      // Passive Nova Bomb recharge
       player.bombCharge = Math.min(100, player.bombCharge + dt * 6.5);
       bombBarFill.style.width = `${Math.round(player.bombCharge)}%`;
 
-      // Scenery scroll
+      // Natural scrolling scenery props (adapted smoothly to active biome when recycled at top)
       for (let i = 0; i < props.length; i++) {
-        props[i].y += 62 * dt;
-        if (props[i].y > H + 180) {
-          props[i].y = -180 - Math.random() * 160;
-          props[i].x = 70 + Math.random() * (W - 140);
+        const pr = props[i];
+        pr.y += 66 * dt;
+        if (pr.y > H + 190) {
+          pr.y = -180 - Math.random() * 140;
+          pr.x = 76 + Math.random() * (W - 152);
+          pr.variant = Math.random() < 0.5 ? 0 : 1;
+          if (biomeIdx === 0) pr.kind = (i % 2 === 0) ? 'carrier' : 'island';
+          else if (biomeIdx === 1) pr.kind = (i % 3 === 0) ? 'carrier' : 'island';
+          else if (biomeIdx === 2) pr.kind = 'mesa';
+          else pr.kind = 'none';
         }
+      }
+      for (let i = transitionBands.length - 1; i >= 0; i--) {
+        transitionBands[i].y += 96 * dt;
+        if (transitionBands[i].y > H + 220) transitionBands.splice(i, 1);
       }
       for (let i = 0; i < clouds.length; i++) {
         clouds[i].y += clouds[i].speed * dt;
@@ -895,7 +1265,7 @@
       if (mx !== 0 || my !== 0) {
         const l = Math.hypot(mx, my);
         mx /= l; my /= l;
-        const spd = 320;
+        const spd = 324;
         player.x += mx * spd * dt;
         player.y += my * spd * dt;
       }
@@ -913,10 +1283,7 @@
           spawnTimer = Math.max(1.25, 2.5 - wave * 0.14);
         }
         if (waveTimer <= 0) {
-          if (wave % 2 === 0 || wave >= 1) {
-            // Boss every wave for thrilling arcade climax!
-            spawnBoss();
-          }
+          spawnBoss();
         }
       }
 
@@ -941,7 +1308,6 @@
       for (let i = missiles.length - 1; i >= 0; i--) {
         const m = missiles[i];
         m.life -= dt;
-        // Find nearest enemy
         let best = null, bestD = 520;
         for (let ei = 0; ei < enemies.length; ei++) {
           const d = Math.hypot(enemies[ei].x - m.x, enemies[ei].y - m.y);
@@ -962,7 +1328,7 @@
           const e = enemies[ei];
           if (Math.hypot(m.x - e.x, m.y - e.y) < e.r + 8) {
             damageEnemy(ei, m.dmg, m.x, m.y);
-            spawnExplosion(m.x, m.y, 18);
+            spawnExplosion(m.x, m.y, 30);
             hit = true;
             break;
           }
@@ -983,7 +1349,7 @@
           if (e.fireCd <= 0 && e.y > 20 && e.y < H - 180) {
             e.fireCd = 2.0;
             const ang = Math.atan2(player.y - e.y, player.x - e.x);
-            enemyBullets.push({ x: e.x, y: e.y + 12, vx: Math.cos(ang) * 235, vy: Math.sin(ang) * 235, r: 5, col: '#ff1b7c' });
+            enemyBullets.push({ x: e.x, y: e.y + 12, vx: Math.cos(ang) * 230, vy: Math.sin(ang) * 230, r: 5, col: '#ff1b7c' });
           }
         } else if (e.type === 'bomber') {
           e.x += e.vx * dt;
@@ -991,10 +1357,10 @@
           e.y += e.vy * dt;
           e.fireCd -= dt;
           if (e.fireCd <= 0 && e.y > 20 && e.y < H - 150) {
-            e.fireCd = Math.max(1.0, 1.75 - wave * 0.08);
+            e.fireCd = Math.max(1.05, 1.75 - wave * 0.08);
             [-0.25, 0, 0.25].forEach((off) => {
               const a = Math.PI * 0.5 + off;
-              enemyBullets.push({ x: e.x, y: e.y + 18, vx: Math.cos(a) * 225, vy: Math.sin(a) * 225, r: 5, col: '#facc15' });
+              enemyBullets.push({ x: e.x, y: e.y + 18, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, r: 5, col: '#facc15' });
             });
           }
         } else if (e.type === 'ace') {
@@ -1007,7 +1373,7 @@
             e.fireCd = 1.3;
             const ang = Math.atan2(player.y - e.y, player.x - e.x);
             [-0.14, 0.14].forEach((off) => {
-              enemyBullets.push({ x: e.x, y: e.y + 12, vx: Math.cos(ang + off) * 265, vy: Math.sin(ang + off) * 265, r: 5, col: '#a855f7' });
+              enemyBullets.push({ x: e.x, y: e.y + 12, vx: Math.cos(ang + off) * 260, vy: Math.sin(ang + off) * 260, r: 5, col: '#a855f7' });
             });
           }
         } else if (e.type === 'boss') {
@@ -1021,7 +1387,6 @@
             if (e.fireCd <= 0) {
               const pat = Math.floor(e.patternTimer / 3.2) % 3;
               if (pat === 0) {
-                // Radial 10-shot ring
                 e.fireCd = Math.max(0.75, 1.25 - wave * 0.06);
                 const rot = e.patternTimer * 0.8;
                 for (let k = 0; k < 10; k++) {
@@ -1029,24 +1394,21 @@
                   enemyBullets.push({ x: e.x, y: e.y + 18, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, r: 5, col: '#ff1b7c' });
                 }
               } else if (pat === 1) {
-                // Aimed twin turret bursts
                 e.fireCd = 0.55;
-                [-38, 38].forEach((ox) => {
+                [-40, 40].forEach((ox) => {
                   const a = Math.atan2(player.y - (e.y + 16), player.x - (e.x + ox));
-                  enemyBullets.push({ x: e.x + ox, y: e.y + 16, vx: Math.cos(a) * 265, vy: Math.sin(a) * 265, r: 5, col: '#facc15' });
+                  enemyBullets.push({ x: e.x + ox, y: e.y + 16, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 5, col: '#facc15' });
                 });
               } else {
-                // Sweeping dual curtain
-                e.fireCd = 0.32;
+                e.fireCd = 0.34;
                 const a = Math.PI * 0.5 + Math.sin(e.patternTimer * 4.2) * 0.55;
-                enemyBullets.push({ x: e.x - 16, y: e.y + 24, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, r: 5, col: '#38bdf8' });
-                enemyBullets.push({ x: e.x + 16, y: e.y + 24, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, r: 5, col: '#38bdf8' });
+                enemyBullets.push({ x: e.x - 16, y: e.y + 24, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, r: 5, col: '#38bdf8' });
+                enemyBullets.push({ x: e.x + 16, y: e.y + 24, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, r: 5, col: '#38bdf8' });
               }
             }
           }
         }
 
-        // Player collision
         if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + 13) {
           hurtPlayer();
           if (e.type !== 'boss') damageEnemy(i, 6, e.x, e.y);
@@ -1079,12 +1441,12 @@
           } else if (pw.kind === 'missile') {
             player.hasMissiles = true;
             addScore(150);
-            spawnPopup(pw.x, pw.y, 'MISSILES GUIDÉS !', '#d8b4fe');
+            spawnPopup(pw.x, pw.y, 'MISSILES GUIDÉS', '#d8b4fe');
           } else {
             if (player.weapon === pw.kind) player.weaponLvl = Math.min(3, player.weaponLvl + 1);
             else { player.weapon = pw.kind; player.weaponLvl = Math.max(1, player.weaponLvl); }
             addScore(150);
-            spawnPopup(pw.x, pw.y, pw.kind === 'laser' ? 'LASER PLASMA !' : 'DOUBLE CANON !', '#facc15');
+            spawnPopup(pw.x, pw.y, pw.kind === 'laser' ? 'LASER PLASMA' : 'DOUBLE CANON', '#facc15');
           }
           updateWeaponHUD();
           playSfx('coin');
@@ -1134,112 +1496,220 @@
       }
     }
 
-    function render() {
-      const biome = (wave - 1) % 3; // 0: Ocean, 1: Canyon, 2: Stratosphere
+    function renderBackground() {
+      // 1. Rich Multi-Depth Base Gradient (smoothly RGB-lerped across all 4 biomes)
+      const bandColors = [curPal.baseA, curPal.baseB, curPal.baseC, curPal.baseD];
+      const stripH = 16;
+      const worldTop = Math.floor(scrollY);
+      for (let sy = -stripH; sy < H + stripH; sy += stripH) {
+        const worldY = sy - worldTop;
+        const waveDepth = Math.sin(worldY * 0.008) * 0.5 + 0.5;
+        const gradPos = Math.max(0, Math.min(0.999, (sy / H) * 0.55 + waveDepth * 0.45));
+        const idx = Math.max(0, Math.min(2, Math.floor(gradPos * 3)));
+        const frac = (gradPos * 3) - idx;
+        ctx.fillStyle = rgbStr(lerpRgb(bandColors[idx], bandColors[idx + 1], Math.max(0, Math.min(1, frac))));
+        ctx.fillRect(0, sy, W, stripH);
+      }
 
+      // 2. Animated Multi-Layer Ocean Waves & Foam (world-anchored, ZERO flicker!)
+      const oceanVis = Math.min(1, biomeWeights[0] + biomeWeights[1] * 0.95);
+      if (oceanVis > 0.03) {
+        const wDark = rgbStr(curPal.waveDark);
+        const wMid = rgbStr(curPal.waveMid);
+        const wFoam = rgbStr(curPal.waveFoam);
+
+        for (let i = 0; i < oceanWaves.length; i++) {
+          const wv = oceanWaves[i];
+          const spdMult = wv.layer === 0 ? 0.72 : 1.0;
+          const sy = Math.round(((wv.wy + scrollY * spdMult) % WAVE_SPAN_Y + WAVE_SPAN_Y) % WAVE_SPAN_Y) - 64;
+          if (sy < -16 || sy > H + 16) continue;
+          const sway = Math.round(Math.sin(animClock * 2.1 + wv.phase) * 3);
+          const x = wv.wx + sway;
+
+          ctx.globalAlpha = oceanVis * (wv.layer === 0 ? 0.55 : 0.72);
+          // Trough shadow
+          ctx.fillStyle = wDark;
+          ctx.fillRect(x - 2, sy + 3, wv.w + 4, 3);
+          // Wave ridge
+          ctx.fillStyle = wMid;
+          ctx.fillRect(x, sy, wv.w, 3);
+          ctx.fillRect(x + 4, sy - 2, Math.max(6, wv.w - 8), 2);
+          // Delicate white foam & sunlight sparkle on foreground layer
+          if (wv.layer === 1) {
+            const glint = Math.sin(animClock * 3.4 + wv.phase);
+            ctx.fillStyle = wFoam;
+            ctx.fillRect(x + 5, sy - 2, Math.max(4, Math.floor(wv.w * 0.42)), 2);
+            if (glint > 0.55) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(x + Math.floor(wv.w * 0.5), sy - 2, 4, 2);
+            }
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 3. Littoral / Coastal Shoreline Banks (smooth fade-in during Biome 1)
+      if (biomeWeights[1] > 0.04) {
+        ctx.globalAlpha = biomeWeights[1];
+        const rowH = 16;
+        const startRow = Math.floor(-scrollY / rowH) - 1;
+        const count = Math.ceil(H / rowH) + 3;
+        for (let r = 0; r < count; r++) {
+          const worldRow = startRow + r;
+          const sy = Math.round(worldRow * rowH + scrollY);
+          const coastL = Math.round(92 + Math.sin(worldRow * 0.16) * 44 + Math.cos(worldRow * 0.07) * 24);
+          const coastR = Math.round(86 + Math.cos(worldRow * 0.14 + 1.2) * 42 + Math.sin(worldRow * 0.08) * 20);
+          const foamShift = Math.round(Math.sin(animClock * 3 + worldRow * 0.5) * 3);
+
+          // Left coastline (shallow reef -> foam -> sand -> coastal foliage)
+          ctx.fillStyle = '#38bdf8'; ctx.fillRect(0, sy, coastL + 22, rowH);
+          ctx.fillStyle = '#e0f2fe'; ctx.fillRect(coastL + foamShift, sy, 6, rowH);
+          ctx.fillStyle = '#facc15'; ctx.fillRect(0, sy, coastL, rowH);
+          ctx.fillStyle = '#ca8a04'; ctx.fillRect(0, sy, Math.max(0, coastL - 22), rowH);
+          ctx.fillStyle = '#16a34a'; ctx.fillRect(0, sy, Math.max(0, coastL - 34), rowH);
+
+          // Right coastline
+          const rx = W - coastR;
+          ctx.fillStyle = '#38bdf8'; ctx.fillRect(rx - 22, sy, coastR + 22, rowH);
+          ctx.fillStyle = '#e0f2fe'; ctx.fillRect(rx - 6 - foamShift, sy, 6, rowH);
+          ctx.fillStyle = '#facc15'; ctx.fillRect(rx, sy, coastR, rowH);
+          ctx.fillStyle = '#ca8a04'; ctx.fillRect(rx + 22, sy, Math.max(0, coastR - 22), rowH);
+          ctx.fillStyle = '#16a34a'; ctx.fillRect(rx + 34, sy, Math.max(0, coastR - 34), rowH);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 4. Red Canyon Winding River & Terraced Cliffs (smooth fade-in during Biome 2)
+      if (biomeWeights[2] > 0.04) {
+        ctx.globalAlpha = biomeWeights[2];
+        const rowH = 16;
+        const startRow = Math.floor(-scrollY / rowH) - 1;
+        const count = Math.ceil(H / rowH) + 3;
+        for (let r = 0; r < count; r++) {
+          const worldRow = startRow + r;
+          const sy = Math.round(worldRow * rowH + scrollY);
+          const riverX = Math.round(W / 2 + Math.sin(worldRow * 0.13) * 126 + Math.cos(worldRow * 0.05) * 32);
+
+          ctx.fillStyle = '#9a3412';
+          ctx.fillRect(0, sy, riverX - 96, rowH);
+          ctx.fillRect(riverX + 96, sy, W - (riverX + 96), rowH);
+          ctx.fillStyle = '#c2410c';
+          ctx.fillRect(0, sy, Math.max(0, riverX - 134), rowH);
+          ctx.fillRect(riverX + 134, sy, Math.max(0, W - (riverX + 134)), rowH);
+          // Canyon shadow & sparkling river
+          ctx.fillStyle = '#431407';
+          ctx.fillRect(riverX - 96, sy, 192, rowH);
+          ctx.fillStyle = '#0369a1';
+          ctx.fillRect(riverX - 62, sy, 124, rowH);
+          ctx.fillStyle = '#0ea5e9';
+          ctx.fillRect(riverX - 38, sy, 76, rowH);
+          if ((worldRow & 3) === 0) {
+            ctx.fillStyle = '#bae6fd';
+            ctx.fillRect(riverX - 16 + ((worldRow * 7) % 24), sy + 5, 16, 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 5. Nocturnal Stars (smooth fade-in during Biome 3)
+      if (curPal.starAlpha > 0.04) {
+        for (let i = 0; i < stars.length; i++) {
+          const st = stars[i];
+          const tw = 0.55 + 0.45 * Math.sin(animClock * 2.6 + st.phase);
+          const sy = Math.round(((st.y + scrollY * 0.16) % H + H) % H);
+          ctx.globalAlpha = curPal.starAlpha * tw;
+          ctx.fillStyle = st.big ? '#e0f2fe' : '#94a3b8';
+          ctx.fillRect(st.x, sy, st.big ? 3 : 2, st.big ? 3 : 2);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 6. Scrolling Geographical Transition Bands (Shoreline / Cliff / Cloud Wall)
+      for (let i = 0; i < transitionBands.length; i++) {
+        const tb = transitionBands[i];
+        const y = Math.round(tb.y);
+        if (tb.toBiome === 1 || tb.toBiome === 2) {
+          // Organic coastal beach / canyon rim band rolling vertically
+          for (let x = 0; x < W; x += 16) {
+            const wob = Math.round(Math.sin(x * 0.03) * 14);
+            ctx.fillStyle = 'rgba(224,242,254,0.65)';
+            ctx.fillRect(x, y + wob - 10, 16, 10);
+            ctx.fillStyle = tb.toBiome === 1 ? '#facc15' : '#ea580c';
+            ctx.fillRect(x, y + wob, 16, 24);
+            ctx.fillStyle = tb.toBiome === 1 ? '#16a34a' : '#7c2d12';
+            ctx.fillRect(x, y + wob + 24, 16, 20);
+          }
+        } else {
+          // Soft cloudbank veil between canyon/night/ocean
+          ctx.globalAlpha = 0.72;
+          for (let x = -40; x < W + 60; x += 95) {
+            ctx.drawImage(SPR_CLOUD_LG, x, y - 24 + ((x * 3) % 28), 160, 48);
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      // 7. World-Anchored Carriers, Coral Islands & Canyon Mesas
+      for (let i = 0; i < props.length; i++) {
+        const pr = props[i];
+        if (pr.kind === 'carrier') {
+          // Animated churning water wake behind carrier stern
+          const wakePulse = Math.floor(animClock * 10) % 2;
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.36)';
+          ctx.fillRect(Math.round(pr.x - 24), Math.round(pr.y + 78), 48, 28 + wakePulse * 8);
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+          ctx.fillRect(Math.round(pr.x - 16), Math.round(pr.y + 74), 32, 16 + wakePulse * 6);
+          ctx.drawImage(SPR_CARRIER, Math.round(pr.x - 42), Math.round(pr.y - 96), 86, 198);
+        } else if (pr.kind === 'island') {
+          const spr = SPR_ISLANDS[pr.variant % SPR_ISLANDS.length];
+          ctx.drawImage(spr, Math.round(pr.x - 56), Math.round(pr.y - 48), 114, 96);
+        } else if (pr.kind === 'mesa') {
+          const spr = SPR_MESAS[pr.variant % SPR_MESAS.length];
+          ctx.drawImage(spr, Math.round(pr.x - 52), Math.round(pr.y - 44), 105, 87);
+        }
+      }
+
+      // 8. Mid-altitude Parallax Pixel Clouds
+      ctx.globalAlpha = curPal.cloudTint;
+      for (let i = 0; i < clouds.length; i++) {
+        const cl = clouds[i];
+        ctx.drawImage(SPR_CLOUD_LG, Math.round(cl.x - 60), Math.round(cl.y - 20), 40 * cl.scale, 18 * cl.scale);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function render() {
       ctx.save();
       if (shakeTime > 0) {
         ctx.translate(Math.round((Math.random() * 2 - 1) * shakeAmp), Math.round((Math.random() * 2 - 1) * shakeAmp));
       }
 
-      // 1. Rich Biome Scrolling Ground / Ocean
-      const tileOff = Math.floor(scrollY) % 32;
-      if (biome === 0) {
-        // Deep 16-bit Pacific Ocean
-        ctx.fillStyle = '#0c4a6e';
-        ctx.fillRect(0, 0, W, H);
-        for (let y = tileOff - 32; y < H + 32; y += 32) {
-          for (let x = 0; x < W; x += 32) {
-            const odd = (((x / 32) + Math.floor((y - tileOff) / 32)) & 1) === 0;
-            ctx.fillStyle = odd ? '#0369a1' : '#075985';
-            ctx.fillRect(x, y, 32, 32);
-            // Animated wave crests
-            if ((x + Math.floor(y)) % 64 < 24) {
-              ctx.fillStyle = '#38bdf8';
-              ctx.fillRect(x + 6, y + 12, 12, 2);
-              ctx.fillStyle = '#bae6fd';
-              ctx.fillRect(x + 9, y + 10, 6, 2);
-            }
-          }
-        }
-        // Aircraft carriers & coral islands below!
-        for (let i = 0; i < props.length; i++) {
-          const pr = props[i];
-          if (pr.kind === 'carrier') {
-            ctx.drawImage(SPR_CARRIER, Math.round(pr.x - 42), Math.round(pr.y - 96), 86, 198);
-          } else {
-            pxEllipse(ctx, Math.round(pr.x), Math.round(pr.y), pr.r + 8, pr.r * 0.75 + 6, '#0284c7');
-            pxEllipse(ctx, Math.round(pr.x), Math.round(pr.y), pr.r, pr.r * 0.72, '#fde047');
-            pxEllipse(ctx, Math.round(pr.x - 2), Math.round(pr.y - 2), pr.r * 0.72, pr.r * 0.5, '#16a34a');
-            pxEllipse(ctx, Math.round(pr.x - 5), Math.round(pr.y - 6), pr.r * 0.42, pr.r * 0.3, '#4ade80');
-          }
-        }
-      } else if (biome === 1) {
-        // Red Canyon & Winding River
-        ctx.fillStyle = '#7c2d12';
-        ctx.fillRect(0, 0, W, H);
-        for (let y = tileOff - 32; y < H + 32; y += 32) {
-          const worldRow = Math.floor((y - scrollY) / 32);
-          const riverX = Math.round(W / 2 + Math.sin(worldRow * 0.25) * 125);
-          // Mesa terrace strips
-          ctx.fillStyle = '#9a3412';
-          ctx.fillRect(0, y, riverX - 88, 30);
-          ctx.fillRect(riverX + 88, y, W - (riverX + 88), 30);
-          ctx.fillStyle = '#c2410c';
-          ctx.fillRect(0, y, riverX - 118, 22);
-          ctx.fillRect(riverX + 118, y, W - (riverX + 118), 22);
-          // Canyon dark shadow & river water
-          ctx.fillStyle = '#431407';
-          ctx.fillRect(riverX - 88, y, 176, 32);
-          ctx.fillStyle = '#0284c7';
-          ctx.fillRect(riverX - 58, y, 116, 32);
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillRect(riverX - 24, y + 8, 18, 3);
-        }
-      } else {
-        // Stratosphere Twilight Cloud Sea
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(0, 0, W, H);
-        for (let y = tileOff - 32; y < H + 32; y += 32) {
-          ctx.fillStyle = (Math.floor((y - tileOff) / 32) % 2 === 0) ? '#1e1b4b' : '#172554';
-          ctx.fillRect(0, y, W, 32);
-          ctx.fillStyle = '#38bdf833';
-          ctx.fillRect(0, y, W, 2);
-        }
-      }
+      renderBackground();
 
-      // 2. Mid-altitude parallax clouds
-      ctx.globalAlpha = 0.42;
-      for (let i = 0; i < clouds.length; i++) {
-        const cl = clouds[i];
-        ctx.drawImage(SPR_CLOUD, Math.round(cl.x - 60), Math.round(cl.y - 20), 40 * cl.scale, 18 * cl.scale);
-      }
-      ctx.globalAlpha = 1;
-
-      // 3. Power-up Capsules
+      // Power-up Capsules
       for (let i = 0; i < powerups.length; i++) {
         const pw = powerups[i];
         const bob = Math.round(Math.sin(animClock * 8 + i) * 2);
-        pxEllipse(ctx, Math.round(pw.x), Math.round(pw.y), 18, 16, 'rgba(250, 204, 21, 0.22)');
-        ctx.drawImage(SPR_POW[pw.kind], Math.round(pw.x - 16), Math.round(pw.y - 13 + bob), 32, 26);
+        pxEllipse(ctx, Math.round(pw.x), Math.round(pw.y), 19, 17, 'rgba(250, 204, 21, 0.22)');
+        ctx.drawImage(SPR_POW[pw.kind], Math.round(pw.x - 18), Math.round(pw.y - 15 + bob), 36, 30);
       }
 
-      // 4. Enemies (with offset ground/cloud shadows!)
+      // Enemies (with crisp altitude shadows on ocean/ground below)
+      const ef = Math.floor(animClock * 12) % 2;
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
         if (e.type === 'scout') {
-          pxEllipse(ctx, Math.round(e.x + 14), Math.round(e.y + 18), 12, 10, 'rgba(4, 8, 22, 0.32)');
-          ctx.drawImage(SPR_SCOUT, Math.round(e.x - 18), Math.round(e.y - 18), 36, 30);
+          pxEllipse(ctx, Math.round(e.x + 15), Math.round(e.y + 22), 13, 10, 'rgba(4, 8, 22, 0.30)');
+          ctx.drawImage(SPR_SCOUT[ef], Math.round(e.x - 22), Math.round(e.y - 20), 44, 40);
         } else if (e.type === 'bomber') {
-          pxEllipse(ctx, Math.round(e.x + 18), Math.round(e.y + 22), 20, 14, 'rgba(4, 8, 22, 0.35)');
-          ctx.drawImage(SPR_BOMBER, Math.round(e.x - 28), Math.round(e.y - 22), 56, 44);
+          pxEllipse(ctx, Math.round(e.x + 20), Math.round(e.y + 26), 24, 15, 'rgba(4, 8, 22, 0.34)');
+          ctx.drawImage(SPR_BOMBER[ef], Math.round(e.x - 32), Math.round(e.y - 24), 64, 48);
         } else if (e.type === 'ace') {
-          pxEllipse(ctx, Math.round(e.x + 16), Math.round(e.y + 20), 15, 12, 'rgba(4, 8, 22, 0.34)');
-          ctx.drawImage(SPR_ACE, Math.round(e.x - 22), Math.round(e.y - 18), 44, 36);
+          pxEllipse(ctx, Math.round(e.x + 16), Math.round(e.y + 22), 16, 12, 'rgba(4, 8, 22, 0.32)');
+          ctx.drawImage(SPR_ACE[ef], Math.round(e.x - 24), Math.round(e.y - 20), 48, 40);
         } else if (e.type === 'boss') {
-          pxEllipse(ctx, Math.round(e.x + 22), Math.round(e.y + 28), 52, 26, 'rgba(4, 8, 22, 0.42)');
-          ctx.drawImage(SPR_BOSS, Math.round(e.x - 64), Math.round(e.y - 36), 128, 72);
-          // Boss HP Bar at top of canvas
+          pxEllipse(ctx, Math.round(e.x + 24), Math.round(e.y + 32), 56, 28, 'rgba(4, 8, 22, 0.40)');
+          ctx.drawImage(SPR_BOSS[ef], Math.round(e.x - 66), Math.round(e.y - 42), 132, 84);
           const bw = 280;
           ctx.fillStyle = '#090d22';
           ctx.fillRect(W / 2 - bw / 2 - 3, 14, bw + 6, 14);
@@ -1249,35 +1719,30 @@
           ctx.fillRect(W / 2 - bw / 2, 17, Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 2);
         }
         if (e.flash > 0) {
-          ctx.globalAlpha = 0.55;
+          ctx.globalAlpha = 0.52;
           pxEllipse(ctx, Math.round(e.x), Math.round(e.y), e.r * 0.78, e.r * 0.78, '#ffffff');
           ctx.globalAlpha = 1;
         }
       }
 
-      // 5. Player Supersonic Jet
-      pxEllipse(ctx, Math.round(player.x + 16), Math.round(player.y + 22), 16, 14, 'rgba(4, 8, 22, 0.36)');
+      // Player Supersonic Fighter Jet + Cast Water Shadow + Animated Thrusters
+      const bankShift = player.bank * 4;
+      pxEllipse(ctx, Math.round(player.x + 18 + bankShift), Math.round(player.y + 28), 18, 15, 'rgba(4, 10, 26, 0.38)');
       const blinkHide = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
       if (!blinkHide) {
-        // Animated Twin Afterburner Flames
-        const flameH = 10 + (Math.floor(animClock * 26) % 2) * 6;
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(Math.round(player.x - 9), Math.round(player.y + 18), 5, flameH);
-        ctx.fillRect(Math.round(player.x + 4), Math.round(player.y + 18), 5, flameH);
-        ctx.fillStyle = '#fef08a';
-        ctx.fillRect(Math.round(player.x - 8), Math.round(player.y + 18), 3, Math.round(flameH * 0.6));
-        ctx.fillRect(Math.round(player.x + 5), Math.round(player.y + 18), 3, Math.round(flameH * 0.6));
+        const ff = Math.floor(animClock * 24) % SPR_FLAME.length;
+        ctx.drawImage(SPR_FLAME[ff], Math.round(player.x - 14), Math.round(player.y + 20), 28, 16);
 
         const spr = player.bank < 0 ? SPR_PLAYER.left : (player.bank > 0 ? SPR_PLAYER.right : SPR_PLAYER.center);
         const rollScaleX = player.dodgeRoll > 0 ? Math.max(0.25, Math.abs(Math.cos(player.dodgeRoll * Math.PI * 5))) : 1;
         ctx.save();
         ctx.translate(Math.round(player.x), Math.round(player.y));
         ctx.scale(rollScaleX, 1);
-        ctx.drawImage(spr, -24, -22, 48, 44);
+        ctx.drawImage(spr, -28, -28, 56, 56);
         ctx.restore();
       }
 
-      // 6. Player Bullets & Lasers
+      // Player Bullets & Lasers
       for (let i = 0; i < bullets.length; i++) {
         const b = bullets[i];
         if (b.kind === 'laser') {
@@ -1306,7 +1771,7 @@
         ctx.fillRect(Math.round(m.x - 1), Math.round(m.y - 4), 2, 4);
       }
 
-      // 7. Enemy Bullets
+      // Enemy Bullets
       for (let i = 0; i < enemyBullets.length; i++) {
         const eb = enemyBullets[i];
         pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.r + 2, eb.r + 2, '#070b1a');
@@ -1315,7 +1780,7 @@
         ctx.fillRect(Math.round(eb.x - 1), Math.round(eb.y - 1), 2, 2);
       }
 
-      // 8. Shockwaves (Bomb Nova)
+      // Shockwaves
       for (let i = 0; i < shockwaves.length; i++) {
         const w = shockwaves[i];
         ctx.globalAlpha = Math.max(0, w.life / w.maxLife);
@@ -1323,20 +1788,16 @@
       }
       ctx.globalAlpha = 1;
 
-      // 9. Multi-stage Pixel Explosions
+      // Multi-Frame Pixel Art Explosions
       for (let i = 0; i < explosions.length; i++) {
         const ex = explosions[i];
         const t = 1 - ex.life / ex.maxLife;
-        const r = Math.max(4, ex.r * (0.4 + t * 0.9));
-        ctx.globalAlpha = Math.max(0, 1 - t * 0.85);
-        pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r + 3, r + 3, '#1e1b2e');
-        pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r, r, '#f97316');
-        pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r * 0.68, r * 0.68, '#facc15');
-        if (t < 0.5) pxEllipse(ctx, Math.round(ex.x), Math.round(ex.y), r * 0.34, r * 0.34, '#ffffff');
+        const fi = Math.min(SPR_EXPLOSIONS.length - 1, Math.floor(t * SPR_EXPLOSIONS.length));
+        const half = Math.round(ex.size * 0.5);
+        ctx.drawImage(SPR_EXPLOSIONS[fi], Math.round(ex.x - half), Math.round(ex.y - half), ex.size, ex.size);
       }
-      ctx.globalAlpha = 1;
 
-      // 10. Particles
+      // Particles
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -1347,7 +1808,7 @@
       }
       ctx.globalAlpha = 1;
 
-      // 11. Floating Popups
+      // Floating Popups
       ctx.font = '700 12px Silkscreen, monospace';
       ctx.textAlign = 'center';
       for (let i = 0; i < popups.length; i++) {
@@ -1360,7 +1821,7 @@
       }
       ctx.globalAlpha = 1;
 
-      // 12. Banner
+      // Banner
       if (bannerTimer > 0 && bannerText) {
         ctx.font = '700 19px Silkscreen, monospace';
         ctx.textAlign = 'center';
@@ -1384,7 +1845,8 @@
         update(dt);
         updateFX(dt);
       } else {
-        scrollY += 35 * dt;
+        scrollY += 42 * dt;
+        updateBiomeInterpolation(dt * 0.5);
         updateFX(dt * 0.4);
       }
       render();
