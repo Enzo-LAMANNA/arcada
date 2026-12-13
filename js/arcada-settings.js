@@ -14,7 +14,8 @@
     touchPad: 'auto',      // 'auto' | 'on' | 'off'
     keyScheme: 'arrows',   // 'arrows' | 'zqsd'
     showFps: false,
-    hubVisible: true
+    hubVisible: true,
+    villageRain: true
   };
 
   const I18N = {
@@ -38,9 +39,11 @@
       touchAuto: 'AUTO',
       touchOn: 'TOUJOURS',
       touchOff: 'MASQUER',
-      sectionSocial: 'CONFIDENTIALITÉ',
-      hubVisibleLabel: 'VISIBLE DANS LE HUB SOCIAL',
-      hubHint: 'Prépare ta présence dans le futur hub social Arcada.',
+      sectionSocial: 'VILLAGE & CONFIDENTIALITÉ',
+      hubVisibleLabel: 'VISIBLE DANS LE VILLAGE',
+      hubHint: 'Affiche ton personnage aux autres joueurs dans le village Arcada.',
+      villageRainLabel: 'PLUIE NOCTURNE (VILLAGE)',
+      villageRainHint: 'Active ou coupe la météo pluie nocturne pixel art dans Arcada.',
       on: 'ACTIF',
       off: 'INACTIF',
       enterFs: 'ACTIVER',
@@ -80,9 +83,11 @@
       touchAuto: 'AUTO',
       touchOn: 'ALWAYS',
       touchOff: 'HIDE',
-      sectionSocial: 'PRIVACY',
-      hubVisibleLabel: 'VISIBLE IN SOCIAL HUB',
-      hubHint: 'Controls your visibility in the upcoming Arcada social hub.',
+      sectionSocial: 'VILLAGE & PRIVACY',
+      hubVisibleLabel: 'VISIBLE IN VILLAGE',
+      hubHint: 'Show your character to other players in Arcada Village.',
+      villageRainLabel: 'NIGHT RAIN (VILLAGE)',
+      villageRainHint: 'Toggle pixel-art night rain weather in Arcada Village.',
       on: 'ON',
       off: 'OFF',
       enterFs: 'ENTER',
@@ -611,7 +616,7 @@
       )
     ));
 
-    // 4. CONFIDENTIALITÉ / FUTUR HUB SOCIAL
+    // 4. VILLAGE & CONFIDENTIALITÉ
     modalBody.appendChild(makeSectionTitle(t('sectionSocial')));
     modalBody.appendChild(makeSwitchRow(
       current.hubVisible ? 'eye-on' : 'eye-off',
@@ -621,6 +626,15 @@
         renderModalContent();
       }),
       t('hubHint')
+    ));
+    modalBody.appendChild(makeSwitchRow(
+      'sparkle',
+      t('villageRainLabel'),
+      makeToggleBtn(current.villageRain !== false, t('on'), t('off'), () => {
+        update({ villageRain: current.villageRain === false });
+        renderModalContent();
+      }),
+      t('villageRainHint')
     ));
 
     // Footer actions

@@ -56,6 +56,7 @@
   let presenceKey = null;
   let onlineCount = null;
   const onlineUserIds = new Set();
+  const onlineActivityMap = new Map(); // userId -> { activity, gameSlug, onlineAt }
   let totalPlayersCache = null;
   let totalPlayersPromise = null;
   const founderMap = new Map(); // user_id -> 1..10 (10 premiers inscrits sur Arcada)
@@ -111,6 +112,35 @@
     });
   }
 
+  function detectCurrentActivity() {
+    try {
+      const p = window.location.pathname.replace(/\\/g, '/').toLowerCase();
+      const gm = p.match(/\/games\/([a-z0-9-]+)\//);
+      if (gm && gm[1]) {
+        const slug = gm[1];
+        const title = (document.title || slug).replace(/\s*[—\-|].*$/, '').trim() || slug;
+        return { activity: `Joue à ${title}`, gameSlug: slug };
+      }
+      if (p.endsWith('/games/duo.html')) return { activity: 'Mode Duo', gameSlug: 'duo' };
+      if (p.endsWith('/leaderboard.html')) return { activity: 'Classements', gameSlug: null };
+      if (p.endsWith('/boutique.html')) return { activity: 'Boutique d\'Arcada', gameSlug: null };
+      if (p.endsWith('/succes.html')) return { activity: 'Panthéon des Trophées', gameSlug: null };
+      if (p.endsWith('/suggestions.html')) return { activity: 'Suggestions', gameSlug: null };
+      if (p.endsWith('/online.html')) return { activity: 'Arcade Online', gameSlug: null };
+      if (p.endsWith('/profile.html')) return { activity: 'Profil', gameSlug: null };
+      return { activity: 'Village Arcada', gameSlug: null };
+    } catch (_) {
+      return { activity: 'En ligne', gameSlug: null };
+    }
+  }
+
+  function getUserActivity(userId) {
+    if (!userId) return null;
+    const uid = String(userId);
+    if (!onlineUserIds.has(uid)) return null;
+    return onlineActivityMap.get(uid) || { activity: 'En ligne', gameSlug: null };
+  }
+
   function isUserOnline(userId) {
     return Boolean(userId && onlineUserIds.has(String(userId)));
   }
@@ -158,10 +188,29 @@
           /^u_[0-9a-f-]{36}$/i.test(k) || /^g_[a-z0-9]{6,24}$/i.test(k)
         );
         onlineUserIds.clear();
+        onlineActivityMap.clear();
         validKeys.forEach((k) => {
-          if (k.startsWith('u_')) onlineUserIds.add(k.slice(2));
+          if (k.startsWith('u_')) {
+            const uid = k.slice(2);
+            onlineUserIds.add(uid);
+            const entries = Array.isArray(st[k]) ? st[k] : [];
+            const latest = entries[entries.length - 1] || entries[0] || {};
+            if (latest && (latest.activity || latest.gameSlug)) {
+              onlineActivityMap.set(uid, {
+                activity: String(latest.activity || 'En ligne'),
+                gameSlug: latest.gameSlug ? String(latest.gameSlug) : null,
+                onlineAt: latest.online_at || null
+              });
+            }
+          }
         });
-        if (state.user && state.user.id) onlineUserIds.add(String(state.user.id));
+        if (state.user && state.user.id) {
+          const myUid = String(state.user.id);
+          onlineUserIds.add(myUid);
+          if (!onlineActivityMap.has(myUid)) {
+            onlineActivityMap.set(myUid, detectCurrentActivity());
+          }
+        }
         onlineCount = Math.max(1, validKeys.length);
         notifyOnline();
       } catch (_) {}
@@ -171,9 +220,12 @@
       if (presenceChannel !== ch) return;
       if (status === 'SUBSCRIBED') {
         try {
+          const act = detectCurrentActivity();
           await ch.track({
             online_at: new Date().toISOString(),
-            user: state.profile ? state.profile.username : 'guest'
+            user: state.profile ? state.profile.username : 'guest',
+            activity: act.activity,
+            gameSlug: act.gameSlug
           });
         } catch (_) {}
         if (state.user && state.user.id) onlineUserIds.add(String(state.user.id));
@@ -2644,6 +2696,115 @@
     } catch (_) {}
   }
 
+  // ==================== VAGUE 2 : REALTIME VILLAGE, AVATAR CONFIG & AMIS ====================
+  function createRealtimeChannel(channelName, options) {
+    if (!state.configured || !client) return null;
+    try {
+      return client.channel(String(channelName), options || {});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function removeRealtimeChannel(ch) {
+    if (!client || !ch) return;
+    try { client.removeChannel(ch); } catch (_) {}
+  }
+
+  async function updateAvatarConfig(config) {
+    await init();
+    const clean = {
+      skin: Math.max(0, Math.min(5, Number(config && config.skin) || 0)),
+      hairStyle: Math.max(0, Math.min(5, Number(config && config.hairStyle) || 0)),
+      hairColor: Math.max(0, Math.min(7, Number(config && config.hairColor) || 0)),
+      outfit: Math.max(0, Math.min(5, Number(config && config.outfit) || 0)),
+      outfitColor: Math.max(0, Math.min(7, Number(config && config.outfitColor) || 0)),
+      accessory: Math.max(0, Math.min(5, Number(config && config.accessory) || 0))
+    };
+    try {
+      window.localStorage.setItem('arcada_avatar_cfg_v1', JSON.stringify(clean));
+    } catch (_) {}
+
+    if (state.configured && client && state.user) {
+      try {
+        const { data, error } = await client.rpc('update_my_avatar_config', { p_config: clean });
+        if (!error && data && state.profile) {
+          state.profile.avatar_config = data;
+          notify();
+          return data;
+        }
+      } catch (_) {}
+    }
+    if (state.profile) {
+      state.profile.avatar_config = clean;
+      notify();
+    }
+    return clean;
+  }
+
+  async function getMyFriends() {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    const { data, error } = await client.rpc('get_my_friends');
+    if (error) {
+      if (error.code === 'PGRST202' || /get_my_friends/i.test(error.message || '')) {
+        return { schemaMissing: true, rows: [] };
+      }
+      throw new Error(error.message);
+    }
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function sendFriendRequest(targetId) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connecte-toi pour ajouter des amis.');
+    const { data, error } = await client.rpc('send_friend_request', { p_target_id: String(targetId) });
+    if (error) {
+      if (error.code === 'PGRST202') throw new Error('Exécute la migration SQL Vague 2 sur Supabase pour activer les amis.');
+      throw new Error(error.message);
+    }
+    return data;
+  }
+
+  async function respondFriendRequest(friendshipId, action) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+    const { data, error } = await client.rpc('respond_friend_request', {
+      p_friendship_id: String(friendshipId),
+      p_action: String(action)
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const friendsRealtimeListeners = new Set();
+  let friendsChannel = null;
+
+  function ensureFriendsRealtime() {
+    if (!state.configured || !client || !state.user || friendsChannel) return;
+    try {
+      const uid = String(state.user.id);
+      friendsChannel = client
+        .channel(`arcada-friends-${uid}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships', filter: `requester_id=eq.${uid}` }, () => {
+          friendsRealtimeListeners.forEach((cb) => { try { cb(); } catch (_) {} });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships', filter: `addressee_id=eq.${uid}` }, () => {
+          friendsRealtimeListeners.forEach((cb) => { try { cb(); } catch (_) {} });
+        })
+        .subscribe();
+    } catch (_) {}
+  }
+
+  function onFriendsRealtime(cb) {
+    if (typeof cb !== 'function') return () => {};
+    friendsRealtimeListeners.add(cb);
+    ensureFriendsRealtime();
+    return () => friendsRealtimeListeners.delete(cb);
+  }
+
   async function rcOnlineRequest(procedure, params) {
     await init();
     requireConfigured();
@@ -2692,7 +2853,15 @@
     getOnlineCount,
     onOnlineCount,
     isUserOnline,
+    getUserActivity,
     createPresenceDot,
+    createRealtimeChannel,
+    removeRealtimeChannel,
+    updateAvatarConfig,
+    getMyFriends,
+    sendFriendRequest,
+    respondFriendRequest,
+    onFriendsRealtime,
     renderStatusPills,
     getGameLeaderboard,
     getGlobalLeaderboard,
