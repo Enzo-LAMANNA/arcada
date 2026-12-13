@@ -585,7 +585,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=25`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=26`); } catch (_) {}
       }
       // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong/air-hockey)
       if (window.ArcadaRanks && window.ArcadaRanks.GAME_THRESHOLDS) {

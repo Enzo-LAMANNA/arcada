@@ -1,0 +1,1867 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Ring Rush — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.62rem;
+      padding: 5px 12px;
+      border: 2px solid #facc15;
+      background: rgba(250, 204, 21, 0.16);
+      color: #fef08a;
+      letter-spacing: 0.06em;
+    }
+    .boost-bar-wrap {
+      width: 112px;
+      height: 12px;
+      background: #0b1024;
+      border: 2px solid #33417a;
+      padding: 1px;
+    }
+    .boost-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #06b6d4, #38bdf8, #fef08a);
+      transition: width 0.08s linear;
+    }
+    .ring-hud-val {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #ringCanvas {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ RING RUSH</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>RING RUSH</h1>
+      <p>Catégorie COURSE — Fonce à vitesse supersonique, collecte les anneaux dorés et franchis les loopings</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" id="scoreEl" style="color:#facc15;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">ANNEAUX</span>
+        <span class="hud-value ring-hud-val" id="ringsEl" style="color:#fde047;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">COMBO</span>
+        <span class="hud-value" id="comboEl" style="color:#38bdf8;">x1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">TURBO</span>
+        <div class="boost-bar-wrap"><div class="boost-bar-fill" id="boostBarFill"></div></div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" id="bestEl" style="color:#6ee71b;">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="ringCanvas" width="896" height="504"></canvas>
+      <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">COURSE ARCADE 16-BIT</span>
+        <h2 class="overlay-title" id="overlayTitle">RING RUSH</h2>
+        <p class="overlay-sub" id="overlaySub">Ramasse les anneaux dorés pour faire grimper ton score et te protéger : touché avec des anneaux, ils s'éparpillent autour de toi ; touché à 0 anneau, c'est Game Over ! Enchaîne tremplins, loopings et attaques Spin Dash.</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA COURSE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>VITESSE / ROULADE :</strong> Z Q S D ou Flèches</span>
+      <span><strong>SAUT SPIN :</strong> Espace</span>
+      <span><strong>SPIN DASH / ATTAQUE :</strong> Clic gauche ou E / X / Shift</span>
+      <span><strong>PAUSE :</strong> Entrée ou Échap</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=42"></script>
+  <script>
+  (function () {
+    const canvas = document.getElementById('ringCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const ringsEl = document.getElementById('ringsEl');
+    const comboEl = document.getElementById('comboEl');
+    const boostBarFill = document.getElementById('boostBarFill');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayBadge = document.getElementById('overlayBadge');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    // ==================== PIXEL ART ENGINE ====================
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      return { c, g };
+    }
+
+    function compileSprite(rows, pal) {
+      const h = rows.length;
+      const w = rows[0].length;
+      const { c, g } = makeCanvas(w, h);
+      for (let y = 0; y < h; y++) {
+        const r = rows[y];
+        for (let x = 0; x < w; x++) {
+          const ch = r[x];
+          if (ch === '.' || ch === ' ') continue;
+          const col = pal[ch];
+          if (!col) continue;
+          g.fillStyle = col;
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    function pxEllipse(g, cx, cy, rx, ry, col) {
+      g.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx));
+      const ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy++) {
+        const t = dy / ryi;
+        const span = Math.floor(rxi * Math.sqrt(Math.max(0, 1 - t * t)));
+        g.fillRect(Math.round(cx - span), Math.round(cy + dy), span * 2 + 1, 1);
+      }
+    }
+
+    // ==================== 16-BIT PIXEL ART SPRITES ====================
+    // Runner hero (24x24, 4-frame sprint + 4-frame spin-ball + hurt)
+    const HERO_PAL = {
+      K: '#090d22', // 1px dark outline
+      L: '#60a5fa', // azure highlight
+      B: '#2563eb', // vibrant cobalt body
+      D: '#1e3a8a', // deep navy shadow
+      C: '#fde68a', // warm muzzle/belly
+      S: '#f59e0b', // muzzle shade
+      W: '#ffffff', // eye/glove highlight
+      G: '#cbd5e1', // glove shade
+      R: '#ef4444', // racing sneaker red
+      r: '#991b1b', // sneaker shade
+      Y: '#facc15', // gold buckle / scarf glint
+      E: '#0f172a'  // pupil
+    };
+
+    const RUN_F0 = [
+      '.......KKKKKKK..........',
+      '.....KKLLBBBBKK.........',
+      '....KLLBBBBBBBDK........',
+      '..KKLLBBBBBBBBBDK.......',
+      '.KLLBBBBBBBBBBWWWK......',
+      '..KKDDBBBBBBBBWWEK......',
+      '.KKLLBBBBBBBBBWWEK......',
+      'KLLBBBBBBBBBBCCCK.......',
+      '.KKDDBBBBBBBCCCCK.......',
+      '....KKDDYYBBBSSK........',
+      '.....KYYRRYBBKK.........',
+      '....KKYBBBBBBK..........',
+      '...KWWKBBCCBBK..........',
+      '...KGGKBBCCBBK..........',
+      '....KKKDDCCDDKK.........',
+      '......KDDDDDKWWK........',
+      '.....KDDK..KKGGK........',
+      '....KDDK....KDDK........',
+      '...KRRRK.....KRRK.......',
+      '..KRRWWK......KRWK......',
+      '..KrrrRK.......KrrK.....',
+      '..KKKKKK.......KKKK.....',
+      '........................',
+      '........................'
+    ];
+    const RUN_F1 = [
+      '........................',
+      '.......KKKKKKK..........',
+      '.....KKLLBBBBKK.........',
+      '....KLLBBBBBBBDK........',
+      '..KKLLBBBBBBBBBDK.......',
+      '.KLLBBBBBBBBBBWWWK......',
+      '..KKDDBBBBBBBBWWEK......',
+      '.KKLLBBBBBBBBBWWEK......',
+      'KLLBBBBBBBBBBCCCK.......',
+      '.KKDDBBBBBBBCCCCK.......',
+      '....KKDDYYBBBSSK........',
+      '.....KYYRRYBBKK.........',
+      '.....KBBBBBBBK..........',
+      '....KWWBBCCBBWK.........',
+      '....KGGDBCCBDGK.........',
+      '.....KKDDDDDDKK.........',
+      '.......KDDDDK...........',
+      '......KDDKKDDK..........',
+      '.....KRRK..KRRK.........',
+      '.....KRWK..KWWK.........',
+      '.....KrrK..KrrK.........',
+      '.....KKKK..KKKK.........',
+      '........................',
+      '........................'
+    ];
+    const RUN_F2 = [
+      '.......KKKKKKK..........',
+      '.....KKLLBBBBKK.........',
+      '....KLLBBBBBBBDK........',
+      '..KKLLBBBBBBBBBDK.......',
+      '.KLLBBBBBBBBBBWWWK......',
+      '..KKDDBBBBBBBBWWEK......',
+      '.KKLLBBBBBBBBBWWEK......',
+      'KLLBBBBBBBBBBCCCK.......',
+      '.KKDDBBBBBBBCCCCK.......',
+      '....KKDDYYBBBSSK........',
+      '....KYYRRYYBBKK.........',
+      '...KKYBBBBBBBBK.........',
+      '......KBBCCBBWWK........',
+      '......KBBCCBBGGK........',
+      '.....KKDDCCDDKK.........',
+      '....KWWKDDDDDK..........',
+      '....KGGKK..KDDK.........',
+      '....KDDK....KDDK........',
+      '...KRRK.....KRRRK.......',
+      '...KRWK......KRRWK......',
+      '...KrrK.......KrrK......',
+      '...KKKK.......KKKK......',
+      '........................',
+      '........................'
+    ];
+    const RUN_F3 = [
+      '........................',
+      '........KKKKKKK.........',
+      '......KKLLBBBBKK........',
+      '.....KLLBBBBBBBDK.......',
+      '...KKLLBBBBBBBBBDK......',
+      '..KLLBBBBBBBBBBWWWK.....',
+      '...KKDDBBBBBBBBWWEK.....',
+      '..KKLLBBBBBBBBBWWEK.....',
+      '.KLLBBBBBBBBBBCCCK......',
+      '..KKDDBBBBBBBCCCCK......',
+      '.....KKDDYYBBBSSK.......',
+      '......KYYRRYBBKK........',
+      '......KBBBBBBBK.........',
+      '.....KWWBBCCBBK.........',
+      '.....KGGDBCCBDK.........',
+      '......KKDDDDDDK.........',
+      '.......KDDKKDDK.........',
+      '......KRRK..KDDK........',
+      '.....KRRWK...KRRK.......',
+      '.....KrrrK...KRWK.......',
+      '.....KKKKK...KrrK.......',
+      '.............KKKK.......',
+      '........................',
+      '........................'
+    ];
+
+    const SPIN_PAL = { K: '#070b1c', W: '#ffffff', C: '#67e8f9', L: '#60a5fa', B: '#2563eb', D: '#1e3a8a' };
+    const SPIN_0 = [
+      '......KKKKKKKK......',
+      '....KKLLBBBBBBKK....',
+      '...KLLWWBBBBBBDDK...',
+      '..KLLWWLLBBBBDDDDK..',
+      '.KLWWCCLLBBBBBBDDDK.',
+      '.KLWCCBBBBBBBBBBDDK.',
+      'KLWCCBBBBLLBBBBBBDDK',
+      'KLLBBBBLLLLBBBBBBDDK',
+      'KBBBBBBLLCCBBBBBBDDK',
+      'KBBBBBBBBCCLLBBBBDDK',
+      'KBBBBBBBBBBLLBBBBDDK',
+      'KDBBBBBBBBBBBBBBBDDK',
+      '.KDBBBBBBBBBBBBBDDK.',
+      '.KDDDBBBBBBBBBDDDDK.',
+      '..KDDDDBBBBBBDDDDK..',
+      '...KDDDDDDDDDDDDK...',
+      '....KKDDDDDDDDKK....',
+      '......KKKKKKKK......'
+    ];
+    const SPIN_1 = [
+      '......KKKKKKKK......',
+      '....KKBBLLBBBBKK....',
+      '...KBBBBLLWWBBDDK...',
+      '..KBBBBBBLLWWDDDDK..',
+      '.KBBBBBBBBCCWWLDDDK.',
+      '.KBBBBBBBBBBCCWDDDK.',
+      'KBBBBBBLLBBBBCCWDDDK',
+      'KBBBBLLLLBBBBBBLLDDK',
+      'KBBBBCCLLBBBBBBBBDDK',
+      'KBBBBBBCCLLBBBBBBDDK',
+      'KDBBBBBBBLLBBBBBBDDK',
+      'KDDDBBBBBBBBBBBBBDDK',
+      '.KDDDBBBBBBBBBBBDDK.',
+      '.KDDDDBBBBBBBBDDDDK.',
+      '..KDDDDDBBBBBDDDDK..',
+      '...KDDDDDDDDDDDDK...',
+      '....KKDDDDDDDDKK....',
+      '......KKKKKKKK......'
+    ];
+
+    const HURT_SPR = compileSprite([
+      '.......KKKKKKK..........',
+      '.....KKLLBBBBKK.........',
+      '....KLLBBBBBBBDK........',
+      '..KKLLBBBBBBBBBDK.......',
+      '.KLLBBBBBBBBBBWWWK......',
+      '..KKDDBBBBBBBBWWEK......',
+      '..KLLBBBBBBBBCCCCK......',
+      '...KKDDBBBBBBCCCK.......',
+      '....KYYBBBBBBSSK........',
+      '...KWWKBBCCBBKWWK.......',
+      '...KGGKBBCCBBKGGK.......',
+      '....KKKDDCCDDKKK........',
+      '.....KDDK..KDDK.........',
+      '....KRRK....KRRK........',
+      '...KRRWK....KRRWK.......',
+      '...KKKKK....KKKKK.......'
+    ], HERO_PAL);
+
+    const SPR_HERO = {
+      run: [
+        compileSprite(RUN_F0, HERO_PAL),
+        compileSprite(RUN_F1, HERO_PAL),
+        compileSprite(RUN_F2, HERO_PAL),
+        compileSprite(RUN_F3, HERO_PAL)
+      ],
+      spin: [
+        compileSprite(SPIN_0, SPIN_PAL),
+        compileSprite(SPIN_1, SPIN_PAL)
+      ],
+      hurt: HURT_SPR
+    };
+
+    // Golden Ring (16x16, 4 spin frames)
+    const RING_PAL = { K: '#2a1502', W: '#ffffff', L: '#fef08a', Y: '#facc15', O: '#ea580c', D: '#9a3412' };
+    const SPR_RING = [
+      compileSprite([
+        '.....KKKKKK.....',
+        '...KKLLYYYYKK...',
+        '..KLLWWYYYYOOK..',
+        '.KLLWYYKKKKYYOK.',
+        '.KLYYKK....KKOK.',
+        'KLYYK........KOK',
+        'KLYYK........KDK',
+        'KLYYK........KDK',
+        'KLYYK........KDK',
+        'KLYYK........KDK',
+        '.KLYYKK....KKDK.',
+        '.KLOOYYKKKKYDDK.',
+        '..KOOYYYYOODDK..',
+        '...KKOODDDDKK...',
+        '.....KKKKKK.....'
+      ], RING_PAL),
+      compileSprite([
+        '......KKKK......',
+        '....KKLYYYKK....',
+        '...KLLWYYYOOK...',
+        '..KLWYKKKKYOK...',
+        '..KLYK....KDK...',
+        '..KLYK....KDK...',
+        '..KLYK....KDK...',
+        '..KLYK....KDK...',
+        '..KLYK....KDK...',
+        '..KLYK....KDK...',
+        '..KLYK....KDK...',
+        '..KOYKKKKYDDK...',
+        '...KOOYYODDK....',
+        '....KKODDDKK....',
+        '......KKKK......'
+      ], RING_PAL),
+      compileSprite([
+        '.......KK.......',
+        '......KLLK......',
+        '......KLWK......',
+        '......KLYK......',
+        '......KLYK......',
+        '......KYYK......',
+        '......KYYK......',
+        '......KYOK......',
+        '......KYOK......',
+        '......KOOK......',
+        '......KODK......',
+        '......KDDK......',
+        '......KDDK......',
+        '......KKKK......',
+        '................'
+      ], RING_PAL),
+      compileSprite([
+        '......KKKK......',
+        '....KKYYYLKK....',
+        '...KOOYYYWLLK...',
+        '...KOYKKKKYWLK..',
+        '...KDK....KYLK..',
+        '...KDK....KYLK..',
+        '...KDK....KYLK..',
+        '...KDK....KYLK..',
+        '...KDK....KYLK..',
+        '...KDK....KYLK..',
+        '...KDK....KYLK..',
+        '...KDDYKKKKYOK..',
+        '....KDDOYYOOK...',
+        '....KKDDDOKK....',
+        '......KKKK......'
+      ], RING_PAL)
+    ];
+
+    // Spring / Tremplin (20x16, idle + extended)
+    const SPRING_PAL = { K: '#090d22', L: '#fca5a5', R: '#ef4444', D: '#991b1b', Y: '#facc15', O: '#d97706', S: '#cbd5e1', G: '#64748b' };
+    const SPR_SPRING = [
+      compileSprite([
+        '....................',
+        '....................',
+        '....................',
+        '..KKKKKKKKKKKKKKKK..',
+        '.KLLLLRRRRRRRRRRDDK.',
+        '.KRRRRYYYYYYYYRRDDK.',
+        '..KKKKKKKKKKKKKKKK..',
+        '....KKSSSSSSSSKK....',
+        '.....KGGGGGGGGK.....',
+        '....KKSSSSSSSSKK....',
+        '.....KGGGGGGGGK.....',
+        '...KKKKKKKKKKKKKK...',
+        '..KYYYYYYYYYYYYOOK..',
+        '..KOOOOOOOOOOOOOOK..',
+        '..KKKKKKKKKKKKKKKK..'
+      ], SPRING_PAL),
+      compileSprite([
+        '..KKKKKKKKKKKKKKKK..',
+        '.KLLLLRRRRRRRRRRDDK.',
+        '.KRRRRYYYYYYYYRRDDK.',
+        '..KKKKKKKKKKKKKKKK..',
+        '.....KSSSSSSSSK.....',
+        '......KGGGGGGK......',
+        '.....KSSSSSSSSK.....',
+        '......KGGGGGGK......',
+        '.....KSSSSSSSSK.....',
+        '......KGGGGGGK......',
+        '.....KSSSSSSSSK.....',
+        '...KKKKKKKKKKKKKK...',
+        '..KYYYYYYYYYYYYOOK..',
+        '..KOOOOOOOOOOOOOOK..',
+        '..KKKKKKKKKKKKKKKK..'
+      ], SPRING_PAL)
+    ];
+
+    // Mechanical Enemies
+    // 1. Moto-Beetle (24x18, 2 frames)
+    const MOTO_PAL = { K: '#0a0c18', H: '#fca5a5', R: '#ef4444', D: '#991b1b', S: '#e2e8f0', G: '#64748b', Y: '#facc15', C: '#22d3ee', T: '#1e293b' };
+    const SPR_MOTO = [
+      compileSprite([
+        '.......KKKKKKKK.........',
+        '.....KKHHRRRRRRKK.......',
+        '....KHHWRRRRRRRDDK......',
+        '...KHHHRRRRRRRRRDDK.....',
+        '..KHHKRRRRRKKRRRRDDK....',
+        '.KCCCKRRRRKSSKRRRRDDK...',
+        '.KCCCKRRRRKGGKRRRRDDKK..',
+        'KGGSSKRRRRRKKRRRRRDDDDK.',
+        'KGGGGKKKKKKKKKKKKKKDDKK.',
+        '.KKKKSSSSSSSSSSSSSSKK...',
+        '....KGGGGGGGGGGGGGGK....',
+        '....KKTTTTKK..KKTTTTK...',
+        '...KTTSSSSKT..KTTSSSTK..',
+        '...KTSKGGKST..KTSKGKST..',
+        '...KTTSSSSKT..KTTSSSTK..',
+        '....KKTTTTKK..KKTTTTK...',
+        '......KKKK......KKKK....'
+      ], MOTO_PAL),
+      compileSprite([
+        '.......KKKKKKKK.........',
+        '.....KKHHRRRRRRKK.......',
+        '....KHHWRRRRRRRDDK......',
+        '...KHHHRRRRRRRRRDDK.....',
+        '..KHHKRRRRRKKRRRRDDK....',
+        '.KCCCKRRRRKSSKRRRRDDK...',
+        '.KCCCKRRRRKGGKRRRRDDKK..',
+        'KGGSSKRRRRRKKRRRRRDDDDK.',
+        'KGGGGKKKKKKKKKKKKKKDDKK.',
+        '.KKKKSSSSSSSSSSSSSSKK...',
+        '....KGGGGGGGGGGGGGGK....',
+        '....KKTTTTKK..KKTTTTK...',
+        '...KTTGGGGKT..KTTGGGTK..',
+        '...KTGKSSKGT..KTGKSKGT..',
+        '...KTTGGGGKT..KTTGGGTK..',
+        '....KKTTTTKK..KKTTTTK...',
+        '......KKKK......KKKK....'
+      ], MOTO_PAL)
+    ];
+
+    // 2. Buzz-Hornet (24x20, 2 frames)
+    const BUZZ_PAL = { K: '#0a0d18', W: '#e0f2fe', C: '#38bdf8', Y: '#facc15', O: '#f59e0b', D: '#1e293b', R: '#ff1b7c', S: '#cbd5e1' };
+    const SPR_BUZZ = [
+      compileSprite([
+        '........KKKKKK..........',
+        '.......KWWWWWWK.........',
+        '......KWCCCCCCWK........',
+        '.......KKWWWWKK.........',
+        '....KKKKK.KK..KKKKK.....',
+        '...KRRRRKKYYKKDDYYKK....',
+        '..KRRWWRKYYYYKDDYYYKK...',
+        '..KRRRRRKYYYYKDDYYYYOK..',
+        '.KSSKKKKYYYYYKDDYYYYOOK.',
+        '..KK..KKYYYYYKDDYYYYOK..',
+        '.......KKYYYYKDDYYYOK...',
+        '.........KKKKKKKOOOK....',
+        '.............KDDKKK.....',
+        '............KSSK........',
+        '...........KKKK.........'
+      ], BUZZ_PAL),
+      compileSprite([
+        '........................',
+        '........................',
+        '......KKKKKKKKKK........',
+        '.....KWWWWCCCCCCK.......',
+        '....KKKKK.KK..KKKKK.....',
+        '...KRRRRKKYYKKDDYYKK....',
+        '..KRRWWRKYYYYKDDYYYKK...',
+        '..KRRRRRKYYYYKDDYYYYOK..',
+        '.KSSKKKKYYYYYKDDYYYYOOK.',
+        '..KK..KKYYYYYKDDYYYYOK..',
+        '.......KKYYYYKDDYYYOK...',
+        '.........KKKKKKKOOOK....',
+        '.............KDDKKK.....',
+        '............KSSK........',
+        '...........KKKK.........'
+      ], BUZZ_PAL)
+    ];
+
+    // 3. Spikes cluster (22x14)
+    const SPIKE_PAL = { K: '#090d1a', W: '#ffffff', L: '#e2e8f0', M: '#94a3b8', D: '#475569' };
+    const SPR_SPIKES = compileSprite([
+      '...KK......KK......KK.',
+      '...KWK.....KWK.....KWK',
+      '..KWLK....KWLK....KWLK',
+      '..KWLMK...KWLMK...KWLM',
+      '.KWLMMK..KWLMMK..KWLMM',
+      '.KWLMDDK.KWLMDDK.KWLMD',
+      'KWLMMDDDKKWLMDDDKKWLMD',
+      'KLLMMDDDDKLMMDDDDKLMDD',
+      'KMMMMMMMMMMMMMMMMMMMMK',
+      'KDDDDDDDDDDDDDDDDDDDDK',
+      'KKKKKKKKKKKKKKKKKKKKKK'
+    ], SPIKE_PAL);
+
+    // 4. Bonus Monitor (20x22)
+    const MON_PAL = { K: '#090d22', L: '#cbd5e1', M: '#64748b', D: '#334155', B: '#0c4a6e', C: '#38bdf8', W: '#ffffff', Y: '#facc15', G: '#4ade80' };
+    const SPR_MONITOR_RING = compileSprite([
+      '..KKKKKKKKKKKKKKKK..',
+      '.KLLLLLLLLLLLLLLMMK.',
+      '.KLKKKKKKKKKKKKKKDK.',
+      '.KLKBBBBBBBBBBBBKDK.',
+      '.KLKBBBBYYYYBBBBKDK.',
+      '.KLKBBBYWKKYBBBBKDK.',
+      '.KLKBBBYKBBYBBBBKDK.',
+      '.KLKBBBYKBBYBBBBKDK.',
+      '.KLKBBBYWKKYBBBBKDK.',
+      '.KLKBBBBYYYYBBBBKDK.',
+      '.KLKBBBBBBBBBBBBKDK.',
+      '.KLKKKKKKKKKKKKKKDK.',
+      '.KMMMMMMMMMMMMGGMDK.',
+      '..KDDDDDDDDDDDDDDK..',
+      '....KKKKKKKKKKKK....',
+      '...KMMMMMMMMMMMMK...',
+      '..KKKKKKKKKKKKKKKK..'
+    ], MON_PAL);
+    const SPR_MONITOR_SHIELD = compileSprite([
+      '..KKKKKKKKKKKKKKKK..',
+      '.KLLLLLLLLLLLLLLMMK.',
+      '.KLKKKKKKKKKKKKKKDK.',
+      '.KLKBBBBBBBBBBBBKDK.',
+      '.KLKBBBCCCCCCBBBKDK.',
+      '.KLKBBCCWWWWCCBBKDK.',
+      '.KLKBBCCWCCCBCBBKDK.',
+      '.KLKBBBCCCCCCBBBKDK.',
+      '.KLKBBBBCCCCBBBBKDK.',
+      '.KLKBBBBBCCBBBBBKDK.',
+      '.KLKBBBBBBBBBBBBKDK.',
+      '.KLKKKKKKKKKKKKKKDK.',
+      '.KMMMMMMMMMMMMCCMDK.',
+      '..KDDDDDDDDDDDDDDK..',
+      '....KKKKKKKKKKKK....',
+      '...KMMMMMMMMMMMMK...',
+      '..KKKKKKKKKKKKKKKK..'
+    ], MON_PAL);
+
+    // Palm tree prop (32x42)
+    const PALM_PAL = { K: '#0a120a', G: '#22c55e', L: '#86efac', D: '#15803d', T: '#b45309', H: '#f59e0b', S: '#78350f' };
+    const SPR_PALM = compileSprite([
+      '..........KKKKK....KKKKK........',
+      '........KKLLGGGKKKKGGGLLKK......',
+      '......KKLGGGGGGKGGKGGGGGGLKK....',
+      '.....KLGGDDDDGGKGGKGGDDDDGGLK...',
+      '....KGDDK...KKGGKKGGKK...KDDGK..',
+      '...KDDK....KKLLGGGGLLKK....KDDK.',
+      '....KK...KKLGGGGGGGGGGLLK...KK..',
+      '........KLGGDDDDTTDDDDGGLK......',
+      '.......KGDDK...KTHK...KDDGK.....',
+      '.......KDK....KTHSK....KDK......',
+      '........K.....KTHSK.....K.......',
+      '..............KTHSK.............',
+      '.............KTHSK..............',
+      '.............KTHSK..............',
+      '.............KTHSK..............',
+      '..............KTHSK.............',
+      '..............KTHSK.............',
+      '..............KTHSK.............',
+      '...............KTHSK............',
+      '...............KTHSK............',
+      '...............KTHSK............',
+      '..............KKTHSKK...........',
+      '..............KKKKKKK...........'
+    ], PALM_PAL);
+
+    // Cloud sprite (36x16)
+    const CLOUD_PAL = { K: '#38bdf8', W: '#ffffff', L: '#e0f2fe', S: '#bae6fd' };
+    const SPR_CLOUD = compileSprite([
+      '...........KKKKKKKK.................',
+      '.........KKWWWWWWWWKK...............',
+      '.......KKWWWWWWWWWWWWKK....KKKKK....',
+      '.....KKWWWWWWWWWWWWWWWWKKKKWWWWWKK..',
+      '...KKWWWWWWWWWWWWWWWWWWWWWWWWWWWWWKK',
+      '..KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWLK',
+      '.KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWLLK',
+      'KWWWWLLLLLLLLLLLLLLLLLLLLLLLLLLLLLSK',
+      'KLLLLSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSK',
+      '.KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.'
+    ], CLOUD_PAL);
+
+    // ==================== BIOME ZONES ====================
+    const ZONES = [
+      {
+        name: 'COLLINES ÉMERAUDE',
+        sky: ['#0369a1', '#0284c7', '#0ea5e9', '#38bdf8', '#7dd3fc'],
+        mountFar: '#0c4a6e',
+        mountNear: '#155e75',
+        hillTop: '#16a34a',
+        hillBody: '#15803d',
+        grassTop: '#4ade80',
+        grassMid: '#22c55e',
+        grassDark: '#15803d',
+        dirtA: '#b45309',
+        dirtB: '#92400e',
+        dirtHi: '#d97706',
+        dirtDark: '#5c2408'
+      },
+      {
+        name: 'CANYON CRÉPUSCULE',
+        sky: ['#3b0764', '#6b21a8', '#be185d', '#f97316', '#fde047'],
+        mountFar: '#4c1d95',
+        mountNear: '#7e22ce',
+        hillTop: '#ea580c',
+        hillBody: '#9a3412',
+        grassTop: '#facc15',
+        grassMid: '#f59e0b',
+        grassDark: '#b45309',
+        dirtA: '#9a3412',
+        dirtB: '#7c2d12',
+        dirtHi: '#ea580c',
+        dirtDark: '#431407'
+      },
+      {
+        name: 'CÔTE NÉON',
+        sky: ['#090d22', '#172554', '#1d4ed8', '#0284c7', '#22d3ee'],
+        mountFar: '#1e1b4b',
+        mountNear: '#312e81',
+        hillTop: '#06b6d4',
+        hillBody: '#0e7490',
+        grassTop: '#67e8f9',
+        grassMid: '#06b6d4',
+        grassDark: '#0e7490',
+        dirtA: '#334155',
+        dirtB: '#1e293b',
+        dirtHi: '#64748b',
+        dirtDark: '#0f172a'
+      }
+    ];
+
+    // ==================== GAME STATE ====================
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let animClock = 0;
+    let lastTime = 0;
+
+    let score = 0;
+    let ringCount = 0;
+    let combo = 1;
+    let comboTimer = 0;
+    let distScoreAccum = 0;
+    let worldDist = 0;
+    let zoneIdx = 0;
+    let nextZoneDist = 4200;
+    let shakeTime = 0;
+    let shakeAmp = 0;
+    let bannerText = '';
+    let bannerCol = '#facc15';
+    let bannerTimer = 0;
+
+    const PLAYER_SCREEN_X = 210;
+    const player = {
+      wx: 0,
+      y: 340,
+      vy: 0,
+      speed: 340,
+      baseSpeed: 340,
+      maxSpeed: 680,
+      onGround: true,
+      rolling: false,
+      inLoop: null,
+      loopAngle: 0,
+      boostCharge: 100,
+      dashTimer: 0,
+      invuln: 0,
+      hurtTimer: 0,
+      shield: false,
+      runAnim: 0,
+      trail: []
+    };
+
+    let rings = [];
+    let looseRings = [];
+    let springs = [];
+    let boostPads = [];
+    let enemies = [];
+    let spikes = [];
+    let monitors = [];
+    let platforms = [];
+    let loops = [];
+    let palms = [];
+    let particles = [];
+    let popups = [];
+    let nextChunkX = 520;
+
+    const keys = Object.create(null);
+
+    // Smooth rolling terrain heightfield
+    function getGroundY(wx) {
+      const h1 = Math.sin(wx * 0.0022) * 38;
+      const h2 = Math.sin(wx * 0.0051 + 1.4) * 18;
+      const h3 = Math.cos(wx * 0.0011) * 16;
+      return Math.round(378 + h1 + h2 + h3);
+    }
+
+    function readBest() {
+      return Math.max(0, parseInt(localStorage.getItem('arcada_ring_rush_best') || '0', 10) || 0);
+    }
+    function saveBest(v) {
+      if (v > readBest()) {
+        try { localStorage.setItem('arcada_ring_rush_best', String(v)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(v, readBest()));
+    }
+
+    function playSfx(kind) {
+      if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
+        try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
+      }
+    }
+
+    function addScore(pts, immediate = false) {
+      if (pts <= 0) return;
+      score += Math.round(pts);
+      scoreEl.textContent = String(score);
+      saveBest(score);
+      window.dispatchEvent(new CustomEvent('arcada-score-update', {
+        detail: { score, immediate }
+      }));
+    }
+
+    function updateRingsHUD() {
+      ringsEl.textContent = String(ringCount);
+      ringsEl.style.color = ringCount === 0 ? '#ff1b7c' : '#fde047';
+      comboEl.textContent = `x${combo}`;
+    }
+
+    function triggerShake(amp, dur) {
+      shakeAmp = Math.max(shakeAmp, amp);
+      shakeTime = Math.max(shakeTime, dur);
+    }
+
+    function showBanner(text, col, dur = 1.5) {
+      bannerText = text;
+      bannerCol = col;
+      bannerTimer = dur;
+    }
+
+    function spawnParticles(wx, wy, col, count, spd = 180) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = spd * (0.35 + Math.random() * 0.85);
+        particles.push({
+          wx, wy,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 40,
+          life: 0.25 + Math.random() * 0.3,
+          maxLife: 0.55,
+          size: Math.random() < 0.45 ? 5 : 3,
+          col
+        });
+      }
+    }
+
+    function spawnPopup(wx, wy, text, col) {
+      popups.push({ wx, wy, text, col, life: 0.75, maxLife: 0.75 });
+    }
+
+    // ==================== PROCEDURAL CHUNK GENERATOR ====================
+    function spawnChunk() {
+      const startX = nextChunkX;
+      const diff = Math.min(1, worldDist / 16000);
+      const roll = Math.random();
+
+      // Decorative palm trees along terrain
+      for (let px = startX + 40; px < startX + 760; px += 190 + Math.floor(Math.random() * 140)) {
+        palms.push({ wx: px, y: getGroundY(px) });
+      }
+
+      if (roll < 0.17 && startX > 1200) {
+        // 360-DEGREE LOOPING CHUNK!
+        const loopX = startX + 260;
+        const baseY = getGroundY(loopX);
+        const radius = 104;
+        loops.push({ wx: loopX, cy: baseY - radius, r: radius, used: false });
+        // Speed pad right before loop so runner always enters fast!
+        boostPads.push({ wx: loopX - 180, y: getGroundY(loopX - 180) });
+        // 10 golden rings inside the loop circumference!
+        for (let i = 0; i < 10; i++) {
+          const ang = Math.PI * 0.5 - (i / 10) * Math.PI * 2;
+          rings.push({
+            wx: loopX + Math.cos(ang) * (radius - 20),
+            y: (baseY - radius) + Math.sin(ang) * (radius - 20),
+            taken: false
+          });
+        }
+        nextChunkX = startX + 740;
+        return;
+      }
+
+      if (roll < 0.40) {
+        // SPRING + ELEVATED SKY PLATFORM + RING ARC
+        const spX = startX + 120;
+        springs.push({ wx: spX, y: getGroundY(spX), bounceAnim: 0 });
+        const platX = spX + 135;
+        const platW = 240;
+        const platY = Math.min(230, getGroundY(platX + 120) - 135);
+        platforms.push({ wx: platX, y: platY, w: platW });
+        // High ring line on platform
+        for (let i = 0; i < 6; i++) {
+          rings.push({ wx: platX + 24 + i * 38, y: platY - 26, taken: false });
+        }
+        // Bonus monitor on top or ground
+        monitors.push({
+          wx: platX + platW - 36,
+          y: platY,
+          kind: Math.random() < 0.45 ? 'shield' : 'rings',
+          broken: false
+        });
+        // Ground hazard underneath for risk/reward
+        spikes.push({ wx: platX + 75, y: getGroundY(platX + 75) });
+        enemies.push({
+          type: 'moto',
+          wx: platX + 185,
+          y: getGroundY(platX + 185),
+          baseWx: platX + 185,
+          dir: -1,
+          speed: 75 + diff * 50,
+          anim: Math.random() * 5,
+          dead: false
+        });
+        nextChunkX = startX + 640;
+        return;
+      }
+
+      if (roll < 0.65) {
+        // SPEED BOOST + RING WAVE + MECHA ENEMIES
+        boostPads.push({ wx: startX + 80, y: getGroundY(startX + 80) });
+        for (let i = 0; i < 8; i++) {
+          const rx = startX + 165 + i * 44;
+          const arc = Math.sin((i / 7) * Math.PI) * 58;
+          rings.push({ wx: rx, y: getGroundY(rx) - 24 - arc, taken: false });
+        }
+        enemies.push({
+          type: 'buzz',
+          wx: startX + 340,
+          y: getGroundY(startX + 340) - 92,
+          baseY: getGroundY(startX + 340) - 92,
+          dir: -1,
+          speed: 85 + diff * 55,
+          anim: Math.random() * 5,
+          dead: false
+        });
+        enemies.push({
+          type: 'moto',
+          wx: startX + 520,
+          y: getGroundY(startX + 520),
+          baseWx: startX + 520,
+          dir: -1,
+          speed: 70 + diff * 45,
+          anim: Math.random() * 5,
+          dead: false
+        });
+        nextChunkX = startX + 670;
+        return;
+      }
+
+      // TECHNICAL SPIKES + DOUBLE PLATFORM + MONITOR
+      for (let i = 0; i < 5; i++) {
+        const rx = startX + 60 + i * 36;
+        rings.push({ wx: rx, y: getGroundY(rx) - 24, taken: false });
+      }
+      spikes.push({ wx: startX + 265, y: getGroundY(startX + 265) });
+      // Jump arc rings over spikes
+      for (let i = 0; i < 4; i++) {
+        const rx = startX + 230 + i * 32;
+        const arc = Math.sin((i / 3) * Math.PI) * 65;
+        rings.push({ wx: rx, y: getGroundY(rx) - 46 - arc, taken: false });
+      }
+      if (Math.random() < 0.65) {
+        enemies.push({
+          type: Math.random() < 0.5 ? 'moto' : 'buzz',
+          wx: startX + 460,
+          y: getGroundY(startX + 460) - (Math.random() < 0.5 ? 0 : 78),
+          baseY: getGroundY(startX + 460) - 78,
+          baseWx: startX + 460,
+          dir: -1,
+          speed: 80 + diff * 60,
+          anim: Math.random() * 5,
+          dead: false
+        });
+      }
+      if (Math.random() < 0.4) {
+        monitors.push({
+          wx: startX + 560,
+          y: getGroundY(startX + 560),
+          kind: Math.random() < 0.35 ? 'shield' : 'rings',
+          broken: false
+        });
+      }
+      nextChunkX = startX + 630;
+    }
+
+    function resetGame(showTitle) {
+      running = !showTitle;
+      paused = false;
+      gameOver = false;
+      score = 0;
+      ringCount = 0;
+      combo = 1;
+      comboTimer = 0;
+      distScoreAccum = 0;
+      worldDist = 0;
+      zoneIdx = 0;
+      nextZoneDist = 4200;
+
+      player.wx = 0;
+      player.y = getGroundY(0);
+      player.vy = 0;
+      player.speed = 340;
+      player.baseSpeed = 340;
+      player.onGround = true;
+      player.rolling = false;
+      player.inLoop = null;
+      player.loopAngle = 0;
+      player.boostCharge = 100;
+      player.dashTimer = 0;
+      player.invuln = 0;
+      player.hurtTimer = 0;
+      player.shield = false;
+      player.runAnim = 0;
+      player.trail = [];
+
+      rings = [];
+      looseRings = [];
+      springs = [];
+      boostPads = [];
+      enemies = [];
+      spikes = [];
+      monitors = [];
+      platforms = [];
+      loops = [];
+      palms = [];
+      particles = [];
+      popups = [];
+      nextChunkX = 480;
+
+      // Welcome starter rings right ahead
+      for (let i = 0; i < 6; i++) {
+        const rx = 180 + i * 42;
+        rings.push({ wx: rx, y: getGroundY(rx) - 24, taken: false });
+      }
+      while (nextChunkX < 2400) spawnChunk();
+
+      scoreEl.textContent = '0';
+      bestEl.textContent = String(readBest());
+      updateRingsHUD();
+      boostBarFill.style.width = '100%';
+      btnPause.textContent = 'PAUSE';
+
+      if (showTitle) {
+        overlayBadge.textContent = 'COURSE ARCADE 16-BIT';
+        overlayTitle.textContent = 'RING RUSH';
+        overlaySub.textContent = 'Collecte les anneaux dorés pour te protéger et exploser le score. Touché avec des anneaux : rattrape-les vite ! Touché à 0 anneau : Game Over !';
+        btnStart.textContent = 'LANCER LA COURSE';
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+        showBanner(`ZONE 1 — ${ZONES[0].name}`, '#4ade80', 1.4);
+        playSfx('start');
+      }
+    }
+
+    function triggerJump() {
+      if (!running || paused || gameOver || player.inLoop) return;
+      if (player.onGround) {
+        player.vy = -590;
+        player.onGround = false;
+        player.rolling = true;
+        spawnParticles(player.wx, player.y, '#67e8f9', 6, 120);
+        playSfx('jump');
+      } else if (player.boostCharge >= 40 && player.dashTimer <= 0) {
+        // Mid-air spin dash surge!
+        triggerSpinDash();
+      }
+    }
+
+    function triggerSpinDash() {
+      if (!running || paused || gameOver || player.inLoop) return;
+      if (player.boostCharge < 40 || player.dashTimer > 0) return;
+      player.boostCharge = Math.max(0, player.boostCharge - 40);
+      player.dashTimer = 0.42;
+      player.rolling = true;
+      player.speed = Math.min(player.maxSpeed + 180, player.speed + 230);
+      if (!player.onGround && player.vy > -60) player.vy = -120;
+      triggerShake(3.5, 0.12);
+      spawnParticles(player.wx - 12, player.y - 18, '#38bdf8', 14, 210);
+      spawnParticles(player.wx - 12, player.y - 18, '#fef08a', 8, 160);
+      playSfx('blip');
+    }
+
+    function collectRing(wx, wy, fromScattered = false) {
+      ringCount++;
+      comboTimer = 2.6;
+      if (!fromScattered) {
+        combo = Math.min(5, 1 + Math.floor(ringCount / 12));
+        addScore(25 * combo);
+      } else {
+        addScore(10);
+      }
+      player.boostCharge = Math.min(100, player.boostCharge + 4);
+      updateRingsHUD();
+      spawnParticles(wx, wy, '#facc15', 5, 110);
+      playSfx('coin');
+    }
+
+    function damagePlayer() {
+      if (player.invuln > 0 || player.inLoop) return;
+      if (player.shield) {
+        player.shield = false;
+        player.invuln = 1.4;
+        triggerShake(5, 0.2);
+        spawnParticles(player.wx, player.y - 20, '#38bdf8', 20, 220);
+        spawnPopup(player.wx, player.y - 44, 'BOUCLIER BRISE', '#38bdf8');
+        playSfx('hit');
+        return;
+      }
+      if (ringCount > 0) {
+        // Classic 16-bit Ring Scatter!
+        const scatterCount = Math.min(18, ringCount);
+        ringCount = 0;
+        combo = 1;
+        comboTimer = 0;
+        updateRingsHUD();
+        player.invuln = 1.85;
+        player.hurtTimer = 0.35;
+        player.vy = -340;
+        player.onGround = false;
+        player.rolling = false;
+        player.speed = Math.max(240, player.speed * 0.65);
+        triggerShake(6, 0.25);
+        for (let i = 0; i < scatterCount; i++) {
+          const ang = -Math.PI * 0.15 - (i / Math.max(1, scatterCount - 1)) * Math.PI * 0.7;
+          const spd = 190 + (i % 3) * 85;
+          looseRings.push({
+            wx: player.wx + Math.cos(ang) * 10,
+            y: player.y - 24,
+            vx: player.speed * 0.55 + Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 110,
+            life: 3.4,
+            pickupDelay: 0.42
+          });
+        }
+        spawnParticles(player.wx, player.y - 20, '#facc15', 16, 200);
+        spawnPopup(player.wx, player.y - 48, 'ANNEAUX PERDUS !', '#facc15');
+        playSfx('hurt');
+      } else {
+        // 0 rings -> Game Over!
+        running = false;
+        gameOver = true;
+        triggerShake(8, 0.3);
+        spawnParticles(player.wx, player.y - 20, '#ff1b7c', 24, 240);
+        saveBest(score);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        overlayBadge.textContent = `DISTANCE : ${Math.floor(worldDist / 10)} M`;
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Garde toujours au moins 1 anneau doré sur toi !`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        playSfx('gameover');
+      }
+    }
+
+    function update(dt) {
+      if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+      if (player.hurtTimer > 0) player.hurtTimer = Math.max(0, player.hurtTimer - dt);
+      if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
+
+      if (comboTimer > 0) {
+        comboTimer -= dt;
+        if (comboTimer <= 0 && combo > 1) {
+          combo = 1;
+          updateRingsHUD();
+        }
+      }
+
+      // Passive turbo recharge
+      player.boostCharge = Math.min(100, player.boostCharge + dt * 15);
+      boostBarFill.style.width = `${Math.round(player.boostCharge)}%`;
+
+      // Progressive speed increase with distance
+      player.baseSpeed = Math.min(620, 340 + worldDist * 0.015);
+      const speedMod = (keys.right ? 95 : 0) - (keys.left ? 110 : 0);
+      const targetSpd = player.dashTimer > 0
+        ? Math.max(player.baseSpeed + 220, 660)
+        : Math.max(220, player.baseSpeed + speedMod);
+      player.speed += (targetSpd - player.speed) * Math.min(1, dt * 5.2);
+
+      // Crouch/Roll on ground with S / ArrowDown
+      if (player.onGround && !player.inLoop) {
+        player.rolling = Boolean(keys.down || player.dashTimer > 0);
+      }
+
+      // Advance world position OR traverse 360-degree Looping!
+      if (player.inLoop) {
+        const lp = player.inLoop;
+        const angSpd = Math.max(5.8, player.speed / lp.r);
+        player.loopAngle += angSpd * dt;
+        const a = Math.PI * 0.5 - player.loopAngle;
+        player.wx = lp.wx + Math.cos(a) * (lp.r - 14);
+        player.y = lp.cy + Math.sin(a) * (lp.r - 14) + 14;
+        player.rolling = true;
+        if (player.loopAngle >= Math.PI * 2) {
+          player.inLoop = null;
+          player.wx = lp.wx + 12;
+          player.y = getGroundY(player.wx);
+          player.onGround = true;
+          player.speed = Math.min(player.maxSpeed + 120, player.speed + 90);
+          addScore(250 * combo, true);
+          spawnPopup(player.wx, player.y - 54, `LOOPING +${250 * combo}`, '#38bdf8');
+          spawnParticles(player.wx, player.y - 18, '#38bdf8', 16, 220);
+          playSfx('win');
+        }
+      } else {
+        const dx = player.speed * dt;
+        player.wx += dx;
+        worldDist += dx;
+        distScoreAccum += dx * 0.14;
+        if (distScoreAccum >= 10) {
+          const pts = Math.floor(distScoreAccum);
+          distScoreAccum -= pts;
+          addScore(pts);
+        }
+
+        // Zone change milestone
+        if (worldDist >= nextZoneDist) {
+          nextZoneDist += 4500;
+          zoneIdx = (zoneIdx + 1) % ZONES.length;
+          addScore(500, true);
+          showBanner(`ZONE ${Math.floor(worldDist / 4500) + 1} — ${ZONES[zoneIdx].name}`, '#facc15', 1.6);
+          playSfx('win');
+        }
+
+        const prevY = player.y;
+        const gY = getGroundY(player.wx);
+
+        if (!player.onGround) {
+          player.vy += 1580 * dt;
+          player.y += player.vy * dt;
+        } else {
+          // Stick cleanly to rolling hills unless jumping
+          player.y = gY;
+          player.vy = 0;
+        }
+
+        // Check elevated platforms landing
+        let landedOnPlat = false;
+        if (player.vy >= 0) {
+          for (let i = 0; i < platforms.length; i++) {
+            const pl = platforms[i];
+            if (player.wx >= pl.wx - 12 && player.wx <= pl.wx + pl.w + 12) {
+              if (prevY <= pl.y + 10 && player.y >= pl.y) {
+                player.y = pl.y;
+                player.vy = 0;
+                player.onGround = true;
+                landedOnPlat = true;
+                break;
+              }
+            }
+          }
+        }
+        // Walk off platform edge -> fall
+        if (player.onGround && !landedOnPlat && player.y < gY - 8) {
+          let stillOnPlat = false;
+          for (let i = 0; i < platforms.length; i++) {
+            const pl = platforms[i];
+            if (player.wx >= pl.wx - 12 && player.wx <= pl.wx + pl.w + 12 && Math.abs(player.y - pl.y) <= 10) {
+              stillOnPlat = true;
+              break;
+            }
+          }
+          if (!stillOnPlat) {
+            player.onGround = false;
+          }
+        }
+        // Ground landing
+        if (!landedOnPlat && player.y >= gY) {
+          player.y = gY;
+          player.vy = 0;
+          player.onGround = true;
+        }
+
+        // Trigger 360-degree Looping when running into its bottom center!
+        for (let i = 0; i < loops.length; i++) {
+          const lp = loops[i];
+          if (!lp.used && Math.abs(player.wx - lp.wx) < 28 && Math.abs(player.y - (lp.cy + lp.r)) < 38) {
+            lp.used = true;
+            player.inLoop = lp;
+            player.loopAngle = 0;
+            player.speed = Math.max(player.speed, 480);
+            playSfx('blip');
+            break;
+          }
+        }
+      }
+
+      player.runAnim += dt * (player.speed * 0.036);
+
+      // Speed trail afterimages
+      if (player.speed > 440 || player.dashTimer > 0 || player.rolling) {
+        player.trail.push({
+          wx: player.wx,
+          y: player.y,
+          rolling: player.rolling,
+          life: 0.16,
+          col: player.dashTimer > 0 ? '#38bdf8' : '#60a5fa'
+        });
+      }
+      for (let i = player.trail.length - 1; i >= 0; i--) {
+        player.trail[i].life -= dt;
+        if (player.trail[i].life <= 0) player.trail.splice(i, 1);
+      }
+
+      // Generate upcoming chunks & cull passed objects
+      while (nextChunkX < player.wx + W + 900) spawnChunk();
+      const cullX = player.wx - 420;
+
+      // Rings collision + dash magnetism
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        if (r.taken || r.wx < cullX) { rings.splice(i, 1); continue; }
+        const dx = player.wx - r.wx;
+        const dy = (player.y - 20) - r.y;
+        const d = Math.hypot(dx, dy);
+        if (player.dashTimer > 0 && d < 120 && d > 1) {
+          r.wx += (dx / d) * 480 * dt;
+          r.y += (dy / d) * 480 * dt;
+        }
+        if (d < 28) {
+          r.taken = true;
+          collectRing(r.wx, r.y, false);
+          rings.splice(i, 1);
+        }
+      }
+
+      // Scattered rings physics & recapture
+      for (let i = looseRings.length - 1; i >= 0; i--) {
+        const lr = looseRings[i];
+        lr.life -= dt;
+        if (lr.pickupDelay > 0) lr.pickupDelay -= dt;
+        lr.vy += 980 * dt;
+        lr.wx += lr.vx * dt;
+        lr.y += lr.vy * dt;
+        const gy = getGroundY(lr.wx) - 10;
+        if (lr.y > gy) {
+          lr.y = gy;
+          lr.vy = -Math.abs(lr.vy) * 0.72;
+          lr.vx *= 0.92;
+        }
+        if (lr.pickupDelay <= 0 && Math.hypot(player.wx - lr.wx, (player.y - 20) - lr.y) < 30) {
+          collectRing(lr.wx, lr.y, true);
+          looseRings.splice(i, 1);
+          continue;
+        }
+        if (lr.life <= 0 || lr.wx < cullX) looseRings.splice(i, 1);
+      }
+
+      // Springs
+      for (let i = springs.length - 1; i >= 0; i--) {
+        const sp = springs[i];
+        if (sp.wx < cullX) { springs.splice(i, 1); continue; }
+        if (sp.bounceAnim > 0) sp.bounceAnim = Math.max(0, sp.bounceAnim - dt);
+        if (!player.inLoop && Math.abs(player.wx - sp.wx) < 28 && Math.abs(player.y - sp.y) < 26 && player.vy >= -80) {
+          player.vy = -790;
+          player.onGround = false;
+          player.rolling = true;
+          sp.bounceAnim = 0.25;
+          addScore(50);
+          spawnParticles(sp.wx, sp.y - 12, '#facc15', 10, 170);
+          playSfx('jump');
+        }
+      }
+
+      // Boost Pads
+      for (let i = boostPads.length - 1; i >= 0; i--) {
+        const bp = boostPads[i];
+        if (bp.wx < cullX) { boostPads.splice(i, 1); continue; }
+        if (!player.inLoop && Math.abs(player.wx - bp.wx) < 30 && Math.abs(player.y - bp.y) < 24) {
+          player.speed = Math.min(player.maxSpeed + 180, Math.max(player.speed + 160, 620));
+          player.boostCharge = Math.min(100, player.boostCharge + 25);
+          player.dashTimer = Math.max(player.dashTimer, 0.35);
+          spawnParticles(bp.wx, bp.y - 6, '#facc15', 10, 200);
+          playSfx('blip');
+        }
+      }
+
+      // Bonus Monitors
+      for (let i = monitors.length - 1; i >= 0; i--) {
+        const m = monitors[i];
+        if (m.broken || m.wx < cullX) { monitors.splice(i, 1); continue; }
+        const hitDist = Math.hypot(player.wx - m.wx, (player.y - 20) - (m.y - 18));
+        if (hitDist < 34) {
+          m.broken = true;
+          if (!player.onGround && player.vy > 0) player.vy = -420;
+          spawnParticles(m.wx, m.y - 18, '#38bdf8', 16, 200);
+          if (m.kind === 'shield') {
+            player.shield = true;
+            addScore(150);
+            spawnPopup(m.wx, m.y - 42, 'BOUCLIER ACTIF !', '#38bdf8');
+          } else {
+            ringCount += 10;
+            addScore(200);
+            updateRingsHUD();
+            spawnPopup(m.wx, m.y - 42, '+10 ANNEAUX !', '#facc15');
+          }
+          playSfx('win');
+          monitors.splice(i, 1);
+        }
+      }
+
+      // Spikes
+      for (let i = spikes.length - 1; i >= 0; i--) {
+        const sk = spikes[i];
+        if (sk.wx < cullX) { spikes.splice(i, 1); continue; }
+        if (!player.inLoop && Math.abs(player.wx - sk.wx) < 22 && Math.abs(player.y - sk.y) < 20) {
+          damagePlayer();
+        }
+      }
+
+      // Mechanical Enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (e.dead || e.wx < cullX) { enemies.splice(i, 1); continue; }
+        e.anim += dt * 7;
+        e.wx += e.dir * e.speed * dt;
+        if (e.type === 'moto') {
+          e.y = getGroundY(e.wx);
+        } else {
+          e.y = e.baseY + Math.sin(e.anim * 0.9) * 14;
+        }
+
+        const hitDist = Math.hypot(player.wx - e.wx, (player.y - 20) - (e.y - 16));
+        if (!player.inLoop && hitDist < 32) {
+          const attacking = player.rolling || player.dashTimer > 0 || (!player.onGround && player.vy > 0);
+          if (attacking) {
+            e.dead = true;
+            const pts = 150 * combo;
+            addScore(pts);
+            player.boostCharge = Math.min(100, player.boostCharge + 22);
+            if (!player.onGround) player.vy = -440;
+            triggerShake(4, 0.14);
+            spawnParticles(e.wx, e.y - 16, '#f97316', 16, 220);
+            spawnParticles(e.wx, e.y - 16, '#facc15', 10, 170);
+            spawnPopup(e.wx, e.y - 38, `+${pts}`, '#facc15');
+            playSfx('hit');
+            enemies.splice(i, 1);
+          } else {
+            damagePlayer();
+          }
+        }
+      }
+
+      // Cull old platforms, loops, palms
+      platforms = platforms.filter((p) => p.wx + p.w > cullX);
+      loops = loops.filter((l) => l.wx + l.r > cullX);
+      palms = palms.filter((p) => p.wx > cullX);
+    }
+
+    function updateFX(dt) {
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+        if (shakeTime === 0) shakeAmp = 0;
+      }
+      if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.wx += p.vx * dt;
+        p.wy += p.vy * dt;
+        p.vy += 460 * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const pp = popups[i];
+        pp.wy -= 38 * dt;
+        pp.life -= dt;
+        if (pp.life <= 0) popups.splice(i, 1);
+      }
+    }
+
+    // ==================== 16-BIT PIXEL ART RENDERER ====================
+    function render() {
+      const z = ZONES[zoneIdx];
+      const camX = player.wx - PLAYER_SCREEN_X;
+
+      ctx.save();
+      if (shakeTime > 0) {
+        ctx.translate(Math.round((Math.random() * 2 - 1) * shakeAmp), Math.round((Math.random() * 2 - 1) * shakeAmp));
+      }
+
+      // 1. Stepped 16-bit sky gradient bands
+      const bandH = Math.ceil(H / z.sky.length);
+      for (let i = 0; i < z.sky.length; i++) {
+        ctx.fillStyle = z.sky[i];
+        ctx.fillRect(0, i * bandH, W, bandH + 1);
+      }
+
+      // Sun / Moon pixel disc
+      pxEllipse(ctx, 730, 86, 36, 36, 'rgba(254, 240, 138, 0.22)');
+      pxEllipse(ctx, 730, 86, 24, 24, '#fef08a');
+      pxEllipse(ctx, 725, 81, 10, 10, '#ffffff');
+
+      // 2. Parallax pixel clouds
+      for (let i = 0; i < 6; i++) {
+        const cx = ((i * 220 - camX * 0.08) % (W + 160) + (W + 160)) % (W + 160) - 90;
+        const cy = 36 + (i % 3) * 34;
+        ctx.drawImage(SPR_CLOUD, Math.round(cx), cy, 108, 30);
+      }
+
+      // 3. Far mountains parallax
+      const farOff = -(camX * 0.14) % 240;
+      ctx.fillStyle = z.mountFar;
+      for (let mx = farOff - 240; mx < W + 240; mx += 240) {
+        for (let step = 0; step < 120; step += 6) {
+          const h = Math.round(130 - Math.abs(step - 60) * 1.5);
+          ctx.fillRect(Math.round(mx + step * 2), 340 - h, 12, h + 180);
+        }
+      }
+
+      // 4. Mid terraced hills + sparkling ocean strip
+      ctx.fillStyle = '#0369a1';
+      ctx.fillRect(0, 290, W, 60);
+      ctx.fillStyle = '#38bdf8';
+      for (let sx = 0; sx < W; sx += 28) {
+        const shimmer = ((sx - Math.floor(camX * 0.25) + Math.floor(animClock * 40)) % 56 + 56) % 56;
+        if (shimmer < 14) ctx.fillRect(sx, 304 + (sx % 3) * 8, 12, 2);
+      }
+
+      const hillOff = -(camX * 0.30) % 180;
+      for (let hx = hillOff - 180; hx < W + 180; hx += 180) {
+        pxEllipse(ctx, Math.round(hx + 90), 340, 105, 58, z.hillBody);
+        pxEllipse(ctx, Math.round(hx + 90), 312, 92, 20, z.hillTop);
+      }
+
+      // 5. Looping back arches (checkered 16-bit stone ring)
+      for (let i = 0; i < loops.length; i++) {
+        const lp = loops[i];
+        const sx = Math.round(lp.wx - camX);
+        const sy = Math.round(lp.cy);
+        const segs = 36;
+        for (let s = 0; s < segs; s++) {
+          const a = (s / segs) * Math.PI * 2;
+          const ox = Math.round(sx + Math.cos(a) * lp.r);
+          const oy = Math.round(sy + Math.sin(a) * lp.r);
+          ctx.fillStyle = '#090d22';
+          ctx.fillRect(ox - 12, oy - 12, 24, 24);
+          ctx.fillStyle = (s % 2 === 0) ? z.dirtA : z.dirtHi;
+          ctx.fillRect(ox - 10, oy - 10, 20, 20);
+          ctx.fillStyle = (s % 2 === 0) ? z.grassTop : z.grassMid;
+          ctx.fillRect(ox - 10, oy - 10, 20, 4);
+        }
+      }
+
+      // 6. Decorative palm trees behind terrain line
+      for (let i = 0; i < palms.length; i++) {
+        const pm = palms[i];
+        const sx = Math.round(pm.wx - camX);
+        if (sx < -100 || sx > W + 100) continue;
+        ctx.drawImage(SPR_PALM, sx - 42, Math.round(pm.y - 86), 88, 92);
+      }
+
+      // 7. Rolling 16-bit checkered terrain!
+      const STEP = 16;
+      const startCol = Math.floor(camX / STEP) - 1;
+      const endCol = startCol + Math.ceil(W / STEP) + 3;
+      for (let c = startCol; c <= endCol; c++) {
+        const wx = c * STEP;
+        const sx = Math.round(wx - camX);
+        const gy = getGroundY(wx);
+        // Dark outline top edge
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(sx, gy - 2, STEP, 3);
+        // Grass overhang (3 shades + scalloped lip)
+        ctx.fillStyle = z.grassTop;
+        ctx.fillRect(sx, gy, STEP, 6);
+        ctx.fillStyle = z.grassMid;
+        ctx.fillRect(sx, gy + 6, STEP, 7);
+        ctx.fillStyle = z.grassDark;
+        ctx.fillRect(sx, gy + 13, STEP, (c % 2 === 0) ? 5 : 3);
+        // Classic 16-bit checkered soil blocks below grass
+        const rowsDown = Math.ceil((H - (gy + 16)) / STEP) + 1;
+        for (let r = 0; r < rowsDown; r++) {
+          const by = gy + 16 + r * STEP;
+          const odd = ((c + r) & 1) === 0;
+          ctx.fillStyle = odd ? z.dirtA : z.dirtB;
+          ctx.fillRect(sx, by, STEP, STEP);
+          ctx.fillStyle = odd ? z.dirtHi : z.dirtDark;
+          ctx.fillRect(sx + 2, by + 2, STEP - 4, 3);
+        }
+      }
+
+      // 8. Elevated checkered platforms
+      for (let i = 0; i < platforms.length; i++) {
+        const pl = platforms[i];
+        const sx = Math.round(pl.wx - camX);
+        if (sx + pl.w < -20 || sx > W + 20) continue;
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(sx - 2, pl.y - 2, pl.w + 4, 24);
+        ctx.fillStyle = z.grassTop;
+        ctx.fillRect(sx, pl.y, pl.w, 6);
+        ctx.fillStyle = z.grassMid;
+        ctx.fillRect(sx, pl.y + 6, pl.w, 4);
+        for (let px = 0; px < pl.w; px += 16) {
+          const bw = Math.min(16, pl.w - px);
+          ctx.fillStyle = ((px / 16) % 2 === 0) ? z.dirtA : z.dirtB;
+          ctx.fillRect(sx + px, pl.y + 10, bw, 10);
+        }
+      }
+
+      // 9. Boost Pads (animated glowing chevrons)
+      for (let i = 0; i < boostPads.length; i++) {
+        const bp = boostPads[i];
+        const sx = Math.round(bp.wx - camX);
+        if (sx < -40 || sx > W + 40) continue;
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(sx - 24, bp.y - 9, 48, 11);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(sx - 22, bp.y - 7, 44, 7);
+        const phase = Math.floor(animClock * 16) % 3;
+        for (let k = 0; k < 3; k++) {
+          ctx.fillStyle = (k === phase) ? '#ffffff' : (k === (phase + 2) % 3 ? '#facc15' : '#ff1b7c');
+          const cx = sx - 16 + k * 13;
+          ctx.fillRect(cx, bp.y - 6, 4, 2);
+          ctx.fillRect(cx + 3, bp.y - 4, 4, 2);
+          ctx.fillRect(cx, bp.y - 2, 4, 2);
+        }
+      }
+
+      // 10. Springs
+      for (let i = 0; i < springs.length; i++) {
+        const sp = springs[i];
+        const sx = Math.round(sp.wx - camX);
+        if (sx < -40 || sx > W + 40) continue;
+        const spr = sp.bounceAnim > 0 ? SPR_SPRING[1] : SPR_SPRING[0];
+        ctx.drawImage(spr, sx - 20, Math.round(sp.y - 28), 40, 30);
+      }
+
+      // 11. Spikes
+      for (let i = 0; i < spikes.length; i++) {
+        const sk = spikes[i];
+        const sx = Math.round(sk.wx - camX);
+        if (sx < -40 || sx > W + 40) continue;
+        ctx.drawImage(SPR_SPIKES, sx - 22, Math.round(sk.y - 22), 44, 22);
+      }
+
+      // 12. Bonus Monitors
+      for (let i = 0; i < monitors.length; i++) {
+        const m = monitors[i];
+        const sx = Math.round(m.wx - camX);
+        if (sx < -40 || sx > W + 40) continue;
+        pxEllipse(ctx, sx, Math.round(m.y + 1), 16, 4, 'rgba(6, 10, 24, 0.45)');
+        const spr = m.kind === 'shield' ? SPR_MONITOR_SHIELD : SPR_MONITOR_RING;
+        ctx.drawImage(spr, sx - 20, Math.round(m.y - 34), 40, 34);
+      }
+
+      // 13. Golden Rings (animated spin!)
+      const ringFrame = Math.floor(animClock * 10) % SPR_RING.length;
+      for (let i = 0; i < rings.length; i++) {
+        const r = rings[i];
+        const sx = Math.round(r.wx - camX);
+        if (sx < -30 || sx > W + 30) continue;
+        const bob = Math.round(Math.sin(animClock * 5 + r.wx * 0.04) * 2);
+        ctx.drawImage(SPR_RING[ringFrame], sx - 13, Math.round(r.y - 13 + bob), 26, 26);
+      }
+
+      // Scattered rings (blinking when about to expire)
+      for (let i = 0; i < looseRings.length; i++) {
+        const lr = looseRings[i];
+        if (lr.life < 1.1 && Math.floor(animClock * 20) % 2 === 0) continue;
+        const sx = Math.round(lr.wx - camX);
+        if (sx < -30 || sx > W + 30) continue;
+        ctx.drawImage(SPR_RING[(ringFrame + i) % 4], sx - 12, Math.round(lr.y - 12), 24, 24);
+      }
+
+      // 14. Mechanical Enemies
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        const sx = Math.round(e.wx - camX);
+        if (sx < -50 || sx > W + 50) continue;
+        const fi = Math.floor(e.anim) % 2;
+        if (e.type === 'moto') {
+          pxEllipse(ctx, sx, Math.round(e.y + 1), 20, 5, 'rgba(6, 10, 24, 0.48)');
+          ctx.drawImage(SPR_MOTO[fi], sx - 24, Math.round(e.y - 34), 48, 34);
+        } else {
+          pxEllipse(ctx, sx, Math.round(getGroundY(e.wx) + 1), 14, 4, 'rgba(6, 10, 24, 0.25)');
+          ctx.drawImage(SPR_BUZZ[fi], sx - 24, Math.round(e.y - 24), 48, 36);
+        }
+      }
+
+      // 15. Speed Trail Afterimages
+      for (let i = 0; i < player.trail.length; i++) {
+        const tr = player.trail[i];
+        const sx = Math.round(tr.wx - camX);
+        ctx.globalAlpha = Math.max(0, (tr.life / 0.16) * 0.42);
+        if (tr.rolling) {
+          pxEllipse(ctx, sx, Math.round(tr.y - 18), 16, 16, tr.col);
+        } else {
+          ctx.drawImage(SPR_HERO.run[0], sx - 24, Math.round(tr.y - 46), 48, 48);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // 16. Hero Sprite
+      const psx = Math.round(player.wx - camX);
+      const groundAtPlayer = getGroundY(player.wx);
+      if (!player.inLoop) {
+        const alt = Math.max(0, groundAtPlayer - player.y);
+        const sScale = Math.max(0.35, 1 - alt / 180);
+        pxEllipse(ctx, psx, Math.round(groundAtPlayer + 2), Math.round(18 * sScale), Math.round(5 * sScale), 'rgba(6, 10, 24, 0.45)');
+      }
+
+      const blinkHide = player.invuln > 0 && Math.floor(animClock * 20) % 2 === 0;
+      if (!blinkHide) {
+        if (player.hurtTimer > 0) {
+          ctx.drawImage(SPR_HERO.hurt, psx - 24, Math.round(player.y - 46), 48, 48);
+        } else if (player.rolling) {
+          const sf = Math.floor(animClock * 24) % SPR_HERO.spin.length;
+          ctx.drawImage(SPR_HERO.spin[sf], psx - 19, Math.round(player.y - 38), 38, 38);
+          if (player.dashTimer > 0) {
+            // Cyan sonic cone
+            ctx.fillStyle = '#67e8f9';
+            ctx.fillRect(psx - 32, Math.round(player.y - 26), 12, 3);
+            ctx.fillRect(psx - 38, Math.round(player.y - 18), 16, 4);
+            ctx.fillRect(psx - 30, Math.round(player.y - 11), 10, 3);
+          }
+        } else {
+          const rf = Math.floor(player.runAnim) % SPR_HERO.run.length;
+          ctx.drawImage(SPR_HERO.run[rf], psx - 24, Math.round(player.y - 46), 48, 48);
+        }
+      }
+
+      // Shield bubble pixel ring if active
+      if (player.shield) {
+        const steps = 20;
+        for (let i = 0; i < steps; i++) {
+          const a = animClock * 4 + (i / steps) * Math.PI * 2;
+          const bx = Math.round(psx + Math.cos(a) * 26);
+          const by = Math.round(player.y - 22 + Math.sin(a) * 26);
+          ctx.fillStyle = (i % 2 === 0) ? '#67e8f9' : '#ffffff';
+          ctx.fillRect(bx - 1, by - 1, 3, 3);
+        }
+      }
+
+      // 17. High-speed screen wind lines when blazing fast
+      if (player.speed > 520 || player.dashTimer > 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        for (let i = 0; i < 8; i++) {
+          const lx = ((W - (animClock * 1100 + i * 197)) % W + W) % W;
+          const ly = 32 + ((i * 61) % (H - 80));
+          ctx.fillRect(Math.round(lx), ly, 36 + (i % 3) * 18, 2);
+        }
+      }
+
+      // 18. Pixel Particles
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const sx = Math.round(p.wx - camX);
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(sx - 1, Math.round(p.wy - 1), p.size + 2, p.size + 2);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(sx, Math.round(p.wy), p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // 19. Floating Score Popups
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < popups.length; i++) {
+        const pp = popups[i];
+        const sx = Math.round(pp.wx - camX);
+        ctx.globalAlpha = Math.max(0, pp.life / pp.maxLife);
+        ctx.fillStyle = '#050816';
+        ctx.fillText(pp.text, sx + 2, Math.round(pp.wy) + 2);
+        ctx.fillStyle = pp.col;
+        ctx.fillText(pp.text, sx, Math.round(pp.wy));
+      }
+      ctx.globalAlpha = 1;
+
+      // 20. Speedometer strip (bottom-right)
+      const kmh = Math.round(player.speed * 0.52);
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#050816';
+      ctx.fillText(`${kmh} KM/H`, W - 14, H - 14);
+      ctx.fillStyle = player.dashTimer > 0 ? '#67e8f9' : '#fef08a';
+      ctx.fillText(`${kmh} KM/H`, W - 16, H - 16);
+
+      // 21. Zone Banner
+      if (bannerTimer > 0 && bannerText) {
+        ctx.font = '700 20px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#050816';
+        ctx.fillText(bannerText, W / 2 + 2, 46 + 2);
+        ctx.fillStyle = bannerCol;
+        ctx.fillText(bannerText, W / 2, 46);
+      }
+
+      ctx.restore();
+    }
+
+    function tick(ts) {
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.033, Math.max(0.001, (ts - lastTime) / 1000));
+      lastTime = ts;
+      animClock += dt;
+
+      if (running && !paused && !gameOver) {
+        update(dt);
+        updateFX(dt);
+      } else {
+        updateFX(dt * 0.4);
+      }
+      render();
+      requestAnimationFrame(tick);
+    }
+
+    // ==================== UNIFIED CONTROLS ====================
+    function setKey(e, down) {
+      const k = (e.key || '').toLowerCase();
+      const c = e.code;
+      if (c === 'ArrowUp' || c === 'KeyW' || k === 'z' || k === 'w') keys.up = down;
+      if (c === 'ArrowDown' || c === 'KeyS' || k === 's') keys.down = down;
+      if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
+      if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
+      if (c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') {
+        if (down && !e.repeat) triggerSpinDash();
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (!overlay.classList.contains('hidden') && e.code === 'Space') {
+        e.preventDefault();
+        resetGame(false);
+        return;
+      }
+
+      setKey(e, true);
+      if ((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || (e.key || '').toLowerCase() === 'z') && running && !paused && !gameOver) {
+        if (e.code === 'Space') e.preventDefault();
+        if (!e.repeat) triggerJump();
+      }
+      if (e.code === 'KeyP' && running && !gameOver) {
+        togglePause();
+      }
+    });
+    window.addEventListener('keyup', (e) => setKey(e, false));
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (!running || paused || gameOver) return;
+      triggerSpinDash();
+    });
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+    }
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(false));
+    btnStart.addEventListener('click', () => resetGame(false));
+
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const d = ev.detail || {};
+      const cb = Math.max(0, Math.round(Number(d.best) || 0));
+      if (cb > readBest()) {
+        try { localStorage.setItem('arcada_ring_rush_best', String(cb)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(cb, readBest()));
+    });
+
+    resetGame(true);
+    requestAnimationFrame(tick);
+  })();
+  </script>
+</body>
+</html>

@@ -133,6 +133,26 @@ window.ARCADA_GAMES = [
     defaultRating: 4.9,
     description: 'Choisis ta mascotte 16-bit, survis aux vagues infinies et cumule des améliorations d\'XP.'
   },
+  {
+    id: 'steel-commando',
+    name: 'Steel Commando',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/steel-commando/index.html',
+    defaultRating: 4.9,
+    description: 'Run & Gun arcade 16-bit en zone industrielle : tir multidirectionnel, caisses d\'armes et mini-boss mécaniques.'
+  },
+  {
+    id: 'jet-blitz',
+    name: 'Jet Blitz',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/jet-blitz/index.html',
+    defaultRating: 4.9,
+    description: 'Shoot\'em up aérien vertical 16-bit au-dessus des océans, porte-avions et canyons avec Bombe Nova et boss célestes.'
+  },
 
   // AVENTURE
   {
@@ -395,6 +415,16 @@ window.ARCADA_GAMES = [
   },
 
   // COURSE
+  {
+    id: 'ring-rush',
+    name: 'Ring Rush',
+    genre: 'course',
+    genreLabel: 'COURSE',
+    accent: 'cyan',
+    url: 'games/ring-rush/index.html',
+    defaultRating: 4.9,
+    description: 'Course arcade 16-bit à toute vitesse : collecte les anneaux dorés, franchis les loopings et écrase les robots.'
+  },
   {
     id: 'paperboy',
     name: 'Paperboy',

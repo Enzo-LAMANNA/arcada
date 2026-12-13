@@ -471,6 +471,210 @@
       ctx.font = '700 13px Silkscreen, monospace';
       ctx.fillStyle = '#050816'; ctx.fillText('CRITTER CLASH', 13, 181);
       ctx.fillStyle = '#e9d5ff'; ctx.fillText('CRITTER CLASH', 12, 180);
+      return;
+    }
+
+    if (gameId === 'ring-rush') {
+      // Stepped cobalt sky + emerald checkered hills + looping + speed runner + golden rings
+      const sky = ['#0369a1', '#0284c7', '#0ea5e9', '#38bdf8', '#7dd3fc'];
+      sky.forEach((col, i) => px(0, i * 26, W, 27, col));
+      pxEll(268, 34, 18, 18, '#fef08a');
+      pxEll(265, 31, 8, 8, '#ffffff');
+      // Ocean strip & far hills
+      px(0, 108, W, 22, '#0369a1');
+      pxEll(62, 126, 60, 26, '#15803d');
+      pxEll(210, 124, 72, 30, '#16a34a');
+      // Checkered looping arch in background
+      for (let s = 0; s < 24; s++) {
+        const a = (s / 24) * Math.PI * 2;
+        const lx = Math.round(224 + Math.cos(a) * 44);
+        const ly = Math.round(92 + Math.sin(a) * 44);
+        px(lx - 6, ly - 6, 12, 12, '#090d22');
+        px(lx - 5, ly - 5, 10, 10, s % 2 === 0 ? '#b45309' : '#d97706');
+        px(lx - 5, ly - 5, 10, 2, '#4ade80');
+      }
+      // Checkered ground
+      px(0, 134, W, 3, '#090d22');
+      px(0, 136, W, 8, '#4ade80');
+      px(0, 144, W, 5, '#16a34a');
+      for (let y = 149; y < H; y += 14) {
+        for (let x = 0; x < W; x += 14) {
+          px(x, y, 14, 14, (((x + y) / 14) % 2 === 0) ? '#b45309' : '#92400e');
+        }
+      }
+      // Speed runner sprite + cyan trail
+      px(36, 104, 28, 3, '#67e8f9');
+      px(24, 114, 34, 4, '#38bdf8');
+      px(40, 124, 22, 3, '#67e8f9');
+      pxEll(92, 135, 16, 5, 'rgba(6,10,24,0.45)');
+      drawMat([
+        '....KKKKKK....',
+        '..KKLLBBBBKK..',
+        '.KLLBBBBBBBDK.',
+        'KLLBBBBBBBWWWK',
+        '.KKDBBBBBBWWEK',
+        'KLLBBBBBBCCCK.',
+        '..KKYYBBBSSK..',
+        '...KBBBBBBK...',
+        '..KWWBCCBWK...',
+        '...KKDDDDK....',
+        '..KDDK..KDDK..',
+        '.KRRWK...KRRK.',
+        '.KKKKK...KKKK.'
+      ], { K: '#090d22', L: '#60a5fa', B: '#2563eb', D: '#1e3a8a', W: '#ffffff', E: '#0f172a', C: '#fde68a', S: '#f59e0b', Y: '#facc15', R: '#ef4444' }, 68, 92, 3);
+      // Spinning golden rings arc
+      [[146, 98], [174, 82], [206, 74], [238, 82]].forEach(([rx, ry]) => {
+        drawMat([
+          '..KKKK..',
+          '.KLLYYK.',
+          'KLWKKYOK',
+          'KLY..KOK',
+          'KLY..KDK',
+          'KOYKKYDK',
+          '.KOOODK.',
+          '..KKKK..'
+        ], { K: '#2a1502', L: '#fef08a', W: '#ffffff', Y: '#facc15', O: '#ea580c', D: '#9a3412' }, rx, ry, 3);
+      });
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('RING RUSH', 13, 181);
+      ctx.fillStyle = '#fef08a'; ctx.fillText('RING RUSH', 12, 180);
+      return;
+    }
+
+    if (gameId === 'steel-commando') {
+      // Dusk industrial ruins + steel commando + explosion + iron mech
+      const sky = ['#0c1226', '#1e1b4b', '#4c1d3d', '#9a3412', '#ea580c'];
+      sky.forEach((col, i) => px(0, i * 28, W, 29, col));
+      pxEll(240, 118, 32, 32, '#f97316');
+      pxEll(240, 118, 18, 18, '#fde047');
+      // Ruined buildings silhouette
+      [[8, 42, 48, 102], [64, 64, 42, 80], [116, 30, 56, 114], [182, 54, 44, 90], [274, 40, 42, 104]].forEach(([bx, by, bw, bh]) => {
+        px(bx, by, bw, bh, '#13162b');
+        px(bx + 8, by + 14, 6, 8, '#f59e0b');
+        px(bx + 22, by + 32, 6, 8, '#38bdf8');
+      });
+      // Concrete road + hazard curb
+      px(0, 140, W, 3, '#090b16');
+      px(0, 142, W, 48, '#334155');
+      for (let x = 0; x < W; x += 24) {
+        px(x, 142, 12, 4, '#facc15');
+        px(x + 12, 142, 12, 4, '#0f172a');
+      }
+      // Supply crate
+      drawMat([
+        'KKKKKKKKKK',
+        'KLLLLLLLMK',
+        'KLKMMMMKDK',
+        'KLMKSSKMDK',
+        'KLKMMMMKDK',
+        'KDDDDDDDDK',
+        'KKKKKKKKKK'
+      ], { K: '#180e04', L: '#fbbf24', M: '#d97706', D: '#92400e', S: '#94a3b8' }, 144, 118, 3);
+      // Steel Commando soldier
+      pxEll(76, 142, 16, 5, 'rgba(5,8,20,0.55)');
+      drawMat([
+        '...KKKKK....',
+        '..KHHHHHK...',
+        'KKRRRRRRK...',
+        'KrKFFFFWK...',
+        '..KFFFFFK...',
+        '..KVVBBBK...',
+        '..KBBBBBK...',
+        '..KDYYYDK...',
+        '..KGGGGGK...',
+        '..KGK.KGK...',
+        '..KTK.KTK...',
+        '..KKK.KKK...'
+      ], { K: '#090b16', H: '#92400e', R: '#ef4444', r: '#b91c1c', F: '#fed7aa', W: '#0f172a', V: '#38bdf8', B: '#1d4ed8', D: '#1e3a8a', Y: '#facc15', G: '#4d7c0f', T: '#475569' }, 54, 102, 3);
+      // Rifle + blazing bullet stream
+      px(86, 118, 22, 6, '#090b16');
+      px(88, 119, 18, 4, '#cbd5e1');
+      px(108, 117, 8, 8, '#facc15');
+      [[126, 120], [150, 116], [174, 112]].forEach(([bx, by]) => {
+        pxEll(bx, by, 5, 3, '#090b16');
+        pxEll(bx, by, 3, 2, '#facc15');
+      });
+      // Explosion & Iron Mech enemy on right
+      pxEll(212, 106, 22, 22, '#ea580c');
+      pxEll(212, 106, 14, 14, '#facc15');
+      pxEll(212, 106, 6, 6, '#ffffff');
+      pxEll(256, 142, 22, 6, 'rgba(5,8,20,0.6)');
+      drawMat([
+        '...KKKKKKKK...',
+        '..KLLSSSSSDK..',
+        '.KLSKRRYYKSDK.',
+        'KLLSSSSSSSSDDK',
+        'KSSYYBBYYBBSDK',
+        'KSSKBBBBBBKSDK',
+        '.KKDDDDDDDDKK.',
+        '..KDDK..KDDK..',
+        '.KBBBK..KBBBK.',
+        '.KKKKK..KKKKK.'
+      ], { K: '#070914', L: '#cbd5e1', S: '#64748b', D: '#334155', B: '#1e293b', R: '#ef4444', Y: '#facc15' }, 228, 98, 4);
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('STEEL COMMANDO', 13, 181);
+      ctx.fillStyle = '#fed7aa'; ctx.fillText('STEEL COMMANDO', 12, 180);
+      return;
+    }
+
+    if (gameId === 'jet-blitz') {
+      // Pacific ocean + aircraft carrier + player supersonic fighter + enemy squad + laser bolts
+      px(0, 0, W, H, '#075985');
+      for (let y = 0; y < H; y += 20) {
+        for (let x = 0; x < W; x += 20) {
+          if (((x + y) / 20) % 2 === 0) px(x, y, 20, 20, '#0369a1');
+          if ((x + y) % 40 === 0) px(x + 4, y + 8, 8, 2, '#38bdf8');
+        }
+      }
+      // Aircraft carrier scrolling underneath
+      px(222, 18, 56, 146, '#09152b');
+      px(226, 22, 48, 138, '#334155');
+      px(228, 24, 18, 134, '#475569');
+      for (let y = 30; y < 146; y += 18) px(248, y, 3, 9, '#facc15');
+      px(262, 54, 12, 42, '#0f172a');
+      px(264, 56, 8, 38, '#64748b');
+      // Soft cloud
+      pxEll(56, 48, 34, 14, 'rgba(224,242,254,0.35)');
+      pxEll(76, 42, 22, 12, 'rgba(255,255,255,0.45)');
+      // Twin laser beams firing upward
+      px(124, 48, 6, 62, '#070b1a'); px(125, 48, 4, 62, '#22d3ee'); px(126, 48, 2, 62, '#ffffff');
+      px(146, 48, 6, 62, '#070b1a'); px(147, 48, 4, 62, '#22d3ee'); px(148, 48, 2, 62, '#ffffff');
+      // Enemy crimson scouts & explosion
+      pxEll(136, 42, 16, 16, '#f97316');
+      pxEll(136, 42, 9, 9, '#facc15');
+      pxEll(136, 42, 4, 4, '#ffffff');
+      [[72, 28], [186, 36]].forEach(([ex, ey]) => {
+        drawMat([
+          '..KK....KK..',
+          '.KRDKKKKDRK.',
+          'KRRRRRRRRDDK',
+          '.KKRRCCRRKK.',
+          '...KRRRRK...',
+          '....KRRK....',
+          '.....KK.....'
+        ], { K: '#11060b', R: '#ef4444', D: '#991b1b', C: '#facc15' }, ex, ey, 3);
+      });
+      // Player supersonic fighter jet + afterburners
+      px(128, 152, 5, 12, '#f97316'); px(129, 152, 3, 7, '#fef08a');
+      px(143, 152, 5, 12, '#f97316'); px(144, 152, 3, 7, '#fef08a');
+      drawMat([
+        '......KK......',
+        '.....KWWK.....',
+        '....KLCCLK....',
+        '....KLCCSK....',
+        '...KLBBBBSK...',
+        '..KKLBBBBSDKK.',
+        'KKRRLBBBBSDRRK',
+        'KLLSSBBBBSSDDK',
+        'KDDKKLBBBSDKDK',
+        '.KK.KLBBBSDK..',
+        '...KLLBBBSDDK.',
+        '...KDDKK.KDDK.',
+        '....KK....KK..'
+      ], { K: '#070b1a', W: '#ffffff', L: '#e2e8f0', S: '#94a3b8', D: '#475569', B: '#2563eb', C: '#22d3ee', R: '#ff1b7c' }, 117, 108, 3);
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('JET BLITZ', 13, 181);
+      ctx.fillStyle = '#bae6fd'; ctx.fillText('JET BLITZ', 12, 180);
     }
   };
 })();

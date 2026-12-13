@@ -300,7 +300,10 @@
     'horror-terminal': 25,
     'air-hockey': 2500,
     'color-splash': 8000,
-    'critter-clash': 8000
+    'critter-clash': 8000,
+    'ring-rush': 8000,
+    'steel-commando': 8000,
+    'jet-blitz': 8000
   };
 
   // Blocage strict en phase capture de tout événement clavier/souris/tactile synthétique (!ev.isTrusted)

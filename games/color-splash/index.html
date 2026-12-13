@@ -598,22 +598,53 @@
       canvas.classList.toggle('is-playing', isPlayingActive);
     }
 
+    const SHOT_SPEED = 510;
+    const SHOT_LIFE = 0.62;
+    const SHOT_SPAWN_DIST = 16;
+    const MAX_SHOT_RANGE = SHOT_SPAWN_DIST + SHOT_SPEED * SHOT_LIFE;
+
     function getGunOrigin() {
       return { x: player.x, y: player.y - 4 - player.z };
     }
 
-    function updateAimFromMouse() {
+    function getClampedAimTarget() {
       const origin = getGunOrigin();
-      const worldMouseX = mouseCanvasX + Math.round(camX);
-      const worldMouseY = mouseCanvasY + Math.round(camY);
-      const adx = worldMouseX - origin.x;
-      const ady = worldMouseY - origin.y;
+      const rawWorldX = mouseCanvasX + Math.round(camX);
+      const rawWorldY = mouseCanvasY + Math.round(camY);
+      const adx = rawWorldX - origin.x;
+      const ady = rawWorldY - origin.y;
+      const rawDist = Math.hypot(adx, ady);
+      let worldX = rawWorldX;
+      let worldY = rawWorldY;
+      let atMaxRange = false;
+      if (rawDist > MAX_SHOT_RANGE && rawDist > 0.001) {
+        worldX = origin.x + (adx / rawDist) * MAX_SHOT_RANGE;
+        worldY = origin.y + (ady / rawDist) * MAX_SHOT_RANGE;
+        atMaxRange = true;
+      }
+      const dist = Math.min(rawDist, MAX_SHOT_RANGE);
+      return {
+        origin,
+        worldX,
+        worldY,
+        screenX: worldX - Math.round(camX),
+        screenY: worldY - Math.round(camY),
+        dist,
+        rawDist,
+        atMaxRange
+      };
+    }
+
+    function updateAimFromMouse() {
+      const aim = getClampedAimTarget();
+      const adx = aim.worldX - aim.origin.x;
+      const ady = aim.worldY - aim.origin.y;
       const al = Math.hypot(adx, ady);
       if (al > 2) {
         player.aimX = adx / al;
         player.aimY = ady / al;
       }
-      return { worldMouseX, worldMouseY, dist: al };
+      return { worldMouseX: aim.worldX, worldMouseY: aim.worldY, dist: al, atMaxRange: aim.atMaxRange };
     }
 
     function readBest() {
@@ -996,10 +1027,10 @@
       player.fireCd = 0.14;
       const col = getCurrentPaintColor();
       paintHueIdx = (paintHueIdx + 1) % 5;
-      const spd = 510;
+      const spd = SHOT_SPEED;
       const origin = getGunOrigin();
       const ang = Math.atan2(player.aimY, player.aimX);
-      const spawnDist = 16;
+      const spawnDist = SHOT_SPAWN_DIST;
       const bx = origin.x + Math.cos(ang) * spawnDist;
       const by = origin.y + Math.sin(ang) * spawnDist;
       bullets.push({
@@ -1008,7 +1039,7 @@
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
         col,
-        life: 0.62,
+        life: SHOT_LIFE,
         paintTick: 0.05
       });
       spawnParticles(origin.x + Math.cos(ang) * 19, origin.y + Math.sin(ang) * 19, col, 3, 95);
@@ -1470,12 +1501,14 @@
 
       // 6b. Pixel-art dotted aim line & keyboard directional indicator (world space)
       const isActivelyPlaying = running && !paused && !gameOver && overlay.classList.contains('hidden');
+      let clampedAim = null;
       if (isActivelyPlaying) {
         const origin = getGunOrigin();
         const aimCol = getCurrentPaintColor();
         if (usingMouseAim && mouseInsideCanvas) {
-          const tx = mouseCanvasX + Math.round(camX);
-          const ty = mouseCanvasY + Math.round(camY);
+          clampedAim = getClampedAimTarget();
+          const tx = clampedAim.worldX;
+          const ty = clampedAim.worldY;
           const ldx = tx - origin.x;
           const ldy = ty - origin.y;
           const dist = Math.hypot(ldx, ldy);
@@ -1488,8 +1521,21 @@
               const py = Math.round(origin.y + uy * d);
               ctx.fillStyle = '#050816';
               ctx.fillRect(px - 1, py - 1, 4, 4);
-              ctx.fillStyle = '#f8fafc';
+              ctx.fillStyle = clampedAim.atMaxRange ? '#fef08a' : '#f8fafc';
               ctx.fillRect(px, py, 2, 2);
+            }
+          }
+          // Subtle pixel-art max-range arc hint when cursor reaches/exceeds maxRange
+          if (clampedAim.atMaxRange && dist > 1) {
+            const baseAng = Math.atan2(ldy, ldx);
+            for (let k = -4; k <= 4; k++) {
+              const a = baseAng + k * 0.045;
+              const rx = Math.round(origin.x + Math.cos(a) * MAX_SHOT_RANGE);
+              const ry = Math.round(origin.y + Math.sin(a) * MAX_SHOT_RANGE);
+              ctx.fillStyle = 'rgba(5, 8, 22, 0.7)';
+              ctx.fillRect(rx - 1, ry - 1, 3, 3);
+              ctx.fillStyle = 'rgba(250, 204, 21, 0.75)';
+              ctx.fillRect(rx, ry, 1, 1);
             }
           }
         } else {
@@ -1531,11 +1577,12 @@
 
       ctx.restore();
 
-      // 6c. Crisp pixel-art crosshair reticle in screen space (mouse mode)
-      if (isActivelyPlaying && usingMouseAim && mouseInsideCanvas) {
-        const cx = Math.round(mouseCanvasX);
-        const cy = Math.round(mouseCanvasY);
+      // 6c. Crisp pixel-art crosshair reticle clamped to maxRange in screen space (mouse mode)
+      if (isActivelyPlaying && usingMouseAim && mouseInsideCanvas && clampedAim) {
+        const cx = Math.round(clampedAim.screenX + sx);
+        const cy = Math.round(clampedAim.screenY + sy);
         const aimCol = getCurrentPaintColor();
+        const armCol = clampedAim.atMaxRange ? '#facc15' : '#ffffff';
         // Dark outline (1px border around each arm + center dot)
         ctx.fillStyle = '#050816';
         ctx.fillRect(cx - 2, cy - 11, 4, 8);
@@ -1543,8 +1590,8 @@
         ctx.fillRect(cx - 11, cy - 2, 8, 4);
         ctx.fillRect(cx + 3, cy - 2, 8, 4);
         ctx.fillRect(cx - 2, cy - 2, 4, 4);
-        // Contrasting white inner arms
-        ctx.fillStyle = '#ffffff';
+        // Contrasting inner arms
+        ctx.fillStyle = armCol;
         ctx.fillRect(cx - 1, cy - 10, 2, 6);
         ctx.fillRect(cx - 1, cy + 4, 2, 6);
         ctx.fillRect(cx - 10, cy - 1, 6, 2);
