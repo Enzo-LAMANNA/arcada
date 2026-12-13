@@ -226,8 +226,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=38"></script>
-  <script src="../../js/arcada-online.js?v=1"></script>
+  <script src="../common.js?v=39"></script>
+  <script src="../../js/arcada-online.js?v=2"></script>
   <script>
     (function () {
     const canvas = document.getElementById('pongCanvas');
@@ -242,10 +242,20 @@
     const scoreP1El = document.getElementById('scoreP1');
     const rankedScoreEl = document.getElementById('rankedScoreEl');
 
+    function getPongBestKey(d = diff) {
+      return `arcada_pong_best_${d}`;
+    }
+    function readPongBestForDiff(d = diff) {
+      return Math.max(0, parseInt(localStorage.getItem(getPongBestKey(d)) || '0', 10) || 0);
+    }
     function updateRankedScore() {
       const won = p1.score === getWinScore();
       const bonus = !won ? 0 : p2.score <= 1 ? 3 : p2.score <= 3 ? 2 : 1;
-      rankedScoreEl.textContent = String(p1.score + bonus);
+      const total = p1.score + bonus;
+      rankedScoreEl.textContent = String(total);
+      if (!isOnlineMatch && mode === '1P' && total > readPongBestForDiff(diff)) {
+        try { localStorage.setItem(getPongBestKey(diff), String(total)); } catch (_) {}
+      }
     }
     const scoreP2El = document.getElementById('scoreP2');
     const labelP1El = document.getElementById('labelP1');
@@ -282,7 +292,9 @@
       medium: { label: 'MOYEN',     aiMax: 345, react: 6.2, reactX: 0.38, errorBias: 24, aimSpread: 0.55, ballBase: 445, ballStep: 23, ballCap: 780 },
       hard:   { label: 'DIFFICILE', aiMax: 465, react: 9.8, reactX: 0.22, errorBias: 9,  aimSpread: 0.38, ballBase: 475, ballStep: 26, ballCap: 850 }
     };
-    let diff = 'medium';
+    const urlParams = new URLSearchParams(window.location.search);
+    const initDiff = String(urlParams.get('diff') || '').toLowerCase();
+    let diff = DIFFS[initDiff] ? initDiff : 'medium';
 
     // Paires de couleurs néon harmonieuses (jamais bleu/rouge fixe)
     const NEON_PAIRS = [
@@ -433,6 +445,7 @@
     const isOnlineMatch = Boolean(onlineUrlInfo);
     let onlineSession = null;
     let onlineReady = false;
+    let onlineSoloAi = false;
     let onlineMySlot = -1; // 0 = gauche (host physique), 1 = droite (guest), autre = spectateur
     let onlineIsPhysHost = false;
     let onlineLastStateSent = 0;
@@ -442,6 +455,7 @@
     let onlineRoundIdx = 0;
 
     function getOnlinePlayerName(idx) {
+      if (onlineSoloAi && idx === 1) return 'IA';
       if (!onlineSession) return idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2';
       const pls = onlineSession.getContext().players || [];
       return pls[idx] ? pls[idx].username : (idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2');
@@ -1206,8 +1220,12 @@
         const myDir = (myUp && myDown) ? lastVertP1 : (myDown ? 1 : (myUp ? -1 : 0));
         p1.vy = myDir * p1.speed;
         p1.y += p1.vy * dt;
-        p2.y += (remoteP2TargetY - p2.y) * Math.min(1, dt * 24);
-        p2.vy = remoteP2TargetVy;
+        if (onlineSoloAi) {
+          updateAI(dt);
+        } else {
+          p2.y += (remoteP2TargetY - p2.y) * Math.min(1, dt * 24);
+          p2.vy = remoteP2TargetVy;
+        }
       } else {
         const p1Up = Boolean(keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']));
         const p1Down = Boolean(keys['KeyS'] || (mode === '1P' && keys['ArrowDown']));
@@ -1892,11 +1910,19 @@
     btnSuper.addEventListener('click', () => setVariant('super'));
     btnMode1P.addEventListener('click', () => setMode('1P'));
     btnMode2P.addEventListener('click', () => setMode('2P'));
+    function notifyDiffChange() {
+      if (isOnlineMatch) return;
+      window.dispatchEvent(new CustomEvent('arcada-diff-change', {
+        detail: { diff, best: readPongBestForDiff(diff) }
+      }));
+    }
+
     document.querySelectorAll('[data-diff]').forEach(btn => {
       btn.addEventListener('click', () => {
         if (!DIFFS[btn.dataset.diff]) return;
         diff = btn.dataset.diff;
         rerollAiPlan();
+        notifyDiffChange();
         if (running && !gameOver) {
           resetMatch(true);
         } else {
@@ -1927,12 +1953,13 @@
 
       onlineSession = window.ArcadaOnline.createMatchSession({
         gameId: 'pong',
-        minPlayers: 2,
+        minPlayers: 1,
         maxPlayers: 2,
         roleLabels: ['GAUCHE', 'DROITE'],
         events: ['state', 'paddle'],
         onReady(ctx) {
-          onlineMySlot = ctx.mySlot;
+          onlineSoloAi = Boolean(ctx.isSoloTrial || (ctx.players && ctx.players.length < 2));
+          onlineMySlot = onlineSoloAi ? 0 : ctx.mySlot;
           onlineIsPhysHost = (onlineMySlot === 0);
           if (ctx.options && ctx.options.variant === 'super') {
             variant = 'super';
@@ -1944,7 +1971,7 @@
             onlineReady = true;
             onlineSession.setEndActionsVisible(false);
             resetMatch(true);
-            if (onlineIsPhysHost) sendOnlinePongState(true);
+            if (onlineIsPhysHost && !onlineSoloAi) sendOnlinePongState(true);
           }
         },
         onMessage(evName, payload) {
@@ -1990,7 +2017,10 @@
         }),
         restore: (st) => {
           if (!st) return;
-          if (st.diff && DIFFS[st.diff]) diff = st.diff;
+          if (st.diff && DIFFS[st.diff]) {
+            diff = st.diff;
+            notifyDiffChange();
+          }
           if (st.variant) setVariant(st.variant);
           resetMatch(true);
           p1.score = Math.max(0, Number(st.p1Score) || 0);

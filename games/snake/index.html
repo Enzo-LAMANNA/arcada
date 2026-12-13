@@ -125,8 +125,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=38"></script>
-  <script src="../../js/arcada-online.js?v=1"></script>
+  <script src="../common.js?v=39"></script>
+  <script src="../../js/arcada-online.js?v=2"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -254,6 +254,7 @@
     let onlineReady = false;
     let onlineMySlot = -1; // 0 = J1 (host autoritaire), 1 = J2 (guest), autre = spectateur
     let onlineIsHost = false;
+    let onlineSoloAi = false;
     let onlineRoundNum = 0;
 
     function getOnlinePlayerName(idx) {
@@ -987,6 +988,14 @@
     function endRound1P(reasonText) {
       gameOver = true;
       running = false;
+      if (isOnlineMatch) {
+        overlayTitle.textContent = 'MANCHE TERMINÉE';
+        overlaySub.textContent = `${reasonText} — Score essai Online : ${score}${aiKills > 0 ? ` • Rivaux IA éliminés : ${aiKills}` : ''} (Non classé)`;
+        btnStart.style.display = 'none';
+        overlay.classList.remove('hidden');
+        if (onlineSession) onlineSession.setEndActionsVisible(true, true);
+        return;
+      }
       saveBestIfSolo();
       overlayTitle.textContent = 'GAME OVER';
       overlaySub.textContent = `${reasonText} — Score : ${score} (Record : ${bestScore})${aiKills > 0 ? ` • Rivaux éliminés : ${aiKills}` : ''}`;
@@ -2219,26 +2228,35 @@
 
       onlineSession = window.ArcadaOnline.createMatchSession({
         gameId: 'snake',
-        minPlayers: 2,
+        minPlayers: 1,
         maxPlayers: 2,
         roleLabels: ['GAUCHE', 'DROITE'],
         events: ['tick', 'input'],
         onReady(ctx) {
           onlineMySlot = ctx.mySlot;
-          onlineIsHost = (onlineMySlot === 0);
-          updateOnlineSnakeLabels();
+          onlineSoloAi = Boolean(ctx.isSoloTrial || (ctx.players && ctx.players.length <= 1));
+          onlineIsHost = onlineSoloAi || (onlineMySlot === 0);
+          if (onlineSoloAi) {
+            mode = '1p';
+            updateModeUI();
+          } else {
+            mode = '2p';
+            updateModeUI();
+            updateOnlineSnakeLabels();
+          }
           if (!onlineReady) {
             onlineReady = true;
             onlineSession.setEndActionsVisible(false);
             if (onlineIsHost) {
               resetGame(true);
-              broadcastSnakeTick({ rocks: rocks.map((r) => ({ x: r.x, y: r.y })) });
+              if (!onlineSoloAi) broadcastSnakeTick({ rocks: rocks.map((r) => ({ x: r.x, y: r.y })) });
             } else {
               overlaySub.textContent = 'Synchronisation de l\'arène...';
             }
           }
         },
         onMessage(evName, payload) {
+          if (onlineSoloAi) return;
           if (evName === 'input' && onlineIsHost && payload) {
             const dx = Number(payload.dx);
             const dy = Number(payload.dy);
@@ -2254,7 +2272,7 @@
           onlineSession.setEndActionsVisible(false);
           if (onlineIsHost) {
             resetGame(true);
-            broadcastSnakeTick({ rocks: rocks.map((r) => ({ x: r.x, y: r.y })) });
+            if (!onlineSoloAi) broadcastSnakeTick({ rocks: rocks.map((r) => ({ x: r.x, y: r.y })) });
           } else {
             gameOver = false;
             running = true;

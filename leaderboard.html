@@ -392,7 +392,7 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=24"></script>
   <script src="js/achievements.js?v=6"></script>
-  <script src="js/arcada-auth.js?v=37"></script>
+  <script src="js/arcada-auth.js?v=38"></script>
   <script src="js/friends.js?v=1"></script>
   <script>
     const RC_TRACK_ENTRIES = [
@@ -403,14 +403,46 @@
       { id: 'rc-racing-clover',   parentId: 'rc-racing', shortLabel: '🍀 ARÈNE TRÈFLE',    thumbId: 'rc-racing', name: 'RC Racing — Arène Trèfle',        genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=clover',   description: 'Circuit en trèfle à 3 feuilles en Muscle Car GT.' },
       { id: 'rc-racing-rainbow',  parentId: 'rc-racing', shortLabel: '🌈 ARC-EN-CIEL',     thumbId: 'rc-racing', name: '★ RC Racing — Route Arc-en-Ciel', genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=rainbow',  description: 'La course ultime la plus longue et difficile dans l\'espace avec accélérateurs !' }
     ];
+    const DIFF_LEVELS_META = [
+      { key: 'easy', label: 'FACILE', titleSuffix: 'Facile' },
+      { key: 'medium', label: 'MOYEN', titleSuffix: 'Moyen' },
+      { key: 'hard', label: 'DIFFICILE', titleSuffix: 'Difficile' }
+    ];
+    const DIFF_SPLIT_BASES = new Set(['chess', 'checkers', 'sudoku', 'pong']);
+    const DEFAULT_SUBGAME_MAP = {
+      'rc-racing': 'rc-racing-stade8',
+      'chess': 'chess-medium',
+      'checkers': 'checkers-medium',
+      'sudoku': 'sudoku-medium',
+      'pong': 'pong-medium'
+    };
     const MULTI_MAP_GROUPS = {
-      'rc-racing': RC_TRACK_ENTRIES.map((t) => ({ id: t.id, shortLabel: t.shortLabel }))
+      'rc-racing': {
+        label: 'CLASSEMENT PAR CIRCUIT :',
+        tabs: RC_TRACK_ENTRIES.map((t) => ({ id: t.id, shortLabel: t.shortLabel }))
+      }
     };
     const baseRankedGames = (window.ARCADA_GAMES || []).slice();
     const rankedGames = [];
     baseRankedGames.forEach((g) => {
       if (g.id === 'rc-racing') {
         RC_TRACK_ENTRIES.forEach((t) => rankedGames.push(t));
+      } else if (DIFF_SPLIT_BASES.has(g.id)) {
+        const subEntries = DIFF_LEVELS_META.map((d) => ({
+          id: `${g.id}-${d.key}`,
+          parentId: g.id,
+          shortLabel: d.label,
+          thumbId: g.id,
+          name: `${g.name} — ${d.titleSuffix}`,
+          genreLabel: g.genreLabel || 'ARCADE',
+          url: `games/${g.id}/index.html?diff=${d.key}`,
+          description: `${g.description || ''} (Niveau ${d.titleSuffix})`.trim()
+        }));
+        MULTI_MAP_GROUPS[g.id] = {
+          label: 'CLASSEMENT PAR DIFFICULTÉ :',
+          tabs: subEntries.map((s) => ({ id: s.id, shortLabel: s.shortLabel }))
+        };
+        subEntries.forEach((s) => rankedGames.push(s));
       } else {
         rankedGames.push(g);
       }
@@ -463,7 +495,8 @@
       if (!lbMapTabs) return;
       const g = gamesById.get(gameId);
       const groupKey = (g && g.parentId) ? g.parentId : gameId;
-      const tabs = MULTI_MAP_GROUPS[groupKey];
+      const group = MULTI_MAP_GROUPS[groupKey];
+      const tabs = group && Array.isArray(group.tabs) ? group.tabs : null;
       if (!tabs || !tabs.length) {
         lbMapTabs.classList.add('hidden');
         lbMapTabs.innerHTML = '';
@@ -473,7 +506,7 @@
       lbMapTabs.innerHTML = '';
       const lbl = document.createElement('span');
       lbl.className = 'lb-map-tabs-label';
-      lbl.textContent = 'CLASSEMENT PAR CIRCUIT :';
+      lbl.textContent = group.label || 'CLASSEMENT :';
       lbMapTabs.appendChild(lbl);
       tabs.forEach((t) => {
         const b = document.createElement('button');
@@ -1454,7 +1487,7 @@
     }
 
     async function loadGameLeaderboard(gameId) {
-      const resolvedId = gameId === 'rc-racing' ? 'rc-racing-stade8' : gameId;
+      const resolvedId = DEFAULT_SUBGAME_MAP[gameId] || gameId;
       const g = gamesById.get(resolvedId) || rankedGames[0];
       if (!g) return;
       activeGameObj = g;
@@ -1475,7 +1508,9 @@
 
       renderMapTabs(g.id);
 
-      const cfg = window.ArcadaRanks.GAME_THRESHOLDS[g.id] || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
+      const cfg = window.ArcadaRanks.GAME_THRESHOLDS[g.id]
+        || (g.parentId && window.ArcadaRanks.GAME_THRESHOLDS[g.parentId])
+        || { asc: false, t: [500, 1500, 4000, 9000, 18000, 35000, 65000] };
       const customLabels = g.id === 'horror-terminal'
         ? ['1 code', '3 codes', '6 codes', '10 codes', '14 codes', '18 codes', '22 codes', '25 / 25']
         : null;
@@ -1552,9 +1587,9 @@
       } else if (qTab === 'pioneers') {
         showTab('pioneers');
         await loadPioneersHall();
-      } else if (qGame && (qGame === 'rc-racing' || gamesById.has(qGame))) {
+      } else if (qGame && (DEFAULT_SUBGAME_MAP[qGame] || gamesById.has(qGame))) {
         showTab('game');
-        await loadGameLeaderboard(qGame === 'rc-racing' ? 'rc-racing-stade8' : qGame);
+        await loadGameLeaderboard(DEFAULT_SUBGAME_MAP[qGame] || qGame);
       } else {
         showTab('global');
         await loadGlobal();

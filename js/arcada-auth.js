@@ -585,7 +585,18 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=23`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=24`); } catch (_) {}
+      }
+      // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong)
+      if (window.ArcadaRanks && window.ArcadaRanks.GAME_THRESHOLDS) {
+        const gt = window.ArcadaRanks.GAME_THRESHOLDS;
+        ['chess', 'checkers', 'sudoku', 'pong'].forEach((baseId) => {
+          if (!gt[baseId]) return;
+          ['easy', 'medium', 'hard'].forEach((d) => {
+            const subId = `${baseId}-${d}`;
+            if (!gt[subId]) gt[subId] = gt[baseId];
+          });
+        });
       }
       if (!window.ArcadaAchievements) {
         try { await loadScriptOnce(`${root}js/achievements.js?v=6`); } catch (_) {}
@@ -2958,6 +2969,54 @@
     return () => friendsRealtimeListeners.delete(cb);
   }
 
+  const onlineArcoinAwardedMatches = new Set();
+
+  async function awardOnlineParticipationArcoins({ gameId, matchId, durationSec = 0, won = false, rank = null } = {}) {
+    await init();
+    if (!state.configured || !client || !state.user) {
+      return { ok: false, awarded: 0, reason: 'guest' };
+    }
+    const sec = Math.floor(Number(durationSec) || 0);
+    if (sec < 15) {
+      return { ok: false, awarded: 0, reason: 'too_short' };
+    }
+    const cleanGid = String(gameId || '').trim().toLowerCase().slice(0, 40);
+    const cleanMid = String(matchId || `${cleanGid}_${Math.floor(Date.now() / 15000)}`).trim().slice(0, 80);
+    if (onlineArcoinAwardedMatches.has(cleanMid)) {
+      return { ok: false, awarded: 0, reason: 'already_awarded' };
+    }
+    onlineArcoinAwardedMatches.add(cleanMid);
+
+    // Participation >= 15 s : 15 Arcoins de base + bonus durée/podium (plafonné à 35, ZÉRO score/classement)
+    let amount = 15 + Math.min(10, Math.floor((sec - 15) / 20) * 2);
+    if (won || rank === 1) amount += 10;
+    else if (rank === 2) amount += 6;
+    else if (rank === 3) amount += 4;
+    amount = Math.max(15, Math.min(35, amount));
+
+    try {
+      const { data, error } = await client.rpc('award_online_arcoins', {
+        p_game_id: cleanGid,
+        p_match_id: cleanMid,
+        p_duration_sec: sec,
+        p_amount: amount
+      });
+      if (!error && data && data.ok) {
+        const nextTotal = typeof data.arcoins === 'number'
+          ? data.arcoins
+          : Number((state.profile && state.profile.arcoins) || 0) + Number(data.awarded || amount);
+        if (state.profile) {
+          state.profile = { ...state.profile, arcoins: nextTotal };
+          notify();
+        }
+        return { ok: true, awarded: Number(data.awarded || amount), arcoins: nextTotal };
+      }
+      return { ok: false, awarded: 0, reason: (error && error.message) || (data && data.reason) || 'rpc_unavailable' };
+    } catch (_) {
+      return { ok: false, awarded: 0, reason: 'network' };
+    }
+  }
+
   async function rcOnlineRequest(procedure, params) {
     await init();
     requireConfigured();
@@ -3052,6 +3111,7 @@
     getSpecialBadgeInfo,
     createSpecialBadge,
     createArcoinsPill,
+    awardOnlineParticipationArcoins,
     getFounderRank,
     createFounderBadge,
     createFlagEl,

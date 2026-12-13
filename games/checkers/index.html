@@ -118,8 +118,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=38"></script>
-  <script src="../../js/arcada-online.js?v=1"></script>
+  <script src="../common.js?v=39"></script>
+  <script src="../../js/arcada-online.js?v=2"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -132,13 +132,26 @@
     const cyanCountEl = document.getElementById('cyanCountEl');
     const pinkCountEl = document.getElementById('pinkCountEl');
     const scoreEl = document.getElementById('scoreEl');
-    const BEST_KEY = 'arcada_checkers_best';
-    let wins = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+    const urlParams = new URLSearchParams(window.location.search);
+    const initDiff = String(urlParams.get('diff') || '').toLowerCase();
+    const VALID_DIFFS = new Set(['easy', 'medium', 'hard']);
+    let diff = VALID_DIFFS.has(initDiff) ? initDiff : 'medium';
+
+    function getBestKey(d = diff) {
+      return `arcada_checkers_best_${d}`;
+    }
+    function readWinsForDiff(d = diff) {
+      return Math.max(0, parseInt(localStorage.getItem(getBestKey(d)) || '0', 10) || 0);
+    }
+    let wins = readWinsForDiff(diff);
     if (scoreEl) scoreEl.textContent = String(wins);
     window.addEventListener('arcada-cloud-best', (ev) => {
-      const b = Number(ev && ev.detail && ev.detail.best);
-      if (Number.isFinite(b) && b > wins) {
-        wins = Math.round(b);
+      if (isOnlineMatch) return;
+      const d = ev && ev.detail ? ev.detail : {};
+      if (d.gameId && d.gameId !== `checkers-${diff}`) return;
+      const b = Number(d.best);
+      if (Number.isFinite(b) && b >= 0) {
+        wins = Math.max(readWinsForDiff(diff), Math.round(b));
         if (scoreEl) scoreEl.textContent = String(wins);
       }
     });
@@ -172,7 +185,6 @@
     let board = [];
     let turn = 1;
     let mode = '1P';
-    let diff = 'medium';
     let started = false;
     let selected = null;
     let legalMoves = [];
@@ -190,11 +202,13 @@
     const isOnlineMatch = Boolean(onlineUrlInfo);
     let onlineSession = null;
     let onlineReady = false;
+    let onlineSoloAi = false;
     let myOnlineSide = 0; // 1 (bas) | -1 (haut) | 0 (spectateur)
     let onlineScoreP1 = 0;
     let onlineScoreP2 = 0;
 
     function getOnlinePlayerName(side) {
+      if (onlineSoloAi && side === -1) return 'IA';
       if (!onlineSession) return side === 1 ? discPair.p1.name : discPair.p2.name;
       const pls = onlineSession.getContext().players || [];
       const p = pls[side === 1 ? 0 : 1];
@@ -400,7 +414,7 @@
           if (p1Won && mode === '1P') {
             wins++;
             if (scoreEl) scoreEl.textContent = String(wins);
-            try { localStorage.setItem(BEST_KEY, String(wins)); } catch (_) {}
+            try { localStorage.setItem(getBestKey(diff), String(wins)); } catch (_) {}
           }
           const winner = p1Won
             ? `${discPair.p1.name} GAGNE !`
@@ -427,7 +441,7 @@
 
       draw();
 
-      if (!isOnlineMatch && started && !gameOver && mode === '1P' && turn === -1 && !aiThinking) {
+      if (started && !gameOver && turn === -1 && !aiThinking && ((!isOnlineMatch && mode === '1P') || (isOnlineMatch && onlineSoloAi))) {
         aiThinking = true;
         setTimeout(runAiTurn, 260);
       }
@@ -439,7 +453,7 @@
         else return;
       }
       selected = null;
-      if (isOnlineMatch && !fromRemote && onlineSession) {
+      if (isOnlineMatch && !onlineSoloAi && !fromRemote && onlineSession) {
         onlineSession.send('move', {
           move: { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, cap: m.cap ? { r: m.cap.r, c: m.cap.c } : null }
         });
@@ -630,9 +644,18 @@
 
     btnMode1P.addEventListener('click', () => { mode = '1P'; btnMode1P.classList.add('active'); btnMode2P.classList.remove('active'); resetGame(false); });
     btnMode2P.addEventListener('click', () => { mode = '2P'; btnMode2P.classList.add('active'); btnMode1P.classList.remove('active'); resetGame(true); });
+    function notifyDiffChange() {
+      if (isOnlineMatch) return;
+      wins = readWinsForDiff(diff);
+      if (scoreEl) scoreEl.textContent = String(wins);
+      window.dispatchEvent(new CustomEvent('arcada-diff-change', { detail: { diff, best: wins } }));
+    }
+
     document.querySelectorAll('[data-diff]').forEach(btn => {
       btn.addEventListener('click', () => {
+        if (!VALID_DIFFS.has(btn.dataset.diff)) return;
         diff = btn.dataset.diff;
+        notifyDiffChange();
         syncDiffUI();
         if (started && !gameOver) resetGame(true);
       });
@@ -666,12 +689,13 @@
 
       onlineSession = window.ArcadaOnline.createMatchSession({
         gameId: 'checkers',
-        minPlayers: 2,
+        minPlayers: 1,
         maxPlayers: 2,
         roleLabels: ['BAS', 'HAUT'],
         events: ['move'],
         onReady(ctx) {
-          myOnlineSide = ctx.mySlot === 0 ? 1 : (ctx.mySlot === 1 ? -1 : 0);
+          onlineSoloAi = Boolean(ctx.isSoloTrial || (ctx.players && ctx.players.length < 2));
+          myOnlineSide = onlineSoloAi ? 1 : (ctx.mySlot === 0 ? 1 : (ctx.mySlot === 1 ? -1 : 0));
           if (!onlineReady) {
             onlineReady = true;
             onlineSession.setEndActionsVisible(false);
@@ -730,7 +754,10 @@
         },
         restore: (st) => {
           if (!st || !Array.isArray(st.board)) return;
-          if (st.diff && DIFF_INFO[st.diff]) diff = st.diff;
+          if (st.diff && DIFF_INFO[st.diff]) {
+            diff = st.diff;
+            notifyDiffChange();
+          }
           board = st.board.map(r => [...r]);
           turn = st.turn === -1 ? -1 : 1;
           lockedPiece = st.lockedPiece || null;

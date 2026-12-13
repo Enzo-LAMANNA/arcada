@@ -677,10 +677,13 @@
   );
   let lobbyJoinedAt = lobbyCreatorPrivilege ? (Date.now() - 2500) : Date.now();
   let lobbyHostKey = null;
-  let lobbyMembers = []; // [{ key, userId, username, joinedAt }]
+  let lobbyExplicitHostKey = null;
+  let lobbyExplicitHostTs = 0;
+  let lobbyMembers = []; // [{ key, userId, username, joinedAt, inMatch, matchGameName }]
   let lobbyPrevMemberKeys = new Set();
   let lobbySelectedGameId = null;
-  let lobbySelectedOptions = { variant: 'classic', track: 'stade8' };
+  let lobbySelectedOptions = { variant: 'classic', track: 'stade8', cluckMode: 'battle_royale' };
+  let lobbySelectedParticipants = []; // sous-ensemble de joueurs choisis si salon > maxPlayers
   let lobbyEmptyCheckTimer = null;
   let lobbyLaunchInProgress = false;
 
@@ -5083,6 +5086,8 @@
   // ==================== MODALES DU VILLAGE ====================
   function openModal(title, renderFn) {
     if (!modalBackdropEl || !modalTitleEl || !modalBodyEl) return;
+    const cardEl = modalBackdropEl.querySelector('.village-modal-card');
+    if (cardEl) cardEl.classList.remove('is-wide-picker');
     modalTitleEl.textContent = title;
     modalBodyEl.textContent = '';
     renderFn(modalBodyEl);
@@ -5595,7 +5600,7 @@
         errEl.style.color = '#7dd3fc';
         errEl.textContent = `Recherche du salon ${code}...`;
         const res = await window.ArcadaOnline.probeLobbyExists(code, 1600);
-        if (res && res.exists) {
+        if (res && res.exists && !res.full) {
           window.location.href = `village.html?lobby=${encodeURIComponent(code)}`;
         } else {
           jBtn.disabled = false;
@@ -5625,21 +5630,111 @@
     } catch (_) {}
   }
 
+  function transferLobbyHost(targetMember) {
+    if (!isPrivateLobby || !targetMember || targetMember.key === me.id || targetMember.inMatch) return;
+    if (lobbyHostKey !== me.id) return;
+    const nowTs = Date.now();
+    lobbyExplicitHostKey = targetMember.key;
+    lobbyExplicitHostTs = nowTs;
+    lobbyHostKey = targetMember.key;
+    syncPresenceTrack();
+    if (villageChannel && villageChannelSubscribed) {
+      try {
+        villageChannel.send({
+          type: 'broadcast',
+          event: 'LOBBY_TRANSFER_HOST',
+          payload: {
+            newHostKey: targetMember.key,
+            byKey: me.id,
+            byName: me.username,
+            toName: targetMember.username,
+            ts: nowTs
+          }
+        });
+      } catch (_) {}
+    }
+    const msg = `Tu as passé le rôle de Chef à ${targetMember.username} !`;
+    appendVillageChatLine('CHEF', msg, true);
+    showToast('CHEF TRANSFÉRÉ', msg);
+    renderLobbyHud();
+  }
+
   function openLobbyGamePickerModal() {
     if (!isPrivateLobby || lobbyHostKey !== me.id || !window.ArcadaOnline) return;
+    const freeMembers = lobbyMembers.filter((m) => !m.inMatch);
+    const inMatchCount = lobbyMembers.length - freeMembers.length;
+
     openModal('CHOISIR UN JEU MULTIJOUEUR', (body) => {
+      const cardEl = modalBackdropEl && modalBackdropEl.querySelector('.village-modal-card');
+      if (cardEl) cardEl.classList.add('is-wide-picker');
+
       const info = document.createElement('p');
       info.className = 'arc-friends-empty';
-      info.textContent = `Joueurs actuellement dans le salon : ${Math.max(1, lobbyMembers.length)}. Sélectionne un jeu puis clique sur LANCER LA PARTIE.`;
+      info.textContent = `Joueurs disponibles dans le salon : ${Math.max(1, freeMembers.length)}/${window.ArcadaOnline.MAX_LOBBY_PLAYERS}` +
+        (inMatchCount > 0 ? ` (${inMatchCount} en partie en parallèle)` : '') +
+        ' • Lancement autorisé dès 1 joueur !';
       body.appendChild(info);
 
-      let draftGameId = lobbySelectedGameId || 'chess';
-      let draftOpts = Object.assign({ variant: 'classic', track: 'stade8' }, lobbySelectedOptions || {});
+      let draftGameId = lobbySelectedGameId || 'sketch-rush';
+      let draftOpts = Object.assign({ variant: 'classic', track: 'stade8', cluckMode: 'battle_royale' }, lobbySelectedOptions || {});
+      let draftPickedKeys = new Set();
 
       const grid = document.createElement('div');
       grid.className = 'lobby-game-picker-grid';
 
       const suboptWrap = document.createElement('div');
+      const submatchWrap = document.createElement('div');
+
+      function resetPickedForGame(gDef) {
+        draftPickedKeys = new Set();
+        const maxP = gDef ? gDef.maxPlayers : 10;
+        const selfFirst = [
+          ...freeMembers.filter((m) => m.key === me.id),
+          ...freeMembers.filter((m) => m.key !== me.id)
+        ];
+        selfFirst.slice(0, maxP).forEach((m) => draftPickedKeys.add(m.key));
+      }
+
+      function renderSubmatchSelector() {
+        submatchWrap.textContent = '';
+        const gDef = window.ArcadaOnline.getGameDef(draftGameId);
+        if (!gDef || freeMembers.length <= gDef.maxPlayers) return;
+
+        const box = document.createElement('div');
+        box.className = 'lobby-submatch-picker';
+        const lbl = document.createElement('span');
+        lbl.textContent = `SOUS-MATCH PARALLÈLE (MAX ${gDef.maxPlayers} J — LES AUTRES RESTENT LIBRES DANS LE VILLAGE) :`;
+        box.appendChild(lbl);
+
+        freeMembers.forEach((m) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          const picked = draftPickedKeys.has(m.key);
+          b.className = 'lobby-submatch-pill' + (picked ? ' is-picked' : '');
+          b.textContent = m.username + (m.key === me.id ? ' (TOI)' : '');
+          if (m.key === me.id) {
+            b.disabled = true;
+            b.title = 'Le Chef participe au sous-match lancé';
+          } else {
+            b.addEventListener('click', () => {
+              if (draftPickedKeys.has(m.key)) {
+                draftPickedKeys.delete(m.key);
+              } else {
+                if (draftPickedKeys.size >= gDef.maxPlayers) {
+                  // Remplace le dernier joueur non-Chef sélectionné
+                  const removable = Array.from(draftPickedKeys).find((k) => k !== me.id);
+                  if (removable) draftPickedKeys.delete(removable);
+                }
+                draftPickedKeys.add(m.key);
+              }
+              renderSubmatchSelector();
+            });
+          }
+          box.appendChild(b);
+        });
+
+        submatchWrap.appendChild(box);
+      }
 
       function renderSubopts() {
         suboptWrap.textContent = '';
@@ -5684,6 +5779,24 @@
             bar.appendChild(b);
           });
           suboptWrap.appendChild(bar);
+        } else if (gDef.hasCluckMode) {
+          const bar = document.createElement('div');
+          bar.className = 'lobby-subopt-bar';
+          const lbl = document.createElement('span');
+          lbl.textContent = 'MODE CLUCK DASH :';
+          bar.appendChild(lbl);
+          (window.ArcadaOnline.CLUCK_MODES || []).forEach((cm) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'lobby-subopt-btn' + (draftOpts.cluckMode === cm.id ? ' is-active' : '');
+            b.textContent = cm.name;
+            b.addEventListener('click', () => {
+              draftOpts.cluckMode = cm.id;
+              renderSubopts();
+            });
+            bar.appendChild(b);
+          });
+          suboptWrap.appendChild(bar);
         }
       }
 
@@ -5692,6 +5805,21 @@
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'lobby-game-opt' + (draftGameId === g.id ? ' is-selected' : '');
+
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'lobby-game-thumb-wrap';
+        const thumbCanvas = document.createElement('canvas');
+        thumbCanvas.className = 'lobby-game-thumb';
+        thumbCanvas.width = 320;
+        thumbCanvas.height = 190;
+        window.ArcadaOnline.renderGameThumb(thumbCanvas, g.id);
+        thumbWrap.appendChild(thumbCanvas);
+        if (g.exclusiveOnline) {
+          const exTag = document.createElement('span');
+          exTag.className = 'lobby-game-excl-tag';
+          exTag.textContent = 'ONLINE EXCLUSIF';
+          thumbWrap.appendChild(exTag);
+        }
 
         const head = document.createElement('div');
         head.className = 'lobby-game-opt-head';
@@ -5707,17 +5835,21 @@
         desc.className = 'lobby-game-opt-desc';
         desc.textContent = g.desc;
 
-        card.append(head, desc);
+        card.append(thumbWrap, head, desc);
         card.addEventListener('click', () => {
           draftGameId = g.id;
           cardEls.forEach((el, id) => el.classList.toggle('is-selected', id === draftGameId));
+          resetPickedForGame(g);
           renderSubopts();
+          renderSubmatchSelector();
         });
         cardEls.set(g.id, card);
         grid.appendChild(card);
       });
 
+      resetPickedForGame(window.ArcadaOnline.getGameDef(draftGameId));
       renderSubopts();
+      renderSubmatchSelector();
 
       const footer = document.createElement('div');
       footer.style.display = 'flex';
@@ -5732,6 +5864,7 @@
       confirmBtn.addEventListener('click', () => {
         lobbySelectedGameId = draftGameId;
         lobbySelectedOptions = Object.assign({}, draftOpts);
+        lobbySelectedParticipants = Array.from(draftPickedKeys);
         broadcastLobbyGameSelection();
         renderLobbyHud();
         const gDef = window.ArcadaOnline.getGameDef(lobbySelectedGameId);
@@ -5746,6 +5879,7 @@
       launchNowBtn.addEventListener('click', () => {
         lobbySelectedGameId = draftGameId;
         lobbySelectedOptions = Object.assign({}, draftOpts);
+        lobbySelectedParticipants = Array.from(draftPickedKeys);
         broadcastLobbyGameSelection();
         renderLobbyHud();
         closeModal();
@@ -5753,7 +5887,7 @@
       });
 
       footer.append(confirmBtn, launchNowBtn);
-      body.append(grid, suboptWrap, footer);
+      body.append(grid, suboptWrap, submatchWrap, footer);
     });
   }
 
@@ -5762,11 +5896,20 @@
     if (!window.ArcadaOnline) return;
     const gDef = window.ArcadaOnline.getGameDef(payload.gameId);
     if (!gDef) return;
+    const playersList = Array.isArray(payload.players) ? payload.players : [];
+    const amIParticipant = playersList.length === 0 || playersList.some((p) => p && p.key === me.id);
+    if (!amIParticipant) {
+      const names = playersList.map((p) => p.username).filter(Boolean).join(', ');
+      const msg = `${names || 'Un groupe'} lance ${gDef.name} en parallèle ! Tu restes libre dans le salon.`;
+      appendVillageChatLine('SALON', msg, true);
+      showToast('SOUS-MATCH EN COURS', msg, 3600);
+      return;
+    }
     lobbyLaunchInProgress = true;
     const fullPayload = {
       gameId: gDef.id,
       matchId: String(payload.matchId),
-      players: Array.isArray(payload.players) ? payload.players : [],
+      players: playersList,
       hostId: payload.hostId || lobbyHostKey,
       lobbyCode,
       options: payload.options || {}
@@ -5780,6 +5923,7 @@
     });
     if (fullPayload.options && fullPayload.options.variant) qs.set('variant', fullPayload.options.variant);
     if (fullPayload.options && fullPayload.options.track) qs.set('track', fullPayload.options.track);
+    if (fullPayload.options && fullPayload.options.cluckMode) qs.set('mode', fullPayload.options.cluckMode);
     setTimeout(() => {
       window.location.href = `${gDef.path}?${qs.toString()}`;
     }, 180);
@@ -5800,17 +5944,38 @@
       openLobbyGamePickerModal();
       return;
     }
-    if (lobbyMembers.length < gDef.minPlayers) {
-      showToast('SALON PRIVÉ', `Il faut au moins ${gDef.minPlayers} joueurs dans le salon pour lancer ${gDef.name} !`);
-      return;
-    }
     if (!villageChannel || !villageChannelSubscribed) {
       showToast('CONNEXION', 'Connexion au salon en cours, réessaie dans un instant.');
       return;
     }
 
+    const freeMembers = lobbyMembers.filter((m) => !m.inMatch);
+    let chosenPool = [];
+    if (freeMembers.length > gDef.maxPlayers && Array.isArray(lobbySelectedParticipants) && lobbySelectedParticipants.length > 0) {
+      const pickedSet = new Set(lobbySelectedParticipants);
+      pickedSet.add(me.id);
+      chosenPool = freeMembers.filter((m) => pickedSet.has(m.key));
+      if (chosenPool.length < Math.min(gDef.maxPlayers, freeMembers.length)) {
+        freeMembers.forEach((m) => {
+          if (chosenPool.length < gDef.maxPlayers && !chosenPool.some((c) => c.key === m.key)) {
+            chosenPool.push(m);
+          }
+        });
+      }
+    } else {
+      const selfFirst = [
+        ...freeMembers.filter((m) => m.key === me.id),
+        ...freeMembers.filter((m) => m.key !== me.id)
+      ];
+      chosenPool = selfFirst.slice(0, gDef.maxPlayers);
+    }
+
+    if (chosenPool.length === 0) {
+      chosenPool = [{ key: me.id, userId: me.userId, username: me.username }];
+    }
+
     const matchId = window.ArcadaOnline.generateMatchId(lobbyCode);
-    const orderedPlayers = lobbyMembers.slice(0, gDef.maxPlayers).map((m, idx) => ({
+    const orderedPlayers = chosenPool.slice(0, gDef.maxPlayers).map((m, idx) => ({
       key: m.key,
       userId: m.userId || null,
       username: m.username,
@@ -5840,27 +6005,51 @@
     if (!isPrivateLobby) return;
     if (lobbyCodeValEl) lobbyCodeValEl.textContent = lobbyCode;
     const count = Math.max(1, lobbyMembers.length);
+    const maxCap = (window.ArcadaOnline && window.ArcadaOnline.MAX_LOBBY_PLAYERS) || 10;
     if (lobbyPlayersCountEl) {
-      lobbyPlayersCountEl.textContent = `${count} JOUEUR${count > 1 ? 'S' : ''}`;
+      lobbyPlayersCountEl.textContent = `${count}/${maxCap} JOUEUR${count > 1 ? 'S' : ''}`;
     }
+    const amIHost = lobbyHostKey === me.id;
     if (lobbyPlayersListEl) {
       lobbyPlayersListEl.textContent = '';
       lobbyMembers.forEach((m) => {
-        const isH = m.key === lobbyHostKey;
+        const isH = m.key === lobbyHostKey && !m.inMatch;
         const isS = m.key === me.id;
         const chip = document.createElement('span');
-        chip.className = 'lobby-player-chip' + (isH ? ' is-host' : '') + (isS ? ' is-self' : '');
+        chip.className = 'lobby-player-chip' +
+          (isH ? ' is-host' : '') +
+          (isS ? ' is-self' : '') +
+          (m.inMatch ? ' is-in-match' : '');
         if (isH && window.ArcadaOnline) {
           chip.appendChild(window.ArcadaOnline.createCrownSvg(11));
         }
         const lbl = document.createElement('span');
         lbl.textContent = m.username + (isH ? ' (CHEF)' : '') + (isS && !isH ? ' (TOI)' : '');
         chip.appendChild(lbl);
+        if (m.inMatch) {
+          const badge = document.createElement('span');
+          badge.className = 'lobby-inmatch-badge';
+          badge.textContent = m.matchGameName ? `EN PARTIE · ${m.matchGameName}` : 'EN PARTIE';
+          chip.appendChild(badge);
+        } else if (amIHost && !isS && window.ArcadaOnline) {
+          const passBtn = document.createElement('button');
+          passBtn.type = 'button';
+          passBtn.className = 'lobby-pass-host-btn';
+          passBtn.title = `Désigner ${m.username} comme nouveau Chef du salon`;
+          passBtn.appendChild(window.ArcadaOnline.createCrownSvg(10));
+          const pTxt = document.createElement('span');
+          pTxt.textContent = 'PASSER CHEF';
+          passBtn.appendChild(pTxt);
+          passBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            transferLobbyHost(m);
+          });
+          chip.appendChild(passBtn);
+        }
         lobbyPlayersListEl.appendChild(chip);
       });
     }
 
-    const amIHost = lobbyHostKey === me.id;
     const gDef = (lobbySelectedGameId && window.ArcadaOnline)
       ? window.ArcadaOnline.getGameDef(lobbySelectedGameId)
       : null;
@@ -5888,17 +6077,26 @@
     if (!isPrivateLobby) return;
     const list = [];
     let meFoundInState = false;
+    let bestPrefHost = lobbyExplicitHostKey;
+    let bestPrefTs = lobbyExplicitHostTs;
+
     Object.keys(presenceState || {}).forEach((k) => {
       if (k.startsWith('probe_')) return;
       const arr = presenceState[k];
       const info = Array.isArray(arr) ? arr[arr.length - 1] : null;
       if (!info) return;
       if (k === me.id) meFoundInState = true;
+      if (info.preferredHostKey && Number(info.preferredHostTs || 0) > bestPrefTs) {
+        bestPrefTs = Number(info.preferredHostTs);
+        bestPrefHost = String(info.preferredHostKey);
+      }
       list.push({
         key: k,
         userId: info.userId || null,
         username: sanitizeText(info.username || 'JOUEUR', 24),
-        joinedAt: Number(info.joinedAt || Date.now())
+        joinedAt: Number(info.joinedAt || Date.now()),
+        inMatch: Boolean(info.inMatch),
+        matchGameName: info.matchGameName ? sanitizeText(info.matchGameName, 20) : ''
       });
     });
     if (!meFoundInState) {
@@ -5906,10 +6104,12 @@
         key: me.id,
         userId: me.userId,
         username: me.username,
-        joinedAt: lobbyJoinedAt
+        joinedAt: lobbyJoinedAt,
+        inMatch: false,
+        matchGameName: ''
       });
     }
-    list.sort((a, b) => (a.joinedAt - b.joinedAt) || a.key.localeCompare(b.key));
+    list.sort((a, b) => (Number(a.inMatch) - Number(b.inMatch)) || (a.joinedAt - b.joinedAt) || a.key.localeCompare(b.key));
 
     const prevHost = lobbyHostKey;
     const nextKeys = new Set(list.map((m) => m.key));
@@ -5933,10 +6133,18 @@
 
     lobbyMembers = list;
     lobbyPrevMemberKeys = nextKeys;
-    lobbyHostKey = list.length > 0 ? list[0].key : me.id;
+
+    const freeList = list.filter((m) => !m.inMatch);
+    if (bestPrefHost && freeList.some((m) => m.key === bestPrefHost)) {
+      lobbyExplicitHostKey = bestPrefHost;
+      lobbyExplicitHostTs = bestPrefTs;
+      lobbyHostKey = bestPrefHost;
+    } else {
+      lobbyHostKey = freeList.length > 0 ? freeList[0].key : me.id;
+    }
 
     if (prevHost && prevHost !== lobbyHostKey) {
-      const newHostObj = list.find((m) => m.key === lobbyHostKey);
+      const newHostObj = freeList.find((m) => m.key === lobbyHostKey);
       if (newHostObj) {
         const msg = newHostObj.key === me.id
           ? 'Tu es maintenant Chef de groupe !'
@@ -5946,8 +6154,7 @@
       }
     }
 
-    // Si on a rejoint un salon directement via URL sans être créateur ni de retour de match, annule le garde si un autre joueur est là
-    if (remotePlayers.size > 0 && lobbyEmptyCheckTimer) {
+    if ((remotePlayers.size > 0 || list.length > 1) && lobbyEmptyCheckTimer) {
       clearTimeout(lobbyEmptyCheckTimer);
       lobbyEmptyCheckTimer = null;
     }
@@ -6046,6 +6253,11 @@
       };
       if (isPrivateLobby) {
         trackPayload.joinedAt = lobbyJoinedAt;
+        trackPayload.inMatch = false;
+        if (lobbyExplicitHostKey) {
+          trackPayload.preferredHostKey = lobbyExplicitHostKey;
+          trackPayload.preferredHostTs = lobbyExplicitHostTs;
+        }
       }
       villageChannel.track(trackPayload);
     } catch (_) {}
@@ -6188,6 +6400,7 @@
         const arr = state[k];
         const info = Array.isArray(arr) ? arr[arr.length - 1] : null;
         if (!info) return;
+        if (isPrivateLobby && info.inMatch) return;
         activeKeys.add(k);
         const existing = remotePlayers.get(k);
         if (existing) {
@@ -6266,7 +6479,7 @@
         if (!p) return;
         lobbySelectedGameId = p.gameId || null;
         if (p.options && typeof p.options === 'object') {
-          lobbySelectedOptions = Object.assign({ variant: 'classic', track: 'stade8' }, p.options);
+          lobbySelectedOptions = Object.assign({ variant: 'classic', track: 'stade8', cluckMode: 'battle_royale' }, p.options);
         }
         renderLobbyHud();
         const gDef = (lobbySelectedGameId && window.ArcadaOnline)
@@ -6275,6 +6488,21 @@
         if (gDef) {
           showToast('SALON PRIVÉ', `Le Chef a choisi : ${gDef.name}`);
         }
+      });
+
+      ch.on('broadcast', { event: 'LOBBY_TRANSFER_HOST' }, (msg) => {
+        if (villageChannel !== ch) return;
+        const p = msg && msg.payload;
+        if (!p || !p.newHostKey) return;
+        lobbyExplicitHostKey = String(p.newHostKey);
+        lobbyExplicitHostTs = Number(p.ts || Date.now());
+        lobbyHostKey = lobbyExplicitHostKey;
+        const msgTxt = lobbyHostKey === me.id
+          ? `${p.byName || 'Le Chef'} t'a désigné Chef de groupe !`
+          : `${p.byName || 'Le Chef'} a passé le rôle de Chef à ${p.toName || 'un joueur'} !`;
+        appendVillageChatLine('CHEF', msgTxt, true);
+        showToast('NOUVEAU CHEF', msgTxt);
+        renderLobbyHud();
       });
 
       ch.on('broadcast', { event: 'GAME_START' }, (msg) => {

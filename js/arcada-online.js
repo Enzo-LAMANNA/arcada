@@ -1,9 +1,10 @@
-// Arcada — Vague 4A : Mode Online, Lobby Village Privé à code & Synchronisation Matchs (Supabase Realtime Presence + Broadcast)
+// Arcada — Mode Online, Salon Privé (1–10 joueurs), Sous-matchs parallèles, Miniatures 16-bit & Économie Arcoins
 (function () {
   if (window.ArcadaOnline) return;
 
   const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const CODE_LENGTH = 5;
+  const MAX_LOBBY_PLAYERS = 10;
 
   const RC_TRACKS = [
     { id: 'stade8', name: 'GRAND STADE (EN 8)' },
@@ -14,33 +15,83 @@
     { id: 'rainbow', name: 'ROUTE ARC-EN-CIEL' }
   ];
 
+  const CLUCK_MODES = [
+    { id: 'battle_royale', name: 'BATTLE ROYALE (LASER)' },
+    { id: 'checkpoints', name: 'COURSE AUX CHECKPOINTS' }
+  ];
+
   const ONLINE_GAMES = [
+    {
+      id: 'sketch-rush',
+      name: 'SKETCH RUSH',
+      minPlayers: 1,
+      maxPlayers: 10,
+      playersLabel: '2 À 10 JOUEURS',
+      tag: 'DESSIN & DEVINETTE',
+      exclusiveOnline: true,
+      desc: 'Dessine un mot secret en pixel art en 60 s pendant que le salon devine dans le tchat dédié !',
+      path: 'games/sketch-rush/index.html'
+    },
+    {
+      id: 'cluck-dash',
+      name: 'CLUCK DASH',
+      minPlayers: 1,
+      maxPlayers: 10,
+      playersLabel: '1 À 10 JOUEURS',
+      tag: 'POULET ROAD MULTI',
+      exclusiveOnline: true,
+      hasCluckMode: true,
+      desc: 'Poulet Road élargi : Battle Royale face au laser rouge ou Course aux Checkpoints !',
+      path: 'games/cluck-dash/index.html'
+    },
+    {
+      id: 'crown-scramble',
+      name: 'CROWN SCRAMBLE',
+      minPlayers: 1,
+      maxPlayers: 10,
+      playersLabel: '1 À 10 JOUEURS',
+      tag: 'ARÈNE ÉVOLUTIVE',
+      exclusiveOnline: true,
+      desc: 'Chasse à la couronne (+10 pts/s) sur arène 16-bit qui mute toutes les 15 s. Dash ou saute pour voler !',
+      path: 'games/crown-scramble/index.html'
+    },
+    {
+      id: 'rc-racing',
+      name: 'RC RACING',
+      minPlayers: 1,
+      maxPlayers: 10,
+      playersLabel: '1 À 10 JOUEURS',
+      tag: 'COURSE',
+      desc: 'Course arcade 3 tours sur le circuit choisi par le Chef avec podium complet et chrono 15 s.',
+      path: 'games/rc-racing/index.html',
+      hasTrack: true
+    },
     {
       id: 'chess',
       name: 'LES ÉCHECS',
-      minPlayers: 2,
+      minPlayers: 1,
       maxPlayers: 2,
-      playersLabel: '2 JOUEURS',
+      playersLabel: '1 À 2 JOUEURS',
       tag: 'STRATÉGIE',
-      desc: 'Duel tour par tour sur échiquier pixel art, roque, échec et mat synchronisés.',
+      desc: 'Duel tour par tour sur échiquier pixel art (ou solo contre l\'IA en essai).',
       path: 'games/chess/index.html'
     },
     {
       id: 'checkers',
       name: 'LES DAMES',
-      minPlayers: 2,
+      minPlayers: 1,
       maxPlayers: 2,
-      playersLabel: '2 JOUEURS',
+      playersLabel: '1 À 2 JOUEURS',
       tag: 'STRATÉGIE',
-      desc: 'Prises obligatoires, rafales et Dames couronnées en duel temps réel.',
+      desc: 'Prises obligatoires, rafales et Dames couronnées en duel temps réel ou solo IA.',
       path: 'games/checkers/index.html'
     },
     {
       id: 'pong',
       name: 'PONG',
-      minPlayers: 2,
+      minPlayers: 1,
       maxPlayers: 2,
-      playersLabel: '2 JOUEURS',
+      playersLabel: '1 À 2 JOUEURS',
       tag: 'ARCADE VS',
       desc: 'Duel de raquettes en temps réel (Classique ou Super Pong, premier à 7 points).',
       path: 'games/pong/index.html',
@@ -49,23 +100,12 @@
     {
       id: 'snake',
       name: 'SNAKE DUEL',
-      minPlayers: 2,
+      minPlayers: 1,
       maxPlayers: 2,
-      playersLabel: '2 JOUEURS',
+      playersLabel: '1 À 2 JOUEURS',
       tag: 'ARÈNE VS',
-      desc: 'Affrontement dans l\'arène aux rochers : coupe la route à ton adversaire !',
+      desc: 'Affrontement dans l\'arène aux rochers : coupe la route à ton adversaire ou à l\'IA !',
       path: 'games/snake/index.html'
-    },
-    {
-      id: 'rc-racing',
-      name: 'RC RACING',
-      minPlayers: 2,
-      maxPlayers: 8,
-      playersLabel: '2 À 8 JOUEURS',
-      tag: 'COURSE',
-      desc: 'Course arcade 3 tours en temps réel sur le circuit choisi par le Chef.',
-      path: 'games/rc-racing/index.html',
-      hasTrack: true
     }
   ];
 
@@ -241,20 +281,291 @@
     return svg;
   }
 
-  // Vérifie si un salon lobby:<CODE> existe (au moins 1 joueur présent dans la Presence)
+  // ==================== MINIATURES PIXEL ART 16-BIT (MODALE VILLAGE) ====================
+  function drawSketchRushThumb(ctx, W, H) {
+    ctx.fillStyle = '#0c122e';
+    ctx.fillRect(0, 0, W, H);
+    for (let x = 0; x < W; x += 16) {
+      ctx.fillStyle = '#131c42';
+      ctx.fillRect(x, 0, 2, H);
+    }
+    for (let y = 0; y < H; y += 16) {
+      ctx.fillStyle = '#131c42';
+      ctx.fillRect(0, y, W, 2);
+    }
+    // Chevalet bois pixel art
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(40, 152, 16, 36);
+    ctx.fillRect(190, 152, 16, 36);
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(114, 156, 16, 34);
+    // Cadre toile pixel art
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(24, 16, 196, 140);
+    ctx.fillStyle = '#070a18';
+    ctx.fillRect(28, 20, 188, 132);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(32, 24, 180, 124);
+    // Dessin pixel art d'une fusée sur la toile
+    const p = 6;
+    const ox = 86, oy = 38;
+    const rocket = [
+      '....rr....',
+      '...rrrr...',
+      '..rrrrrr..',
+      '..rwwwwr..',
+      '..rwccwr..',
+      '..rwccwr..',
+      '..rwwwwr..',
+      '.rrwwwwrr.',
+      'rrrwwwwrrr',
+      'rr..yy..rr',
+      '....oo....',
+      '...oooo...'
+    ];
+    const pal = { r: '#ef4444', w: '#cbd5e1', c: '#38bdf8', y: '#facc15', o: '#f97316' };
+    rocket.forEach((row, ry) => {
+      for (let rx = 0; rx < row.length; rx++) {
+        const ch = row[rx];
+        if (pal[ch]) {
+          ctx.fillStyle = pal[ch];
+          ctx.fillRect(ox + rx * p, oy + ry * p, p, p);
+        }
+      }
+    });
+    // Étoiles dessinées autour
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(50, 44, 6, 6);
+    ctx.fillRect(168, 56, 6, 6);
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(56, 102, 8, 8);
+    // Pinceau pixel art en train de peindre
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(156, 94, 8, 8);
+    ctx.fillRect(164, 86, 8, 8);
+    ctx.fillRect(172, 78, 8, 8);
+    ctx.fillStyle = '#ff1b7c';
+    ctx.fillRect(148, 102, 8, 8);
+    // Palette de couleurs en bas
+    const swatches = ['#ef4444', '#f97316', '#facc15', '#4ade80', '#38bdf8', '#a855f7', '#ff1b7c', '#1e293b'];
+    swatches.forEach((c, i) => {
+      ctx.fillStyle = '#050814';
+      ctx.fillRect(32 + i * 22, 160, 18, 18);
+      ctx.fillStyle = c;
+      ctx.fillRect(34 + i * 22, 162, 14, 14);
+    });
+    // Colonne Tchat de devinettes à droite
+    ctx.fillStyle = '#090f26';
+    ctx.fillRect(230, 16, 78, 162);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(231, 17, 76, 160);
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(236, 26, 66, 26);
+    ctx.fillStyle = '#4ade80';
+    ctx.font = '700 10px Silkscreen, monospace';
+    ctx.fillText('+100', 248, 43);
+    ctx.fillStyle = '#1e2959';
+    ctx.fillRect(236, 60, 66, 22);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText('FUSÉE!', 240, 75);
+    ctx.fillStyle = '#1e2959';
+    ctx.fillRect(236, 90, 66, 22);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('+75', 252, 105);
+    ctx.fillStyle = '#ff1b7c';
+    ctx.fillRect(236, 146, 66, 22);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('60s', 252, 161);
+  }
+
+  function drawCluckDashThumb(ctx, W, H) {
+    // Bandes : herbe, route, rivière, rails, ligne d'arrivée
+    ctx.fillStyle = '#166534';
+    ctx.fillRect(0, 0, W, 38);
+    // Checkered finish strip en haut
+    for (let x = 0; x < W; x += 12) {
+      ctx.fillStyle = (x / 12) % 2 === 0 ? '#ffffff' : '#090d1e';
+      ctx.fillRect(x, 8, 12, 10);
+      ctx.fillStyle = (x / 12) % 2 === 0 ? '#090d1e' : '#ffffff';
+      ctx.fillRect(x, 18, 12, 10);
+    }
+    // Rivière bleue + rondins
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 38, W, 42);
+    ctx.fillStyle = '#38bdf8';
+    for (let x = 10; x < W; x += 48) ctx.fillRect(x, 44, 20, 4);
+    const logs = [[24, 44, 68], [136, 44, 78], [248, 44, 60], [60, 60, 74], [190, 60, 82]];
+    logs.forEach(([lx, ly, lw]) => {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(lx, ly, lw, 14);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(lx + 4, ly + 2, lw - 8, 10);
+    });
+    // Route asphalte + voitures
+    ctx.fillStyle = '#1e2438';
+    ctx.fillRect(0, 80, W, 56);
+    ctx.fillStyle = '#facc15';
+    for (let x = 8; x < W; x += 32) ctx.fillRect(x, 106, 16, 4);
+    // Voitures pixel art
+    const cars = [
+      { x: 32, y: 86, w: 38, col: '#ef4444' },
+      { x: 186, y: 86, w: 46, col: '#38bdf8' },
+      { x: 112, y: 114, w: 40, col: '#facc15' },
+      { x: 252, y: 114, w: 42, col: '#a855f7' }
+    ];
+    cars.forEach((c) => {
+      ctx.fillStyle = '#070a18';
+      ctx.fillRect(c.x - 2, c.y - 2, c.w + 4, 20);
+      ctx.fillStyle = c.col;
+      ctx.fillRect(c.x, c.y, c.w, 16);
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(c.x + 8, c.y + 3, 12, 10);
+    });
+    // Herbe basse + zone laser rouge qui avance
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(0, 136, W, 54);
+    // Poulets multicolores en course
+    const chickens = [
+      { x: 76, y: 132, body: '#ffffff', comb: '#ef4444' },
+      { x: 146, y: 98, body: '#fde047', comb: '#ff1b7c' },
+      { x: 214, y: 62, body: '#67e8f9', comb: '#f97316' },
+      { x: 266, y: 130, body: '#fbcfe8', comb: '#ef4444' }
+    ];
+    chickens.forEach((ch) => {
+      ctx.fillStyle = '#070a18';
+      ctx.fillRect(ch.x - 2, ch.y - 2, 20, 20);
+      ctx.fillStyle = ch.body;
+      ctx.fillRect(ch.x, ch.y, 16, 16);
+      ctx.fillStyle = ch.comb;
+      ctx.fillRect(ch.x + 5, ch.y - 4, 6, 4);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(ch.x + 14, ch.y + 6, 5, 4);
+      ctx.fillStyle = '#090d1e';
+      ctx.fillRect(ch.x + 10, ch.y + 3, 3, 3);
+    });
+    // Zone laser rouge Battle Royale en bas
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
+    ctx.fillRect(0, 164, W, 26);
+    ctx.fillStyle = '#ff1b7c';
+    ctx.fillRect(0, 162, W, 5);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 164, W, 2);
+  }
+
+  function drawCrownScrambleThumb(ctx, W, H) {
+    ctx.fillStyle = '#0a0f28';
+    ctx.fillRect(0, 0, W, H);
+    // Dalles arène 16-bit
+    for (let gy = 0; gy < H; gy += 24) {
+      for (let gx = 0; gx < W; gx += 24) {
+        ctx.fillStyle = ((gx / 24 + gy / 24) % 2 === 0) ? '#141e47' : '#10183a';
+        ctx.fillRect(gx, gy, 24, 24);
+      }
+    }
+    // Tapis roulants néon
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(28, 78, 86, 30);
+    ctx.fillStyle = '#38bdf8';
+    for (let x = 36; x < 108; x += 18) {
+      ctx.fillRect(x, 86, 6, 4);
+      ctx.fillRect(x + 4, 90, 6, 6);
+      ctx.fillRect(x, 96, 6, 4);
+    }
+    // Murs coulissants dorés/cyan
+    ctx.fillStyle = '#33417a';
+    ctx.fillRect(204, 26, 20, 74);
+    ctx.fillStyle = '#60a5fa';
+    ctx.fillRect(204, 26, 20, 6);
+    // Portails néon
+    ctx.fillStyle = '#06b6d4';
+    ctx.fillRect(26, 22, 26, 26);
+    ctx.fillStyle = '#cffafe';
+    ctx.fillRect(32, 28, 14, 14);
+    ctx.fillStyle = '#ec4899';
+    ctx.fillRect(266, 134, 26, 26);
+    ctx.fillStyle = '#fce7f3';
+    ctx.fillRect(272, 140, 14, 14);
+
+    // Halo doré du porteur de couronne au centre
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+    ctx.fillRect(122, 54, 72, 72);
+    // Porteur (centre)
+    ctx.fillStyle = '#070a18';
+    ctx.fillRect(144, 78, 28, 28);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(147, 81, 22, 22);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(151, 86, 5, 5);
+    ctx.fillRect(160, 86, 5, 5);
+    // Grande couronne 16-bit au-dessus
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(144, 62, 28, 12);
+    ctx.fillRect(144, 54, 6, 8);
+    ctx.fillRect(155, 50, 6, 12);
+    ctx.fillRect(166, 54, 6, 8);
+    ctx.fillStyle = '#ff1b7c';
+    ctx.fillRect(156, 66, 4, 4);
+    // Poursuivants en dash
+    ctx.fillStyle = '#ff1b7c';
+    ctx.fillRect(92, 124, 22, 22);
+    ctx.fillStyle = '#fda4af';
+    ctx.fillRect(72, 130, 16, 4);
+    ctx.fillRect(64, 138, 20, 4);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(228, 108, 22, 22);
+    ctx.fillStyle = '#facc15';
+    ctx.font = '700 11px Silkscreen, monospace';
+    ctx.fillText('+10/s', 136, 152);
+  }
+
+  function renderGameThumb(canvas, gameId) {
+    if (!canvas) return;
+    const W = canvas.width || 320;
+    const H = canvas.height || 190;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    const id = String(gameId || '').toLowerCase();
+    if (id === 'sketch-rush') {
+      drawSketchRushThumb(ctx, W, H);
+      return;
+    }
+    if (id === 'cluck-dash') {
+      drawCluckDashThumb(ctx, W, H);
+      return;
+    }
+    if (id === 'crown-scramble') {
+      drawCrownScrambleThumb(ctx, W, H);
+      return;
+    }
+    if (typeof window.renderGameThumbnail === 'function') {
+      window.renderGameThumbnail(canvas, id);
+      return;
+    }
+    ctx.fillStyle = '#0c122e';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#facc15';
+    ctx.font = '700 18px Silkscreen, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(id.toUpperCase(), W / 2, H / 2);
+    ctx.textAlign = 'left';
+  }
+
+  // Vérifie si un salon lobby:<CODE> existe (1 à 10 joueurs présents dans la Presence)
   async function probeLobbyExists(rawCode, timeoutMs = 1500) {
     const code = normalizeLobbyCode(rawCode);
     if (!isValidLobbyCode(code)) {
-      return { exists: false, count: 0, error: 'Code invalide : 5 caractères alphanumériques requis.' };
+      return { exists: false, count: 0, full: false, error: 'Code invalide : 5 caractères alphanumériques requis.' };
     }
     if (!window.ArcadaAuth) {
-      return { exists: false, count: 0, error: 'Service Realtime indisponible.' };
+      return { exists: false, count: 0, full: false, error: 'Service Realtime indisponible.' };
     }
     try {
       await window.ArcadaAuth.ready();
     } catch (_) {}
     if (!window.ArcadaAuth.isConfigured || !window.ArcadaAuth.isConfigured()) {
-      return { exists: false, count: 0, error: 'Connexion Supabase indisponible.' };
+      return { exists: false, count: 0, full: false, error: 'Connexion Supabase indisponible.' };
     }
 
     const probeKey = 'probe_' + Math.random().toString(36).slice(2, 10);
@@ -262,7 +573,7 @@
       config: { presence: { key: probeKey }, broadcast: { self: false } }
     });
     if (!ch) {
-      return { exists: false, count: 0, error: 'Impossible d\'ouvrir le canal Realtime.' };
+      return { exists: false, count: 0, full: false, error: 'Impossible d\'ouvrir le canal Realtime.' };
     }
 
     return new Promise((resolve) => {
@@ -282,7 +593,14 @@
           const st = ch.presenceState() || {};
           const realKeys = Object.keys(st).filter((k) => k !== probeKey && !k.startsWith('probe_'));
           if (realKeys.length > 0) {
-            finish({ exists: true, count: realKeys.length, code });
+            const full = realKeys.length >= MAX_LOBBY_PLAYERS;
+            finish({
+              exists: true,
+              count: realKeys.length,
+              full,
+              code,
+              error: full ? `Le salon "${code}" est complet (${MAX_LOBBY_PLAYERS}/${MAX_LOBBY_PLAYERS} joueurs).` : null
+            });
             return true;
           }
         } catch (_) {}
@@ -295,22 +613,21 @@
 
       timer = setTimeout(() => {
         if (!inspectPresence()) {
-          finish({ exists: false, count: 0, code, error: `Le salon "${code}" est vide ou n'existe pas.` });
+          finish({ exists: false, count: 0, full: false, code, error: `Le salon "${code}" est vide ou n'existe pas.` });
         }
       }, timeoutMs);
 
       ch.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           inspectPresence();
-          // Garde un court délai après SUBSCRIBED pour laisser arriver le snapshot Presence initial
           if (timer) clearTimeout(timer);
           timer = setTimeout(() => {
             if (!inspectPresence()) {
-              finish({ exists: false, count: 0, code, error: `Le salon "${code}" est vide ou n'existe pas.` });
+              finish({ exists: false, count: 0, full: false, code, error: `Le salon "${code}" est vide ou n'existe pas.` });
             }
           }, 950);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          finish({ exists: false, count: 0, code, error: 'Erreur de connexion au serveur temps réel.' });
+          finish({ exists: false, count: 0, full: false, code, error: 'Erreur de connexion au serveur temps réel.' });
         }
       });
     });
@@ -327,7 +644,8 @@
       lobbyCode,
       hostId: String(sp.get('host') || '').trim() || null,
       optVariant: sp.get('variant') || null,
-      optTrack: sp.get('track') || null
+      optTrack: sp.get('track') || null,
+      optCluckMode: sp.get('mode') || null
     };
   }
 
@@ -338,7 +656,7 @@
     st.textContent = `
       .arc-online-bar {
         width: 100%;
-        max-width: 840px;
+        max-width: 980px;
         margin: 0 auto 10px;
         padding: 9px 12px;
         background: #0c122d;
@@ -384,6 +702,16 @@
       }
       .arc-online-status.is-err {
         color: #fda4af;
+      }
+      .arc-online-arcoin-toast {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        background: #3f2b07;
+        border: 2px solid #facc15;
+        color: #fef08a;
+        font-size: 0.52rem;
       }
       .arc-online-roster {
         display: flex;
@@ -446,11 +774,6 @@
         background: #14432a;
         color: #dcfce7;
       }
-      .arc-online-btn.is-pink {
-        border-color: #ff1b7c;
-        background: #42112b;
-        color: #fbcfe8;
-      }
       .arc-online-end-actions {
         display: flex;
         flex-wrap: wrap;
@@ -495,11 +818,13 @@
     const stored = loadMatchPayload(urlInfo.matchId) || {};
     const lobbyCode = urlInfo.lobbyCode || normalizeLobbyCode(stored.lobbyCode || '');
     const gameId = String(options.gameId || stored.gameId || '').toLowerCase();
-    const minPlayers = Number(options.minPlayers || 2);
-    const maxPlayers = Number(options.maxPlayers || 2);
+    const gDef = getGameDef(gameId);
+    const minPlayers = Number(options.minPlayers || 1);
+    const maxPlayers = Number(options.maxPlayers || (gDef ? gDef.maxPlayers : 10));
     const matchOptions = Object.assign({}, stored.options || {});
     if (urlInfo.optVariant) matchOptions.variant = urlInfo.optVariant;
     if (urlInfo.optTrack) matchOptions.track = urlInfo.optTrack;
+    if (urlInfo.optCluckMode) matchOptions.cluckMode = urlInfo.optCluckMode;
 
     let self = getSelfIdentity();
     let roster = Array.isArray(stored.players) ? stored.players.map((p, idx) => ({
@@ -511,6 +836,7 @@
     let hostId = stored.hostId || urlInfo.hostId || (roster[0] ? roster[0].key : null);
 
     let channel = null;
+    let lobbyStatusChannel = null;
     let subscribed = false;
     let destroyed = false;
     let presentKeys = new Set();
@@ -519,10 +845,16 @@
     let opponentDisconnected = false;
     let redirecting = false;
 
+    // Suivi durée pour crédit Arcoins Online (>= 15 s, zéro classement)
+    let roundStartedAtMs = 0;
+    let roundCounter = 0;
+    let roundAwardedIdx = -1;
+
     // UI Elements
     let barEl = null;
     let dotEl = null;
     let statusEl = null;
+    let arcoinToastEl = null;
     let rosterEl = null;
     let endWrapEl = null;
     let endReturnBtn = null;
@@ -548,6 +880,11 @@
       return roster.filter((p) => p.slot >= 0 && p.slot < maxPlayers).sort((a, b) => a.slot - b.slot);
     }
 
+    function isSoloTrial() {
+      const active = getActivePlayers();
+      return active.length <= 1;
+    }
+
     function getContext() {
       const active = getActivePlayers();
       return {
@@ -559,6 +896,7 @@
         isHost: isHost(),
         mySlot: resolveMySlot(),
         isSpectator: isSpectator(),
+        isSoloTrial: active.length <= 1,
         players: active,
         allPlayers: roster,
         presentKeys: new Set(presentKeys),
@@ -568,18 +906,64 @@
       };
     }
 
+    function markRoundStarted() {
+      roundStartedAtMs = Date.now();
+    }
+
+    function showArcoinRewardBadge(awarded) {
+      if (!barEl || !awarded || awarded <= 0) return;
+      if (!arcoinToastEl) {
+        arcoinToastEl = document.createElement('span');
+        arcoinToastEl.className = 'arc-online-arcoin-toast';
+        const left = barEl.querySelector('.arc-online-bar-left');
+        if (left) left.appendChild(arcoinToastEl);
+      }
+      arcoinToastEl.textContent = `+${awarded} ARCOINS`;
+      arcoinToastEl.style.display = '';
+    }
+
+    async function awardParticipationArcoins(meta = {}) {
+      if (roundAwardedIdx === roundCounter) return null;
+      if (!roundStartedAtMs) return null;
+      const durationSec = Math.floor((Date.now() - roundStartedAtMs) / 1000);
+      if (durationSec < 15) return null;
+      roundAwardedIdx = roundCounter;
+      if (!window.ArcadaAuth || typeof window.ArcadaAuth.awardOnlineParticipationArcoins !== 'function') {
+        return null;
+      }
+      try {
+        const res = await window.ArcadaAuth.awardOnlineParticipationArcoins({
+          gameId,
+          matchId: `${urlInfo.matchId}_r${roundCounter}`,
+          durationSec,
+          won: Boolean(meta.won),
+          rank: meta.rank || null
+        });
+        if (res && res.awarded > 0) {
+          showArcoinRewardBadge(res.awarded);
+        }
+        return res;
+      } catch (_) {
+        return null;
+      }
+    }
+
     function navigateBackToLobby() {
       if (redirecting) return;
       redirecting = true;
+      awardParticipationArcoins({}).catch(() => {});
       if (lobbyCode) {
         markLobbyReturning(lobbyCode);
-        window.location.href = `../../village.html?lobby=${encodeURIComponent(lobbyCode)}&return=1`;
+        setTimeout(() => {
+          window.location.href = `../../village.html?lobby=${encodeURIComponent(lobbyCode)}&return=1`;
+        }, 80);
       } else {
         window.location.href = '../../online.html';
       }
     }
 
     function returnAllToLobby() {
+      awardParticipationArcoins({}).catch(() => {});
       if (channel && subscribed) {
         try {
           channel.send({
@@ -593,14 +977,19 @@
     }
 
     function requestRematch(extra = {}) {
-      if (!channel || !subscribed) return;
-      try {
-        channel.send({
-          type: 'broadcast',
-          event: 'MATCH_REMATCH',
-          payload: Object.assign({ by: self.username, key: self.key, at: Date.now() }, extra)
-        });
-      } catch (_) {}
+      awardParticipationArcoins({}).catch(() => {});
+      roundCounter++;
+      roundStartedAtMs = Date.now();
+      if (arcoinToastEl) arcoinToastEl.style.display = 'none';
+      if (channel && subscribed) {
+        try {
+          channel.send({
+            type: 'broadcast',
+            event: 'MATCH_REMATCH',
+            payload: Object.assign({ by: self.username, key: self.key, at: Date.now() }, extra)
+          });
+        } catch (_) {}
+      }
       if (typeof options.onRematch === 'function') {
         options.onRematch({ by: self.username, key: self.key, local: true, ...extra }, getContext());
       }
@@ -687,7 +1076,7 @@
         backBtn.type = 'button';
         backBtn.className = 'arc-online-btn is-gold';
         backBtn.textContent = lobbyCode ? `SALON ${lobbyCode}` : 'QUITTER';
-        backBtn.title = 'Ramener tout le groupe dans le salon Village';
+        backBtn.title = 'Ramener les joueurs de ce match dans le salon Village';
         backBtn.addEventListener('click', () => returnAllToLobby());
         actions.appendChild(backBtn);
 
@@ -695,7 +1084,6 @@
         stage.insertAdjacentElement('beforebegin', barEl);
       }
 
-      // Boutons fin de partie dans #overlay
       const ov = document.getElementById('overlay');
       const ovTarget = document.getElementById('overlayBox') || ov;
       if (ovTarget && !endWrapEl) {
@@ -724,7 +1112,10 @@
       renderRosterChips();
     }
 
-    function setEndActionsVisible(visible, allowRematch = true) {
+    function setEndActionsVisible(visible, allowRematch = true, awardMeta = null) {
+      if (visible) {
+        awardParticipationArcoins(awardMeta || {}).catch(() => {});
+      }
       if (!endWrapEl) return;
       endWrapEl.classList.toggle('hidden', !visible);
       if (endRematchBtn) {
@@ -752,7 +1143,6 @@
       nextPresent.add(self.key);
       everSeenKeys.add(self.key);
 
-      // Si aucun roster pré-rempli (ex. lien partagé directement), reconstruire de façon déterministe
       if (roster.length === 0 && presenceEntries.length > 0) {
         presenceEntries.sort((a, b) => (a.joinedAt - b.joinedAt) || a.key.localeCompare(b.key));
         roster = presenceEntries.map((p, idx) => ({
@@ -770,12 +1160,21 @@
       const active = getActivePlayers();
       const onlineActiveCount = active.filter((p) => presentKeys.has(p.key)).length;
       const missingActive = active.filter((p) => p.key !== self.key && !presentKeys.has(p.key));
+      const requiredToStart = active.length <= 1 ? 1 : Math.min(Math.max(1, minPlayers), active.length);
 
-      if (onlineActiveCount >= Math.min(minPlayers, Math.max(2, active.length))) {
+      if (onlineActiveCount >= requiredToStart) {
         const wasDisc = opponentDisconnected;
         opponentDisconnected = false;
-        matchStartedOnce = true;
-        setStatus(isSpectator() ? 'SPECTATEUR EN DIRECT' : 'MATCH EN COURS (SYNCHRONISÉ)', 'ok');
+        if (!matchStartedOnce) {
+          matchStartedOnce = true;
+          markRoundStarted();
+        }
+        setStatus(
+          isSpectator()
+            ? 'SPECTATEUR EN DIRECT'
+            : (active.length <= 1 ? 'ESSAI SOLO / IA (ARCOINS ACTIFS)' : 'MATCH EN COURS (SYNCHRONISÉ)'),
+          'ok'
+        );
         if (wasDisc && typeof options.onOpponentReconnect === 'function') {
           options.onOpponentReconnect(getContext());
         }
@@ -788,18 +1187,44 @@
           opponentDisconnected = true;
           const names = missingActive.map((p) => p.username).join(', ');
           setStatus(`${names} S'EST DÉCONNECTÉ`, 'err');
-          setEndActionsVisible(true, false);
           if (typeof options.onOpponentDisconnect === 'function') {
             options.onOpponentDisconnect(missingActive[0], getContext());
           }
         }
       } else {
-        setStatus(`EN ATTENTE DES JOUEURS (${onlineActiveCount}/${Math.max(minPlayers, active.length)})...`, 'warn');
+        setStatus(`EN ATTENTE DES JOUEURS (${onlineActiveCount}/${Math.max(requiredToStart, active.length)})...`, 'warn');
       }
 
       if (typeof options.onPresenceChange === 'function') {
         options.onPresenceChange(getContext());
       }
+    }
+
+    function connectLobbyInMatchPresence() {
+      if (!lobbyCode || !window.ArcadaAuth || !window.ArcadaAuth.createRealtimeChannel) return;
+      const lCh = window.ArcadaAuth.createRealtimeChannel(`lobby:${lobbyCode}`, {
+        config: { presence: { key: self.key }, broadcast: { self: false } }
+      });
+      if (!lCh) return;
+      lobbyStatusChannel = lCh;
+      lCh.subscribe((st) => {
+        if (lobbyStatusChannel !== lCh || destroyed) return;
+        if (st === 'SUBSCRIBED') {
+          try {
+            lCh.track({
+              key: self.key,
+              userId: self.userId,
+              username: self.username,
+              avatarUrl: self.avatarUrl,
+              inMatch: true,
+              matchId: urlInfo.matchId,
+              matchGameId: gameId,
+              matchGameName: gDef ? gDef.name : gameId.toUpperCase(),
+              joinedAt: Date.now()
+            });
+          } catch (_) {}
+        }
+      });
     }
 
     async function connect() {
@@ -817,6 +1242,9 @@
       }
       if (!hostId && roster[0]) hostId = roster[0].key;
       renderRosterChips();
+
+      // Déclare le statut EN PARTIE dans le salon parent pour permettre les sous-matchs parallèles
+      connectLobbyInMatchPresence();
 
       const ch = window.ArcadaAuth.createRealtimeChannel(`match:${urlInfo.matchId}`, {
         config: { presence: { key: self.key }, broadcast: { self: false } }
@@ -853,7 +1281,7 @@
       ch.on('broadcast', { event: 'RETURN_LOBBY' }, (msg) => {
         if (channel !== ch || destroyed) return;
         const p = msg && msg.payload;
-        setStatus(`${(p && p.by) || 'Le groupe'} ramène tout le monde au salon...`, 'ok');
+        setStatus(`${(p && p.by) || 'Le groupe'} ramène ce match au salon...`, 'ok');
         if (typeof options.onReturnLobby === 'function') {
           try { options.onReturnLobby(p || {}, getContext()); } catch (_) {}
         }
@@ -863,12 +1291,17 @@
       ch.on('broadcast', { event: 'MATCH_REMATCH' }, (msg) => {
         if (channel !== ch || destroyed) return;
         const p = msg && msg.payload;
+        roundCounter++;
+        roundStartedAtMs = Date.now();
+        if (arcoinToastEl) arcoinToastEl.style.display = 'none';
         if (typeof options.onRematch === 'function') {
           options.onRematch(Object.assign({ local: false }, p || {}), getContext());
         }
       });
 
-      const gameEvents = Array.isArray(options.events) ? options.events : ['move', 'state', 'input', 'tick', 'paddle', 'race_pos', 'race_finish', 'start'];
+      const gameEvents = Array.isArray(options.events)
+        ? options.events
+        : ['move', 'state', 'input', 'tick', 'paddle', 'race_pos', 'race_finish', 'race_countdown', 'start'];
       gameEvents.forEach((evName) => {
         ch.on('broadcast', { event: evName }, (msg) => {
           if (channel !== ch || destroyed) return;
@@ -906,6 +1339,10 @@
           if (typeof options.onConnected === 'function') {
             options.onConnected(getContext());
           }
+          // Démarre immédiatement en essai 1 joueur si seul dans le roster
+          if (getActivePlayers().length <= 1) {
+            syncPresenceFromState(ch.presenceState() || {});
+          }
         } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           subscribed = false;
           setStatus('CONNEXION INTERROMPUE...', 'err');
@@ -922,6 +1359,11 @@
         window.ArcadaAuth.removeRealtimeChannel(channel);
       }
       channel = null;
+      if (lobbyStatusChannel && window.ArcadaAuth && window.ArcadaAuth.removeRealtimeChannel) {
+        try { lobbyStatusChannel.untrack(); } catch (_) {}
+        window.ArcadaAuth.removeRealtimeChannel(lobbyStatusChannel);
+      }
+      lobbyStatusChannel = null;
     }
 
     window.addEventListener('pagehide', destroy);
@@ -932,6 +1374,8 @@
       getContext,
       setStatus,
       setEndActionsVisible,
+      markRoundStarted,
+      awardParticipationArcoins,
       requestRematch,
       returnAllToLobby,
       navigateBackToLobby,
@@ -939,7 +1383,6 @@
       isSubscribed: () => subscribed
     };
 
-    // Démarre dès que ArcadaAuth est prêt
     if (window.ArcadaAuth) {
       connect();
     } else {
@@ -951,8 +1394,10 @@
 
   window.ArcadaOnline = Object.freeze({
     CODE_LENGTH,
+    MAX_LOBBY_PLAYERS,
     ONLINE_GAMES,
     RC_TRACKS,
+    CLUCK_MODES,
     getGameDef,
     normalizeLobbyCode,
     isValidLobbyCode,
@@ -968,6 +1413,7 @@
     loadMatchPayload,
     hashString,
     createCrownSvg,
+    renderGameThumb,
     probeLobbyExists,
     getMatchParamsFromUrl,
     createMatchSession

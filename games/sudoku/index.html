@@ -198,7 +198,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=37"></script>
+  <script src="../common.js?v=39"></script>
   <script>
     (function () {
     const gridEl = document.getElementById('gridEl');
@@ -223,9 +223,23 @@
       hard: { label: 'DIFFICILE', blanks: 56, clues: 25, cellPts: 70, mult: 1.8, desc: '25 cases pré-remplies — moins d’indices, gros bonus.' }
     };
 
-    const BEST_KEY = 'arcada_sudoku_best';
-    let bestScore = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
-    let diff = 'medium';
+    const urlParams = new URLSearchParams(window.location.search);
+    const initDiff = String(urlParams.get('diff') || '').toLowerCase();
+    let diff = DIFFS[initDiff] ? initDiff : 'medium';
+
+    function getBestKey(d = diff) {
+      return `arcada_sudoku_best_${d}`;
+    }
+    function readBestForDiff(d = diff) {
+      return Math.max(0, parseInt(localStorage.getItem(getBestKey(d)) || '0', 10) || 0);
+    }
+    let bestScore = readBestForDiff(diff);
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const d = ev && ev.detail ? ev.detail : {};
+      if (d.gameId && d.gameId !== `sudoku-${diff}`) return;
+      const b = Number(d.best);
+      if (Number.isFinite(b) && b > bestScore) bestScore = Math.round(b);
+    });
     let started = false;
     let solution = [];
     let puzzle = [];
@@ -247,7 +261,7 @@
       if (scoreEl) scoreEl.textContent = String(score);
       if (score > bestScore) {
         bestScore = score;
-        try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) {}
+        try { localStorage.setItem(getBestKey(diff), String(bestScore)); } catch (_) {}
       }
     }
 
@@ -506,9 +520,16 @@
       }
     });
 
+    function notifyDiffChange() {
+      bestScore = readBestForDiff(diff);
+      window.dispatchEvent(new CustomEvent('arcada-diff-change', { detail: { diff, best: bestScore } }));
+    }
+
     document.querySelectorAll('[data-diff]').forEach(btn => {
       btn.addEventListener('click', () => {
+        if (!DIFFS[btn.dataset.diff]) return;
         diff = btn.dataset.diff;
+        notifyDiffChange();
         if (started) {
           resetGame(true);
         } else {
@@ -549,6 +570,7 @@
           if (!st || !Array.isArray(st.board) || !Array.isArray(st.solution) || !Array.isArray(st.puzzle)) return;
           if (st.diff === 'impossible') diff = 'hard';
           else if (st.diff && DIFFS[st.diff]) diff = st.diff;
+          notifyDiffChange();
           solution = st.solution.map(r => [...r]);
           puzzle = st.puzzle.map(r => [...r]);
           board = st.board.map(r => [...r]);

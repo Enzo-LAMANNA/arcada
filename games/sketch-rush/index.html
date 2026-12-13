@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Sketch Rush — Arcada Online</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    .sr-stage {
+      width: 100%;
+      max-width: 1020px;
+      padding: 12px;
+      background: #0b1026;
+      border: 3px solid #38bdf8;
+      box-shadow: 0 0 0 3px #050814, 0 8px 0 #050814;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 290px;
+      gap: 12px;
+      position: relative;
+      align-items: stretch;
+    }
+    @media (max-width: 860px) {
+      .sr-stage { grid-template-columns: 1fr; }
+    }
+    .sr-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .sr-canvas-wrap {
+      position: relative;
+      background: #060a18;
+      border: 3px solid #2b3c78;
+      line-height: 0;
+    }
+    #sketchCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 640 / 416;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .sr-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #101738;
+      border: 2px solid #2b3c78;
+    }
+    .sr-tools.is-locked {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .sr-swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+    .sr-swatch {
+      width: 22px;
+      height: 22px;
+      border: 2px solid #050814;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22);
+      cursor: pointer;
+      padding: 0;
+    }
+    .sr-swatch.is-active {
+      border-color: #ffffff;
+      outline: 2px solid #facc15;
+      transform: scale(1.1);
+    }
+    .sr-tool-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+    .sr-tbtn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.54rem;
+      font-weight: 700;
+      padding: 5px 8px;
+      background: #17214d;
+      border: 2px solid #33417a;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+    .sr-tbtn:hover { border-color: #38bdf8; color: #ffffff; }
+    .sr-tbtn.is-active {
+      border-color: #facc15;
+      background: #422b09;
+      color: #fef08a;
+    }
+    .sr-tbtn.is-danger {
+      border-color: #f43f5e;
+      color: #fecdd3;
+    }
+    .sr-right {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 360px;
+    }
+    .sr-scores-box {
+      background: #0d1430;
+      border: 2px solid #2b3c78;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 165px;
+      overflow-y: auto;
+    }
+    .sr-box-head {
+      font-size: 0.54rem;
+      color: #38bdf8;
+      letter-spacing: 0.06em;
+      margin-bottom: 3px;
+    }
+    .sr-score-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 6px;
+      background: #131c42;
+      border: 1px solid #243366;
+      font-size: 0.52rem;
+      color: #e2e8f0;
+    }
+    .sr-score-row.is-drawer { border-color: #facc15; color: #fef08a; }
+    .sr-score-row.is-found { border-color: #4ade80; background: #123326; color: #bbf7d0; }
+    .sr-score-pts { color: #facc15; font-weight: 700; }
+    .sr-chat-box {
+      flex: 1 1 auto;
+      background: #080d22;
+      border: 2px solid #2b3c78;
+      display: flex;
+      flex-direction: column;
+      min-height: 220px;
+      max-height: 290px;
+    }
+    .sr-chat-log {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.54rem;
+      line-height: 1.4;
+    }
+    .sr-chat-line { word-break: break-word; color: #e2e8f0; }
+    .sr-chat-line.is-ok { color: #4ade80; font-weight: 700; }
+    .sr-chat-line.is-sys { color: #38bdf8; }
+    .sr-chat-line.is-near { color: #facc15; }
+    .sr-chat-form {
+      display: flex;
+      border-top: 2px solid #2b3c78;
+    }
+    .sr-chat-input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px;
+      background: #050814;
+      border: none;
+      color: #ffffff;
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.56rem;
+      outline: none;
+    }
+    .sr-chat-send {
+      padding: 0 11px;
+      background: #14532d;
+      border: none;
+      border-left: 2px solid #2b3c78;
+      color: #dcfce7;
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.54rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .sr-word-choices {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin: 8px 0;
+    }
+    .sr-word-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 11px 16px;
+      background: #13224f;
+      border: 3px solid #facc15;
+      color: #fef08a;
+      box-shadow: 3px 3px 0 #050814;
+      cursor: pointer;
+    }
+    .sr-word-btn:hover {
+      background: #713f12;
+      border-color: #ffffff;
+      color: #ffffff;
+      transform: translate(-1px, -1px);
+    }
+    .sr-word-banner {
+      letter-spacing: 0.16em;
+      font-size: 1.05rem !important;
+      color: #facc15 !important;
+    }
+  </style>
+</head>
+<body data-no-duo="true" data-disable-h-shortcut="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ SKETCH RUSH</span></div>
+      <a href="../../online.html" class="topbar-nav">ONLINE</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>SKETCH RUSH</h1>
+      <p>EXCLUSIF ONLINE (2 À 10 JOUEURS) — Dessin pixel art &amp; devinette en 60 secondes</p>
+    </div>
+
+    <div class="hud-bar" style="max-width: 1020px;">
+      <div class="hud-item">
+        <span class="hud-label">MANCHE</span>
+        <span class="hud-value" style="color: var(--cyan); font-size: 0.96rem;" id="hudRound">1 / 1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label" id="hudWordLabel">MOT SECRET</span>
+        <span class="hud-value sr-word-banner" id="hudWord">_ _ _ _ _</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">CHRONO</span>
+        <span class="hud-value" style="color: var(--pink); font-size: 1rem;" id="hudTimer">60s</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">DESSINATEUR</span>
+        <span class="hud-value" style="color: var(--green); font-size: 0.85rem;" id="hudDrawer">---</span>
+      </div>
+    </div>
+
+    <div class="game-stage sr-stage">
+      <div class="sr-left">
+        <div class="sr-canvas-wrap">
+          <canvas id="sketchCanvas" width="640" height="416"></canvas>
+        </div>
+        <div class="sr-tools is-locked" id="srToolsBar">
+          <div class="sr-swatches" id="srSwatches"></div>
+          <div class="sr-tool-group">
+            <button type="button" class="sr-tbtn is-active" data-size="1">1PX</button>
+            <button type="button" class="sr-tbtn" data-size="2">2PX</button>
+            <button type="button" class="sr-tbtn" data-size="4">4PX</button>
+            <button type="button" class="sr-tbtn is-active" id="btnToolBrush">PINCEAU</button>
+            <button type="button" class="sr-tbtn" id="btnToolEraser">GOMME</button>
+            <button type="button" class="sr-tbtn" id="btnToolFill">POT</button>
+            <button type="button" class="sr-tbtn is-danger" id="btnToolClear">EFFACER</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sr-right">
+        <div class="sr-scores-box">
+          <div class="sr-box-head">SCORES DU SALON</div>
+          <div id="srScoresList"></div>
+        </div>
+        <div class="sr-chat-box">
+          <div class="sr-box-head" style="padding:6px 8px 4px;border-bottom:2px solid #243366;margin:0;">TCHAT DEVINETTES</div>
+          <div class="sr-chat-log" id="srChatLog"></div>
+          <form class="sr-chat-form" id="srChatForm" autocomplete="off">
+            <input type="text" class="sr-chat-input" id="srChatInput" maxlength="40" placeholder="Tape ta réponse...">
+            <button type="submit" class="sr-chat-send">OK</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">SKETCH RUSH</h2>
+        <p class="overlay-sub" id="overlaySub">Connexion au salon privé...</p>
+        <div class="sr-word-choices" id="srWordChoices"></div>
+        <button type="button" class="btn-start" id="btnStart" style="display:none;">LANCER</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 1020px;">
+      <span><strong>DESSINER :</strong> Clic gauche (ou ZQSD/Flèches + Espace)</span>
+      <span><strong>GOMME / OUTIL :</strong> E / Shift</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+      <span><strong>PAUSE :</strong> Entrée / Échap</span>
+    </div>
+  </main>
+
+  <a href="../../online.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
+  </a>
+
+  <script src="../common.js?v=39"></script>
+  <script src="../../js/arcada-online.js?v=2"></script>
+  <script>
+    (function () {
+      const GRID_W = 80;
+      const GRID_H = 52;
+      const SCALE = 8; // 640x416 pixel art strict
+      const BG_COLOR = '#f8fafc';
+      const PALETTE = [
+        '#090d22', '#ffffff', '#ef4444', '#f97316', '#facc15', '#4ade80',
+        '#06b6d4', '#3b82f6', '#a855f7', '#ff1b7c', '#92400e', '#94a3b8'
+      ];
+      const WORDS = [
+        'FUSEE', 'CHATEAU', 'DRAGON', 'PIZZA', 'ROBOT', 'POULET', 'COURONNE', 'GUITARE',
+        'VOLCAN', 'FANTOME', 'VOITURE', 'PINGOUIN', 'SABRE', 'ETOILE', 'CACTUS', 'CHAMPIGNON',
+        'REQUIN', 'TORTUE', 'ARCADE', 'NUAGE', 'SOLEIL', 'LUNE', 'BATEAU', 'AVION',
+        'TRAIN', 'MAISON', 'ARBRE', 'FLEUR', 'POMME', 'BANANE', 'GATEAU', 'GLACE',
+        'CHIEN', 'CHAT', 'LION', 'ELEPHANT', 'ARAIGNEE', 'PAPILLON', 'ABEILLE', 'SERPENT',
+        'CRABE', 'PIEUVRE', 'BALEINE', 'HIBOU', 'RENARD', 'DINOSAURE', 'LICORNE', 'PIRATE',
+        'NINJA', 'CHEVALIER', 'SORCIER', 'ALIEN', 'MONSTRE', 'TRESOR', 'CLE', 'EPEE',
+        'BOUCLIER', 'ARC', 'BOMBE', 'DIAMANT', 'COEUR', 'COURIR', 'MANETTE', 'CASQUE',
+        'TELEPHONE', 'ORDINATEUR', 'HORLOGE', 'BOUGIE', 'LAMPE', 'LIVRE', 'CRAYON', 'CIRE',
+        'PARAPLUIE', 'LUNETTES', 'CHAPEAU', 'COURONNER', 'BALLON', 'VELO', 'SKATE', 'TROTTINETTE',
+        'MONTAGNE', 'PLAGE', 'ILE', 'PHARE', 'PONT', 'IGLOO', 'TENTE', 'FEU'
+      ];
+      const DISPLAY_WORDS = {
+        FUSEE: 'FUSÉE', CHATEAU: 'CHÂTEAU', FANTOME: 'FANTÔME', ETOILE: 'ÉTOILE',
+        GATEAU: 'GÂTEAU', ELEPHANT: 'ÉLÉPHANT', ARAIGNEE: 'ARAIGNÉE', EPEE: 'ÉPÉE',
+        TRESOR: 'TRÉSOR', CLE: 'CLÉ', ILE: 'ÎLE', VELO: 'VÉLO', COEUR: 'CŒUR',
+        TELEPHONE: 'TÉLÉPHONE'
+      };
+
+      const canvas = document.getElementById('sketchCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const hudRound = document.getElementById('hudRound');
+      const hudWordLabel = document.getElementById('hudWordLabel');
+      const hudWord = document.getElementById('hudWord');
+      const hudTimer = document.getElementById('hudTimer');
+      const hudDrawer = document.getElementById('hudDrawer');
+      const toolsBar = document.getElementById('srToolsBar');
+      const swatchesEl = document.getElementById('srSwatches');
+      const btnToolBrush = document.getElementById('btnToolBrush');
+      const btnToolEraser = document.getElementById('btnToolEraser');
+      const btnToolFill = document.getElementById('btnToolFill');
+      const btnToolClear = document.getElementById('btnToolClear');
+      const scoresListEl = document.getElementById('srScoresList');
+      const chatLogEl = document.getElementById('srChatLog');
+      const chatForm = document.getElementById('srChatForm');
+      const chatInput = document.getElementById('srChatInput');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const wordChoicesEl = document.getElementById('srWordChoices');
+
+      // Pixel buffer (GRID_W * GRID_H)
+      const grid = new Array(GRID_W * GRID_H).fill(BG_COLOR);
+      let currentColor = PALETTE[0];
+      let brushSize = 2;
+      let tool = 'brush'; // 'brush' | 'eraser' | 'fill'
+      let isDrawing = false;
+      let lastGridPt = null;
+      let strokeBatch = [];
+      let strokeFlushTimer = null;
+      let drawnPixelCount = 0;
+
+      // Clavier curseur pixel art (ZQSD/Flèches + Espace)
+      const kbCursor = { x: Math.floor(GRID_W / 2), y: Math.floor(GRID_H / 2), visible: false };
+
+      let session = null;
+      let isHost = true;
+      let isSoloTrial = false;
+      let selfKey = 'self';
+      let selfName = 'TOI';
+      let players = []; // [{ key, username, score, isBot }]
+      let phase = 'waiting'; // 'waiting' | 'choosing' | 'drawing' | 'reveal' | 'gameover'
+      let turnQueue = [];
+      let turnIndex = 0;
+      let currentDrawerKey = null;
+      let currentWordNorm = '';
+      let currentWordDisplay = '';
+      let revealedIndices = new Set();
+      let foundOrder = []; // [key, ...]
+      let phaseTimer = 0;
+      let botGuessTimer = 0;
+      let choiceCountdown = 0;
+      let currentChoices = [];
+      let lastFrameTs = 0;
+
+      function normalizeWord(raw) {
+        return String(raw || '')
+          .trim()
+          .toUpperCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^A-Z0-9]/g, '');
+      }
+
+      function levenshtein(a, b) {
+        const m = a.length, n = b.length;
+        if (Math.abs(m - n) > 2) return 9;
+        const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+        for (let i = 0; i <= m; i++) dp[i][0] = i;
+        for (let j = 0; j <= n; j++) dp[0][j] = j;
+        for (let i = 1; i <= m; i++) {
+          for (let j = 1; j <= n; j++) {
+            dp[i][j] = a[i - 1] === b[j - 1]
+              ? dp[i - 1][j - 1]
+              : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+          }
+        }
+        return dp[m][n];
+      }
+
+      function formatDisplayWord(norm) {
+        return DISPLAY_WORDS[norm] || norm;
+      }
+
+      function canIDraw() {
+        return phase === 'drawing' && currentDrawerKey === selfKey;
+      }
+
+      function clearGridLocal() {
+        grid.fill(BG_COLOR);
+        drawnPixelCount = 0;
+        renderCanvas();
+      }
+
+      function paintDisk(gx, gy, sz, col) {
+        const half = Math.floor(sz / 2);
+        for (let dy = -half; dy < sz - half; dy++) {
+          for (let dx = -half; dx < sz - half; dx++) {
+            const nx = gx + dx;
+            const ny = gy + dy;
+            if (nx >= 0 && nx < GRID_W && ny >= 0 && ny < GRID_H) {
+              const idx = ny * GRID_W + nx;
+              if (grid[idx] !== col) {
+                grid[idx] = col;
+                if (col !== BG_COLOR) drawnPixelCount++;
+              }
+            }
+          }
+        }
+      }
+
+      function paintLine(x0, y0, x1, y1, sz, col) {
+        let dx = Math.abs(x1 - x0);
+        let dy = Math.abs(y1 - y0);
+        let sx = x0 < x1 ? 1 : -1;
+        let sy = y0 < y1 ? 1 : -1;
+        let err = dx - dy;
+        while (true) {
+          paintDisk(x0, y0, sz, col);
+          if (x0 === x1 && y0 === y1) break;
+          const e2 = 2 * err;
+          if (e2 > -dy) { err -= dy; x0 += sx; }
+          if (e2 < dx) { err += dx; y0 += sy; }
+        }
+      }
+
+      function floodFill(startX, startY, fillCol) {
+        if (startX < 0 || startX >= GRID_W || startY < 0 || startY >= GRID_H) return;
+        const target = grid[startY * GRID_W + startX];
+        if (target === fillCol) return;
+        const stack = [[startX, startY]];
+        let guard = 0;
+        while (stack.length > 0 && guard++ < GRID_W * GRID_H) {
+          const [cx, cy] = stack.pop();
+          const idx = cy * GRID_W + cx;
+          if (grid[idx] !== target) continue;
+          grid[idx] = fillCol;
+          if (fillCol !== BG_COLOR) drawnPixelCount++;
+          if (cx > 0) stack.push([cx - 1, cy]);
+          if (cx < GRID_W - 1) stack.push([cx + 1, cy]);
+          if (cy > 0) stack.push([cx, cy - 1]);
+          if (cy < GRID_H - 1) stack.push([cx, cy + 1]);
+        }
+      }
+
+      function renderCanvas() {
+        for (let y = 0; y < GRID_H; y++) {
+          for (let x = 0; x < GRID_W; x++) {
+            ctx.fillStyle = grid[y * GRID_W + x];
+            ctx.fillRect(x * SCALE, y * SCALE, SCALE, SCALE);
+          }
+        }
+        // Grille pixel très discrète pour le dessinateur
+        if (canIDraw()) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+          for (let x = 0; x < GRID_W; x += 4) ctx.fillRect(x * SCALE, 0, 1, canvas.height);
+          for (let y = 0; y < GRID_H; y += 4) ctx.fillRect(0, y * SCALE, canvas.width, 1);
+          if (kbCursor.visible) {
+            ctx.strokeStyle = '#ff1b7c';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(kbCursor.x * SCALE, kbCursor.y * SCALE, brushSize * SCALE, brushSize * SCALE);
+          }
+        }
+      }
+
+      function flushStrokeBatch() {
+        strokeFlushTimer = null;
+        if (!strokeBatch.length || !session || isSoloTrial) {
+          strokeBatch = [];
+          return;
+        }
+        session.send('stroke', { segs: strokeBatch });
+        strokeBatch = [];
+      }
+
+      function queueStrokeSegment(x0, y0, x1, y1, sz, col) {
+        strokeBatch.push([x0, y0, x1, y1, sz, col]);
+        if (!strokeFlushTimer) {
+          strokeFlushTimer = setTimeout(flushStrokeBatch, 45);
+        }
+      }
+
+      function addChatLine(text, kind = '') {
+        const div = document.createElement('div');
+        div.className = 'sr-chat-line' + (kind ? ` is-${kind}` : '');
+        div.textContent = text;
+        chatLogEl.appendChild(div);
+        while (chatLogEl.children.length > 60) chatLogEl.removeChild(chatLogEl.firstChild);
+        chatLogEl.scrollTop = chatLogEl.scrollHeight;
+      }
+
+      function renderScores() {
+        scoresListEl.textContent = '';
+        const sorted = [...players].sort((a, b) => b.score - a.score);
+        sorted.forEach((p, idx) => {
+          const row = document.createElement('div');
+          const isDr = p.key === currentDrawerKey && (phase === 'drawing' || phase === 'choosing');
+          const hasF = foundOrder.includes(p.key);
+          row.className = 'sr-score-row' + (isDr ? ' is-drawer' : '') + (hasF ? ' is-found' : '');
+          const left = document.createElement('span');
+          left.textContent = `${idx + 1}. ${p.username}${isDr ? ' [DESSIN]' : (hasF ? ' [OK]' : '')}`;
+          const right = document.createElement('span');
+          right.className = 'sr-score-pts';
+          right.textContent = `${p.score} PTS`;
+          row.append(left, right);
+          scoresListEl.appendChild(row);
+        });
+      }
+
+      function renderWordHud() {
+        const drawerObj = players.find((p) => p.key === currentDrawerKey);
+        hudDrawer.textContent = drawerObj ? drawerObj.username : '---';
+        hudRound.textContent = `${Math.min(turnIndex + 1, Math.max(1, turnQueue.length))} / ${Math.max(1, turnQueue.length)}`;
+        hudTimer.textContent = `${Math.max(0, Math.ceil(phaseTimer))}s`;
+
+        if (phase === 'drawing' && currentWordDisplay) {
+          if (currentDrawerKey === selfKey || foundOrder.includes(selfKey)) {
+            hudWordLabel.textContent = currentDrawerKey === selfKey ? 'À DESSINER' : 'MOT TROUVÉ';
+            hudWord.textContent = currentWordDisplay;
+          } else {
+            hudWordLabel.textContent = 'DEVINE LE MOT';
+            let masked = '';
+            for (let i = 0; i < currentWordDisplay.length; i++) {
+              const ch = currentWordDisplay[i];
+              if (ch === ' ' || ch === '-' || revealedIndices.has(i)) masked += ch + ' ';
+              else masked += '_ ';
+            }
+            hudWord.textContent = masked.trim();
+          }
+        } else if (phase === 'reveal') {
+          hudWordLabel.textContent = 'LE MOT ÉTAIT';
+          hudWord.textContent = currentWordDisplay || '---';
+        } else {
+          hudWordLabel.textContent = 'MOT SECRET';
+          hudWord.textContent = '---';
+        }
+
+        toolsBar.classList.toggle('is-locked', !canIDraw());
+        chatInput.disabled = (phase !== 'drawing' || currentDrawerKey === selfKey || foundOrder.includes(selfKey));
+        chatInput.placeholder = currentDrawerKey === selfKey
+          ? 'Tu dessines cette manche !'
+          : (foundOrder.includes(selfKey) ? 'Tu as déjà trouvé !' : 'Tape ta réponse...');
+      }
+
+      function pickThreeWords() {
+        const pool = [...WORDS];
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [pool[i], pool[j]] = [pool[j], pool[i]];
+        }
+        return pool.slice(0, 3);
+      }
+
+      function buildTurnQueue() {
+        const humans = players.filter((p) => !p.isBot);
+        const roundsPerPlayer = humans.length <= 3 ? 2 : 1;
+        const q = [];
+        for (let r = 0; r < roundsPerPlayer; r++) {
+          humans.forEach((p) => q.push(p.key));
+        }
+        return q;
+      }
+
+      function hostStartTurn() {
+        if (!isHost) return;
+        if (turnIndex >= turnQueue.length) {
+          hostEndGame();
+          return;
+        }
+        currentDrawerKey = turnQueue[turnIndex];
+        currentChoices = pickThreeWords();
+        phase = 'choosing';
+        choiceCountdown = 10;
+        phaseTimer = 10;
+        foundOrder = [];
+        revealedIndices.clear();
+        clearGridLocal();
+
+        const payload = {
+          turnIndex,
+          totalTurns: turnQueue.length,
+          drawerKey: currentDrawerKey,
+          choices: currentChoices,
+          scores: players.map((p) => ({ key: p.key, score: p.score }))
+        };
+        if (session && !isSoloTrial) session.send('turn_choose', payload);
+        applyTurnChoose(payload);
+      }
+
+      function applyTurnChoose(p) {
+        turnIndex = Number(p.turnIndex || 0);
+        currentDrawerKey = p.drawerKey;
+        currentChoices = Array.isArray(p.choices) ? p.choices : pickThreeWords();
+        if (Array.isArray(p.scores)) {
+          p.scores.forEach((s) => {
+            const pl = players.find((x) => x.key === s.key);
+            if (pl) pl.score = Number(s.score || 0);
+          });
+        }
+        foundOrder = [];
+        revealedIndices.clear();
+        phase = 'choosing';
+        choiceCountdown = 10;
+        phaseTimer = 10;
+        clearGridLocal();
+        renderScores();
+        renderWordHud();
+
+        const drawerObj = players.find((x) => x.key === currentDrawerKey);
+        wordChoicesEl.textContent = '';
+        if (currentDrawerKey === selfKey) {
+          overlayTitle.textContent = 'À TOI DE DESSINER !';
+          overlaySub.textContent = 'Choisis 1 mot secret parmi ces 3 propositions (10 s) :';
+          currentChoices.forEach((norm) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sr-word-btn';
+            b.textContent = formatDisplayWord(norm);
+            b.addEventListener('click', () => chooseWord(norm));
+            wordChoicesEl.appendChild(b);
+          });
+        } else {
+          overlayTitle.textContent = `${drawerObj ? drawerObj.username : 'LE DESSINATEUR'} CHOISIT UN MOT...`;
+          overlaySub.textContent = 'Prépare-toi à deviner dans le tchat pour remporter jusqu\'à +100 PTS !';
+        }
+        overlay.classList.remove('hidden');
+        if (session) session.setEndActionsVisible(false);
+      }
+
+      function chooseWord(normWord) {
+        if (phase !== 'choosing') return;
+        const clean = normalizeWord(normWord);
+        if (!clean) return;
+        if (isHost) {
+          hostBeginDrawing(clean);
+        } else if (session) {
+          session.send('word_pick', { word: clean });
+        }
+      }
+
+      function hostBeginDrawing(normWord) {
+        currentWordNorm = normWord;
+        currentWordDisplay = formatDisplayWord(normWord);
+        phase = 'drawing';
+        phaseTimer = 60;
+        botGuessTimer = 7 + Math.random() * 5;
+        foundOrder = [];
+        revealedIndices.clear();
+        clearGridLocal();
+
+        const payload = {
+          wordNorm: currentWordNorm,
+          wordDisplay: currentWordDisplay,
+          drawerKey: currentDrawerKey,
+          duration: 60
+        };
+        if (session && !isSoloTrial) session.send('turn_draw', payload);
+        applyTurnDraw(payload);
+      }
+
+      function applyTurnDraw(p) {
+        currentWordNorm = String(p.wordNorm || '');
+        currentWordDisplay = String(p.wordDisplay || formatDisplayWord(currentWordNorm));
+        currentDrawerKey = p.drawerKey || currentDrawerKey;
+        phase = 'drawing';
+        phaseTimer = Number(p.duration || 60);
+        foundOrder = [];
+        revealedIndices.clear();
+        wordChoicesEl.textContent = '';
+        overlay.classList.add('hidden');
+        clearGridLocal();
+        renderScores();
+        renderWordHud();
+        const dr = players.find((x) => x.key === currentDrawerKey);
+        addChatLine(`Manche ${turnIndex + 1} : ${dr ? dr.username : 'Un joueur'} commence à dessiner (60 s) !`, 'sys');
+      }
+
+      function pointsForOrder(ordIdx) {
+        if (ordIdx === 0) return 100;
+        if (ordIdx === 1) return 75;
+        if (ordIdx === 2) return 50;
+        return 25;
+      }
+
+      function hostHandleGuess(guesserKey, guesserName, rawText) {
+        if (!isHost || phase !== 'drawing') return;
+        if (guesserKey === currentDrawerKey) return;
+        if (foundOrder.includes(guesserKey)) return;
+        const normGuess = normalizeWord(rawText);
+        if (!normGuess) return;
+
+        if (normGuess === currentWordNorm) {
+          const orderIdx = foundOrder.length;
+          const pts = pointsForOrder(orderIdx);
+          const drawerPts = 20;
+          foundOrder.push(guesserKey);
+          const pl = players.find((x) => x.key === guesserKey);
+          if (pl) pl.score += pts;
+          const dr = players.find((x) => x.key === currentDrawerKey);
+          if (dr) dr.score += drawerPts;
+
+          const ev = {
+            key: guesserKey,
+            username: guesserName,
+            order: orderIdx + 1,
+            pts,
+            drawerPts,
+            scores: players.map((x) => ({ key: x.key, score: x.score }))
+          };
+          if (session && !isSoloTrial) session.send('word_found', ev);
+          applyWordFound(ev);
+
+          const nonDrawers = players.filter((x) => x.key !== currentDrawerKey);
+          if (foundOrder.length >= nonDrawers.length) {
+            hostRevealTurn('TOUT LE MONDE A TROUVÉ !');
+          }
+        } else {
+          const near = levenshtein(normGuess, currentWordNorm) === 1;
+          const ev = { username: guesserName, text: String(rawText).slice(0, 40), near };
+          if (session && !isSoloTrial) session.send('chat_msg', ev);
+          applyChatMsg(ev);
+        }
+      }
+
+      function applyWordFound(ev) {
+        if (!foundOrder.includes(ev.key)) foundOrder.push(ev.key);
+        if (Array.isArray(ev.scores)) {
+          ev.scores.forEach((s) => {
+            const pl = players.find((x) => x.key === s.key);
+            if (pl) pl.score = Number(s.score || 0);
+          });
+        }
+        const ordLabel = ev.order === 1 ? '1ER' : `${ev.order}E`;
+        addChatLine(`${ev.username} A TROUVÉ (${ordLabel}) : +${ev.pts} PTS ! (Dessinateur +${ev.drawerPts})`, 'ok');
+        if (window.ArcadaAudio) window.ArcadaAudio.playSfx('coin');
+        renderScores();
+        renderWordHud();
+      }
+
+      function applyChatMsg(ev) {
+        addChatLine(`${ev.username} : ${ev.text}`, '');
+        if (ev.near) {
+          addChatLine(`INDICE : ${ev.username} est tout proche du mot !`, 'near');
+        }
+      }
+
+      function hostRevealTurn(reason) {
+        if (!isHost || phase === 'reveal' || phase === 'gameover') return;
+        phase = 'reveal';
+        phaseTimer = 3.6;
+        const payload = {
+          wordDisplay: currentWordDisplay,
+          reason: reason || 'TEMPS ÉCOULÉ !',
+          scores: players.map((x) => ({ key: x.key, score: x.score }))
+        };
+        if (session && !isSoloTrial) session.send('turn_reveal', payload);
+        applyTurnReveal(payload);
+      }
+
+      function applyTurnReveal(p) {
+        phase = 'reveal';
+        phaseTimer = 3.6;
+        if (Array.isArray(p.scores)) {
+          p.scores.forEach((s) => {
+            const pl = players.find((x) => x.key === s.key);
+            if (pl) pl.score = Number(s.score || 0);
+          });
+        }
+        renderScores();
+        renderWordHud();
+        wordChoicesEl.textContent = '';
+        overlayTitle.textContent = p.reason || 'MANCHE TERMINÉE';
+        overlaySub.textContent = `Le mot secret était : ${p.wordDisplay || currentWordDisplay}`;
+        overlay.classList.remove('hidden');
+        addChatLine(`Le mot était : ${p.wordDisplay || currentWordDisplay}`, 'sys');
+      }
+
+      function hostEndGame() {
+        phase = 'gameover';
+        const sorted = [...players].sort((a, b) => b.score - a.score);
+        const payload = { standings: sorted.map((p) => ({ key: p.key, username: p.username, score: p.score })) };
+        if (session && !isSoloTrial) session.send('game_end', payload);
+        applyGameEnd(payload);
+      }
+
+      function applyGameEnd(p) {
+        phase = 'gameover';
+        const list = Array.isArray(p.standings) ? p.standings : [...players].sort((a, b) => b.score - a.score);
+        const winner = list[0];
+        const myRank = Math.max(1, list.findIndex((x) => x.key === selfKey) + 1);
+        wordChoicesEl.textContent = '';
+        overlayTitle.textContent = winner ? `VAINQUEUR : ${winner.username} (${winner.score} PTS)` : 'FIN DE PARTIE';
+        overlaySub.textContent = list.map((x, i) => `${i === 0 ? '1ER' : (i + 1) + 'E'} ${x.username} (${x.score} pts)`).join(' • ');
+        overlay.classList.remove('hidden');
+        renderScores();
+        renderWordHud();
+        if (session) session.setEndActionsVisible(true, true, { won: myRank === 1, rank: myRank });
+      }
+
+      function startFreshMatch(ctxInfo) {
+        isHost = Boolean(ctxInfo.isHost || ctxInfo.isSoloTrial);
+        isSoloTrial = Boolean(ctxInfo.isSoloTrial || (ctxInfo.players && ctxInfo.players.length <= 1));
+        selfKey = ctxInfo.self ? ctxInfo.self.key : 'self';
+        selfName = ctxInfo.self ? ctxInfo.self.username : 'TOI';
+
+        const basePlayers = (ctxInfo.players && ctxInfo.players.length > 0)
+          ? ctxInfo.players.map((p) => ({ key: p.key, username: p.username, score: 0, isBot: false }))
+          : [{ key: selfKey, username: selfName, score: 0, isBot: false }];
+
+        if (isSoloTrial) {
+          basePlayers.push(
+            { key: 'bot_1', username: 'BOT_PIXEL', score: 0, isBot: true },
+            { key: 'bot_2', username: 'BOT_RETRO', score: 0, isBot: true }
+          );
+        }
+        players = basePlayers;
+        turnQueue = buildTurnQueue();
+        turnIndex = 0;
+        chatLogEl.textContent = '';
+        addChatLine(isSoloTrial ? 'Mode Essai Solo : dessine pour faire deviner les 2 bots !' : 'Partie Sketch Rush démarrée !', 'sys');
+        renderScores();
+        if (isHost) hostStartTurn();
+      }
+
+      // ==================== PALETTE & OUTILS ====================
+      PALETTE.forEach((col, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'sr-swatch' + (i === 0 ? ' is-active' : '');
+        b.style.backgroundColor = col;
+        b.title = 'Couleur ' + col;
+        b.addEventListener('click', () => {
+          currentColor = col;
+          if (tool === 'eraser') setTool('brush');
+          swatchesEl.querySelectorAll('.sr-swatch').forEach((s) => s.classList.toggle('is-active', s === b));
+        });
+        swatchesEl.appendChild(b);
+      });
+
+      function setTool(nextTool) {
+        tool = nextTool;
+        btnToolBrush.classList.toggle('is-active', tool === 'brush');
+        btnToolEraser.classList.toggle('is-active', tool === 'eraser');
+        btnToolFill.classList.toggle('is-active', tool === 'fill');
+      }
+
+      document.querySelectorAll('[data-size]').forEach((b) => {
+        b.addEventListener('click', () => {
+          brushSize = Number(b.dataset.size) || 2;
+          document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('is-active', x === b));
+        });
+      });
+      // Taille 2px active par défaut
+      document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('is-active', Number(x.dataset.size) === 2));
+
+      btnToolBrush.addEventListener('click', () => setTool('brush'));
+      btnToolEraser.addEventListener('click', () => setTool('eraser'));
+      btnToolFill.addEventListener('click', () => setTool('fill'));
+      btnToolClear.addEventListener('click', () => {
+        if (!canIDraw()) return;
+        clearGridLocal();
+        if (session && !isSoloTrial) session.send('clear', {});
+      });
+
+      function pointerToGrid(ev) {
+        const rect = canvas.getBoundingClientRect();
+        const gx = Math.floor(((ev.clientX - rect.left) / rect.width) * GRID_W);
+        const gy = Math.floor(((ev.clientY - rect.top) / rect.height) * GRID_H);
+        return {
+          x: Math.max(0, Math.min(GRID_W - 1, gx)),
+          y: Math.max(0, Math.min(GRID_H - 1, gy))
+        };
+      }
+
+      canvas.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 || !canIDraw()) return;
+        ev.preventDefault();
+        canvas.setPointerCapture(ev.pointerId);
+        const pt = pointerToGrid(ev);
+        kbCursor.visible = false;
+        if (tool === 'fill') {
+          floodFill(pt.x, pt.y, currentColor);
+          renderCanvas();
+          if (session && !isSoloTrial) session.send('fill', { x: pt.x, y: pt.y, col: currentColor });
+          return;
+        }
+        isDrawing = true;
+        lastGridPt = pt;
+        const col = tool === 'eraser' ? BG_COLOR : currentColor;
+        paintDisk(pt.x, pt.y, brushSize, col);
+        queueStrokeSegment(pt.x, pt.y, pt.x, pt.y, brushSize, col);
+        renderCanvas();
+      });
+
+      canvas.addEventListener('pointermove', (ev) => {
+        if (!isDrawing || !canIDraw()) return;
+        const pt = pointerToGrid(ev);
+        const col = tool === 'eraser' ? BG_COLOR : currentColor;
+        if (lastGridPt) {
+          paintLine(lastGridPt.x, lastGridPt.y, pt.x, pt.y, brushSize, col);
+          queueStrokeSegment(lastGridPt.x, lastGridPt.y, pt.x, pt.y, brushSize, col);
+        }
+        lastGridPt = pt;
+        renderCanvas();
+      });
+
+      function stopDrawing() {
+        isDrawing = false;
+        lastGridPt = null;
+        flushStrokeBatch();
+      }
+      canvas.addEventListener('pointerup', stopDrawing);
+      canvas.addEventListener('pointercancel', stopDrawing);
+
+      // Contrôles unifiés clavier (ZQSD/Flèches curseur, Espace dessiner, E/Shift gomme)
+      window.addEventListener('keydown', (e) => {
+        const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        if (!canIDraw()) return;
+        if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+          setTool(tool === 'eraser' ? 'brush' : 'eraser');
+          return;
+        }
+        let moved = false;
+        if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { kbCursor.y = Math.max(0, kbCursor.y - 1); moved = true; }
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') { kbCursor.y = Math.min(GRID_H - 1, kbCursor.y + 1); moved = true; }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') { kbCursor.x = Math.max(0, kbCursor.x - 1); moved = true; }
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') { kbCursor.x = Math.min(GRID_W - 1, kbCursor.x + 1); moved = true; }
+        if (moved) {
+          kbCursor.visible = true;
+          renderCanvas();
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          kbCursor.visible = true;
+          const col = tool === 'eraser' ? BG_COLOR : currentColor;
+          paintDisk(kbCursor.x, kbCursor.y, brushSize, col);
+          queueStrokeSegment(kbCursor.x, kbCursor.y, kbCursor.x, kbCursor.y, brushSize, col);
+          renderCanvas();
+        }
+      });
+
+      chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const txt = String(chatInput.value || '').trim();
+        chatInput.value = '';
+        if (!txt || phase !== 'drawing' || currentDrawerKey === selfKey || foundOrder.includes(selfKey)) return;
+        if (isHost) {
+          hostHandleGuess(selfKey, selfName, txt);
+        } else if (session) {
+          session.send('chat_guess', { key: selfKey, username: selfName, text: txt });
+        }
+      });
+
+      function tickLoop(ts) {
+        const dt = Math.min(0.05, (ts - lastFrameTs) / 1000 || 0.016);
+        lastFrameTs = ts;
+
+        if (phase === 'choosing') {
+          phaseTimer = Math.max(0, phaseTimer - dt);
+          hudTimer.textContent = `${Math.ceil(phaseTimer)}s`;
+          if (isHost && phaseTimer <= 0) {
+            hostBeginDrawing(currentChoices[0] || WORDS[0]);
+          }
+        } else if (phase === 'drawing') {
+          const prevSec = Math.ceil(phaseTimer);
+          phaseTimer = Math.max(0, phaseTimer - dt);
+          const nextSec = Math.ceil(phaseTimer);
+          if (nextSec !== prevSec) {
+            hudTimer.textContent = `${nextSec}s`;
+            // Indices progressifs à 25s et 10s
+            if ((nextSec === 25 || nextSec === 10) && currentWordDisplay.length >= 4) {
+              const hiddenIdx = [];
+              for (let i = 0; i < currentWordDisplay.length; i++) {
+                if (!revealedIndices.has(i) && currentWordDisplay[i] !== ' ') hiddenIdx.push(i);
+              }
+              if (hiddenIdx.length > 1) {
+                const pick = hiddenIdx[(turnIndex * 7 + nextSec) % hiddenIdx.length];
+                revealedIndices.add(pick);
+                renderWordHud();
+              }
+            }
+          }
+          // Bots en mode Essai Solo
+          if (isHost && isSoloTrial && drawnPixelCount >= 35) {
+            botGuessTimer -= dt;
+            if (botGuessTimer <= 0) {
+              const pendingBot = players.find((p) => p.isBot && !foundOrder.includes(p.key));
+              if (pendingBot) {
+                if (drawnPixelCount >= 80 || Math.random() < 0.65) {
+                  hostHandleGuess(pendingBot.key, pendingBot.username, currentWordNorm);
+                } else {
+                  const decoys = ['NUAGE ?', 'ROBOT ?', 'MAISON ?', 'FUSÉE ?', 'VOITURE ?', 'ARBRE ?'];
+                  hostHandleGuess(pendingBot.key, pendingBot.username, decoys[Math.floor(Math.random() * decoys.length)]);
+                }
+              }
+              botGuessTimer = 5.5 + Math.random() * 4;
+            }
+          }
+          if (isHost && phaseTimer <= 0) {
+            hostRevealTurn('TEMPS ÉCOULÉ !');
+          }
+        } else if (phase === 'reveal') {
+          phaseTimer = Math.max(0, phaseTimer - dt);
+          if (isHost && phaseTimer <= 0) {
+            turnIndex++;
+            hostStartTurn();
+          }
+        }
+
+        requestAnimationFrame(tickLoop);
+      }
+
+      renderCanvas();
+
+      if (window.ArcadaOnline && window.ArcadaOnline.getMatchParamsFromUrl()) {
+        session = window.ArcadaOnline.createMatchSession({
+          gameId: 'sketch-rush',
+          minPlayers: 1,
+          maxPlayers: 10,
+          events: ['turn_choose', 'word_pick', 'turn_draw', 'stroke', 'fill', 'clear', 'chat_guess', 'chat_msg', 'word_found', 'turn_reveal', 'game_end'],
+          onReady(ctxInfo) {
+            if (phase === 'waiting') {
+              startFreshMatch(ctxInfo);
+            }
+          },
+          onMessage(evName, p) {
+            if (!p) return;
+            if (evName === 'turn_choose') applyTurnChoose(p);
+            else if (evName === 'word_pick' && isHost && p.word) hostBeginDrawing(normalizeWord(p.word));
+            else if (evName === 'turn_draw') applyTurnDraw(p);
+            else if (evName === 'stroke' && Array.isArray(p.segs)) {
+              p.segs.forEach(([x0, y0, x1, y1, sz, col]) => paintLine(x0, y0, x1, y1, sz, col));
+              renderCanvas();
+            } else if (evName === 'fill') {
+              floodFill(Number(p.x), Number(p.y), String(p.col || currentColor));
+              renderCanvas();
+            } else if (evName === 'clear') {
+              clearGridLocal();
+            } else if (evName === 'chat_guess' && isHost) {
+              hostHandleGuess(String(p.key || p._from || ''), String(p.username || 'JOUEUR'), String(p.text || ''));
+            } else if (evName === 'chat_msg') {
+              applyChatMsg(p);
+            } else if (evName === 'word_found') {
+              applyWordFound(p);
+            } else if (evName === 'turn_reveal') {
+              applyTurnReveal(p);
+            } else if (evName === 'game_end') {
+              applyGameEnd(p);
+            }
+          },
+          onRematch(_, ctxInfo) {
+            startFreshMatch(ctxInfo);
+          }
+        });
+      } else {
+        // Fallback direct URL en mode essai solo
+        startFreshMatch({
+          isHost: true,
+          isSoloTrial: true,
+          self: { key: 'local', username: 'TOI' },
+          players: [{ key: 'local', username: 'TOI', slot: 0 }]
+        });
+      }
+
+      requestAnimationFrame(tickLoop);
+    })();
+  </script>
+</body>
+</html>

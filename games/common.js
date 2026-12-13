@@ -68,10 +68,25 @@
   let isLoggedInSync = Boolean(activeUserId);
   let confirmedCloudScore = null;
   let pendingCloudScore = null;
-  const trackCloudBest = new Map();     // gameId -> meilleur score cloud par carte (ex: rc-racing-desert)
-  const pendingByGameId = new Map();    // file d'envoi par carte indépendante
+  const trackCloudBest = new Map();     // gameId -> meilleur score cloud par carte/difficulté (ex: rc-racing-desert, chess-hard)
+  const pendingByGameId = new Map();    // file d'envoi par carte/difficulté indépendante
   const sessionByGameId = new Map();    // gameId -> session_id anti-triche côté serveur
   let activeRcTrackName = 'GRAND STADE (EN 8)';
+  const DIFF_RANKED_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong']);
+  const VALID_DIFF_KEYS = new Set(['easy', 'medium', 'hard']);
+  const DIFF_LABELS = { easy: 'FACILE', medium: 'MOYEN', hard: 'DIFFICILE' };
+  const initDiffParam = String(params.get('diff') || '').toLowerCase();
+  let activeDiffKey = VALID_DIFF_KEYS.has(initDiffParam) ? initDiffParam : 'medium';
+
+  function getEffectiveRankGameId() {
+    if (gameSlug === 'rc-racing') {
+      return (activeRankGameId && activeRankGameId.startsWith('rc-racing-')) ? activeRankGameId : 'rc-racing-stade8';
+    }
+    if (DIFF_RANKED_GAMES.has(gameSlug)) {
+      return `${gameSlug}-${activeDiffKey}`;
+    }
+    return gameSlug;
+  }
 
   // ==================== PONT SÉCURISÉ PRIVÉ (INVISIBLE AUX EXTENSIONS / CONSOLE) ====================
   // Empêche un mod menu externe d'appeler directement window.ArcadaAuth.submitScore(...)
@@ -344,7 +359,7 @@
 
   const sessionInitPromises = new Map();
   async function ensureServerSession(gid, forceNew = false) {
-    if (!gid || UNRANKED_GAMES.has(gid) || !privateScoreBridge || !privateScoreBridge.startGameSession) return null;
+    if (!gid || UNRANKED_GAMES.has(gid) || UNRANKED_GAMES.has(gameSlug) || !privateScoreBridge || !privateScoreBridge.startGameSession) return null;
     if (forceNew) {
       sessionByGameId.delete(gid);
       sessionInitPromises.delete(gid);
@@ -371,16 +386,23 @@
   let lastCheckpointValue = 0;
   let isSubmittingNow = false;
   let liveBestDisplayScore = 0;
-  let activeRankGameId = gameSlug;
+  let activeRankGameId = DIFF_RANKED_GAMES.has(gameSlug) ? `${gameSlug}-${activeDiffKey}` : gameSlug;
   let scoreSubmitTimer = null;
   let rankPanelUpdater = null;
+  let inGameLbRefresher = null;
   let rankRafPending = false;
   let runBaselineBest = 0;
   let newRecordToastShownThisRun = false;
   let newRecordToastEl = null;
   let newRecordToastTimer = null;
   let endSaveStatusEl = null;
-  const UNRANKED_GAMES = new Set(isOnlineRc ? ['rc-racing'] : (isOnlineMatch && gameSlug ? [gameSlug] : []));
+  const UNRANKED_GAMES = new Set([
+    'sketch-rush',
+    'cluck-dash',
+    'crown-scramble',
+    ...(isOnlineRc ? ['rc-racing'] : []),
+    ...(isOnlineMatch && gameSlug ? [gameSlug] : [])
+  ]);
 
   function createMiniPxIcon(kind, size = 13) {
     if (window.ArcadaIcons && window.ArcadaIcons.has(kind)) {
@@ -524,7 +546,7 @@
     if (domTamperLocked || isSubmittingNow || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
     if (!window.ArcadaAuth || !privateScoreBridge) return;
 
-    const hasTrackQueue = gameSlug === 'rc-racing' && pendingByGameId.size > 0;
+    const hasTrackQueue = (gameSlug === 'rc-racing' || DIFF_RANKED_GAMES.has(gameSlug)) && pendingByGameId.size > 0;
     if (!hasTrackQueue && (pendingCloudScore === null || !Number.isFinite(pendingCloudScore) || pendingCloudScore <= 0)) return;
 
     const snap = window.ArcadaAuth.getState();
@@ -589,6 +611,66 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
+          console.warn('[Arcada Score]', targetGid, res);
+          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+        }
+        if (pendingByGameId.size > 0) {
+          scheduleFlush(true, 1350);
+        }
+      } else if (DIFF_RANKED_GAMES.has(gameSlug) && pendingByGameId.size > 0) {
+        const [targetGid, targetScore] = pendingByGameId.entries().next().value;
+        const sess = await ensureServerSession(targetGid);
+        const res = await privateScoreBridge.submitScore(targetGid, targetScore, sess, false, telemetry);
+        if (res && res.reason === 'cooldown') {
+          scheduleFlush(true, 1350);
+          return;
+        }
+        if (res && res.reason === 'too_fast') {
+          scheduleFlush(true, 2100);
+          return;
+        }
+        if (res && (res.reason === 'session_consumed' || res.reason === 'session_expired' || res.reason === 'invalid_session' || res.reason === 'signed_session_required' || res.reason === 'invalid_token')) {
+          sessionByGameId.delete(targetGid);
+          ensureServerSession(targetGid, true).then((fresh) => {
+            if (fresh && pendingByGameId.size > 0) {
+              scheduleFlush(true, 1400);
+            }
+          });
+          return;
+        }
+        if (res && (res.saved || res.checkpoint || (typeof res.best_score === 'number' && res.best_score >= targetScore))) {
+          const savedBest = (typeof res.best_score === 'number' && res.best_score > 0) ? res.best_score : targetScore;
+          trackCloudBest.set(targetGid, savedBest);
+          if (targetGid === getEffectiveRankGameId()) {
+            confirmedCloudScore = savedBest;
+          }
+          if (pendingByGameId.get(targetGid) === targetScore) pendingByGameId.delete(targetGid);
+          if (res.is_new_best) {
+            if (targetGid === getEffectiveRankGameId()) {
+              syncBestHudEl(savedBest);
+              if (!newRecordToastShownThisRun) {
+                newRecordToastShownThisRun = true;
+                showNewRecordToast('NOUVEAU RECORD !');
+              }
+            }
+            if (showEndStatus) setEndGameSaveStatus('record', 'NOUVEAU RECORD SAUVEGARDÉ !');
+            const b = document.getElementById('arcCloudBestText');
+            const dPart = targetGid.slice(gameSlug.length + 1);
+            const dLbl = DIFF_LABELS[dPart] || dPart.toUpperCase();
+            if (b) b.textContent = `NOUVEAU RECORD (${dLbl}) ENREGISTRÉ (${Number(savedBest).toLocaleString('fr-FR')}) !`;
+          } else if (showEndStatus) {
+            setEndGameSaveStatus('saved', 'SCORE SAUVEGARDÉ');
+          }
+          if (typeof inGameLbRefresher === 'function') {
+            inGameLbRefresher(targetGid);
+          }
+          if (res.saved && window.ArcadaAchievements) {
+            setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
+          }
+        } else if (res && res.reason) {
+          if (['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate'].includes(res.reason)) {
+            if (pendingByGameId.get(targetGid) === targetScore) pendingByGameId.delete(targetGid);
+          }
           console.warn('[Arcada Score]', targetGid, res);
           if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
         }
@@ -696,18 +778,35 @@
 
       updateLiveRankScore(numeric);
       if (!isLoggedInSync) return;
-      const needCheckpoint = (Date.now() - lastCheckpointTimestamp >= 5000) && (numeric > lastCheckpointValue);
-      if (!immediate && !needCheckpoint && confirmedCloudScore !== null && numeric <= confirmedCloudScore && (pendingCloudScore === null || numeric <= pendingCloudScore)) {
-        return;
-      }
-      if (needCheckpoint) {
-        lastCheckpointTimestamp = Date.now();
-        lastCheckpointValue = numeric;
-        if (pendingCloudScore === null || numeric > pendingCloudScore) {
+      if (DIFF_RANKED_GAMES.has(gameSlug)) {
+        const diffGid = getEffectiveRankGameId();
+        const prevCloud = trackCloudBest.get(diffGid);
+        const prevPend = pendingByGameId.get(diffGid);
+        const needCheckpoint = (Date.now() - lastCheckpointTimestamp >= 5000) && (numeric > lastCheckpointValue);
+        if (!immediate && !needCheckpoint && prevCloud !== undefined && numeric <= prevCloud && (prevPend === undefined || numeric <= prevPend)) {
+          return;
+        }
+        if (needCheckpoint) {
+          lastCheckpointTimestamp = Date.now();
+          lastCheckpointValue = numeric;
+        }
+        if (prevPend === undefined || numeric > prevPend) {
+          pendingByGameId.set(diffGid, numeric);
+        }
+      } else {
+        const needCheckpoint = (Date.now() - lastCheckpointTimestamp >= 5000) && (numeric > lastCheckpointValue);
+        if (!immediate && !needCheckpoint && confirmedCloudScore !== null && numeric <= confirmedCloudScore && (pendingCloudScore === null || numeric <= pendingCloudScore)) {
+          return;
+        }
+        if (needCheckpoint) {
+          lastCheckpointTimestamp = Date.now();
+          lastCheckpointValue = numeric;
+          if (pendingCloudScore === null || numeric > pendingCloudScore) {
+            pendingCloudScore = numeric;
+          }
+        } else if (pendingCloudScore === null || numeric > pendingCloudScore) {
           pendingCloudScore = numeric;
         }
-      } else if (pendingCloudScore === null || numeric > pendingCloudScore) {
-        pendingCloudScore = numeric;
       }
     }
 
@@ -1803,7 +1902,7 @@
     const validRcNavTracks = new Set(['stade8', 'desert', 'neoncity', 'forest', 'clover', 'rainbow']);
     const navLbGame = gameSlug === 'rc-racing'
       ? (validRcNavTracks.has(initRcTrackForNav) ? `rc-racing-${initRcTrackForNav}` : 'rc-racing-stade8')
-      : gameSlug;
+      : (DIFF_RANKED_GAMES.has(gameSlug) ? `${gameSlug}-${activeDiffKey}` : gameSlug);
     lbLink.href = `../../leaderboard.html?game=${encodeURIComponent(navLbGame)}`;
     lbLink.className = 'nav-link';
     lbLink.textContent = 'CLASSEMENT';
@@ -1854,7 +1953,9 @@
     const titleWrap = document.createElement('div');
     titleWrap.className = 'game-ranks-title';
     const titleLabel = document.createElement('span');
-    titleLabel.textContent = 'RANGS DU JEU :';
+    titleLabel.textContent = DIFF_RANKED_GAMES.has(gameSlug)
+      ? `RANGS DU JEU (${DIFF_LABELS[activeDiffKey] || 'MOYEN'}) :`
+      : 'RANGS DU JEU :';
     const currentBadgeSlot = document.createElement('span');
     titleWrap.append(titleLabel, currentBadgeSlot);
 
@@ -1990,8 +2091,228 @@
     rankPanelUpdater(liveBestDisplayScore);
   }
 
+  function buildInGameLeaderboardPanel(initialGameId) {
+    if (!DIFF_RANKED_GAMES.has(gameSlug) || UNRANKED_GAMES.has(gameSlug) || isOnlineMatch || isDuoChild || !stage) return;
+    const oldPanel = document.getElementById('arcInGameLbPanel');
+    if (oldPanel) oldPanel.remove();
+
+    if (!document.getElementById('arcInGameLbStyle')) {
+      const st = document.createElement('style');
+      st.id = 'arcInGameLbStyle';
+      st.textContent = `
+        .arc-ingame-lb {
+          width: 100%;
+          max-width: 960px;
+          margin: 14px auto 0;
+          padding: 14px 16px;
+          background: #0d122b;
+          border: 3px solid #2b3468;
+          box-shadow: 0 5px 0 #050714;
+          font-family: 'Silkscreen', monospace;
+          color: #e2e8f0;
+        }
+        .arc-ingame-lb-head {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          margin-bottom: 10px;
+          padding-bottom: 8px;
+          border-bottom: 2px solid #222954;
+        }
+        .arc-ingame-lb-title {
+          font-size: 0.72rem;
+          color: #38bdf8;
+          letter-spacing: 0.04em;
+        }
+        .arc-ingame-lb-tabs {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          align-items: center;
+        }
+        .arc-ingame-lb-tab {
+          font-family: 'Silkscreen', monospace;
+          font-size: 0.58rem;
+          padding: 5px 10px;
+          border: 2px solid #394485;
+          background: #12183b;
+          color: #cbd5e1;
+          cursor: pointer;
+          box-shadow: 2px 2px 0 #050714;
+        }
+        .arc-ingame-lb-tab:hover { border-color: #60a5fa; color: #fff; }
+        .arc-ingame-lb-tab.active[data-diff="easy"] { background: #14532d; border-color: #4ade80; color: #bbf7d0; }
+        .arc-ingame-lb-tab.active[data-diff="medium"] { background: #713f12; border-color: #facc15; color: #fef08a; }
+        .arc-ingame-lb-tab.active[data-diff="hard"] { background: #831843; border-color: #ff1b7c; color: #fbcfe8; }
+        .arc-ingame-lb-link {
+          font-size: 0.56rem;
+          color: #facc15;
+          text-decoration: none;
+          border: 2px solid #713f12;
+          background: #1a1428;
+          padding: 5px 9px;
+          box-shadow: 2px 2px 0 #050714;
+        }
+        .arc-ingame-lb-link:hover { border-color: #facc15; color: #fef08a; }
+        .arc-ingame-lb-rows {
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+        }
+        .arc-ingame-lb-row {
+          display: grid;
+          grid-template-columns: 44px 1fr auto auto;
+          align-items: center;
+          gap: 10px;
+          padding: 6px 10px;
+          background: #121736;
+          border: 2px solid #222954;
+          font-size: 0.62rem;
+        }
+        .arc-ingame-lb-row.is-me {
+          border-color: #38bdf8;
+          background: #13254a;
+        }
+        .arc-ingame-lb-pos { color: #facc15; font-weight: 700; }
+        .arc-ingame-lb-user {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .arc-ingame-lb-score { color: #4ade80; font-weight: 700; }
+        .arc-ingame-lb-empty {
+          font-size: 0.6rem;
+          color: #94a3c4;
+          padding: 10px 4px;
+          text-align: center;
+        }
+      `;
+      document.head.appendChild(st);
+    }
+
+    const panel = document.createElement('section');
+    panel.id = 'arcInGameLbPanel';
+    panel.className = 'arc-ingame-lb';
+
+    const head = document.createElement('div');
+    head.className = 'arc-ingame-lb-head';
+
+    const title = document.createElement('div');
+    title.className = 'arc-ingame-lb-title';
+    title.textContent = 'CLASSEMENT EN JEU PAR DIFFICULTÉ';
+
+    const tabsWrap = document.createElement('div');
+    tabsWrap.className = 'arc-ingame-lb-tabs';
+
+    let currentTabDiff = activeDiffKey;
+    const fullLink = document.createElement('a');
+    fullLink.className = 'arc-ingame-lb-link';
+    fullLink.textContent = 'TOP COMPLET ›';
+
+    const rowsBox = document.createElement('div');
+    rowsBox.className = 'arc-ingame-lb-rows';
+
+    const tabButtons = ['easy', 'medium', 'hard'].map((dKey) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'arc-ingame-lb-tab' + (dKey === currentTabDiff ? ' active' : '');
+      btn.dataset.diff = dKey;
+      btn.textContent = DIFF_LABELS[dKey];
+      btn.addEventListener('click', () => loadTab(dKey));
+      tabsWrap.appendChild(btn);
+      return btn;
+    });
+    tabsWrap.appendChild(fullLink);
+
+    head.append(title, tabsWrap);
+    panel.append(head, rowsBox);
+
+    const anchor = document.getElementById('arcGameRanksPanel') || stage;
+    anchor.insertAdjacentElement('afterend', panel);
+
+    let reqSeq = 0;
+    async function loadTab(dKey) {
+      if (!VALID_DIFF_KEYS.has(dKey)) dKey = 'medium';
+      currentTabDiff = dKey;
+      const targetGid = `${gameSlug}-${dKey}`;
+      tabButtons.forEach((b) => b.classList.toggle('active', b.dataset.diff === dKey));
+      title.textContent = `TOP 10 EN JEU — ${DIFF_LABELS[dKey]}`;
+      fullLink.href = `../../leaderboard.html?game=${encodeURIComponent(targetGid)}`;
+      rowsBox.innerHTML = '<div class="arc-ingame-lb-empty">Chargement du classement...</div>';
+
+      const mySeq = ++reqSeq;
+      if (!window.ArcadaAuth || typeof window.ArcadaAuth.getGameLeaderboard !== 'function') {
+        rowsBox.innerHTML = '<div class="arc-ingame-lb-empty">Classement indisponible.</div>';
+        return;
+      }
+      const rows = await window.ArcadaAuth.getGameLeaderboard(targetGid, 10);
+      if (mySeq !== reqSeq) return;
+      rowsBox.innerHTML = '';
+      if (!rows || !rows.length) {
+        const emp = document.createElement('div');
+        emp.className = 'arc-ingame-lb-empty';
+        emp.textContent = `Aucun record enregistré en difficulté ${DIFF_LABELS[dKey]} pour le moment.`;
+        rowsBox.appendChild(emp);
+        return;
+      }
+      const snap = window.ArcadaAuth.getState();
+      const myUid = snap && snap.user ? snap.user.id : null;
+      rows.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'arc-ingame-lb-row' + (myUid && r.user_id === myUid ? ' is-me' : '');
+
+        const pos = document.createElement('span');
+        pos.className = 'arc-ingame-lb-pos';
+        const rk = Number(r.rank);
+        pos.textContent = rk === 1 ? '1ER' : `${rk}E`;
+
+        const user = document.createElement('div');
+        user.className = 'arc-ingame-lb-user';
+        if (window.ArcadaAuth.createFlagEl) user.appendChild(window.ArcadaAuth.createFlagEl(r.country_code, 'sm'));
+        const nm = document.createElement('span');
+        nm.textContent = r.username || 'JOUEUR';
+        user.appendChild(nm);
+
+        const tierWrap = document.createElement('div');
+        if (window.ArcadaRanks) {
+          const tier = window.ArcadaRanks.getGameTier(targetGid, r.best_score);
+          tierWrap.appendChild(window.ArcadaRanks.createBadgeEl(tier));
+        }
+
+        const sc = document.createElement('span');
+        sc.className = 'arc-ingame-lb-score';
+        sc.textContent = window.ArcadaAuth.formatScore(r.best_score, r.score_unit, r.sort_order);
+
+        row.append(pos, user, tierWrap, sc);
+        rowsBox.appendChild(row);
+      });
+    }
+
+    inGameLbRefresher = (gid) => {
+      if (gid && gid.startsWith(`${gameSlug}-`)) {
+        const dKey = gid.slice(gameSlug.length + 1);
+        if (VALID_DIFF_KEYS.has(dKey)) {
+          loadTab(dKey);
+          return;
+        }
+      }
+      loadTab(currentTabDiff);
+    };
+
+    const startDiff = (initialGameId && initialGameId.startsWith(`${gameSlug}-`))
+      ? initialGameId.slice(gameSlug.length + 1)
+      : activeDiffKey;
+    loadTab(startDiff);
+  }
+
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=37&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=38&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
@@ -2036,11 +2357,12 @@
 
       if (snap.user && snap.profile) {
         banner.classList.add('connected');
-        const targetGid = gameSlug === 'rc-racing' ? (activeRankGameId && activeRankGameId.startsWith('rc-racing-') ? activeRankGameId : 'rc-racing-stade8') : gameSlug;
+        const targetGid = getEffectiveRankGameId();
         ensureServerSession(targetGid);
         const txt = document.createElement('span');
         txt.id = 'arcCloudBestText';
-        txt.textContent = `MODE SOLO CLASSÉ (${snap.profile.username}) — Tes meilleurs scores sont sauvegardés.`;
+        const diffSuffix = DIFF_RANKED_GAMES.has(gameSlug) ? ` [${DIFF_LABELS[activeDiffKey] || 'MOYEN'}]` : '';
+        txt.textContent = `MODE SOLO CLASSÉ${diffSuffix} (${snap.profile.username}) — Tes meilleurs scores sont sauvegardés.`;
         const lbBtn = document.createElement('a');
         lbBtn.href = `../../leaderboard.html?game=${encodeURIComponent(targetGid)}`;
         lbBtn.className = 'arc-btn';
@@ -2048,33 +2370,52 @@
         banner.append(txt, lbBtn);
 
         window.ArcadaAuth.getMyBestScore(targetGid).then((bestVal) => {
+          if (targetGid !== getEffectiveRankGameId()) return;
           const normalizedBest = (bestVal !== null && Number(bestVal) > 0) ? Number(bestVal) : null;
           if (normalizedBest !== null) {
             if (gameSlug === 'rc-racing') {
               trackCloudBest.set(targetGid, normalizedBest);
+            } else if (DIFF_RANKED_GAMES.has(gameSlug)) {
+              trackCloudBest.set(targetGid, normalizedBest);
+              confirmedCloudScore = normalizedBest;
+              runBaselineBest = Math.max(runBaselineBest, normalizedBest);
+              syncBestHudEl(normalizedBest);
+              if (gameSlug === 'chess' || gameSlug === 'checkers') {
+                lastObservedScore = Math.max(lastObservedScore, normalizedBest);
+                lastCheckpointValue = Math.max(lastCheckpointValue, normalizedBest);
+              }
             } else {
               confirmedCloudScore = normalizedBest;
               runBaselineBest = Math.max(runBaselineBest, normalizedBest);
               syncBestHudEl(normalizedBest);
-              if (gameSlug === 'chess' || gameSlug === 'checkers' || gameSlug === 'horror-terminal') {
+              if (gameSlug === 'horror-terminal') {
                 lastObservedScore = Math.max(lastObservedScore, normalizedBest);
                 lastCheckpointValue = Math.max(lastCheckpointValue, normalizedBest);
               }
             }
-            window.dispatchEvent(new CustomEvent('arcada-cloud-best', { detail: { gameId: targetGid, best: normalizedBest } }));
+            window.dispatchEvent(new CustomEvent('arcada-cloud-best', {
+              detail: { gameId: targetGid, diff: DIFF_RANKED_GAMES.has(gameSlug) ? activeDiffKey : null, best: normalizedBest }
+            }));
             updateLiveRankScore(normalizedBest);
             const unit = gameSlug === 'rc-racing' ? 'cs' : (gameSlug === 'horror-terminal' ? 'codes' : ((gameSlug === 'chess' || gameSlug === 'checkers') ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'pts' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts')))));
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
-            const labelScope = gameSlug === 'rc-racing' ? `CIRCUIT (${activeRcTrackName})` : 'RECORD MONDIAL PERSO';
+            const labelScope = gameSlug === 'rc-racing'
+              ? `CIRCUIT (${activeRcTrackName})`
+              : (DIFF_RANKED_GAMES.has(gameSlug) ? `RECORD (${DIFF_LABELS[activeDiffKey] || 'MOYEN'})` : 'RECORD MONDIAL PERSO');
             txt.textContent = `${labelScope} — ${snap.profile.username} : ${window.ArcadaAuth.formatScore(normalizedBest, unit, sort)}`;
           } else {
-            if (gameSlug === 'platformer') {
+            if (gameSlug === 'platformer' || DIFF_RANKED_GAMES.has(gameSlug)) {
               confirmedCloudScore = 0;
               runBaselineBest = 0;
+              if (DIFF_RANKED_GAMES.has(gameSlug)) trackCloudBest.set(targetGid, 0);
             }
-            window.dispatchEvent(new CustomEvent('arcada-cloud-best', { detail: { gameId: targetGid, best: 0 } }));
+            window.dispatchEvent(new CustomEvent('arcada-cloud-best', {
+              detail: { gameId: targetGid, diff: DIFF_RANKED_GAMES.has(gameSlug) ? activeDiffKey : null, best: 0 }
+            }));
             if (gameSlug === 'rc-racing') {
               txt.textContent = `CIRCUIT (${activeRcTrackName}) — Aucun chrono mondial enregistré sur ce circuit.`;
+            } else if (DIFF_RANKED_GAMES.has(gameSlug)) {
+              txt.textContent = `DIFFICULTÉ (${DIFF_LABELS[activeDiffKey] || 'MOYEN'}) — Aucun record mondial enregistré sur ce niveau.`;
             }
           }
           if (gameSlug === 'horror-terminal') {
@@ -2124,8 +2465,20 @@
       if (gameSlug === 'rc-racing') {
         activeRcTrackName = RC_TRACK_LABELS[initRcKey] || 'GRAND STADE (EN 8)';
         if (topbarLbLink) topbarLbLink.href = `../../leaderboard.html?game=${encodeURIComponent(initRcGid)}`;
+      } else if (DIFF_RANKED_GAMES.has(gameSlug)) {
+        const initDiffGid = `${gameSlug}-${activeDiffKey}`;
+        activeRankGameId = initDiffGid;
+        if (topbarLbLink) topbarLbLink.href = `../../leaderboard.html?game=${encodeURIComponent(initDiffGid)}`;
       }
-      if (!isOnlineRc && !isOnlineMatch) buildGameRanksPanel(gameSlug === 'rc-racing' ? initRcGid : gameSlug);
+      if (!isOnlineRc && !isOnlineMatch) {
+        const initPanelGid = gameSlug === 'rc-racing'
+          ? initRcGid
+          : (DIFF_RANKED_GAMES.has(gameSlug) ? `${gameSlug}-${activeDiffKey}` : gameSlug);
+        buildGameRanksPanel(initPanelGid);
+        if (DIFF_RANKED_GAMES.has(gameSlug)) {
+          buildInGameLeaderboardPanel(initPanelGid);
+        }
+      }
       updateBanner(snap);
       refreshCloudAndLocalSave();
       if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
@@ -2174,6 +2527,40 @@
       });
     }
 
+    if (DIFF_RANKED_GAMES.has(gameSlug) && !isOnlineMatch && !isDuoChild) {
+      window.addEventListener('arcada-diff-change', (ev) => {
+        const d = ev.detail || {};
+        const nextDiff = String(d.diff || '').toLowerCase();
+        if (!VALID_DIFF_KEYS.has(nextDiff)) return;
+        const prevGid = getEffectiveRankGameId();
+        activeDiffKey = nextDiff;
+        const nextGid = `${gameSlug}-${activeDiffKey}`;
+        activeRankGameId = nextGid;
+        const cachedBest = trackCloudBest.has(nextGid) ? Number(trackCloudBest.get(nextGid) || 0) : 0;
+        const localBest = Math.max(0, Math.round(Number(d.best) || 0));
+        const baseBest = Math.max(cachedBest, localBest);
+        liveBestDisplayScore = baseBest;
+        confirmedCloudScore = trackCloudBest.has(nextGid) ? cachedBest : null;
+        runBaselineBest = baseBest;
+        lastObservedScore = (gameSlug === 'chess' || gameSlug === 'checkers') ? baseBest : 0;
+        lastCheckpointValue = lastObservedScore;
+        lastCheckpointTimestamp = 0;
+        newRecordToastShownThisRun = false;
+        domTamperLocked = false;
+        if (topbarLbLink) topbarLbLink.href = `../../leaderboard.html?game=${encodeURIComponent(nextGid)}`;
+        if (prevGid !== nextGid && pendingByGameId.size > 0) {
+          flushCloudScoreSubmit();
+        }
+        buildGameRanksPanel(nextGid);
+        if (typeof inGameLbRefresher === 'function') {
+          inGameLbRefresher(nextGid);
+        } else {
+          buildInGameLeaderboardPanel(nextGid);
+        }
+        updateBanner(window.ArcadaAuth.getState());
+      });
+    }
+
     // Surveiller le basculement vers le mode 2J natif (#btnMode2P)
     const btn2p = document.getElementById('btnMode2P');
     if (btn2p) {
@@ -2196,9 +2583,9 @@
         rotateSessionPending = true;
         const doRotate = () => {
           rotateSessionPending = false;
-          ensureServerSession(gameSlug, true);
+          ensureServerSession(getEffectiveRankGameId(), true);
         };
-        if (pendingCloudScore !== null && !domTamperLocked) {
+        if ((pendingCloudScore !== null || pendingByGameId.size > 0) && !domTamperLocked) {
           clearTimeout(scoreSubmitTimer);
           Promise.resolve(flushCloudScoreSubmit()).finally(doRotate);
         } else {

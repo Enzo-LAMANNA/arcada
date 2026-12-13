@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Cluck Dash — Arcada Online</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ CLUCK DASH</span></div>
+      <a href="../../online.html" class="topbar-nav">ONLINE</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>CLUCK DASH</h1>
+      <p id="cdSubtitle">EXCLUSIF ONLINE (1 À 10 JOUEURS) — Poulet Road Multijoueur</p>
+    </div>
+
+    <div class="hud-bar" style="max-width: 960px;">
+      <div class="hud-item">
+        <span class="hud-label">MODE</span>
+        <span class="hud-value" style="color: var(--yellow); font-size: 0.85rem;" id="hudMode">BATTLE ROYALE</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label" id="hudProgLabel">DISTANCE</span>
+        <span class="hud-value" style="color: var(--cyan); font-size: 0.96rem;" id="hudProg">0 m</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label" id="hudStatLabel">SURVIVANTS</span>
+        <span class="hud-value" style="color: var(--green); font-size: 0.96rem;" id="hudStat">1 / 1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">CHRONO</span>
+        <span class="hud-value" style="color: var(--pink); font-size: 0.96rem;" id="hudTime">00:00.0</span>
+      </div>
+    </div>
+
+    <div class="game-stage" style="max-width: 960px;">
+      <canvas id="gameCanvas" width="960" height="540"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">CLUCK DASH</h2>
+        <p class="overlay-sub" id="overlaySub">Connexion au salon privé...</p>
+        <button type="button" class="btn-start" id="btnStart" style="display:none;">LANCER</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 960px;">
+      <span><strong>BOUGER :</strong> Z Q S D ou Flèches</span>
+      <span><strong>SAUT AVANT :</strong> Espace</span>
+      <span><strong>TURBO SAUT :</strong> Clic gauche / E / Shift</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+      <span><strong>PAUSE :</strong> Entrée / Échap</span>
+    </div>
+  </main>
+
+  <a href="../../online.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=39"></script>
+  <script src="../../js/arcada-online.js?v=2"></script>
+  <script>
+    (function () {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = canvas.width;   // 960
+      const H = canvas.height;  // 540
+      const TILE = 48;          // 20 colonnes x 11.25 rangées visibles
+      const COLS = 20;
+      const FINISH_ROW = 100;
+      const CHECKPOINT_STEP = 20;
+      const FIXED_DT = 1 / 60;
+
+      const hudMode = document.getElementById('hudMode');
+      const hudProgLabel = document.getElementById('hudProgLabel');
+      const hudProg = document.getElementById('hudProg');
+      const hudStatLabel = document.getElementById('hudStatLabel');
+      const hudStat = document.getElementById('hudStat');
+      const hudTime = document.getElementById('hudTime');
+      const cdSubtitle = document.getElementById('cdSubtitle');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+
+      const CHICKEN_PALS = [
+        { body: '#ffffff', wing: '#e2e8f0', comb: '#ef4444', beak: '#f97316' },
+        { body: '#fef08a', wing: '#facc15', comb: '#ff1b7c', beak: '#ea580c' },
+        { body: '#67e8f9', wing: '#06b6d4', comb: '#f97316', beak: '#facc15' },
+        { body: '#fbcfe8', wing: '#f472b6', comb: '#ef4444', beak: '#facc15' },
+        { body: '#bbf7d0', wing: '#4ade80', comb: '#ec4899', beak: '#f97316' },
+        { body: '#fed7aa', wing: '#fb923c', comb: '#ef4444', beak: '#fde047' },
+        { body: '#ddd6fe', wing: '#a855f7', comb: '#facc15', beak: '#f97316' },
+        { body: '#fecdd3', wing: '#fb7185', comb: '#38bdf8', beak: '#facc15' },
+        { body: '#bae6fd', wing: '#38bdf8', comb: '#ef4444', beak: '#f97316' },
+        { body: '#99f6e4', wing: '#2dd4bf', comb: '#ff1b7c', beak: '#facc15' }
+      ];
+
+      function mulberry32(a) {
+        return function () {
+          let t = a += 0x6D2B79F5;
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      let session = null;
+      let isHost = true;
+      let isSoloTrial = false;
+      let cluckMode = 'battle_royale'; // 'battle_royale' | 'checkpoints'
+      let matchSeed = 1337;
+      let roundNum = 0;
+
+      let lanes = new Map();
+      let selfKey = 'self';
+      let selfName = 'TOI';
+      let selfSlot = 0;
+      let running = false;
+      let gameOver = false;
+      let countdown = 2.6;
+      let matchTime = 0;
+      let camRow = 0;
+      let laserRow = -5.5;
+      let lastSendAt = 0;
+      let particles = [];
+      let toastMsg = '';
+      let toastTimer = 0;
+
+      // État joueur local + pairs + bots
+      let me = null;
+      const peers = new Map(); // key -> { key, username, slot, x, row, alive, finished, finishTime, elimOrder, tx, trow, dir }
+      let aiChickens = [];
+      let finishes = []; // [{ key, username, time }]
+      let elimLog = [];  // [{ key, username, row }]
+      let finishCountdownEndAt = 0;
+      let totalRacers = 1;
+
+      function formatChrono(sec) {
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        const d = Math.floor((sec * 10) % 10);
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${d}`;
+      }
+
+      function getLane(r) {
+        if (lanes.has(r)) return lanes.get(r);
+        const rng = mulberry32((matchSeed + roundNum * 9973) ^ (r * 374761393));
+        let type = 'grass';
+        if (r <= 2) {
+          type = 'grass';
+        } else if (cluckMode === 'checkpoints' && r === FINISH_ROW) {
+          type = 'finish';
+        } else if (cluckMode === 'checkpoints' && r > FINISH_ROW) {
+          type = 'grass';
+        } else if (cluckMode === 'checkpoints' && r > 0 && r % CHECKPOINT_STEP === 0) {
+          type = 'checkpoint';
+        } else {
+          const roll = rng();
+          const prev = r > 0 ? getLane(r - 1).type : 'grass';
+          if (roll < 0.24) type = 'grass';
+          else if (roll < 0.62) type = 'road';
+          else if (roll < 0.86) type = 'river';
+          else type = prev === 'rail' ? 'road' : 'rail';
+        }
+
+        const lane = { row: r, type, dir: rng() < 0.5 ? 1 : -1, speed: 0, items: [], trees: new Set(), trainPeriod: 5.5, trainPhase: 0 };
+
+        if (type === 'grass') {
+          if (r > 1 && !(cluckMode === 'checkpoints' && r >= FINISH_ROW)) {
+            for (let c = 0; c < COLS; c++) {
+              if (c === 0 || c === COLS - 1 || rng() < 0.14) {
+                if (r <= 3 && c >= 4 && c <= 15) continue;
+                lane.trees.add(c);
+              }
+            }
+            // Toujours au moins 6 passages ouverts
+            for (let c = 6; c <= 13; c += 2) lane.trees.delete(c);
+          }
+        } else if (type === 'road') {
+          lane.speed = (2.1 + rng() * 2.5 + Math.min(1.6, r * 0.012)) * TILE;
+          const count = 2 + Math.floor(rng() * 3);
+          const span = (COLS * TILE + 260) / count;
+          const cols = ['#ef4444', '#38bdf8', '#facc15', '#a855f7', '#fb923c', '#ff1b7c'];
+          for (let i = 0; i < count; i++) {
+            const isTruck = rng() < 0.3;
+            lane.items.push({
+              baseX: i * span + rng() * 40,
+              w: isTruck ? 94 : 58,
+              col: cols[Math.floor(rng() * cols.length)],
+              isTruck
+            });
+          }
+        } else if (type === 'river') {
+          const prev = r > 0 ? getLane(r - 1) : null;
+          if (prev && prev.type === 'river') lane.dir = -prev.dir;
+          lane.speed = (1.5 + rng() * 1.9) * TILE;
+          const count = 3 + Math.floor(rng() * 2);
+          const span = (COLS * TILE + 240) / count;
+          for (let i = 0; i < count; i++) {
+            lane.items.push({
+              baseX: i * span + rng() * 30,
+              w: 112 + Math.floor(rng() * 54)
+            });
+          }
+        } else if (type === 'rail') {
+          lane.speed = 1150;
+          lane.trainPeriod = 4.6 + rng() * 3.0;
+          lane.trainPhase = rng() * lane.trainPeriod;
+        }
+
+        lanes.set(r, lane);
+        return lane;
+      }
+
+      function getDynamicItemsAt(lane, t) {
+        const wrapW = COLS * TILE + 260;
+        const out = [];
+        if (lane.type === 'road' || lane.type === 'river') {
+          for (let i = 0; i < lane.items.length; i++) {
+            const it = lane.items[i];
+            let x = (it.baseX + lane.dir * lane.speed * t) % wrapW;
+            if (x < 0) x += wrapW;
+            x -= 130;
+            out.push({ x, w: it.w, col: it.col, isTruck: it.isTruck });
+          }
+        } else if (lane.type === 'rail') {
+          const cycle = (t + lane.trainPhase) % lane.trainPeriod;
+          const warning = cycle >= lane.trainPeriod - 1.15 || cycle <= 0.95;
+          let trainX = null;
+          if (cycle <= 0.95) {
+            const prog = cycle / 0.95;
+            trainX = lane.dir > 0 ? (-420 + prog * (W + 840)) : (W + 420 - prog * (W + 840));
+          }
+          return { warning, trainX, trainW: 360 };
+        }
+        return out;
+      }
+
+      function spawnFeathers(px, py, pal, count = 16) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = 60 + Math.random() * 180;
+          particles.push({
+            x: px, y: py,
+            vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+            life: 0.45 + Math.random() * 0.25, maxLife: 0.7,
+            col: i % 3 === 0 ? pal.comb : pal.body, size: 5
+          });
+        }
+      }
+
+      function showMiniToast(txt) {
+        toastMsg = txt;
+        toastTimer = 2.0;
+      }
+
+      function createChickenEntity(key, username, slot, isBot = false) {
+        const startCol = Math.max(2, Math.min(COLS - 3, 3 + ((slot * 2) % 14)));
+        return {
+          key, username, slot, isBot,
+          col: startCol,
+          x: startCol * TILE + TILE / 2,
+          row: 0,
+          fromX: startCol * TILE + TILE / 2,
+          fromRow: 0,
+          toX: startCol * TILE + TILE / 2,
+          toRow: 0,
+          hopT: 1,
+          dir: 'up',
+          alive: true,
+          finished: false,
+          finishTime: 0,
+          checkpointRow: 0,
+          respawnTimer: 0,
+          dashCd: 0,
+          aiTimer: 0.25 + Math.random() * 0.35
+        };
+      }
+
+      function tryHopEntity(ch, dCol, dRow, turbo = false) {
+        if (!ch || !ch.alive || ch.finished || ch.respawnTimer > 0 || ch.hopT < 0.72) return false;
+        const step = turbo ? 2 : 1;
+        let targetCol = Math.round((ch.x - TILE / 2) / TILE) + dCol * step;
+        let targetRow = Math.round(ch.row) + dRow * step;
+        targetCol = Math.max(0, Math.min(COLS - 1, targetCol));
+        targetRow = Math.max(0, targetRow);
+        if (cluckMode === 'checkpoints' && targetRow > FINISH_ROW) targetRow = FINISH_ROW;
+
+        // Empêche de foncer dans un arbre
+        const destLane = getLane(targetRow);
+        if (destLane.type === 'grass' && destLane.trees.has(targetCol)) {
+          if (turbo) {
+            // Essaie un pas simple de 1 case si le turbo de 2 cases tape un arbre
+            const midCol = Math.max(0, Math.min(COLS - 1, Math.round((ch.x - TILE / 2) / TILE) + dCol));
+            const midRow = Math.max(0, Math.round(ch.row) + dRow);
+            const midLane = getLane(midRow);
+            if (!(midLane.type === 'grass' && midLane.trees.has(midCol))) {
+              targetCol = midCol;
+              targetRow = midRow;
+            } else {
+              return false;
+            }
+          } else {
+            return false;
+          }
+        }
+
+        ch.fromX = ch.x;
+        ch.fromRow = ch.row;
+        ch.toX = targetCol * TILE + TILE / 2;
+        ch.toRow = targetRow;
+        ch.col = targetCol;
+        ch.hopT = 0;
+        if (dRow > 0) ch.dir = 'up';
+        else if (dRow < 0) ch.dir = 'down';
+        else if (dCol < 0) ch.dir = 'left';
+        else if (dCol > 0) ch.dir = 'right';
+        if (turbo) ch.dashCd = 1.6;
+        return true;
+      }
+
+      function killChicken(ch, reason) {
+        if (!ch || !ch.alive || ch.finished) return;
+        const pal = CHICKEN_PALS[ch.slot % CHICKEN_PALS.length];
+        spawnFeathers(ch.x, rowToScreenY(ch.row), pal, 18);
+        if (window.ArcadaAudio && ch === me) window.ArcadaAudio.playSfx('hit');
+
+        if (cluckMode === 'checkpoints') {
+          ch.respawnTimer = 0.85;
+          ch.hopT = 1;
+          if (ch === me) showMiniToast(`K.O. (${reason}) — RETOUR CHECKPOINT !`);
+        } else {
+          ch.alive = false;
+          if (!elimLog.some((e) => e.key === ch.key)) {
+            elimLog.push({ key: ch.key, username: ch.username, row: Math.floor(ch.row) });
+          }
+          if (ch === me) {
+            showMiniToast(`ÉLIMINÉ (${reason}) ! MODE SPECTATEUR`);
+            if (session && !isSoloTrial) {
+              session.send('cluck_elim', { key: selfKey, username: selfName, row: Math.floor(ch.row) });
+            }
+          }
+          checkBattleRoyaleEnd();
+        }
+      }
+
+      function registerCourseFinish(key, username, timeSec, broadcastIt = false) {
+        if (!finishes.some((f) => f.key === key)) {
+          finishes.push({ key: String(key), username: String(username || 'POULET'), time: Number(timeSec || matchTime) });
+          finishes.sort((a, b) => a.time - b.time);
+        }
+        if (broadcastIt && session && !isSoloTrial) {
+          session.send('race_finish', { key: String(key), username: String(username || 'POULET'), time: Number(timeSec || matchTime) });
+        }
+        if (finishes.length >= totalRacers) {
+          finalizeCourse();
+          return;
+        }
+        // Règle podium anti-attente : dès que les 3 premiers ont franchi la ligne, chrono de 15 s !
+        if (finishes.length >= 3 && finishCountdownEndAt === 0) {
+          finishCountdownEndAt = Date.now() + 15000;
+          if (session && !isSoloTrial) session.send('race_countdown', { endsAt: finishCountdownEndAt });
+        }
+      }
+
+      function finalizeCourse() {
+        if (gameOver) return;
+        gameOver = true;
+        running = false;
+        const finKeys = new Set(finishes.map((f) => f.key));
+        const rest = [];
+        const allList = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
+        allList.forEach((p) => {
+          if (!finKeys.has(p.key)) {
+            rest.push({ key: p.key, username: p.username, row: Math.floor(p.row || 0), dnf: true });
+          }
+        });
+        rest.sort((a, b) => b.row - a.row);
+        const board = [...finishes, ...rest];
+        const myRank = Math.max(1, board.findIndex((x) => x.key === selfKey) + 1);
+        overlayTitle.textContent = myRank === 1 ? '1ER — VICTOIRE CLUCK DASH !' : `CLASSEMENT : ${myRank}E / ${board.length}`;
+        overlaySub.textContent = board.slice(0, 6).map((x, i) => `${i === 0 ? '1ER' : (i + 1) + 'E'} ${x.username} (${x.dnf ? x.row + 'm' : formatChrono(x.time)})`).join(' • ');
+        overlay.classList.remove('hidden');
+        if (session) session.setEndActionsVisible(true, true, { won: myRank === 1, rank: myRank });
+      }
+
+      function checkBattleRoyaleEnd() {
+        if (cluckMode !== 'battle_royale' || gameOver) return;
+        const allList = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
+        const alive = allList.filter((p) => p.alive);
+        if (alive.length <= 1) {
+          gameOver = true;
+          running = false;
+          const winner = alive[0] || allList.sort((a, b) => (b.row || 0) - (a.row || 0))[0];
+          const myAlive = me && me.alive;
+          const rankOrder = [
+            ...alive.map((p) => ({ key: p.key, username: p.username, row: Math.floor(p.row || 0), alive: true })),
+            ...elimLog.slice().reverse()
+          ];
+          const myRank = Math.max(1, rankOrder.findIndex((x) => x.key === selfKey) + 1);
+          overlayTitle.textContent = winner ? `DERNIER POULET : ${winner.username} !` : 'FIN DU BATTLE ROYALE';
+          overlaySub.textContent = rankOrder.slice(0, 6).map((x, i) => `${i === 0 ? '1ER' : (i + 1) + 'E'} ${x.username} (${x.row}m)`).join(' • ');
+          overlay.classList.remove('hidden');
+          if (session) session.setEndActionsVisible(true, true, { won: Boolean(myAlive), rank: myRank });
+        }
+      }
+
+      function updateChickenPhysics(ch, dt) {
+        if (!ch || !ch.alive || ch.finished) return;
+        if (ch.dashCd > 0) ch.dashCd = Math.max(0, ch.dashCd - dt);
+        if (ch.respawnTimer > 0) {
+          ch.respawnTimer -= dt;
+          if (ch.respawnTimer <= 0) {
+            ch.respawnTimer = 0;
+            ch.row = ch.checkpointRow;
+            const spawnCol = Math.max(2, Math.min(COLS - 3, 3 + ((ch.slot * 2) % 14)));
+            ch.col = spawnCol;
+            ch.x = spawnCol * TILE + TILE / 2;
+            ch.fromX = ch.x; ch.toX = ch.x;
+            ch.fromRow = ch.row; ch.toRow = ch.row;
+            ch.hopT = 1;
+          }
+          return;
+        }
+
+        if (ch.hopT < 1) {
+          ch.hopT = Math.min(1, ch.hopT + dt * 7.8);
+          ch.x = ch.fromX + (ch.toX - ch.fromX) * ch.hopT;
+          ch.row = ch.fromRow + (ch.toRow - ch.fromRow) * ch.hopT;
+          if (ch.hopT >= 1) {
+            ch.x = ch.toX;
+            ch.row = ch.toRow;
+          }
+        }
+
+        const rInt = Math.round(ch.row);
+        const lane = getLane(rInt);
+
+        // Checkpoints & Ligne d'arrivée (Mode Course)
+        if (cluckMode === 'checkpoints') {
+          if (rInt >= ch.checkpointRow + CHECKPOINT_STEP && rInt < FINISH_ROW) {
+            const newCp = Math.floor(rInt / CHECKPOINT_STEP) * CHECKPOINT_STEP;
+            if (newCp > ch.checkpointRow) {
+              ch.checkpointRow = newCp;
+              if (ch === me) {
+                showMiniToast(`CHECKPOINT ${newCp}m ATTEINT !`);
+                if (window.ArcadaAudio) window.ArcadaAudio.playSfx('coin');
+              }
+            }
+          }
+          if (rInt >= FINISH_ROW && !ch.finished) {
+            ch.finished = true;
+            ch.finishTime = matchTime;
+            registerCourseFinish(ch.key, ch.username, matchTime, ch === me);
+            if (ch === me && !gameOver) {
+              const pos = finishes.findIndex((f) => f.key === selfKey) + 1;
+              showMiniToast(`ARRIVÉE VERROUILLÉE : ${pos === 1 ? '1ER' : pos + 'E'} !`);
+            }
+            return;
+          }
+        }
+
+        // Zone Laser Rouge (Mode Battle Royale)
+        if (cluckMode === 'battle_royale' && ch.row <= laserRow + 0.25) {
+          killChicken(ch, 'LASER ROUGE');
+          return;
+        }
+
+        // Collisions voie courante (uniquement quand au sol ou en fin de saut)
+        if (ch.hopT >= 0.78) {
+          if (lane.type === 'road') {
+            const items = getDynamicItemsAt(lane, matchTime);
+            for (let i = 0; i < items.length; i++) {
+              const car = items[i];
+              if (ch.x + 12 > car.x && ch.x - 12 < car.x + car.w) {
+                killChicken(ch, 'VOITURE');
+                return;
+              }
+            }
+          } else if (lane.type === 'river') {
+            const logs = getDynamicItemsAt(lane, matchTime);
+            let onLog = false;
+            for (let i = 0; i < logs.length; i++) {
+              const lg = logs[i];
+              if (ch.x + 10 > lg.x && ch.x - 10 < lg.x + lg.w) {
+                onLog = true;
+                break;
+              }
+            }
+            if (onLog) {
+              ch.x += lane.dir * lane.speed * dt;
+              if (ch.hopT >= 1) { ch.fromX = ch.x; ch.toX = ch.x; }
+              if (ch.x < 12 || ch.x > W - 12) {
+                killChicken(ch, 'HORS RIVIÈRE');
+                return;
+              }
+            } else {
+              killChicken(ch, 'RIVIÈRE');
+              return;
+            }
+          } else if (lane.type === 'rail') {
+            const tr = getDynamicItemsAt(lane, matchTime);
+            if (tr.trainX !== null && ch.x + 14 > tr.trainX && ch.x - 14 < tr.trainX + tr.trainW) {
+              killChicken(ch, 'TRAIN');
+              return;
+            }
+          }
+        }
+      }
+
+      function updateAiChicken(bot, dt) {
+        if (!bot.alive || bot.finished || bot.respawnTimer > 0) return;
+        bot.aiTimer -= dt;
+        if (bot.aiTimer > 0) return;
+        bot.aiTimer = 0.24 + Math.random() * 0.22;
+
+        const nextR = Math.round(bot.row) + 1;
+        const lane = getLane(nextR);
+        const curCol = Math.max(0, Math.min(COLS - 1, Math.round((bot.x - TILE / 2) / TILE)));
+
+        let safeForward = true;
+        if (lane.type === 'grass' && lane.trees.has(curCol)) safeForward = false;
+        if (lane.type === 'road') {
+          const cars = getDynamicItemsAt(lane, matchTime + 0.14);
+          if (cars.some((c) => bot.x + 28 > c.x && bot.x - 28 < c.x + c.w)) safeForward = false;
+        } else if (lane.type === 'river') {
+          const logs = getDynamicItemsAt(lane, matchTime + 0.12);
+          if (!logs.some((lg) => bot.x > lg.x + 8 && bot.x < lg.x + lg.w - 8)) safeForward = false;
+        } else if (lane.type === 'rail') {
+          const tr = getDynamicItemsAt(lane, matchTime);
+          if (tr.warning || tr.trainX !== null) safeForward = false;
+        }
+
+        if (safeForward) {
+          tryHopEntity(bot, 0, 1, false);
+        } else if (Math.random() < 0.48) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          tryHopEntity(bot, side, 0, false);
+        }
+      }
+
+      function rowToScreenY(r) {
+        return H - 115 - (r - camRow) * TILE;
+      }
+
+      function drawChickenSprite(ch, x, row, hopT, pal, label, isSelf) {
+        const jumpArc = hopT < 1 ? Math.sin(hopT * Math.PI) * 16 : 0;
+        const sy = Math.round(rowToScreenY(row));
+        const sx = Math.round(x);
+
+        // Ombre au sol
+        ctx.fillStyle = 'rgba(0,0,0,0.42)';
+        ctx.fillRect(sx - 12, sy - 6, 24, 10);
+
+        const by = Math.round(sy - 14 - jumpArc);
+        // Contour noir pixel art
+        ctx.fillStyle = '#070a18';
+        ctx.fillRect(sx - 13, by - 13, 26, 26);
+        // Corps
+        ctx.fillStyle = pal.body;
+        ctx.fillRect(sx - 11, by - 11, 22, 22);
+        // Ailes latérales
+        ctx.fillStyle = pal.wing;
+        ctx.fillRect(sx - 13, by - 3, 4, 10);
+        ctx.fillRect(sx + 9, by - 3, 4, 10);
+        // Crête rouge/rose sur la tête
+        ctx.fillStyle = pal.comb;
+        ctx.fillRect(sx - 4, by - 16, 8, 5);
+        ctx.fillRect(sx - 2, by - 18, 4, 3);
+        // Yeux & bec
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(sx - 6, by - 6, 3, 3);
+        ctx.fillRect(sx + 3, by - 6, 3, 3);
+        ctx.fillStyle = pal.beak;
+        ctx.fillRect(sx - 3, by - 2, 6, 4);
+
+        // Pseudo
+        ctx.font = '700 9px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#050814';
+        ctx.fillText(label, sx + 1, by - 21);
+        ctx.fillStyle = isSelf ? '#4ade80' : '#f8fafc';
+        ctx.fillText(label, sx, by - 22);
+        ctx.textAlign = 'left';
+      }
+
+      function draw() {
+        ctx.fillStyle = '#070b18';
+        ctx.fillRect(0, 0, W, H);
+
+        const minRow = Math.floor(camRow) - 4;
+        const maxRow = Math.ceil(camRow) + 13;
+
+        for (let r = minRow; r <= maxRow; r++) {
+          if (r < -2) continue;
+          const lane = getLane(r);
+          const yTop = Math.round(rowToScreenY(r) - TILE / 2);
+
+          if (lane.type === 'grass' || lane.type === 'checkpoint' || lane.type === 'finish') {
+            ctx.fillStyle = r % 2 === 0 ? '#166534' : '#15803d';
+            ctx.fillRect(0, yTop, W, TILE);
+            if (lane.type === 'checkpoint') {
+              ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+              ctx.fillRect(0, yTop, W, TILE);
+              ctx.fillStyle = '#facc15';
+              ctx.fillRect(0, yTop, W, 4);
+              ctx.fillRect(0, yTop + TILE - 4, W, 4);
+              ctx.font = '700 12px Silkscreen, monospace';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = '#fef08a';
+              ctx.fillText(`CHECKPOINT ${r}m`, W / 2, yTop + 29);
+              ctx.textAlign = 'left';
+            } else if (lane.type === 'finish') {
+              for (let c = 0; c < COLS * 2; c++) {
+                ctx.fillStyle = c % 2 === 0 ? '#ffffff' : '#090d22';
+                ctx.fillRect(c * (TILE / 2), yTop, TILE / 2, TILE / 2);
+                ctx.fillStyle = c % 2 === 0 ? '#090d22' : '#ffffff';
+                ctx.fillRect(c * (TILE / 2), yTop + TILE / 2, TILE / 2, TILE / 2);
+              }
+              ctx.fillStyle = 'rgba(9, 13, 34, 0.78)';
+              ctx.fillRect(W / 2 - 110, yTop + 10, 220, 28);
+              ctx.font = '700 13px Silkscreen, monospace';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = '#facc15';
+              ctx.fillText("LIGNE D'ARRIVÉE", W / 2, yTop + 29);
+              ctx.textAlign = 'left';
+            }
+            // Arbres pixel art
+            lane.trees.forEach((c) => {
+              const tx = c * TILE;
+              ctx.fillStyle = '#78350f';
+              ctx.fillRect(tx + 18, yTop + 28, 12, 16);
+              ctx.fillStyle = '#0f3d21';
+              ctx.fillRect(tx + 6, yTop + 6, 36, 26);
+              ctx.fillStyle = '#22c55e';
+              ctx.fillRect(tx + 10, yTop + 10, 28, 18);
+              ctx.fillStyle = '#4ade80';
+              ctx.fillRect(tx + 14, yTop + 12, 12, 8);
+            });
+          } else if (lane.type === 'road') {
+            ctx.fillStyle = '#1e2438';
+            ctx.fillRect(0, yTop, W, TILE);
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(0, yTop, W, 2);
+            ctx.fillRect(0, yTop + TILE - 2, W, 2);
+            ctx.fillStyle = '#64748b';
+            for (let x = 12; x < W; x += 48) ctx.fillRect(x, yTop + TILE / 2 - 2, 22, 4);
+
+            const cars = getDynamicItemsAt(lane, matchTime);
+            cars.forEach((car) => {
+              const cx = Math.round(car.x);
+              ctx.fillStyle = '#070a18';
+              ctx.fillRect(cx - 2, yTop + 6, car.w + 4, 36);
+              ctx.fillStyle = car.col;
+              ctx.fillRect(cx, yTop + 8, car.w, 32);
+              ctx.fillStyle = '#bae6fd';
+              const winX = lane.dir > 0 ? cx + car.w - 22 : cx + 8;
+              ctx.fillRect(winX, yTop + 13, 14, 22);
+              ctx.fillStyle = '#fef08a';
+              const headX = lane.dir > 0 ? cx + car.w - 4 : cx;
+              ctx.fillRect(headX, yTop + 11, 4, 6);
+              ctx.fillRect(headX, yTop + 31, 4, 6);
+            });
+          } else if (lane.type === 'river') {
+            ctx.fillStyle = '#0284c7';
+            ctx.fillRect(0, yTop, W, TILE);
+            ctx.fillStyle = '#38bdf8';
+            const waveOff = Math.floor(matchTime * 28 * lane.dir) % 64;
+            for (let x = -64; x < W + 64; x += 64) {
+              ctx.fillRect(x + waveOff, yTop + 10, 22, 3);
+              ctx.fillRect(x + waveOff + 24, yTop + 32, 18, 3);
+            }
+            const logs = getDynamicItemsAt(lane, matchTime);
+            logs.forEach((lg) => {
+              const lx = Math.round(lg.x);
+              ctx.fillStyle = '#451a03';
+              ctx.fillRect(lx - 2, yTop + 6, lg.w + 4, 36);
+              ctx.fillStyle = '#92400e';
+              ctx.fillRect(lx, yTop + 8, lg.w, 32);
+              ctx.fillStyle = '#b45309';
+              ctx.fillRect(lx + 4, yTop + 12, lg.w - 8, 22);
+              ctx.fillStyle = '#d97706';
+              ctx.fillRect(lx + 8, yTop + 16, lg.w - 16, 6);
+            });
+          } else if (lane.type === 'rail') {
+            ctx.fillStyle = '#27272a';
+            ctx.fillRect(0, yTop, W, TILE);
+            ctx.fillStyle = '#78350f';
+            for (let x = 8; x < W; x += 24) ctx.fillRect(x, yTop + 4, 8, TILE - 8);
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(0, yTop + 10, W, 5);
+            ctx.fillRect(0, yTop + TILE - 15, W, 5);
+
+            const tr = getDynamicItemsAt(lane, matchTime);
+            if (tr.warning) {
+              const blink = Math.floor(matchTime * 12) % 2 === 0;
+              ctx.fillStyle = blink ? '#ef4444' : '#7f1d1d';
+              ctx.fillRect(10, yTop + 14, 18, 18);
+              ctx.fillRect(W - 28, yTop + 14, 18, 18);
+              ctx.fillStyle = '#fef08a';
+              ctx.fillRect(15, yTop + 19, 8, 8);
+              ctx.fillRect(W - 23, yTop + 19, 8, 8);
+            }
+            if (tr.trainX !== null) {
+              const tx = Math.round(tr.trainX);
+              ctx.fillStyle = '#090d22';
+              ctx.fillRect(tx - 2, yTop + 2, tr.trainW + 4, TILE - 4);
+              ctx.fillStyle = '#dc2626';
+              ctx.fillRect(tx, yTop + 4, tr.trainW, TILE - 8);
+              ctx.fillStyle = '#facc15';
+              ctx.fillRect(tx, yTop + 18, tr.trainW, 8);
+              ctx.fillStyle = '#e0f2fe';
+              for (let wx = tx + 18; wx < tx + tr.trainW - 24; wx += 44) {
+                ctx.fillRect(wx, yTop + 9, 24, 10);
+              }
+            }
+          }
+        }
+
+        // Zone Laser Rouge qui avance derrière en Battle Royale
+        if (cluckMode === 'battle_royale') {
+          const ly = Math.round(rowToScreenY(laserRow));
+          if (ly < H + 80) {
+            ctx.fillStyle = 'rgba(220, 38, 38, 0.52)';
+            ctx.fillRect(0, ly, W, Math.max(0, H - ly));
+            ctx.fillStyle = '#ff1b7c';
+            ctx.fillRect(0, ly - 5, W, 10);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, ly - 2, W, 4);
+            ctx.font = '700 10px Silkscreen, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#fef08a';
+            ctx.fillText('ZONE LASER — AVANCE !', W / 2, Math.min(H - 12, ly + 22));
+            ctx.textAlign = 'left';
+          }
+        }
+
+        // Poulets (peers, bots, joueur local)
+        peers.forEach((p) => {
+          if (!p.alive) return;
+          const pal = CHICKEN_PALS[p.slot % CHICKEN_PALS.length];
+          drawChickenSprite(p, p.x, p.row, 1, pal, p.username.slice(0, 10), false);
+        });
+        aiChickens.forEach((b) => {
+          if (!b.alive || b.respawnTimer > 0) return;
+          const pal = CHICKEN_PALS[b.slot % CHICKEN_PALS.length];
+          drawChickenSprite(b, b.x, b.row, b.hopT, pal, b.username.slice(0, 10), false);
+        });
+        if (me && me.alive && me.respawnTimer <= 0) {
+          const pal = CHICKEN_PALS[me.slot % CHICKEN_PALS.length];
+          drawChickenSprite(me, me.x, me.row, me.hopT, pal, me.username.slice(0, 10), true);
+        }
+
+        // Particules plumes
+        for (let i = 0; i < particles.length; i++) {
+          const pt = particles[i];
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.col;
+          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // Compte à rebours départ
+        if (running && countdown > 0) {
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.5)';
+          ctx.fillRect(0, 0, W, H);
+          ctx.font = '700 56px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          const lbl = countdown > 1.7 ? '3' : (countdown > 0.9 ? '2' : (countdown > 0.2 ? '1' : 'GO !'));
+          ctx.fillStyle = lbl === 'GO !' ? '#4ade80' : '#facc15';
+          ctx.fillText(lbl, W / 2, H / 2 + 18);
+          ctx.textAlign = 'left';
+        }
+
+        // Chrono 15 s fin de course (Podium anti-attente)
+        if (cluckMode === 'checkpoints' && finishCountdownEndAt > 0 && !gameOver) {
+          const rem = Math.max(0, Math.ceil((finishCountdownEndAt - Date.now()) / 1000));
+          ctx.fillStyle = 'rgba(127, 29, 29, 0.92)';
+          ctx.fillRect(W / 2 - 195, 12, 390, 36);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(W / 2 - 195, 12, 390, 36);
+          ctx.font = '700 12px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(`TOP 3 ARRIVÉ — FIN DANS ${rem}s`, W / 2, 35);
+          ctx.textAlign = 'left';
+        }
+
+        if (toastTimer > 0 && toastMsg) {
+          ctx.fillStyle = 'rgba(11, 16, 38, 0.92)';
+          ctx.fillRect(W / 2 - 200, H - 52, 400, 32);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(W / 2 - 200, H - 52, 400, 32);
+          ctx.font = '700 11px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#facc15';
+          ctx.fillText(toastMsg, W / 2, H - 32);
+          ctx.textAlign = 'left';
+        }
+      }
+
+      function stepFixed(dt) {
+        if (toastTimer > 0) toastTimer = Math.max(0, toastTimer - dt);
+        for (let i = particles.length - 1; i >= 0; i--) {
+          particles[i].x += particles[i].vx * dt;
+          particles[i].y += particles[i].vy * dt;
+          particles[i].life -= dt;
+          if (particles[i].life <= 0) particles.splice(i, 1);
+        }
+
+        // Lissage pairs distants
+        peers.forEach((p) => {
+          p.x += (p.tx - p.x) * Math.min(1, dt * 14);
+          p.row += (p.trow - p.row) * Math.min(1, dt * 14);
+        });
+
+        if (!running || gameOver) return;
+        if (countdown > 0) {
+          countdown = Math.max(0, countdown - dt);
+          return;
+        }
+
+        matchTime += dt;
+        hudTime.textContent = formatChrono(matchTime);
+
+        if (cluckMode === 'battle_royale') {
+          const laserSpeed = 1.05 + Math.min(1.65, matchTime * 0.028);
+          laserRow += laserSpeed * dt;
+        }
+
+        if (me) updateChickenPhysics(me, dt);
+        aiChickens.forEach((b) => {
+          updateAiChicken(b, dt);
+          updateChickenPhysics(b, dt);
+        });
+
+        // Caméra : suit le joueur local, ou le leader vivant si éliminé
+        let targetRow = me && me.alive ? me.row : 0;
+        if (!me || !me.alive) {
+          const allAlive = [...Array.from(peers.values()), ...aiChickens].filter((p) => p.alive);
+          if (allAlive.length) targetRow = Math.max(...allAlive.map((p) => p.row));
+        }
+        camRow += (Math.max(0, targetRow - 2.2) - camRow) * Math.min(1, dt * 7);
+
+        // HUD
+        const myDist = Math.max(0, Math.floor(me ? me.row : 0));
+        hudProg.textContent = cluckMode === 'checkpoints' ? `${Math.min(FINISH_ROW, myDist)} / ${FINISH_ROW}m` : `${myDist} m`;
+        const allEnts = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
+        if (cluckMode === 'battle_royale') {
+          const aliveCnt = allEnts.filter((p) => p.alive).length;
+          hudStat.textContent = `${aliveCnt} / ${allEnts.length}`;
+        } else {
+          hudStat.textContent = `${finishes.length} / ${totalRacers}`;
+          if (finishCountdownEndAt > 0 && Date.now() >= finishCountdownEndAt) {
+            finalizeCourse();
+          }
+        }
+
+        // Diffusion position 20 Hz
+        const now = performance.now();
+        if (session && !isSoloTrial && me && now - lastSendAt >= 50) {
+          lastSendAt = now;
+          session.send('cluck_pos', {
+            key: selfKey,
+            username: selfName,
+            slot: selfSlot,
+            x: Math.round(me.x),
+            row: Math.round(me.row * 100) / 100,
+            alive: me.alive,
+            finished: me.finished
+          });
+        }
+      }
+
+      function startRound(ctxInfo) {
+        isHost = Boolean(ctxInfo.isHost || ctxInfo.isSoloTrial);
+        isSoloTrial = Boolean(ctxInfo.isSoloTrial || (ctxInfo.players && ctxInfo.players.length <= 1));
+        selfKey = ctxInfo.self ? ctxInfo.self.key : 'self';
+        selfName = ctxInfo.self ? ctxInfo.self.username : 'TOI';
+        selfSlot = Math.max(0, Number(ctxInfo.mySlot || 0));
+        matchSeed = Number(ctxInfo.seed || 1337);
+
+        const optMode = (ctxInfo.options && ctxInfo.options.cluckMode) || new URLSearchParams(location.search).get('mode') || 'battle_royale';
+        cluckMode = optMode === 'checkpoints' ? 'checkpoints' : 'battle_royale';
+
+        hudMode.textContent = cluckMode === 'checkpoints' ? 'COURSE CHECKPOINTS' : 'BATTLE ROYALE';
+        hudProgLabel.textContent = cluckMode === 'checkpoints' ? 'PARCOURS' : 'DISTANCE';
+        hudStatLabel.textContent = cluckMode === 'checkpoints' ? 'ARRIVÉS' : 'SURVIVANTS';
+        cdSubtitle.textContent = cluckMode === 'checkpoints'
+          ? 'MODE COURSE AUX CHECKPOINTS — Atteins 100 m ! Chrono 15 s dès le Top 3.'
+          : 'MODE BATTLE ROYALE — Fuis le laser rouge derrière toi : le dernier poulet gagne !';
+
+        lanes.clear();
+        peers.clear();
+        aiChickens = [];
+        finishes = [];
+        elimLog = [];
+        particles = [];
+        finishCountdownEndAt = 0;
+        matchTime = 0;
+        countdown = 2.6;
+        camRow = 0;
+        laserRow = -5.5;
+        gameOver = false;
+        running = true;
+
+        me = createChickenEntity(selfKey, selfName, selfSlot, false);
+        if (ctxInfo.players && ctxInfo.players.length > 1) {
+          ctxInfo.players.forEach((p) => {
+            if (p.key === selfKey) return;
+            const c = createChickenEntity(p.key, p.username, p.slot, false);
+            c.tx = c.x;
+            c.trow = c.row;
+            peers.set(p.key, c);
+          });
+          totalRacers = ctxInfo.players.length;
+        } else {
+          // Essai Solo : 5 poulets IA rivaux !
+          const botNames = ['COT_BOT', 'NUGGET', 'POULAILLER', 'PLUME_X', 'TURBO_COQ'];
+          botNames.forEach((bn, idx) => {
+            aiChickens.push(createChickenEntity(`bot_${idx}`, bn, idx + 1, true));
+          });
+          totalRacers = 1 + aiChickens.length;
+        }
+
+        overlay.classList.add('hidden');
+        if (session) session.setEndActionsVisible(false);
+      }
+
+      // Contrôles unifiés : ZQSD/Flèches + Espace (saut avant) + Clic gauche/E/Shift (turbo saut 2 cases)
+      window.addEventListener('keydown', (e) => {
+        if (!running || gameOver || countdown > 0 || !me || !me.alive || me.finished) return;
+        if (e.repeat) return;
+        if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { e.preventDefault(); tryHopEntity(me, 0, 1, false); }
+        else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); tryHopEntity(me, 0, -1, false); }
+        else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') { e.preventDefault(); tryHopEntity(me, -1, 0, false); }
+        else if (e.code === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); tryHopEntity(me, 1, 0, false); }
+        else if (e.code === 'Space') { e.preventDefault(); tryHopEntity(me, 0, 1, false); }
+        else if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+          if (me.dashCd <= 0) tryHopEntity(me, 0, 1, true);
+        }
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !running || gameOver || countdown > 0 || !me || !me.alive || me.finished) return;
+        if (me.dashCd <= 0) tryHopEntity(me, 0, 1, true);
+        else tryHopEntity(me, 0, 1, false);
+      });
+
+      let acc = 0;
+      let lastTs = 0;
+      function loop(ts) {
+        if (!lastTs) lastTs = ts;
+        acc += Math.min(0.1, (ts - lastTs) / 1000);
+        lastTs = ts;
+        while (acc >= FIXED_DT) {
+          stepFixed(FIXED_DT);
+          acc -= FIXED_DT;
+        }
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      if (window.ArcadaOnline && window.ArcadaOnline.getMatchParamsFromUrl()) {
+        session = window.ArcadaOnline.createMatchSession({
+          gameId: 'cluck-dash',
+          minPlayers: 1,
+          maxPlayers: 10,
+          events: ['cluck_pos', 'cluck_elim', 'race_finish', 'race_countdown'],
+          onReady(ctxInfo) {
+            if (!running && !gameOver) startRound(ctxInfo);
+          },
+          onMessage(evName, p) {
+            if (!p) return;
+            if (evName === 'cluck_pos' && p.key && p.key !== selfKey) {
+              let peer = peers.get(p.key);
+              if (!peer) {
+                peer = createChickenEntity(p.key, p.username || 'POULET', Number(p.slot || 1), false);
+                peer.tx = Number(p.x || peer.x);
+                peer.trow = Number(p.row || 0);
+                peers.set(p.key, peer);
+              }
+              peer.tx = Number(p.x || peer.tx);
+              peer.trow = Number(p.row || peer.trow);
+              peer.alive = Boolean(p.alive);
+              peer.finished = Boolean(p.finished);
+            } else if (evName === 'cluck_elim' && p.key) {
+              const peer = peers.get(p.key);
+              if (peer) peer.alive = false;
+              if (!elimLog.some((e) => e.key === p.key)) {
+                elimLog.push({ key: p.key, username: p.username || 'POULET', row: Number(p.row || 0) });
+              }
+              checkBattleRoyaleEnd();
+            } else if (evName === 'race_finish' && p.key) {
+              registerCourseFinish(p.key, p.username, p.time, false);
+            } else if (evName === 'race_countdown' && Number(p.endsAt) > 0) {
+              if (finishCountdownEndAt === 0 || Number(p.endsAt) < finishCountdownEndAt) {
+                finishCountdownEndAt = Number(p.endsAt);
+              }
+            }
+          },
+          onRematch(_, ctxInfo) {
+            roundNum++;
+            startRound(ctxInfo);
+          }
+        });
+      } else {
+        startRound({
+          isHost: true,
+          isSoloTrial: true,
+          seed: Date.now() & 0xffff,
+          self: { key: 'local', username: 'TOI' },
+          mySlot: 0,
+          players: [{ key: 'local', username: 'TOI', slot: 0 }],
+          options: { cluckMode: new URLSearchParams(location.search).get('mode') || 'battle_royale' }
+        });
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
