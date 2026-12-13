@@ -76,8 +76,11 @@
       box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
     }
     #hockeyCanvas {
-      cursor: crosshair;
+      cursor: default;
       touch-action: none;
+    }
+    #hockeyCanvas.is-playing {
+      cursor: none;
     }
   </style>
 </head>
@@ -213,12 +216,17 @@
         aiMid: '#16a34a',
         aiDark: '#14532d',
         aiLight: '#bbf7d0',
-        aiSpeed: 310,
-        aiAttackSpeed: 370,
-        reactLag: 0.20,
-        aimJitter: 36,
-        defendX: T_RIGHT - 72,
-        puckCap: 880,
+        aiSpeed: 180,
+        aiAttackSpeed: 220,
+        reactLag: 0.34,
+        aimJitter: 54,
+        hesitateChance: 0.38,
+        predictBounces: 0,
+        fastBounceErr: 42,
+        roundBoostStep: 0.03,
+        roundBoostCap: 0.12,
+        defendX: T_RIGHT - 64,
+        puckCap: 840,
         scoreMult: 1.0
       },
       medium: {
@@ -227,12 +235,17 @@
         aiMid: '#d97706',
         aiDark: '#78350f',
         aiLight: '#fef08a',
-        aiSpeed: 455,
-        aiAttackSpeed: 540,
-        reactLag: 0.11,
-        aimJitter: 18,
-        defendX: T_RIGHT - 84,
-        puckCap: 980,
+        aiSpeed: 315,
+        aiAttackSpeed: 375,
+        reactLag: 0.16,
+        aimJitter: 26,
+        hesitateChance: 0.12,
+        predictBounces: 1,
+        fastBounceErr: 28,
+        roundBoostStep: 0.04,
+        roundBoostCap: 0.16,
+        defendX: T_RIGHT - 78,
+        puckCap: 940,
         scoreMult: 1.0
       },
       hard: {
@@ -241,12 +254,17 @@
         aiMid: '#be123c',
         aiDark: '#6b0f2a',
         aiLight: '#fbcfe8',
-        aiSpeed: 620,
-        aiAttackSpeed: 730,
-        reactLag: 0.04,
-        aimJitter: 6,
-        defendX: T_RIGHT - 96,
-        puckCap: 1080,
+        aiSpeed: 445,
+        aiAttackSpeed: 525,
+        reactLag: 0.075,
+        aimJitter: 10,
+        hesitateChance: 0.0,
+        predictBounces: 2,
+        fastBounceErr: 10,
+        roundBoostStep: 0.04,
+        roundBoostCap: 0.14,
+        defendX: T_RIGHT - 90,
+        puckCap: 1040,
         scoreMult: 1.0
       }
     };
@@ -600,8 +618,10 @@
       prevY: MID_Y,
       targetX: T_RIGHT - 90,
       targetY: MID_Y,
+      desiredSpeed: 280,
       thinkTimer: 0,
       jitterY: 0,
+      hesitateTimer: 0,
       flash: 0
     };
 
@@ -642,6 +662,68 @@
       if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
         try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
       }
+    }
+
+    // Soft, dull, low-pass filtered impact audio (sine/triangle, 700-1200 Hz, 40-60 ms, max gain 0.15)
+    let softAudioCtx = null;
+    let lastSoftHitAt = 0;
+    function getSfxVolumeScale() {
+      try {
+        if (window.ArcadaSettings && typeof window.ArcadaSettings.get === 'function') {
+          const s = window.ArcadaSettings.get();
+          if (s && s.muted) return 0;
+          const v = Number(s && s.sfxVolume);
+          if (Number.isFinite(v)) return Math.max(0, Math.min(1, v / 100));
+        }
+      } catch (_) {}
+      return 1;
+    }
+    function playSoftImpact(kind, intensity = 0.7) {
+      const volScale = getSfxVolumeScale();
+      if (volScale <= 0) return;
+      const nowMs = performance.now();
+      if (nowMs - lastSoftHitAt < 32) return;
+      lastSoftHitAt = nowMs;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!softAudioCtx) softAudioCtx = new AC();
+        if (softAudioCtx.state === 'suspended') softAudioCtx.resume().catch(() => {});
+
+        const t0 = softAudioCtx.currentTime;
+        const clampedInt = Math.max(0.25, Math.min(1, intensity));
+        const dur = kind === 'smash' ? 0.058 : (kind === 'mallet' ? 0.050 : 0.042);
+        const osc = softAudioCtx.createOscillator();
+        const filter = softAudioCtx.createBiquadFilter();
+        const gain = softAudioCtx.createGain();
+
+        osc.type = kind === 'wall' ? 'sine' : 'triangle';
+        const fStart = kind === 'smash' ? 240 : (kind === 'mallet' ? 195 : 165);
+        const fEnd = kind === 'smash' ? 110 : (kind === 'mallet' ? 95 : 88);
+        osc.frequency.setValueAtTime(fStart + clampedInt * 30, t0);
+        osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + dur);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(kind === 'smash' ? 1120 : (kind === 'mallet' ? 920 : 760), t0);
+        filter.Q.setValueAtTime(0.7, t0);
+
+        const peak = Math.min(0.15, (0.075 + clampedInt * 0.075) * volScale);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(peak, t0 + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(softAudioCtx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.006);
+      } catch (_) {}
+    }
+
+    function syncCanvasCursor() {
+      const smartPauseEl = document.getElementById('arcSmartPause') || document.querySelector('.arc-smart-pause:not(.hidden)');
+      const isPlayingActive = running && !paused && !gameOver && overlay.classList.contains('hidden') && !smartPauseEl;
+      canvas.classList.toggle('is-playing', isPlayingActive);
     }
 
     function spawnSparks(x, y, count, spr, speedBase) {
@@ -722,6 +804,8 @@
       ai.vx = 0; ai.vy = 0;
       ai.prevX = ai.x; ai.prevY = ai.y;
       ai.targetX = ai.x; ai.targetY = ai.y;
+      ai.thinkTimer = DIFFS[diff].reactLag * 0.6;
+      ai.hesitateTimer = 0;
 
       puck.x = serveToPlayer === null ? MID_X : (serveToPlayer ? MID_X - 75 : MID_X + 75);
       puck.y = MID_Y;
@@ -825,14 +909,18 @@
       } else if (mouseActive) {
         const tx = Math.max(T_LEFT + 4 + MALLET_R, Math.min(MID_X - MALLET_R - 2, mouseX));
         const ty = Math.max(T_TOP + 6 + MALLET_R, Math.min(T_BOTTOM - 6 - MALLET_R, mouseY));
-        const maxStep = (p1.boostTimer > 0 ? 1150 : 880) * dt;
+        // Direct 1:1 responsive mapping to exact canvas pointer position (clamped step prevents tunneling)
+        const maxStep = (p1.boostTimer > 0 ? 1450 : 1250) * dt;
         const mdx = tx - p1.x;
         const mdy = ty - p1.y;
         const dist = Math.hypot(mdx, mdy);
-        if (dist > 0.5) {
+        if (dist > 0.25) {
           const step = Math.min(dist, maxStep);
           p1.x += (mdx / dist) * step;
           p1.y += (mdy / dist) * step;
+        } else {
+          p1.x = tx;
+          p1.y = ty;
         }
       }
 
@@ -844,64 +932,92 @@
       }
 
       clampPlayer(p1, true);
-      p1.vx = (p1.x - p1.prevX) / Math.max(0.001, dt);
-      p1.vy = (p1.y - p1.prevY) / Math.max(0.001, dt);
+      p1.vx = Math.max(-1150, Math.min(1150, (p1.x - p1.prevX) / Math.max(0.001, dt)));
+      p1.vy = Math.max(-1150, Math.min(1150, (p1.y - p1.prevY) / Math.max(0.001, dt)));
     }
 
     function updateAI(dt) {
       ai.prevX = ai.x;
       ai.prevY = ai.y;
       if (ai.flash > 0) ai.flash = Math.max(0, ai.flash - dt);
+      if (ai.hesitateTimer > 0) ai.hesitateTimer = Math.max(0, ai.hesitateTimer - dt);
 
       const cfg = DIFFS[diff];
-      const roundBoost = 1 + Math.min(0.28, (roundNum - 1) * 0.06);
+      const roundBoost = 1 + Math.min(cfg.roundBoostCap, (roundNum - 1) * cfg.roundBoostStep);
       ai.thinkTimer -= dt;
+
+      // Recalculate AI decision only on reaction intervals (true human-like reaction lag)
       if (ai.thinkTimer <= 0) {
-        ai.thinkTimer = cfg.reactLag;
-        ai.jitterY = (Math.random() * 2 - 1) * cfg.aimJitter;
-      }
+        ai.thinkTimer = cfg.reactLag * (0.85 + Math.random() * 0.3);
+        const puckSpd = Math.hypot(puck.vx, puck.vy);
+        const fastErr = (puckSpd > 540 || Math.abs(puck.vy) > 250) ? cfg.fastBounceErr : 0;
+        ai.jitterY = (Math.random() * 2 - 1) * (cfg.aimJitter + fastErr);
 
-      const puckInAiHalf = puck.x > MID_X - 18;
-      let tx = cfg.defendX;
-      let ty = MID_Y;
-      let spd = cfg.aiSpeed * roundBoost;
+        const puckInAiHalf = puck.x > MID_X + (diff === 'easy' ? 28 : -8);
+        let tx = cfg.defendX;
+        let ty = MID_Y + ai.jitterY * 0.35;
+        let spd = cfg.aiSpeed * roundBoost;
 
-      if (puckInAiHalf && serveTimer <= 0) {
-        if (puck.x > ai.x + 10) {
-          // Puck behind AI: retreat smoothly around it without own-goaling
-          tx = Math.min(T_RIGHT - MALLET_R - 8, puck.x + 36);
-          ty = puck.y < MID_Y ? puck.y + 46 : puck.y - 46;
-          spd = cfg.aiAttackSpeed * roundBoost;
-        } else {
-          // Strike the puck toward player's goal
-          tx = puck.x + 12;
-          ty = puck.y + ai.jitterY * 0.45;
-          spd = cfg.aiAttackSpeed * roundBoost;
-        }
-      } else {
-        // Predictive defense
-        let predY = puck.y;
-        if (puck.vx > 30) {
-          const tReach = (cfg.defendX - puck.x) / puck.vx;
-          if (tReach > 0 && tReach < 1.2) {
-            predY = puck.y + puck.vy * tReach;
-            while (predY < T_TOP + PUCK_R || predY > T_BOTTOM - PUCK_R) {
-              if (predY < T_TOP + PUCK_R) predY = 2 * (T_TOP + PUCK_R) - predY;
-              if (predY > T_BOTTOM - PUCK_R) predY = 2 * (T_BOTTOM - PUCK_R) - predY;
-            }
+        if (puckInAiHalf && serveTimer <= 0) {
+          // On Easy/Medium, AI sometimes hesitates instead of rushing every puck immediately
+          if (cfg.hesitateChance > 0 && Math.random() < cfg.hesitateChance && puck.x < T_RIGHT - 135) {
+            ai.hesitateTimer = diff === 'easy' ? 0.24 : 0.12;
+            tx = cfg.defendX;
+            ty = Math.max(GOAL_TOP, Math.min(GOAL_BOT, puck.y + ai.jitterY));
+            spd = cfg.aiSpeed * 0.78;
+          } else if (puck.x > ai.x + 12) {
+            // Puck behind AI: retreat smoothly around it without own-goaling
+            tx = Math.min(T_RIGHT - MALLET_R - 10, puck.x + 34);
+            ty = puck.y < MID_Y ? puck.y + 48 : puck.y - 48;
+            spd = cfg.aiAttackSpeed * roundBoost;
+          } else if (diff === 'easy' && puck.vx < -40) {
+            // Easy AI doesn't chase pucks already drifting back to player
+            tx = cfg.defendX;
+            ty = MID_Y + ai.jitterY * 0.4;
+            spd = cfg.aiSpeed * 0.85;
+          } else {
+            // Strike the puck toward player's goal with difficulty-appropriate aim
+            tx = puck.x + (diff === 'hard' ? 10 : 18);
+            const cornerBias = diff === 'hard' ? ((p1.y < MID_Y ? 1 : -1) * 14) : 0;
+            ty = puck.y + ai.jitterY * (diff === 'easy' ? 0.75 : 0.45) - cornerBias * 0.25;
+            spd = cfg.aiAttackSpeed * roundBoost;
           }
+        } else {
+          // Defense positioning
+          let predY = puck.y;
+          if (puck.vx > 40 && cfg.predictBounces > 0) {
+            const tReach = (cfg.defendX - puck.x) / puck.vx;
+            if (tReach > 0 && tReach < 1.15) {
+              predY = puck.y + puck.vy * tReach;
+              let bounces = 0;
+              while ((predY < T_TOP + PUCK_R || predY > T_BOTTOM - PUCK_R) && bounces < cfg.predictBounces) {
+                if (predY < T_TOP + PUCK_R) predY = 2 * (T_TOP + PUCK_R) - predY;
+                if (predY > T_BOTTOM - PUCK_R) predY = 2 * (T_BOTTOM - PUCK_R) - predY;
+                bounces++;
+              }
+            }
+          } else if (diff === 'easy') {
+            // Beginner-friendly: drifts lazily near center when puck is far away
+            predY = MID_Y + (puck.y - MID_Y) * 0.55;
+          }
+          tx = cfg.defendX;
+          ty = Math.max(GOAL_TOP - 18, Math.min(GOAL_BOT + 18, predY + ai.jitterY));
         }
-        tx = cfg.defendX;
-        ty = Math.max(GOAL_TOP - 24, Math.min(GOAL_BOT + 24, predY + ai.jitterY));
+
+        ai.targetX = tx;
+        ai.targetY = ty;
+        ai.desiredSpeed = Math.min(565, spd); // Strictly human maximum speed
       }
 
-      const dx = tx - ai.x;
-      const dy = ty - ai.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 1) {
-        const step = Math.min(dist, spd * dt);
-        ai.x += (dx / dist) * step;
-        ai.y += (dy / dist) * step;
+      if (ai.hesitateTimer <= 0) {
+        const dx = ai.targetX - ai.x;
+        const dy = ai.targetY - ai.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1.5) {
+          const step = Math.min(dist, ai.desiredSpeed * dt);
+          ai.x += (dx / dist) * step;
+          ai.y += (dy / dist) * step;
+        }
       }
 
       clampPlayer(ai, false);
@@ -909,37 +1025,59 @@
       ai.vy = (ai.y - ai.prevY) / Math.max(0.001, dt);
     }
 
-    function resolveMalletPuck(mallet, isPlayer) {
-      const dx = puck.x - mallet.x;
-      const dy = puck.y - mallet.y;
+    function resolveMalletPuck(mallet, mx, my, isPlayer) {
+      const dx = puck.x - mx;
+      const dy = puck.y - my;
       const dist = Math.hypot(dx, dy);
       const minD = MALLET_R + PUCK_R;
-      if (dist >= minD || dist < 0.0001) return;
+      if (dist >= minD) return;
 
-      const nx = dx / dist;
-      const ny = dy / dist;
-      // Separate overlap
-      puck.x = mallet.x + nx * (minD + 0.8);
-      puck.y = mallet.y + ny * (minD + 0.8);
+      let nx = 1, ny = 0;
+      if (dist > 0.0001) {
+        nx = dx / dist;
+        ny = dy / dist;
+      } else {
+        nx = isPlayer ? 1 : -1;
+        ny = 0;
+      }
+
+      // Separate overlap cleanly along exact contact normal
+      puck.x = mx + nx * (minD + 0.5);
+      puck.y = my + ny * (minD + 0.5);
 
       const relVx = puck.vx - mallet.vx;
       const relVy = puck.vy - mallet.vy;
       const relAlongN = relVx * nx + relVy * ny;
 
-      const boostMult = (isPlayer && mallet.boostTimer > 0) ? 1.38 : 1.0;
+      const isBoosted = Boolean(isPlayer && mallet.boostTimer > 0);
+      const restitution = isBoosted ? 1.06 : 0.88;
+
       if (relAlongN < 0) {
-        const impulse = -(1.85) * relAlongN;
+        const impulse = -(1 + restitution) * relAlongN;
         puck.vx += impulse * nx;
         puck.vy += impulse * ny;
+      } else {
+        // Mallet pressing into stationary/receding puck: impart clean normal push
+        const malletNormalSpd = Math.max(0, mallet.vx * nx + mallet.vy * ny);
+        puck.vx += nx * (malletNormalSpd * 0.85 + 140);
+        puck.vy += ny * (malletNormalSpd * 0.85 + 140);
       }
-      // Transfer mallet velocity cleanly
-      puck.vx += mallet.vx * 0.48 * boostMult;
-      puck.vy += mallet.vy * 0.48 * boostMult;
 
-      // Minimum crisp bounce speed
+      // Controlled tangential velocity transfer for crisp directional angling
+      const tx = -ny, ty = nx;
+      const malletTang = mallet.vx * tx + mallet.vy * ty;
+      puck.vx += tx * malletTang * 0.22;
+      puck.vy += ty * malletTang * 0.22;
+
+      if (isBoosted) {
+        puck.vx += nx * 210;
+        puck.vy += ny * 210;
+      }
+
+      // Enforce clean minimum bounce speed and cap
       let spd = Math.hypot(puck.vx, puck.vy);
-      const minSpd = (isPlayer && mallet.boostTimer > 0) ? 690 : 340;
-      const cap = DIFFS[diff].puckCap * (isPlayer && mallet.boostTimer > 0 ? 1.15 : 1.0);
+      const minSpd = isBoosted ? 660 : 320;
+      const cap = DIFFS[diff].puckCap * (isBoosted ? 1.12 : 1.0);
       if (spd < minSpd) {
         puck.vx = nx * minSpd;
         puck.vy = ny * minSpd;
@@ -951,10 +1089,10 @@
       }
 
       mallet.flash = 0.16;
-      const isSmash = spd > 650 || (isPlayer && mallet.boostTimer > 0);
+      const isSmash = spd > 650 || isBoosted;
       if (isSmash) {
         puck.hotTimer = 0.85;
-        triggerShake(4.5, 0.14);
+        triggerShake(4.2, 0.13);
         spawnWave(puck.x, puck.y, isPlayer ? '#facc15' : '#ff1b7c', 48);
         spawnSparks(puck.x, puck.y, 12, isPlayer ? SPR_SPARK_GOLD : SPR_SPARK_PINK, 260);
         if (isPlayer) {
@@ -962,10 +1100,11 @@
           if (rallyHits <= 6) addScore(20);
           showBanner('SMASH !', '#facc15', 0.45);
         }
+        playSoftImpact('smash', 1.0);
       } else {
         spawnSparks(puck.x, puck.y, 6, isPlayer ? SPR_SPARK_CYAN : SPR_SPARK_PINK, 160);
+        playSoftImpact('mallet', Math.min(1, spd / 720));
       }
-      playSfx('hit');
     }
 
     function handleGoal(scoredByPlayer) {
@@ -1030,9 +1169,15 @@
       }
       if (puck.hotTimer > 0) puck.hotTimer = Math.max(0, puck.hotTimer - dt);
 
-      const SUBS = 4;
+      const SUBS = 8;
       const sdt = dt / SUBS;
-      for (let s = 0; s < SUBS; s++) {
+      for (let s = 1; s <= SUBS; s++) {
+        const frac = s / SUBS;
+        const p1SubX = p1.prevX + (p1.x - p1.prevX) * frac;
+        const p1SubY = p1.prevY + (p1.y - p1.prevY) * frac;
+        const aiSubX = ai.prevX + (ai.x - ai.prevX) * frac;
+        const aiSubY = ai.prevY + (ai.y - ai.prevY) * frac;
+
         puck.x += puck.vx * sdt;
         puck.y += puck.vy * sdt;
 
@@ -1047,13 +1192,13 @@
           puck.vy = Math.abs(puck.vy) * 0.96;
           wallFlashes.push({ side: 'top', pos: puck.x, t: 0.2, col: '#38bdf8' });
           spawnSparks(puck.x, T_TOP + 6, 5, SPR_SPARK_CYAN, 140);
-          playSfx('blip');
+          playSoftImpact('wall', Math.min(1, Math.hypot(puck.vx, puck.vy) / 760));
         } else if (puck.y + PUCK_R > T_BOTTOM - 4) {
           puck.y = T_BOTTOM - 4 - PUCK_R;
           puck.vy = -Math.abs(puck.vy) * 0.96;
           wallFlashes.push({ side: 'bottom', pos: puck.x, t: 0.2, col: '#38bdf8' });
           spawnSparks(puck.x, T_BOTTOM - 6, 5, SPR_SPARK_CYAN, 140);
-          playSfx('blip');
+          playSoftImpact('wall', Math.min(1, Math.hypot(puck.vx, puck.vy) / 760));
         }
 
         const inGoalY = puck.y > GOAL_TOP + 6 && puck.y < GOAL_BOT - 6;
@@ -1064,7 +1209,7 @@
           puck.vx = Math.abs(puck.vx) * 0.96;
           wallFlashes.push({ side: 'left', pos: puck.y, t: 0.2, col: '#22d3ee' });
           spawnSparks(T_LEFT + 6, puck.y, 5, SPR_SPARK_CYAN, 140);
-          playSfx('blip');
+          playSoftImpact('wall', Math.min(1, Math.hypot(puck.vx, puck.vy) / 760));
         } else if (inGoalY && puck.x < T_LEFT - PUCK_R * 0.45) {
           handleGoal(false);
           return;
@@ -1076,7 +1221,7 @@
           puck.vx = -Math.abs(puck.vx) * 0.96;
           wallFlashes.push({ side: 'right', pos: puck.y, t: 0.2, col: '#ff1b7c' });
           spawnSparks(T_RIGHT - 6, puck.y, 5, SPR_SPARK_PINK, 140);
-          playSfx('blip');
+          playSoftImpact('wall', Math.min(1, Math.hypot(puck.vx, puck.vy) / 760));
         } else if (inGoalY && puck.x > T_RIGHT + PUCK_R * 0.45) {
           handleGoal(true);
           return;
@@ -1100,13 +1245,13 @@
               puck.vx -= 1.9 * dot * pnx;
               puck.vy -= 1.9 * dot * pny;
               spawnSparks(posts[i][0], posts[i][1], 8, SPR_SPARK_GOLD, 190);
-              playSfx('blip');
+              playSoftImpact('wall', 0.85);
             }
           }
         }
 
-        resolveMalletPuck(p1, true);
-        resolveMalletPuck(ai, false);
+        resolveMalletPuck(p1, p1SubX, p1SubY, true);
+        resolveMalletPuck(ai, aiSubX, aiSubY, false);
       }
 
       // Anti-stuck nudge if puck stops completely near an edge
@@ -1297,6 +1442,7 @@
         updateFX(dt * 0.5);
       }
 
+      syncCanvasCursor();
       render();
       requestAnimationFrame(tick);
     }
@@ -1334,8 +1480,10 @@
     function updateMousePos(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
-      mouseX = ((clientX - rect.left) / rect.width) * W;
-      mouseY = ((clientY - rect.top) / rect.height) * H;
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      mouseX = (clientX - rect.left) * scaleX;
+      mouseY = (clientY - rect.top) * scaleY;
       mouseActive = true;
     }
 

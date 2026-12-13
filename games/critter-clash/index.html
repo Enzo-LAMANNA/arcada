@@ -167,8 +167,11 @@
       line-height: 1.4;
     }
     #clashCanvas {
-      cursor: crosshair;
+      cursor: default;
       touch-action: none;
+    }
+    #clashCanvas.is-playing {
+      cursor: none;
     }
     @media (max-width: 640px) {
       .char-grid, .upgrade-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -983,7 +986,34 @@
     let mouseDown = false;
     let mouseX = W / 2;
     let mouseY = H / 2;
-    let mouseMovedRecently = 0;
+    let usingMouseAim = false;
+    let mouseInsideCanvas = false;
+    let reticlePulse = 0;
+    const camX = 0;
+    const camY = 0;
+
+    function syncCanvasCursor() {
+      const smartPauseEl = document.getElementById('arcSmartPause') || document.querySelector('.arc-smart-pause:not(.hidden)');
+      const isPlayingActive = running && !paused && !gameOver && !choosingUpgrade && overlay.classList.contains('hidden') && !smartPauseEl;
+      canvas.classList.toggle('is-playing', isPlayingActive);
+    }
+
+    function getShootOrigin() {
+      return { x: player.x, y: player.y - player.z - 4 };
+    }
+
+    function updateAimFromMouse() {
+      const origin = getShootOrigin();
+      const worldMouseX = mouseX + camX;
+      const worldMouseY = mouseY + camY;
+      const adx = worldMouseX - origin.x;
+      const ady = worldMouseY - origin.y;
+      const al = Math.hypot(adx, ady);
+      if (al > 2) {
+        player.aimX = adx / al;
+        player.aimY = ady / al;
+      }
+    }
 
     function readBest() {
       return Math.max(0, parseInt(localStorage.getItem('arcada_critter_clash_best') || '0', 10) || 0);
@@ -1275,23 +1305,27 @@
 
     function fireWeapon() {
       if (!running || paused || gameOver || choosingUpgrade || player.fireCd > 0) return;
+      if (usingMouseAim) updateAimFromMouse();
       const mascot = MASCOTS[selectedMascotIdx];
       const baseCd = 0.24 / (mascot.fireBonus * (1 + upgrades.rate * 0.24));
       player.fireCd = Math.max(0.065, baseCd);
+      reticlePulse = 1.0;
 
+      const origin = getShootOrigin();
       const baseAng = Math.atan2(player.aimY, player.aimX);
       const count = 1 + upgrades.triple * 2;
       const spreadStep = Math.min(0.22, 0.16);
       const dmg = 1.15 * mascot.dmgBonus * (1 + upgrades.power * 0.35);
       const bounces = upgrades.bounce;
       const bSpeed = 540;
+      const spawnDist = 16;
 
       for (let i = 0; i < count; i++) {
         const offset = (i - (count - 1) / 2) * spreadStep;
         const a = baseAng + offset;
         bullets.push({
-          x: player.x + Math.cos(a) * 18,
-          y: player.y + Math.sin(a) * 18 - player.z * 0.4,
+          x: origin.x + Math.cos(a) * spawnDist,
+          y: origin.y + Math.sin(a) * spawnDist,
           vx: Math.cos(a) * bSpeed,
           vy: Math.sin(a) * bSpeed,
           dmg,
@@ -1359,7 +1393,7 @@
       if (player.fireCd > 0) player.fireCd -= dt;
       if (player.jumpCd > 0) player.jumpCd -= dt;
       if (player.invuln > 0) player.invuln -= dt;
-      if (mouseMovedRecently > 0) mouseMovedRecently -= dt;
+      if (reticlePulse > 0) reticlePulse = Math.max(0, reticlePulse - dt * 7.5);
 
       // Shield recharge slowly over time if upgrade owned
       if (upgrades.shield > 0 && player.shieldCharges < upgrades.shield) {
@@ -1387,7 +1421,7 @@
         player.x += mx * spd * dt;
         player.y += my * spd * dt;
         player.walkAnim += dt * 10;
-        if (mouseMovedRecently <= 0 && !mouseDown) {
+        if (!usingMouseAim && !mouseDown) {
           player.aimX = mx;
           player.aimY = my;
         }
@@ -1395,10 +1429,8 @@
       player.x = Math.max(ARENA_PAD + 16, Math.min(W - ARENA_PAD - 16, player.x));
       player.y = Math.max(ARENA_PAD + 16, Math.min(H - ARENA_PAD - 16, player.y));
 
-      if (mouseMovedRecently > 0 || mouseDown) {
-        const adx = mouseX - player.x, ady = mouseY - player.y;
-        const al = Math.hypot(adx, ady);
-        if (al > 4) { player.aimX = adx / al; player.aimY = ady / al; }
+      if (usingMouseAim || mouseDown) {
+        updateAimFromMouse();
       }
 
       // Dodge jump arc
@@ -1734,11 +1766,36 @@
             ctx.restore();
           }
 
-          // Crisp pixel aim indicator
-          const ax = Math.round(player.x + player.aimX * 26);
-          const ay = Math.round(player.y - player.z + player.aimY * 26);
-          ctx.fillStyle = '#080c1e'; ctx.fillRect(ax - 3, ay - 3, 6, 6);
-          ctx.fillStyle = mascot.bulletCol; ctx.fillRect(ax - 2, ay - 2, 4, 4);
+          // Directional pixel-art sight around mascot in keyboard-only mode
+          if (!usingMouseAim && running && !paused && !gameOver && !choosingUpgrade && overlay.classList.contains('hidden')) {
+            const origin = getShootOrigin();
+            const ang = Math.atan2(player.aimY, player.aimX);
+            const ux = Math.cos(ang), uy = Math.sin(ang);
+            const pxN = -uy, pyN = ux;
+            const pulseOff = Math.round(reticlePulse * 4);
+            const baseR = 30 + pulseOff;
+            const tipX = origin.x + ux * (baseR + 7);
+            const tipY = origin.y + uy * (baseR + 7);
+            const leftX = origin.x + ux * baseR + pxN * 5;
+            const leftY = origin.y + uy * baseR + pyN * 5;
+            const rightX = origin.x + ux * baseR - pxN * 5;
+            const rightY = origin.y + uy * baseR - pyN * 5;
+            const pts = [
+              [tipX, tipY],
+              [leftX, leftY],
+              [rightX, rightY],
+              [(tipX + leftX) * 0.5, (tipY + leftY) * 0.5],
+              [(tipX + rightX) * 0.5, (tipY + rightY) * 0.5]
+            ];
+            for (let k = 0; k < pts.length; k++) {
+              ctx.fillStyle = '#050816';
+              ctx.fillRect(Math.round(pts[k][0]) - 2, Math.round(pts[k][1]) - 2, 5, 5);
+            }
+            for (let k = 0; k < pts.length; k++) {
+              ctx.fillStyle = k === 0 ? '#ffffff' : mascot.bulletCol;
+              ctx.fillRect(Math.round(pts[k][0]) - 1, Math.round(pts[k][1]) - 1, 3, 3);
+            }
+          }
         }
       }
 
@@ -1774,6 +1831,32 @@
       }
 
       ctx.restore();
+
+      // 8. Readable pixel-art crosshair reticle in screen space (pulses slightly on fire)
+      const isActivelyPlaying = running && !paused && !gameOver && !choosingUpgrade && overlay.classList.contains('hidden');
+      if (isActivelyPlaying && usingMouseAim && mouseInsideCanvas) {
+        const cx = Math.round(mouseX);
+        const cy = Math.round(mouseY);
+        const mascot = MASCOTS[selectedMascotIdx];
+        const gap = 4 + Math.round(reticlePulse * 3);
+        const arm = 6;
+        // Dark 1px outline around all 4 arms + center dot
+        ctx.fillStyle = '#050816';
+        ctx.fillRect(cx - 2, cy - gap - arm - 1, 4, arm + 2);
+        ctx.fillRect(cx - 2, cy + gap - 1, 4, arm + 2);
+        ctx.fillRect(cx - gap - arm - 1, cy - 2, arm + 2, 4);
+        ctx.fillRect(cx + gap - 1, cy - 2, arm + 2, 4);
+        ctx.fillRect(cx - 2, cy - 2, 4, 4);
+        // Bright contrasting inner arms
+        ctx.fillStyle = reticlePulse > 0.25 ? '#facc15' : '#ffffff';
+        ctx.fillRect(cx - 1, cy - gap - arm, 2, arm);
+        ctx.fillRect(cx - 1, cy + gap, 2, arm);
+        ctx.fillRect(cx - gap - arm, cy - 1, arm, 2);
+        ctx.fillRect(cx + gap, cy - 1, arm, 2);
+        // Mascot-colored center dot
+        ctx.fillStyle = mascot.bulletCol;
+        ctx.fillRect(cx - 1, cy - 1, 2, 2);
+      }
     }
 
     function tick(ts) {
@@ -1789,6 +1872,7 @@
         updateFX(dt * 0.4);
         renderCharPreviews();
       }
+      syncCanvasCursor();
       render();
       requestAnimationFrame(tick);
     }
@@ -1801,7 +1885,10 @@
       if (c === 'ArrowDown' || c === 'KeyS' || k === 's') keys.down = down;
       if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
       if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
-      if (c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') keys.shoot = down;
+      if (c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') {
+        keys.shoot = down;
+        if (down) usingMouseAim = false;
+      }
     }
 
     window.addEventListener('keydown', (e) => {
@@ -1847,11 +1934,20 @@
     function updateMouse(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
-      mouseX = ((clientX - rect.left) / rect.width) * W;
-      mouseY = ((clientY - rect.top) / rect.height) * H;
-      mouseMovedRecently = 1.6;
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      mouseX = (clientX - rect.left) * scaleX;
+      mouseY = (clientY - rect.top) * scaleY;
+      usingMouseAim = true;
+      mouseInsideCanvas = true;
+      updateAimFromMouse();
     }
     canvas.addEventListener('pointermove', (e) => updateMouse(e.clientX, e.clientY));
+    canvas.addEventListener('pointerenter', (e) => {
+      mouseInsideCanvas = true;
+      updateMouse(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerleave', () => { mouseInsideCanvas = false; });
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       updateMouse(e.clientX, e.clientY);

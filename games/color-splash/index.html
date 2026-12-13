@@ -40,8 +40,11 @@
       transition: width 0.12s linear;
     }
     #splashCanvas {
-      cursor: crosshair;
+      cursor: default;
       touch-action: none;
+    }
+    #splashCanvas.is-playing {
+      cursor: none;
     }
   </style>
 </head>
@@ -586,7 +589,32 @@
     let mouseDown = false;
     let mouseCanvasX = VW / 2;
     let mouseCanvasY = VH / 2;
-    let mouseMovedRecently = 0;
+    let usingMouseAim = false;
+    let mouseInsideCanvas = false;
+
+    function syncCanvasCursor() {
+      const smartPauseEl = document.getElementById('arcSmartPause') || document.querySelector('.arc-smart-pause:not(.hidden)');
+      const isPlayingActive = running && !paused && !gameOver && overlay.classList.contains('hidden') && !smartPauseEl;
+      canvas.classList.toggle('is-playing', isPlayingActive);
+    }
+
+    function getGunOrigin() {
+      return { x: player.x, y: player.y - 4 - player.z };
+    }
+
+    function updateAimFromMouse() {
+      const origin = getGunOrigin();
+      const worldMouseX = mouseCanvasX + Math.round(camX);
+      const worldMouseY = mouseCanvasY + Math.round(camY);
+      const adx = worldMouseX - origin.x;
+      const ady = worldMouseY - origin.y;
+      const al = Math.hypot(adx, ady);
+      if (al > 2) {
+        player.aimX = adx / al;
+        player.aimY = ady / al;
+      }
+      return { worldMouseX, worldMouseY, dist: al };
+    }
 
     function readBest() {
       return Math.max(0, parseInt(localStorage.getItem('arcada_color_splash_best') || '0', 10) || 0);
@@ -964,21 +992,26 @@
 
     function firePaint() {
       if (!running || paused || gameOver || zoneClearTimer > 0 || player.fireCd > 0) return;
+      if (usingMouseAim) updateAimFromMouse();
       player.fireCd = 0.14;
       const col = getCurrentPaintColor();
       paintHueIdx = (paintHueIdx + 1) % 5;
       const spd = 510;
+      const origin = getGunOrigin();
       const ang = Math.atan2(player.aimY, player.aimX);
+      const spawnDist = 16;
+      const bx = origin.x + Math.cos(ang) * spawnDist;
+      const by = origin.y + Math.sin(ang) * spawnDist;
       bullets.push({
-        x: player.x + Math.cos(ang) * 18,
-        y: player.y + Math.sin(ang) * 18 - player.z * 0.4,
+        x: bx,
+        y: by,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
         col,
         life: 0.62,
         paintTick: 0.05
       });
-      spawnParticles(player.x + Math.cos(ang) * 20, player.y + Math.sin(ang) * 20, col, 3, 95);
+      spawnParticles(origin.x + Math.cos(ang) * 19, origin.y + Math.sin(ang) * 19, col, 3, 95);
       playSfx('blip');
     }
 
@@ -1065,7 +1098,6 @@
       if (player.jumpCd > 0) player.jumpCd -= dt;
       if (player.invuln > 0) player.invuln -= dt;
       if (player.squash !== 0) player.squash *= Math.pow(0.82, dt * 60);
-      if (mouseMovedRecently > 0) mouseMovedRecently -= dt;
 
       player.blinkTimer -= dt;
       if (player.blinkTimer < -0.14) player.blinkTimer = 2.2 + Math.random() * 2.5;
@@ -1085,7 +1117,7 @@
         player.x += mx * spd * dt;
         player.y += my * spd * dt;
         player.walkAnim += dt * 11;
-        if (mouseMovedRecently <= 0 && !mouseDown) {
+        if (!usingMouseAim && !mouseDown) {
           player.aimX = mx;
           player.aimY = my;
         }
@@ -1095,17 +1127,9 @@
       player.x = Math.max(WALL + 14, Math.min(worldW - WALL - 14, player.x));
       player.y = Math.max(WALL + 14, Math.min(worldH - WALL - 14, player.y));
 
-      // Mouse 360 aim when mouse recently used or pressed
-      if (mouseMovedRecently > 0 || mouseDown) {
-        const worldMouseX = mouseCanvasX + camX;
-        const worldMouseY = mouseCanvasY + camY;
-        const adx = worldMouseX - player.x;
-        const ady = worldMouseY - player.y;
-        const al = Math.hypot(adx, ady);
-        if (al > 4) {
-          player.aimX = adx / al;
-          player.aimY = ady / al;
-        }
+      // Mouse 360 aim (exact conversion with camera offset)
+      if (usingMouseAim || mouseDown) {
+        updateAimFromMouse();
       }
 
       // Jump physics & landing circular splash
@@ -1444,7 +1468,91 @@
       }
       ctx.globalAlpha = 1;
 
+      // 6b. Pixel-art dotted aim line & keyboard directional indicator (world space)
+      const isActivelyPlaying = running && !paused && !gameOver && overlay.classList.contains('hidden');
+      if (isActivelyPlaying) {
+        const origin = getGunOrigin();
+        const aimCol = getCurrentPaintColor();
+        if (usingMouseAim && mouseInsideCanvas) {
+          const tx = mouseCanvasX + Math.round(camX);
+          const ty = mouseCanvasY + Math.round(camY);
+          const ldx = tx - origin.x;
+          const ldy = ty - origin.y;
+          const dist = Math.hypot(ldx, ldy);
+          if (dist > 34) {
+            const ux = ldx / dist;
+            const uy = ldy / dist;
+            const step = 10;
+            for (let d = 24; d < dist - 12; d += step) {
+              const px = Math.round(origin.x + ux * d);
+              const py = Math.round(origin.y + uy * d);
+              ctx.fillStyle = '#050816';
+              ctx.fillRect(px - 1, py - 1, 4, 4);
+              ctx.fillStyle = '#f8fafc';
+              ctx.fillRect(px, py, 2, 2);
+            }
+          }
+        } else {
+          // Keyboard-only directional pixel art indicator in front of character
+          const ang = Math.atan2(player.aimY, player.aimX);
+          const ux = Math.cos(ang), uy = Math.sin(ang);
+          const pxN = -uy, pyN = ux;
+          for (let d = 22; d <= 34; d += 6) {
+            const dx0 = Math.round(origin.x + ux * d);
+            const dy0 = Math.round(origin.y + uy * d);
+            ctx.fillStyle = '#050816';
+            ctx.fillRect(dx0 - 1, dy0 - 1, 3, 3);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(dx0, dy0, 1, 1);
+          }
+          const tipX = origin.x + ux * 44;
+          const tipY = origin.y + uy * 44;
+          const leftX = origin.x + ux * 37 + pxN * 5;
+          const leftY = origin.y + uy * 37 + pyN * 5;
+          const rightX = origin.x + ux * 37 - pxN * 5;
+          const rightY = origin.y + uy * 37 - pyN * 5;
+          const pts = [[tipX, tipY], [leftX, leftY], [rightX, rightY],
+            [(tipX + leftX) * 0.5, (tipY + leftY) * 0.5],
+            [(tipX + rightX) * 0.5, (tipY + rightY) * 0.5]];
+          for (let i = 0; i < pts.length; i++) {
+            const rx = Math.round(pts[i][0]);
+            const ry = Math.round(pts[i][1]);
+            ctx.fillStyle = '#050816';
+            ctx.fillRect(rx - 2, ry - 2, 5, 5);
+          }
+          for (let i = 0; i < pts.length; i++) {
+            const rx = Math.round(pts[i][0]);
+            const ry = Math.round(pts[i][1]);
+            ctx.fillStyle = i === 0 ? '#ffffff' : aimCol;
+            ctx.fillRect(rx - 1, ry - 1, 3, 3);
+          }
+        }
+      }
+
       ctx.restore();
+
+      // 6c. Crisp pixel-art crosshair reticle in screen space (mouse mode)
+      if (isActivelyPlaying && usingMouseAim && mouseInsideCanvas) {
+        const cx = Math.round(mouseCanvasX);
+        const cy = Math.round(mouseCanvasY);
+        const aimCol = getCurrentPaintColor();
+        // Dark outline (1px border around each arm + center dot)
+        ctx.fillStyle = '#050816';
+        ctx.fillRect(cx - 2, cy - 11, 4, 8);
+        ctx.fillRect(cx - 2, cy + 3, 4, 8);
+        ctx.fillRect(cx - 11, cy - 2, 8, 4);
+        ctx.fillRect(cx + 3, cy - 2, 8, 4);
+        ctx.fillRect(cx - 2, cy - 2, 4, 4);
+        // Contrasting white inner arms
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(cx - 1, cy - 10, 2, 6);
+        ctx.fillRect(cx - 1, cy + 4, 2, 6);
+        ctx.fillRect(cx - 10, cy - 1, 6, 2);
+        ctx.fillRect(cx + 4, cy - 1, 6, 2);
+        // Colored center pixel dot
+        ctx.fillStyle = aimCol;
+        ctx.fillRect(cx - 1, cy - 1, 2, 2);
+      }
 
       // 7. Screen-space zone banner
       if (bannerTimer > 0 && bannerText) {
@@ -1470,6 +1578,7 @@
       } else {
         updateFX(dt * 0.4);
       }
+      syncCanvasCursor();
       render();
       requestAnimationFrame(tick);
     }
@@ -1482,7 +1591,10 @@
       if (c === 'ArrowDown' || c === 'KeyS' || k === 's') keys.down = down;
       if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
       if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
-      if (c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') keys.shoot = down;
+      if (c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') {
+        keys.shoot = down;
+        if (down) usingMouseAim = false;
+      }
     }
 
     window.addEventListener('keydown', (e) => {
@@ -1505,11 +1617,20 @@
     function updateMouse(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
-      mouseCanvasX = ((clientX - rect.left) / rect.width) * VW;
-      mouseCanvasY = ((clientY - rect.top) / rect.height) * VH;
-      mouseMovedRecently = 1.6;
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      mouseCanvasX = (clientX - rect.left) * scaleX;
+      mouseCanvasY = (clientY - rect.top) * scaleY;
+      usingMouseAim = true;
+      mouseInsideCanvas = true;
+      updateAimFromMouse();
     }
     canvas.addEventListener('pointermove', (e) => updateMouse(e.clientX, e.clientY));
+    canvas.addEventListener('pointerenter', (e) => {
+      mouseInsideCanvas = true;
+      updateMouse(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerleave', () => { mouseInsideCanvas = false; });
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       updateMouse(e.clientX, e.clientY);

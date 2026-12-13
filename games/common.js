@@ -342,6 +342,17 @@
   window.addEventListener('touchstart', guardAndTrackInput, { capture: true });
   window.addEventListener('touchend', guardAndTrackInput, { capture: true });
   window.addEventListener('click', guardAndTrackInput, { capture: true });
+  // Rafraîchit la présence humaine sur mouvement souris réel (ex: Air Hockey joué uniquement à la souris)
+  let lastPointerMovePing = 0;
+  window.addEventListener('pointermove', (ev) => {
+    if (!ev || ev.isTrusted !== true) return;
+    const now = Date.now();
+    if (now - lastPointerMovePing >= 2000) {
+      lastPointerMovePing = now;
+      lastTrustedInputAt = now;
+      if (trustedInputCount < 1) trustedInputCount = 1;
+    }
+  }, { capture: true, passive: true });
 
   // Empêche globalement tout défilement/latence navigateur sur les 4 flèches directionnelles dans tous les jeux
   window.addEventListener('keydown', (ev) => {
@@ -2771,7 +2782,7 @@
         if (Number.isFinite(sc) && sc > 0) {
           if (sc > lastObservedScore) lastObservedScore = sc;
           queueCloudScoreSubmit(sc, 'game_over', false, true);
-        } else if (pendingCloudScore !== null) {
+        } else if (pendingCloudScore !== null || pendingByGameId.size > 0) {
           scheduleFlush(true, 40);
         }
       });
