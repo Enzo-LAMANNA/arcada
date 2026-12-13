@@ -24,7 +24,7 @@
   const rawSetItem = Storage.prototype.setItem;
 
   function isSystemStorageKey(k) {
-    return typeof k === 'string' && (k.startsWith('sb-') || k.startsWith('supabase.') || k === 'arcada_void_found');
+    return typeof k === 'string' && (k.startsWith('sb-') || k.startsWith('supabase.') || k === 'arcada_void_found' || k === 'arcada_settings_v1');
   }
 
   function isTwoPlayerActive() {
@@ -86,12 +86,160 @@
     });
   } catch (_) {}
 
-  // ==================== ANTI-INJECTION DOM & VALIDATION D'ENTRÉE HUMAINE ====================
+  // ==================== ANTI-INJECTION DOM, ANTI-BOT & TÉLÉMÉTRIE HUMAINE ====================
   let lastTrustedInputAt = 0;
   let trustedInputCount = 0;
   let lastObservedScore = 0;
   let hasHudObserver = false;
   let domTamperLocked = false;
+  let botSilentInvalidated = false;
+  let blockedSyntheticCount = 0;
+  let duoRelayInProgress = false;
+
+  // Ensemble privé non forgeable pour les événements issus de nos manettes vérifiées (Gamepad API / Tactile isTrusted)
+  const verifiedControllerEvents = new WeakSet();
+  try {
+    Object.defineProperty(window, '__arcVerifyInput', {
+      configurable: false,
+      enumerable: false,
+      writable: false,
+      value: (ev) => Boolean(ev && verifiedControllerEvents.has(ev))
+    });
+  } catch (_) {}
+
+  // Télémétrie humaine par partie (durée d'appui keyup - keydown & régularité des intervalles)
+  const keyDownTimes = new Map();
+  let holdDurationsMs = [];
+  let pressIntervalsMs = [];
+  let lastPressPerfMs = 0;
+  let zeroHoldCount = 0;
+  let runHumanPressCount = 0;
+
+  function resetRunTelemetry() {
+    keyDownTimes.clear();
+    holdDurationsMs = [];
+    pressIntervalsMs = [];
+    lastPressPerfMs = 0;
+    zeroHoldCount = 0;
+    runHumanPressCount = 0;
+    blockedSyntheticCount = 0;
+    botSilentInvalidated = false;
+  }
+
+  function recordHumanPressDown(keyId) {
+    const now = performance.now();
+    lastTrustedInputAt = Date.now();
+    trustedInputCount++;
+    runHumanPressCount++;
+    if (lastPressPerfMs > 0) {
+      const gap = now - lastPressPerfMs;
+      if (gap >= 0 && gap <= 8000) {
+        pressIntervalsMs.push(gap);
+        if (pressIntervalsMs.length > 48) pressIntervalsMs.shift();
+      }
+    }
+    lastPressPerfMs = now;
+    if (!keyDownTimes.has(keyId)) {
+      keyDownTimes.set(keyId, now);
+    }
+  }
+
+  function recordHumanPressUp(keyId) {
+    const now = performance.now();
+    lastTrustedInputAt = Date.now();
+    const startTs = keyDownTimes.get(keyId);
+    if (startTs !== undefined) {
+      keyDownTimes.delete(keyId);
+      const hold = Math.max(0, now - startTs);
+      if (hold <= 3.5) {
+        zeroHoldCount++;
+      }
+      if (hold <= 15000) {
+        holdDurationsMs.push(hold);
+        if (holdDurationsMs.length > 48) holdDurationsMs.shift();
+      }
+    }
+  }
+
+  function computeStdDev(arr) {
+    if (!arr || arr.length < 2) return null;
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) sum += arr[i];
+    const mean = sum / arr.length;
+    let sq = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const d = arr[i] - mean;
+      sq += d * d;
+    }
+    return Math.sqrt(sq / arr.length);
+  }
+
+  function getTelemetrySnapshot() {
+    const holdsLen = holdDurationsMs.length;
+    let avgHold = null;
+    let minHold = null;
+    if (holdsLen > 0) {
+      let s = 0;
+      minHold = holdDurationsMs[0];
+      for (let i = 0; i < holdsLen; i++) {
+        s += holdDurationsMs[i];
+        if (holdDurationsMs[i] < minHold) minHold = holdDurationsMs[i];
+      }
+      avgHold = Math.round((s / holdsLen) * 10) / 10;
+      minHold = Math.round(minHold * 10) / 10;
+    }
+    const intervalStd = computeStdDev(pressIntervalsMs);
+    const holdStd = computeStdDev(holdDurationsMs);
+
+    // Détection discrète de bot : durées nulles répétées (0 ms) OU cadence robotique constante OU flood synthétique
+    const zeroRatioBot = (zeroHoldCount >= 3) || (holdsLen >= 6 && (zeroHoldCount / holdsLen) >= 0.45);
+    const roboticIntervalBot = (pressIntervalsMs.length >= 14 && intervalStd !== null && intervalStd < 3.0);
+    const roboticHoldBot = (holdsLen >= 14 && holdStd !== null && holdStd < 1.2 && avgHold !== null && avgHold < 22);
+    const syntheticFloodBot = blockedSyntheticCount >= 5;
+
+    if (zeroRatioBot || roboticIntervalBot || roboticHoldBot || syntheticFloodBot) {
+      botSilentInvalidated = true;
+    }
+
+    return {
+      inputs: runHumanPressCount,
+      holds: holdsLen,
+      zero_holds: zeroHoldCount,
+      avg_hold_ms: avgHold,
+      min_hold_ms: minHold,
+      interval_stddev_ms: intervalStd !== null ? Math.round(intervalStd * 10) / 10 : null,
+      synthetic_blocked: blockedSyntheticCount,
+      suspected_bot: Boolean(botSilentInvalidated)
+    };
+  }
+
+  // Pont privé pour js/arcada-gamepad.js (émet uniquement depuis Web Gamepad API ou pointer isTrusted)
+  const CTRL_BRIDGE_TOKEN = '__arc_c_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try {
+    Object.defineProperty(window, CTRL_BRIDGE_TOKEN, {
+      configurable: true,
+      enumerable: false,
+      value: function () {
+        try { delete window[CTRL_BRIDGE_TOKEN]; } catch (_) {}
+        return Object.freeze({
+          dispatchKey(eventType, code, key, source) {
+            if (eventType !== 'keydown' && eventType !== 'keyup') return;
+            const kId = `${source || 'ctrl'}_${code}`;
+            if (eventType === 'keydown') recordHumanPressDown(kId);
+            else recordHumanPressUp(kId);
+            const ev = new KeyboardEvent(eventType, {
+              code,
+              key: key || code,
+              bubbles: true,
+              cancelable: true
+            });
+            verifiedControllerEvents.add(ev);
+            window.dispatchEvent(ev);
+          }
+        });
+      }
+    });
+  } catch (_) {}
 
   // Calibré sur les vraies mécaniques de chaque jeu (avec marge pour les combos/bonus légitimes)
   const MAX_SINGLE_JUMP = {
@@ -133,19 +281,45 @@
     'horror-terminal': 25
   };
 
-  function markTrustedInput(ev) {
-    if (ev && ev.isTrusted === true) {
+  // Blocage strict en phase capture de tout événement clavier/souris/tactile synthétique (!ev.isTrusted)
+  // (Autorise uniquement nos événements internes vérifiés Duo / Gamepad / Manette tactile)
+  function guardAndTrackInput(ev) {
+    if (!ev) return;
+    const isVerifiedInternal = verifiedControllerEvents.has(ev) || duoRelayInProgress;
+    if (ev.isTrusted !== true && !isVerifiedInternal) {
+      // Laisse passer les clics programmatiques internes UI sur boutons (ex: btnPause/btnStart depuis common.js)
+      if (ev.type === 'click' && ev.target && ev.target.tagName === 'BUTTON') return;
+      blockedSyntheticCount++;
+      if (blockedSyntheticCount >= 5) botSilentInvalidated = true;
+      ev.stopImmediatePropagation();
+      if (ev.cancelable) ev.preventDefault();
+      return;
+    }
+
+    if (isVerifiedInternal) return; // Déjà comptabilisé par dispatchKey
+
+    if (ev.type === 'keydown') {
+      if (!ev.repeat) recordHumanPressDown(`kb_${ev.code || ev.key}`);
+    } else if (ev.type === 'keyup') {
+      recordHumanPressUp(`kb_${ev.code || ev.key}`);
+    } else if (ev.type === 'pointerdown' || ev.type === 'mousedown' || ev.type === 'touchstart') {
+      recordHumanPressDown(`pt_${ev.pointerId ?? ev.button ?? 0}`);
+    } else if (ev.type === 'pointerup' || ev.type === 'mouseup' || ev.type === 'touchend') {
+      recordHumanPressUp(`pt_${ev.pointerId ?? ev.button ?? 0}`);
+    } else if (ev.type === 'click') {
       lastTrustedInputAt = Date.now();
       trustedInputCount++;
     }
   }
-  window.addEventListener('keydown', markTrustedInput, { capture: true, passive: true });
-  window.addEventListener('keyup', markTrustedInput, { capture: true, passive: true });
-  window.addEventListener('pointerdown', markTrustedInput, { capture: true, passive: true });
-  window.addEventListener('pointerup', markTrustedInput, { capture: true, passive: true });
-  window.addEventListener('mousedown', markTrustedInput, { capture: true, passive: true });
-  window.addEventListener('touchstart', markTrustedInput, { capture: true, passive: true });
-  window.addEventListener('click', markTrustedInput, { capture: true, passive: true });
+  window.addEventListener('keydown', guardAndTrackInput, { capture: true });
+  window.addEventListener('keyup', guardAndTrackInput, { capture: true });
+  window.addEventListener('pointerdown', guardAndTrackInput, { capture: true });
+  window.addEventListener('pointerup', guardAndTrackInput, { capture: true });
+  window.addEventListener('mousedown', guardAndTrackInput, { capture: true });
+  window.addEventListener('mouseup', guardAndTrackInput, { capture: true });
+  window.addEventListener('touchstart', guardAndTrackInput, { capture: true });
+  window.addEventListener('touchend', guardAndTrackInput, { capture: true });
+  window.addEventListener('click', guardAndTrackInput, { capture: true });
 
   // Empêche globalement tout défilement/latence navigateur sur les 4 flèches directionnelles dans tous les jeux
   window.addEventListener('keydown', (ev) => {
@@ -153,6 +327,8 @@
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const modal = document.getElementById('arcAuthModal');
     if (modal && !modal.classList.contains('hidden')) return;
+    const setModal = document.getElementById('arcSettingsModal');
+    if (setModal && !setModal.classList.contains('hidden')) return;
     const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     ev.preventDefault();
@@ -244,6 +420,7 @@
     txt.textContent = labelText;
     newRecordToastEl.appendChild(txt);
     newRecordToastEl.classList.add('is-visible');
+    if (window.ArcadaAudio) window.ArcadaAudio.playSfx('record');
     clearTimeout(newRecordToastTimer);
     newRecordToastTimer = setTimeout(() => {
       if (newRecordToastEl) newRecordToastEl.classList.remove('is-visible');
@@ -356,6 +533,14 @@
       return;
     }
 
+    const telemetry = getTelemetrySnapshot();
+    // Invalidation discrète côté client si bot détecté (durée nulle 0 ms / rythme robotique / flood synthétique)
+    if (telemetry.suspected_bot) {
+      pendingCloudScore = null;
+      pendingByGameId.clear();
+      return;
+    }
+
     const showEndStatus = isGameOverlayVisible() && !isOverlayInTitleMode();
     if (showEndStatus) {
       setEndGameSaveStatus('saving', 'SAUVEGARDE DU SCORE...');
@@ -367,7 +552,7 @@
       if (gameSlug === 'rc-racing' && pendingByGameId.size > 0) {
         const [targetGid, targetScore] = pendingByGameId.entries().next().value;
         const sess = await ensureServerSession(targetGid);
-        const res = await privateScoreBridge.submitScore(targetGid, targetScore, sess, true);
+        const res = await privateScoreBridge.submitScore(targetGid, targetScore, sess, true, telemetry);
         if (res && res.reason === 'cooldown') {
           scheduleFlush(true, 1350);
           return;
@@ -409,7 +594,7 @@
       } else {
         const targetScore = pendingCloudScore;
         const sess = await ensureServerSession(gameSlug);
-        const res = await privateScoreBridge.submitScore(gameSlug, targetScore, sess, false);
+        const res = await privateScoreBridge.submitScore(gameSlug, targetScore, sess, false, telemetry);
         if (res && res.reason === 'cooldown') {
           scheduleFlush(true, 1350);
           return;
@@ -465,7 +650,7 @@
   }
 
   function queueCloudScoreSubmit(rawVal, keyHint, fromDomObserver = false, immediate = false) {
-    if (domTamperLocked || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
+    if (domTamperLocked || botSilentInvalidated || isTwoPlayerActive() || !gameSlug || UNRANKED_GAMES.has(gameSlug)) return;
     let numeric = Number(rawVal);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
 
@@ -1105,6 +1290,7 @@
 
   function openSmartPause() {
     if (smartPauseOpen || gameSlug === 'horror-terminal') return;
+    if (window.ArcadaAudio) window.ArcadaAudio.playSfx('pause');
     if (!isDuoChild) captureAndSaveNow(true);
     const bp = document.getElementById('btnPause');
     if (bp && !isNativeGamePaused()) {
@@ -1117,6 +1303,7 @@
   }
 
   function closeSmartPause(shouldResumeGame = true) {
+    if (smartPauseOpen && shouldResumeGame && window.ArcadaAudio) window.ArcadaAudio.playSfx('resume');
     if (smartPauseEl) smartPauseEl.classList.add('hidden');
     smartPauseOpen = false;
     if (shouldResumeGame) {
@@ -1284,6 +1471,7 @@
       }
       if (e.data.type === 'arcada-duo-key') {
         isSynthetic = true;
+        duoRelayInProgress = true;
         try {
           const ev = new KeyboardEvent(e.data.eventType, {
             code: e.data.code,
@@ -1294,6 +1482,7 @@
           });
           window.dispatchEvent(ev);
         } finally {
+          duoRelayInProgress = false;
           isSynthetic = false;
         }
       }
@@ -1411,6 +1600,7 @@
     if (isFullscreenActive()) exitFullscreen();
     else enterFullscreen();
   }
+  window.__arcToggleGameFullscreen = toggleFullscreen;
 
   document.addEventListener('fullscreenchange', () => {
     if (!isNativeFullscreen()) {
@@ -1521,8 +1711,26 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=25';
+  accCss.href = '../../css/account.css?v=26';
   document.head.appendChild(accCss);
+
+  // Chargement des modules Vague 1B (Audio modulaire, Paramètres Engrenage & Manette Gamepad API + Tactile)
+  if (!isDuoChild) {
+    const audioSc = document.createElement('script');
+    audioSc.src = '../../js/arcada-audio.js?v=1';
+    audioSc.async = false;
+    document.head.appendChild(audioSc);
+
+    const setSc = document.createElement('script');
+    setSc.src = '../../js/arcada-settings.js?v=1';
+    setSc.async = false;
+    document.head.appendChild(setSc);
+
+    const gpSc = document.createElement('script');
+    gpSc.src = `../../js/arcada-gamepad.js?v=1&ct=${encodeURIComponent(CTRL_BRIDGE_TOKEN)}`;
+    gpSc.async = false;
+    document.head.appendChild(gpSc);
+  }
 
   // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
   let topbarStatusSlot = null;
@@ -1763,7 +1971,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=31&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=32&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
@@ -1993,6 +2201,7 @@
             lastObservedScore = val === 1 ? 1 : 0;
             lastCheckpointValue = 0;
             lastCheckpointTimestamp = 0;
+            resetRunTelemetry();
             runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
             newRecordToastShownThisRun = false;
             setEndGameSaveStatus(null, '');
@@ -2050,6 +2259,7 @@
       const restartEl = document.getElementById('btnRestart');
       if (restartEl && gameSlug !== 'horror-terminal') {
         restartEl.addEventListener('click', () => {
+          resetRunTelemetry();
           runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
           newRecordToastShownThisRun = false;
           setEndGameSaveStatus(null, '');
@@ -2065,6 +2275,7 @@
       const startElHook = document.getElementById('btnStart');
       if (startElHook && gameSlug !== 'horror-terminal') {
         startElHook.addEventListener('click', () => {
+          resetRunTelemetry();
           runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
           newRecordToastShownThisRun = false;
           setEndGameSaveStatus(null, '');
@@ -2096,6 +2307,8 @@
   window.addEventListener('keydown', (e) => {
     const modal = document.getElementById('arcAuthModal');
     if (modal && !modal.classList.contains('hidden')) return;
+    const setModal = document.getElementById('arcSettingsModal');
+    if (setModal && !setModal.classList.contains('hidden')) return;
 
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) {

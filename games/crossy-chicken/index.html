@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=18">
+  <link rel="stylesheet" href="../common.css?v=19">
   <style>
     #gameCanvas {
       image-rendering: -moz-crisp-edges;
@@ -95,7 +95,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=35"></script>
+  <script src="../common.js?v=36"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -227,6 +227,25 @@
     let maxRow = 0;
     let coinsCollected = 0;
     let totalScore = 0;
+    // Encapsulation & vérification d'intégrité anti-altération des compteurs critiques
+    const _secNonce = ((Math.random() * 0x7fffffff) | 0) ^ 0x5a3c19;
+    let _secRow = 0 ^ _secNonce;
+    let _secCoins = 0 ^ _secNonce;
+    let _secTampered = false;
+    function _syncSecCounters() {
+      _secRow = maxRow ^ _secNonce;
+      _secCoins = coinsCollected ^ _secNonce;
+    }
+    function _checkSecIntegrity() {
+      if ((_secRow ^ _secNonce) !== maxRow || (_secCoins ^ _secNonce) !== coinsCollected) {
+        _secTampered = true;
+        return false;
+      }
+      return !_secTampered;
+    }
+    function _isHumanEvent(e) {
+      return Boolean(e && (e.isTrusted === true || (typeof window.__arcVerifyInput === 'function' && window.__arcVerifyInput(e))));
+    }
     let running = false;
     let paused = false;
     let gameOver = false;
@@ -686,6 +705,7 @@
     }
 
     function updateHud() {
+      if (!_checkSecIntegrity()) return;
       totalScore = maxRow + coinsCollected * COIN_VALUE;
       scoreEl.textContent = String(totalScore);
       distEl.textContent = `${maxRow} m`;
@@ -759,6 +779,8 @@
       maxRow = 0;
       coinsCollected = 0;
       totalScore = 0;
+      _secTampered = false;
+      _syncSecCounters();
       particles = [];
       popups = [];
       biomeBanner = null;
@@ -808,6 +830,8 @@
         if (Math.abs(chicken.x - coinX) <= 28) {
           coin.collected = true;
           coinsCollected++;
+          _syncSecCounters();
+          if (window.ArcadaAudio) window.ArcadaAudio.playSfx('coin');
           updateHud();
 
           const screenY = H - (rowIdx - cameraRow) * TILE - TILE / 2;
@@ -876,9 +900,11 @@
       chicken.toX = nextCol * TILE + TILE / 2;
       chicken.toRow = nextRow;
       chicken.hopT = 0;
+      if (window.ArcadaAudio) window.ArcadaAudio.playSfx('hop');
 
       if (nextRow > maxRow) {
         maxRow = nextRow;
+        _syncSecCounters();
         for (let r = maxRow + 1; r <= maxRow + 18; r++) generateLane(r);
 
         const newBiome = getBiomeForRow(maxRow);
@@ -908,6 +934,10 @@
       queuedMove = null;
       screenShake = 0.25;
       updateHud();
+      if (window.ArcadaAudio) window.ArcadaAudio.playSfx('hit');
+      if (_checkSecIntegrity()) {
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: totalScore } }));
+      }
 
       const screenY = H - (chicken.row - cameraRow) * TILE - TILE / 2;
       const b = BIOMES[currentBiome];
@@ -2956,6 +2986,7 @@
     }
 
     window.addEventListener('keydown', (e) => {
+      if (!_isHumanEvent(e)) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -2975,6 +3006,7 @@
       }
     });
     window.addEventListener('keyup', (e) => {
+      if (!_isHumanEvent(e)) return;
       const hd = codeToHopDir(e.code);
       if (!hd) return;
       for (let i = heldHopStack.length - 1; i >= 0; i--) {
@@ -2987,6 +3019,7 @@
     });
 
     canvas.addEventListener('mousedown', (e) => {
+      if (!_isHumanEvent(e)) return;
       if (e.button === 0) requestHop(0, 1);
     });
 
@@ -3020,6 +3053,8 @@
           const r = Math.max(0, Number(st.maxRow) || 0);
           maxRow = r;
           coinsCollected = Math.max(0, Number(st.coinsCollected) || 0);
+          _secTampered = false;
+          _syncSecCounters();
           currentBiome = getBiomeForRow(r);
           lanes.clear();
           // Crée une zone d'herbe sûre autour de la rangée reprise
