@@ -15,7 +15,9 @@
     keyScheme: 'arrows',   // 'arrows' | 'zqsd'
     showFps: false,
     hubVisible: true,
-    villageRain: true
+    villageRain: true,
+    villageAmbience: true,
+    villageAmbienceVolume: 55
   };
 
   const I18N = {
@@ -44,6 +46,8 @@
       hubHint: 'Affiche ton personnage aux autres joueurs dans le village Arcada.',
       villageRainLabel: 'PLUIE NOCTURNE (VILLAGE)',
       villageRainHint: 'Active ou coupe la météo pluie nocturne pixel art dans Arcada.',
+      villageAmbienceLabel: 'AMBIANCE NUIT (VILLAGE)',
+      villageAmbienceHint: 'Grillons, léger vent dans les feuilles et chouette lointaine.',
       on: 'ACTIF',
       off: 'INACTIF',
       enterFs: 'ACTIVER',
@@ -56,6 +60,7 @@
       gamepadDisconnected: 'MANETTE DÉBRANCHÉE',
       controlsHintTitle: 'COMMANDES',
       navLocal: 'LOCAL',
+      navVillage: 'VILLAGE',
       navOnline: 'ONLINE',
       navShop: 'BOUTIQUE',
       navRanking: 'CLASSEMENT',
@@ -88,6 +93,8 @@
       hubHint: 'Show your character to other players in Arcada Village.',
       villageRainLabel: 'NIGHT RAIN (VILLAGE)',
       villageRainHint: 'Toggle pixel-art night rain weather in Arcada Village.',
+      villageAmbienceLabel: 'NIGHT AMBIENCE (VILLAGE)',
+      villageAmbienceHint: 'Crickets, gentle breeze and distant owl in the village.',
       on: 'ON',
       off: 'OFF',
       enterFs: 'ENTER',
@@ -100,6 +107,7 @@
       gamepadDisconnected: 'GAMEPAD REMOVED',
       controlsHintTitle: 'CONTROLS',
       navLocal: 'LOCAL',
+      navVillage: 'VILLAGE',
       navOnline: 'ONLINE',
       navShop: 'SHOP',
       navRanking: 'RANKING',
@@ -133,7 +141,12 @@
         touchPad: ['auto', 'on', 'off'].includes(parsed.touchPad) ? parsed.touchPad : 'auto',
         keyScheme: parsed.keyScheme === 'zqsd' ? 'zqsd' : 'arrows',
         showFps: Boolean(parsed.showFps),
-        hubVisible: parsed.hubVisible !== false
+        hubVisible: parsed.hubVisible !== false,
+        villageRain: parsed.villageRain !== false,
+        villageAmbience: parsed.villageAmbience !== false,
+        villageAmbienceVolume: Number.isFinite(Number(parsed.villageAmbienceVolume))
+          ? Math.max(0, Math.min(100, Math.round(Number(parsed.villageAmbienceVolume))))
+          : DEFAULTS.villageAmbienceVolume
       };
     } catch (_) {
       return { ...DEFAULTS };
@@ -265,6 +278,7 @@
     }
     const mapHrefToKey = [
       { test: /index\.html$|\/$/, key: 'navLocal' },
+      { test: /village\.html/, key: 'navVillage' },
       { test: /online\.html/, key: 'navOnline' },
       { test: /boutique\.html/, key: 'navShop' },
       { test: /leaderboard\.html/, key: 'navRanking' },
@@ -635,6 +649,14 @@
         renderModalContent();
       }),
       t('villageRainHint')
+    ));
+    modalBody.appendChild(makeVolumeRow(
+      'music-note',
+      t('villageAmbienceLabel'),
+      current.villageAmbienceVolume,
+      current.villageAmbience === false,
+      (v) => update({ villageAmbienceVolume: v, villageAmbience: v > 0 }),
+      () => { update({ villageAmbience: current.villageAmbience === false }); renderModalContent(); }
     ));
 
     // Footer actions

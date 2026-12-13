@@ -463,10 +463,10 @@
         try { await loadScriptOnce(`${root}js/pixel-icons.js?v=3`); } catch (_) {}
       }
       if (!window.ArcadaAudio) {
-        loadScriptOnce(`${root}js/arcada-audio.js?v=1`).catch(() => {});
+        loadScriptOnce(`${root}js/arcada-audio.js?v=2`).catch(() => {});
       }
       if (!window.ArcadaSettings) {
-        loadScriptOnce(`${root}js/arcada-settings.js?v=1`).catch(() => {});
+        loadScriptOnce(`${root}js/arcada-settings.js?v=2`).catch(() => {});
       }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}

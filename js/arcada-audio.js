@@ -124,6 +124,7 @@
   let masterGain = null;
   let musicGain = null;
   let sfxGain = null;
+  let ambienceGain = null;
 
   let currentTrackId = null;
   let desiredTrackId = null;
@@ -133,12 +134,23 @@
   let htmlAudioEl = null;
   let unlocked = false;
 
+  // Ambiance nocturne du Village (grillons/cigales, léger vent/feuilles, chouette lointaine)
+  let ambienceDesired = false;
+  let ambienceRunning = false;
+  let windSource = null;
+  let windLfo = null;
+  let windGainNode = null;
+  let cricketTimer = null;
+  let owlTimer = null;
+
   const state = {
     musicVolume: 0.45,
     musicMuted: false,
     sfxVolume: 0.70,
     sfxMuted: false,
-    globalMuted: false
+    globalMuted: false,
+    villageAmbience: true,
+    villageAmbienceVolume: 0.55
   };
 
   function clamp01(v, fallback) {
@@ -155,8 +167,10 @@
       masterGain = ctx.createGain();
       musicGain = ctx.createGain();
       sfxGain = ctx.createGain();
+      ambienceGain = ctx.createGain();
       musicGain.connect(masterGain);
       sfxGain.connect(masterGain);
+      ambienceGain.connect(masterGain);
       masterGain.connect(ctx.destination);
       applyGains();
       return ctx;
@@ -175,14 +189,23 @@
     return state.sfxVolume * 0.36;
   }
 
+  function effectiveAmbienceGain() {
+    if (state.globalMuted || !state.villageAmbience) return 0;
+    return state.villageAmbienceVolume * 0.42;
+  }
+
   function applyGains() {
     const mVol = effectiveMusicGain();
     const sVol = effectiveSfxGain();
+    const aVol = effectiveAmbienceGain();
     if (ctx && masterGain && musicGain && sfxGain) {
       const now = ctx.currentTime;
       masterGain.gain.setTargetAtTime(state.globalMuted ? 0 : 1, now, 0.015);
       musicGain.gain.setTargetAtTime(mVol, now, 0.02);
       sfxGain.gain.setTargetAtTime(sVol, now, 0.015);
+      if (ambienceGain) {
+        ambienceGain.gain.setTargetAtTime(aVol, now, 0.08);
+      }
     }
     if (htmlAudioEl) {
       htmlAudioEl.muted = state.globalMuted || state.musicMuted;
@@ -334,8 +357,195 @@
     resume:     [[523, 0.05, 'square', 0.38], [659, 0.07, 'square', 0.38]],
     record:     [[523, 0.07, 'square', 0.45], [659, 0.07, 'square', 0.45], [784, 0.07, 'square', 0.5], [1047, 0.18, 'square', 0.55]],
     gameover:   [[392, 0.10, 'sawtooth', 0.45], [349, 0.10, 'sawtooth', 0.45], [311, 0.12, 'sawtooth', 0.45], [262, 0.24, 'square', 0.5]],
-    gamepad:    [[440, 0.05, 'triangle', 0.45], [659, 0.05, 'triangle', 0.45], [880, 0.10, 'square', 0.45]]
+    gamepad:    [[440, 0.05, 'triangle', 0.45], [659, 0.05, 'triangle', 0.45], [880, 0.10, 'square', 0.45]],
+    fountain:   [[587, 0.05, 'triangle', 0.28, 784], [880, 0.07, 'sine', 0.25, 1175], [1047, 0.09, 'sine', 0.2]],
+    campfire:   [[180, 0.04, 'triangle', 0.28, 120], [320, 0.03, 'square', 0.16, 220]],
+    signpost:   [[330, 0.035, 'triangle', 0.3, 440]],
+    mailbox:    [[440, 0.04, 'square', 0.26], [587, 0.05, 'triangle', 0.28], [784, 0.08, 'triangle', 0.24]]
   };
+
+  // ==================== AMBIANCE SONORE NOCTURNE CHALEUREUSE (VILLAGE) ====================
+  function createSoftNoiseBuffer(c, seconds) {
+    const len = Math.floor(c.sampleRate * seconds);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      // Bruit rose/brun très doux (bruissement de vent et feuillage)
+      lastOut = (lastOut + 0.035 * white) / 1.035;
+      data[i] = lastOut * 2.2;
+    }
+    return buf;
+  }
+
+  function triggerCricketChirp() {
+    if (!ambienceRunning || !ctx || !ambienceGain || document.hidden) return;
+    if (state.globalMuted || !state.villageAmbience || state.villageAmbienceVolume <= 0) return;
+    if (ctx.state !== 'running') return;
+
+    const now = ctx.currentTime + 0.02;
+    const baseFreq = 3750 + Math.random() * 520;
+    const pulses = 3 + Math.floor(Math.random() * 2); // 3 ou 4 petits battements doux
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(baseFreq, now);
+    filter.Q.setValueAtTime(4.5, now);
+    filter.connect(ambienceGain);
+
+    for (let i = 0; i < pulses; i++) {
+      const t0 = now + i * 0.058;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, t0);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.03, t0 + 0.022);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.98, t0 + 0.044);
+
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.065, t0 + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.046);
+
+      osc.connect(env);
+      env.connect(filter);
+      osc.start(t0);
+      osc.stop(t0 + 0.052);
+    }
+  }
+
+  function triggerDistantOwl() {
+    if (!ambienceRunning || !ctx || !ambienceGain || document.hidden) return;
+    if (state.globalMuted || !state.villageAmbience || state.villageAmbienceVolume <= 0) return;
+    if (ctx.state !== 'running') return;
+
+    const now = ctx.currentTime + 0.05;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(620, now);
+    lp.connect(ambienceGain);
+
+    // Motif doux « houuu ... hou-houuu » très lointain
+    const notes = [
+      { t: 0.0, f1: 372, f2: 336, dur: 0.36, amp: 0.065 },
+      { t: 0.56, f1: 360, f2: 344, dur: 0.16, amp: 0.048 },
+      { t: 0.78, f1: 356, f2: 312, dur: 0.44, amp: 0.055 }
+    ];
+    notes.forEach((n) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.f1, now + n.t);
+      osc.frequency.exponentialRampToValueAtTime(n.f2, now + n.t + n.dur);
+      env.gain.setValueAtTime(0.0001, now + n.t);
+      env.gain.linearRampToValueAtTime(n.amp, now + n.t + 0.06);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+      osc.connect(env);
+      env.connect(lp);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.dur + 0.04);
+    });
+  }
+
+  function scheduleNextCricket() {
+    if (!ambienceRunning) return;
+    const delay = 900 + Math.random() * 1900;
+    cricketTimer = setTimeout(() => {
+      triggerCricketChirp();
+      // Parfois un second grillon répond doucement en écho
+      if (Math.random() < 0.38) {
+        setTimeout(() => { if (ambienceRunning) triggerCricketChirp(); }, 280 + Math.random() * 240);
+      }
+      scheduleNextCricket();
+    }, delay);
+  }
+
+  function scheduleNextOwl() {
+    if (!ambienceRunning) return;
+    const delay = 14000 + Math.random() * 18000;
+    owlTimer = setTimeout(() => {
+      triggerDistantOwl();
+      scheduleNextOwl();
+    }, delay);
+  }
+
+  function startAmbienceEngine() {
+    if (ambienceRunning || !unlocked) return;
+    const c = ensureContext();
+    if (!c) return;
+    if (c.state === 'suspended') {
+      c.resume().catch(() => {});
+    }
+
+    ambienceRunning = true;
+    applyGains();
+
+    // Brise légère & bruissement de feuilles (bruit doux filtré + LFO lent)
+    try {
+      const noiseBuf = createSoftNoiseBuffer(c, 3.5);
+      windSource = c.createBufferSource();
+      windSource.buffer = noiseBuf;
+      windSource.loop = true;
+
+      const windFilter = c.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.setValueAtTime(380, c.currentTime);
+      windFilter.Q.setValueAtTime(0.75, c.currentTime);
+
+      windGainNode = c.createGain();
+      windGainNode.gain.setValueAtTime(0.14, c.currentTime);
+
+      windLfo = c.createOscillator();
+      const lfoDepth = c.createGain();
+      windLfo.type = 'sine';
+      windLfo.frequency.setValueAtTime(0.11, c.currentTime);
+      lfoDepth.gain.setValueAtTime(110, c.currentTime);
+      windLfo.connect(lfoDepth);
+      lfoDepth.connect(windFilter.frequency);
+
+      windSource.connect(windFilter);
+      windFilter.connect(windGainNode);
+      windGainNode.connect(ambienceGain);
+
+      windSource.start();
+      windLfo.start();
+    } catch (_) {}
+
+    // Premiers grillons après 450 ms, puis boucle continue + chouette lointaine
+    cricketTimer = setTimeout(() => {
+      triggerCricketChirp();
+      scheduleNextCricket();
+    }, 450);
+    owlTimer = setTimeout(() => {
+      triggerDistantOwl();
+      scheduleNextOwl();
+    }, 8500);
+  }
+
+  function stopVillageAmbience() {
+    ambienceDesired = false;
+    ambienceRunning = false;
+    if (cricketTimer) { clearTimeout(cricketTimer); cricketTimer = null; }
+    if (owlTimer) { clearTimeout(owlTimer); owlTimer = null; }
+    if (windSource) {
+      try { windSource.stop(); windSource.disconnect(); } catch (_) {}
+      windSource = null;
+    }
+    if (windLfo) {
+      try { windLfo.stop(); windLfo.disconnect(); } catch (_) {}
+      windLfo = null;
+    }
+    if (windGainNode) {
+      try { windGainNode.disconnect(); } catch (_) {}
+      windGainNode = null;
+    }
+  }
+
+  function startVillageAmbience() {
+    ambienceDesired = true;
+    if (unlocked && !ambienceRunning) {
+      startAmbienceEngine();
+    }
+  }
 
   function playSfx(name) {
     const recipe = SFX_RECIPES[name];
@@ -356,6 +566,9 @@
     if (desiredTrackId && !isPlayingMusic) {
       startTrack(desiredTrackId);
     }
+    if (ambienceDesired && !ambienceRunning) {
+      startAmbienceEngine();
+    }
   }
 
   function syncFromSettings(settings) {
@@ -365,6 +578,8 @@
     state.musicMuted = Boolean(settings.musicMuted);
     state.sfxMuted = Boolean(settings.sfxMuted);
     state.globalMuted = Boolean(settings.globalMuted);
+    state.villageAmbience = settings.villageAmbience !== false;
+    state.villageAmbienceVolume = clamp01((settings.villageAmbienceVolume ?? 55) / 100, 0.55);
     applyGains();
   }
 
@@ -386,6 +601,10 @@
 
   // Pause silencieuse si onglet masqué
   document.addEventListener('visibilitychange', () => {
+    if (ctx && ambienceGain) {
+      const target = document.hidden ? 0 : effectiveAmbienceGain();
+      ambienceGain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
+    }
     if (!htmlAudioEl) return;
     if (document.hidden) {
       try { htmlAudioEl.pause(); } catch (_) {}
@@ -407,6 +626,9 @@
     registerTrack,
     startTrack,
     stopMusic: stopMusicLoop,
+    startVillageAmbience,
+    stopVillageAmbience,
+    isAmbienceRunning: () => ambienceRunning,
     playSfx,
     unlock: unlockAudio,
     syncFromSettings,
