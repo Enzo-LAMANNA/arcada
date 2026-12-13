@@ -118,7 +118,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=37"></script>
+  <script src="../common.js?v=38"></script>
+  <script src="../../js/arcada-online.js?v=1"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -181,6 +182,24 @@
     let activeAnim = null; // { piece, fr, fc, tr, tc, move, t }
     let particles = [];
     let lastTime = 0;
+
+    // ==================== MODE MATCH EN LIGNE (VAGUE 4A) ====================
+    const onlineUrlInfo = (window.ArcadaOnline && window.ArcadaOnline.getMatchParamsFromUrl)
+      ? window.ArcadaOnline.getMatchParamsFromUrl()
+      : null;
+    const isOnlineMatch = Boolean(onlineUrlInfo);
+    let onlineSession = null;
+    let onlineReady = false;
+    let myOnlineSide = 0; // 1 (bas) | -1 (haut) | 0 (spectateur)
+    let onlineScoreP1 = 0;
+    let onlineScoreP2 = 0;
+
+    function getOnlinePlayerName(side) {
+      if (!onlineSession) return side === 1 ? discPair.p1.name : discPair.p2.name;
+      const pls = onlineSession.getContext().players || [];
+      const p = pls[side === 1 ? 0 : 1];
+      return p ? p.username : (side === 1 ? discPair.p1.name : discPair.p2.name);
+    }
 
     function cloneBoard(b) { return b.map(r => [...r]); }
     function inBounds(r, c) { return r >= 0 && r < N && c >= 0 && c < N; }
@@ -296,6 +315,11 @@
     }
 
     function syncDiffUI() {
+      if (isOnlineMatch) {
+        if (diffGroup) diffGroup.style.display = 'none';
+        if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+        return;
+      }
       document.querySelectorAll('[data-diff]').forEach(b => {
         b.classList.toggle('diff-active', b.dataset.diff === diff);
       });
@@ -312,9 +336,14 @@
     }
 
     function resetGame(startNow = true) {
-      discPair = CHECKERS_PAIRS[Math.floor(Math.random() * CHECKERS_PAIRS.length)];
-      p1LabelEl.textContent = `PIONS ${discPair.p1.name}`;
-      p2LabelEl.textContent = `PIONS ${discPair.p2.name}`;
+      if (isOnlineMatch && onlineSession) {
+        const seed = onlineSession.getContext().seed || 0;
+        discPair = CHECKERS_PAIRS[(seed + onlineScoreP1 + onlineScoreP2) % CHECKERS_PAIRS.length];
+      } else {
+        discPair = CHECKERS_PAIRS[Math.floor(Math.random() * CHECKERS_PAIRS.length)];
+      }
+      p1LabelEl.textContent = isOnlineMatch ? `PIONS ${getOnlinePlayerName(1)}` : `PIONS ${discPair.p1.name}`;
+      p2LabelEl.textContent = isOnlineMatch ? `PIONS ${getOnlinePlayerName(-1)}` : `PIONS ${discPair.p2.name}`;
       cyanCountEl.style.color = discPair.p1.main;
       pinkCountEl.style.color = discPair.p2.main;
       board = Array.from({ length: N }, () => Array(N).fill(0));
@@ -356,36 +385,65 @@
       if (cCount === 0 || pCount === 0 || legalMoves.length === 0) {
         gameOver = true;
         const p1Won = (pCount === 0 || (turn === -1 && legalMoves.length === 0));
-        if (p1Won && mode === '1P') {
-          wins++;
-          if (scoreEl) scoreEl.textContent = String(wins);
-          try { localStorage.setItem(BEST_KEY, String(wins)); } catch (_) {}
+        if (isOnlineMatch) {
+          if (p1Won) onlineScoreP1++;
+          else onlineScoreP2++;
+          if (scoreEl) scoreEl.textContent = `${onlineScoreP1} - ${onlineScoreP2}`;
+          const winName = p1Won ? getOnlinePlayerName(1) : getOnlinePlayerName(-1);
+          overlayTitle.textContent = `${winName} GAGNE !`;
+          overlaySub.textContent = `${getOnlinePlayerName(1)} (${cCount}) vs ${getOnlinePlayerName(-1)} (${pCount}) • Score : ${onlineScoreP1} - ${onlineScoreP2}`;
+          btnStart.style.display = 'none';
+          if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+          overlay.classList.remove('hidden');
+          if (onlineSession) onlineSession.setEndActionsVisible(true, true);
+        } else {
+          if (p1Won && mode === '1P') {
+            wins++;
+            if (scoreEl) scoreEl.textContent = String(wins);
+            try { localStorage.setItem(BEST_KEY, String(wins)); } catch (_) {}
+          }
+          const winner = p1Won
+            ? `${discPair.p1.name} GAGNE !`
+            : (mode === '1P' ? `L'IA ${discPair.p2.name} GAGNE !` : `${discPair.p2.name} GAGNE !`);
+          overlayTitle.textContent = winner;
+          overlaySub.textContent = `${discPair.p1.name} : ${cCount} — ${discPair.p2.name} : ${pCount}${mode === '1P' ? ` • Victoires Solo : ${wins}` : ''} • Choisis une difficulté ou ENTRÉE pour rejouer`;
+          btnStart.textContent = 'REJOUER';
+          if (overlayDiffPicker) overlayDiffPicker.classList.toggle('hidden', mode !== '1P');
+          overlay.classList.remove('hidden');
         }
-        const winner = p1Won
-          ? `${discPair.p1.name} GAGNE !`
-          : (mode === '1P' ? `L'IA ${discPair.p2.name} GAGNE !` : `${discPair.p2.name} GAGNE !`);
-        overlayTitle.textContent = winner;
-        overlaySub.textContent = `${discPair.p1.name} : ${cCount} — ${discPair.p2.name} : ${pCount}${mode === '1P' ? ` • Victoires Solo : ${wins}` : ''} • Choisis une difficulté ou ENTRÉE pour rejouer`;
-        btnStart.textContent = 'REJOUER';
-        if (overlayDiffPicker) overlayDiffPicker.classList.toggle('hidden', mode !== '1P');
-        overlay.classList.remove('hidden');
       } else {
-        const aiTag = (DIFF_INFO[diff] || DIFF_INFO.medium).label;
-        turnEl.textContent = turn === 1 ? (mode === '1P' ? `${discPair.p1.name} (TOI)` : `JOUEUR ${discPair.p1.name}`) : (mode === '1P' ? `IA ${aiTag}...` : `JOUEUR ${discPair.p2.name}`);
-        turnEl.style.color = turn === 1 ? discPair.p1.main : discPair.p2.main;
+        if (isOnlineMatch) {
+          const curName = getOnlinePlayerName(turn);
+          const isMyTurn = Boolean(myOnlineSide && turn === myOnlineSide);
+          turnEl.textContent = `${curName}${isMyTurn ? ' (TOI)' : ''}`;
+          turnEl.style.color = turn === 1 ? discPair.p1.main : discPair.p2.main;
+          if (scoreEl) scoreEl.textContent = `${onlineScoreP1} - ${onlineScoreP2}`;
+        } else {
+          const aiTag = (DIFF_INFO[diff] || DIFF_INFO.medium).label;
+          turnEl.textContent = turn === 1 ? (mode === '1P' ? `${discPair.p1.name} (TOI)` : `JOUEUR ${discPair.p1.name}`) : (mode === '1P' ? `IA ${aiTag}...` : `JOUEUR ${discPair.p2.name}`);
+          turnEl.style.color = turn === 1 ? discPair.p1.main : discPair.p2.main;
+        }
       }
 
       draw();
 
-      if (started && !gameOver && mode === '1P' && turn === -1 && !aiThinking) {
+      if (!isOnlineMatch && started && !gameOver && mode === '1P' && turn === -1 && !aiThinking) {
         aiThinking = true;
         setTimeout(runAiTurn, 260);
       }
     }
 
-    function executeMove(m) {
-      if (activeAnim) return;
+    function executeMove(m, fromRemote = false) {
+      if (activeAnim) {
+        if (fromRemote) finishMoveAnim();
+        else return;
+      }
       selected = null;
+      if (isOnlineMatch && !fromRemote && onlineSession) {
+        onlineSession.send('move', {
+          move: { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, cap: m.cap ? { r: m.cap.r, c: m.cap.c } : null }
+        });
+      }
       activeAnim = { piece: board[m.fr][m.fc], fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, move: m, t: 0 };
     }
 
@@ -546,7 +604,12 @@
 
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || !started || gameOver || aiThinking || activeAnim) return;
-      if (mode === '1P' && turn === -1) return;
+      if (isOnlineMatch) {
+        if (!onlineReady || !myOnlineSide || turn !== myOnlineSide) return;
+        if (onlineSession && onlineSession.getContext().opponentDisconnected) return;
+      } else if (mode === '1P' && turn === -1) {
+        return;
+      }
       const rect = canvas.getBoundingClientRect();
       const c = Math.floor(((e.clientX - rect.left) / rect.width) * N);
       const r = Math.floor(((e.clientY - rect.top) / rect.height) * N);
@@ -554,7 +617,7 @@
 
       if (selected) {
         const mv = legalMoves.find(m => m.fr === selected.r && m.fc === selected.c && m.tr === r && m.tc === c);
-        if (mv) { executeMove(mv); return; }
+        if (mv) { executeMove(mv, false); return; }
       }
 
       if (Math.sign(board[r][c]) === turn && (!lockedPiece || (lockedPiece.r === r && lockedPiece.c === c))) {
@@ -586,7 +649,69 @@
     btnRestart.addEventListener('click', () => resetGame(true));
 
     resetGame(false);
-    if (window.ArcadaSave) {
+    if (isOnlineMatch && window.ArcadaOnline) {
+      mode = 'ONLINE';
+      if (btnMode1P) btnMode1P.style.display = 'none';
+      if (btnMode2P) btnMode2P.style.display = 'none';
+      if (diffGroup) diffGroup.style.display = 'none';
+      if (btnRestart) btnRestart.style.display = 'none';
+      if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+      if (btnStart) btnStart.style.display = 'none';
+      const scoreLabel = scoreEl && scoreEl.previousElementSibling;
+      if (scoreLabel) scoreLabel.textContent = 'SCORE MATCH';
+      if (scoreEl) scoreEl.textContent = '0 - 0';
+      overlayTitle.textContent = 'LES DAMES EN LIGNE';
+      overlaySub.textContent = 'Connexion au canal du match et attente de ton adversaire...';
+      overlay.classList.remove('hidden');
+
+      onlineSession = window.ArcadaOnline.createMatchSession({
+        gameId: 'checkers',
+        minPlayers: 2,
+        maxPlayers: 2,
+        roleLabels: ['BAS', 'HAUT'],
+        events: ['move'],
+        onReady(ctx) {
+          myOnlineSide = ctx.mySlot === 0 ? 1 : (ctx.mySlot === 1 ? -1 : 0);
+          if (!onlineReady) {
+            onlineReady = true;
+            onlineSession.setEndActionsVisible(false);
+            resetGame(true);
+          } else {
+            refreshState();
+          }
+        },
+        onMessage(evName, payload) {
+          if (evName !== 'move' || !payload || !payload.move) return;
+          const m = payload.move;
+          if (activeAnim) finishMoveAnim();
+          const currentMoves = getAllMoves(board, turn, lockedPiece);
+          const matched = currentMoves.find((lm) =>
+            lm.fr === m.fr && lm.fc === m.fc && lm.tr === m.tr && lm.tc === m.tc
+          );
+          if (matched) {
+            executeMove(matched, true);
+          }
+        },
+        onRematch() {
+          onlineSession.setEndActionsVisible(false);
+          resetGame(true);
+        },
+        onOpponentDisconnect(missing) {
+          overlayTitle.textContent = 'ADVERSAIRE DÉCONNECTÉ';
+          overlaySub.textContent = `${missing.username} a quitté la partie. Reviens au salon pour retrouver ton groupe.`;
+          btnStart.style.display = 'none';
+          overlay.classList.remove('hidden');
+          onlineSession.setEndActionsVisible(true, false);
+        },
+        onOpponentReconnect() {
+          if (!gameOver) {
+            overlay.classList.add('hidden');
+            onlineSession.setEndActionsVisible(false);
+          }
+          refreshState();
+        }
+      });
+    } else if (window.ArcadaSave) {
       window.ArcadaSave.register({
         isPlaying: () => {
           if (!started || gameOver || mode !== '1P') return false;

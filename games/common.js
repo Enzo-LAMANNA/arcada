@@ -9,9 +9,13 @@
   const pathParts = normPath.split('/');
   const gameSlug = slugMatch ? slugMatch[1].toLowerCase() : (pathParts.length >= 2 ? pathParts[pathParts.length - 2] : '');
 
-  const isOnlineRc = gameSlug === 'rc-racing' && new URLSearchParams(location.search).has('salon');
+  const isOnlineRc = gameSlug === 'rc-racing' && params.has('salon');
+  const isOnlineMatch = Boolean(params.get('match'));
+  const onlineLobbyCode = String(params.get('lobby') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   const backLink = document.querySelector('[data-home-link]');
-  const homeUrl = backLink ? backLink.getAttribute('href') : '../../index.html';
+  const homeUrl = (isOnlineMatch && onlineLobbyCode)
+    ? `../../village.html?lobby=${encodeURIComponent(onlineLobbyCode)}&return=1`
+    : (backLink ? backLink.getAttribute('href') : '../../index.html');
   const disableH = document.body && document.body.dataset.disableHShortcut === 'true';
   const allowDuo = !(document.body && document.body.dataset.noDuo === 'true');
 
@@ -28,7 +32,7 @@
   }
 
   function isTwoPlayerActive() {
-    if (isDuoChild || isOnlineRc) return true;
+    if (isDuoChild || isOnlineRc || isOnlineMatch) return true;
     const btn2p = document.getElementById('btnMode2P');
     return Boolean(btn2p && btn2p.classList.contains('active'));
   }
@@ -376,7 +380,7 @@
   let newRecordToastEl = null;
   let newRecordToastTimer = null;
   let endSaveStatusEl = null;
-  const UNRANKED_GAMES = new Set(isOnlineRc ? ['rc-racing'] : []);
+  const UNRANKED_GAMES = new Set(isOnlineRc ? ['rc-racing'] : (isOnlineMatch && gameSlug ? [gameSlug] : []));
 
   function createMiniPxIcon(kind, size = 13) {
     if (window.ArcadaIcons && window.ArcadaIcons.has(kind)) {
@@ -1268,6 +1272,7 @@
     btnRej.type = 'button';
     btnRej.className = 'arc-pause-btn arc-pause-btn-restart';
     btnRej.textContent = '↻ RESET LA PARTIE';
+    if (isOnlineMatch) btnRej.style.display = 'none';
     btnRej.addEventListener('click', () => {
       closeSmartPause(false);
       if (!isDuoChild) {
@@ -1281,10 +1286,19 @@
     const btnQuit = document.createElement('button');
     btnQuit.type = 'button';
     btnQuit.className = 'arc-pause-btn arc-pause-btn-quit';
-    btnQuit.textContent = '✕ QUITTER LA PARTIE';
+    btnQuit.textContent = (isOnlineMatch && onlineLobbyCode)
+      ? `✕ RETOUR AU SALON (${onlineLobbyCode})`
+      : '✕ QUITTER LA PARTIE';
     btnQuit.addEventListener('click', async () => {
       if (isDuoChild) {
         window.parent.postMessage({ type: 'arcada-duo-quit' }, DUO_PARENT_ORIGIN);
+        return;
+      }
+      if (isOnlineMatch && onlineLobbyCode) {
+        if (window.ArcadaOnline && window.ArcadaOnline.markLobbyReturning) {
+          window.ArcadaOnline.markLobbyReturning(onlineLobbyCode);
+        }
+        window.location.href = `../../village.html?lobby=${encodeURIComponent(onlineLobbyCode)}&return=1`;
         return;
       }
       btnQuit.disabled = true;
@@ -1311,7 +1325,7 @@
     if (window.ArcadaAudio) window.ArcadaAudio.playSfx('pause');
     if (!isDuoChild) captureAndSaveNow(true);
     const bp = document.getElementById('btnPause');
-    if (bp && !isNativeGamePaused()) {
+    if (bp && !isNativeGamePaused() && !isOnlineMatch) {
       smartPauseGuard = true;
       try { bp.click(); } finally { smartPauseGuard = false; }
     }
@@ -1770,13 +1784,13 @@
     villageLink.textContent = 'VILLAGE';
 
     const homeLink = document.createElement('a');
-    homeLink.href = homeUrl;
-    homeLink.className = 'nav-link active';
+    homeLink.href = '../../index.html';
+    homeLink.className = 'nav-link' + (isOnlineMatch ? '' : ' active');
     homeLink.textContent = 'LOCAL';
 
     const onlineLink = document.createElement('a');
     onlineLink.href = '../../online.html';
-    onlineLink.className = 'nav-link';
+    onlineLink.className = 'nav-link' + (isOnlineMatch ? ' active' : '');
     onlineLink.textContent = 'ONLINE';
 
     const shopLink = document.createElement('a');
@@ -1980,7 +1994,7 @@
   authScript.src = `../../js/arcada-auth.js?v=37&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
-    if (isOnlineRc) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
+    if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
 
     if (topbarStatusSlot && window.ArcadaAuth.renderStatusPills) {
       window.ArcadaAuth.renderStatusPills(topbarStatusSlot, { rootPrefix: '../../' });
@@ -2111,7 +2125,7 @@
         activeRcTrackName = RC_TRACK_LABELS[initRcKey] || 'GRAND STADE (EN 8)';
         if (topbarLbLink) topbarLbLink.href = `../../leaderboard.html?game=${encodeURIComponent(initRcGid)}`;
       }
-      if (!isOnlineRc) buildGameRanksPanel(gameSlug === 'rc-racing' ? initRcGid : gameSlug);
+      if (!isOnlineRc && !isOnlineMatch) buildGameRanksPanel(gameSlug === 'rc-racing' ? initRcGid : gameSlug);
       updateBanner(snap);
       refreshCloudAndLocalSave();
       if (pendingCloudScore !== null || pendingByGameId.size > 0) flushCloudScoreSubmit();
@@ -2124,7 +2138,7 @@
           flushCloudScoreSubmit();
         }
         // Mise en pause automatique si le joueur change d'onglet en pleine partie (zéro mort par surprise !)
-        if (!isGameOverlayVisible() && !smartPauseOpen && !isNativeGamePaused() && document.getElementById('btnPause')) {
+        if (!isOnlineMatch && !isGameOverlayVisible() && !smartPauseOpen && !isNativeGamePaused() && document.getElementById('btnPause')) {
           openSmartPause();
         }
       }

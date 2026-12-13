@@ -638,7 +638,9 @@
 
   // Joueur local (déplacements libres)
   const me = {
-    id: 'guest_' + Math.random().toString(36).slice(2, 8),
+    id: (window.ArcadaOnline && window.ArcadaOnline.getStableGuestKey)
+      ? window.ArcadaOnline.getStableGuestKey()
+      : ('guest_' + Math.random().toString(36).slice(2, 8)),
     userId: null,
     username: 'INVITÉ',
     avatarUrl: null,
@@ -655,6 +657,37 @@
     bubbleText: '',
     bubbleTimer: 0
   };
+
+  // ==================== ÉTAT SALON PRIVÉ (VAGUE 4A) ====================
+  const villageUrlParams = new URLSearchParams(window.location.search);
+  const rawLobbyParam = villageUrlParams.get('lobby');
+  const lobbyCode = rawLobbyParam
+    ? (window.ArcadaOnline
+      ? window.ArcadaOnline.normalizeLobbyCode(rawLobbyParam)
+      : String(rawLobbyParam).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))
+    : '';
+  const isPrivateLobby = /^[A-Z0-9]{5}$/.test(lobbyCode);
+  let lobbyCreatorPrivilege = isPrivateLobby && (
+    villageUrlParams.get('create') === '1' ||
+    Boolean(window.ArcadaOnline && window.ArcadaOnline.isLobbyCreator(lobbyCode))
+  );
+  const lobbyReturningPrivilege = isPrivateLobby && (
+    villageUrlParams.get('return') === '1' ||
+    Boolean(window.ArcadaOnline && window.ArcadaOnline.isLobbyReturning(lobbyCode))
+  );
+  let lobbyJoinedAt = lobbyCreatorPrivilege ? (Date.now() - 2500) : Date.now();
+  let lobbyHostKey = null;
+  let lobbyMembers = []; // [{ key, userId, username, joinedAt }]
+  let lobbyPrevMemberKeys = new Set();
+  let lobbySelectedGameId = null;
+  let lobbySelectedOptions = { variant: 'classic', track: 'stade8' };
+  let lobbyEmptyCheckTimer = null;
+  let lobbyLaunchInProgress = false;
+
+  // Éléments DOM du HUD Salon Privé
+  let hudPublicEl, hudLobbyEl, lobbyCodeValEl, lobbyCopyBtnEl;
+  let lobbyPlayersCountEl, lobbyPlayersListEl, lobbySelectedGamePillEl;
+  let lobbyHostControlsEl, lobbyChooseGameBtnEl, lobbyLaunchBtnEl, lobbyLeaveBtnEl;
 
   // Contrôles libres
   const keysHeld = new Set();
@@ -3664,6 +3697,35 @@
     c.fillText(label, cursorX, yBase - 1);
   }
 
+  function drawHostCrownAbove(c, cx, yNameBase) {
+    const bob = Math.round(Math.sin(animTime * 4.2) * 1);
+    const x = Math.round(cx) - 5;
+    const y = Math.round(yNameBase) - 18 + bob;
+    // Contour sombre 1px
+    c.fillStyle = '#070b18';
+    c.fillRect(x - 1, y + 1, 12, 8);
+    c.fillRect(x + 3, y - 1, 4, 3);
+    // Pointes dorées
+    c.fillStyle = '#facc15';
+    c.fillRect(x, y + 1, 2, 2);
+    c.fillRect(x + 4, y, 2, 3);
+    c.fillRect(x + 8, y + 1, 2, 2);
+    // Corps couronne
+    c.fillRect(x, y + 3, 10, 4);
+    c.fillStyle = '#fef08a';
+    c.fillRect(x + 1, y + 3, 2, 2);
+    c.fillRect(x + 4, y + 1, 1, 2);
+    // Base ambrée
+    c.fillStyle = '#ca8a04';
+    c.fillRect(x, y + 7, 10, 1);
+    // Gemmes pixel art
+    c.fillStyle = '#ff1b7c';
+    c.fillRect(x + 4, y + 4, 2, 2);
+    c.fillStyle = '#38bdf8';
+    c.fillRect(x + 1, y + 5, 1, 1);
+    c.fillRect(x + 8, y + 5, 1, 1);
+  }
+
   function drawSpeechBubble(c, cx, cy, text) {
     if (!text) return;
     c.font = 'bold 6px Silkscreen, monospace';
@@ -4106,14 +4168,16 @@
       }
     });
 
-    // 5. PNJ (IA anti-blocage + bulles)
-    NPCS.forEach((npc) => {
-      stepWanderingNpc(npc, dt);
-      if (npc.bubbleTimer > 0) {
-        npc.bubbleTimer = Math.max(0, npc.bubbleTimer - dt);
-        if (npc.bubbleTimer === 0) npc.bubbleText = '';
-      }
-    });
+    // 5. PNJ (IA anti-blocage + bulles) — uniquement dans le Village public
+    if (!isPrivateLobby) {
+      NPCS.forEach((npc) => {
+        stepWanderingNpc(npc, dt);
+        if (npc.bubbleTimer > 0) {
+          npc.bubbleTimer = Math.max(0, npc.bubbleTimer - dt);
+          if (npc.bubbleTimer === 0) npc.bubbleText = '';
+        }
+      });
+    }
 
     // 6. Perspective 2.5D : calcule la semi-transparence des bâtiments quand un personnage passe derrière
     BUILDINGS.forEach((b) => {
@@ -4127,7 +4191,7 @@
       }
 
       if (checkBehind(me)) someoneBehind = true;
-      if (!someoneBehind) {
+      if (!someoneBehind && !isPrivateLobby) {
         for (let i = 0; i < NPCS.length; i++) {
           if (checkBehind(NPCS[i])) { someoneBehind = true; break; }
         }
@@ -4514,36 +4578,38 @@
 
     drawList.push({ y: PODIUM.y + 34, fn: () => drawPodiumChampions(ctx) });
 
-    // PNJ (assis & promeneurs)
-    NPCS.forEach((npc) => {
-      drawList.push({
-        y: npc.y,
-        fn: () => {
-          drawPixelCharacter(ctx, npc.x, npc.y, npc.cfg, npc.dir, npc.walkFrame || 0, Boolean(npc.isWalking), {
-            seated: npc.seated,
-            activityState: npc.activityState,
-            drinkPhase: npc.drinkPhase
-          });
-          drawNameAndBadges(ctx, npc.x, npc.y - 23, npc.name, false, true);
-        }
+    // PNJ (assis & promeneurs) — masqués en Salon Privé (zéro foule publique)
+    if (!isPrivateLobby) {
+      NPCS.forEach((npc) => {
+        drawList.push({
+          y: npc.y,
+          fn: () => {
+            drawPixelCharacter(ctx, npc.x, npc.y, npc.cfg, npc.dir, npc.walkFrame || 0, Boolean(npc.isWalking), {
+              seated: npc.seated,
+              activityState: npc.activityState,
+              drinkPhase: npc.drinkPhase
+            });
+            drawNameAndBadges(ctx, npc.x, npc.y - 23, npc.name, false, true);
+          }
+        });
       });
-    });
 
-    // Joueurs actifs sur d'autres pages du site
-    siteActivityPlayers.forEach((sp) => {
-      drawList.push({
-        y: sp.y,
-        fn: () => {
-          drawPixelCharacter(ctx, sp.x, sp.y, sp.cfg, sp.dir, 0, false, {
-            seated: sp.seated,
-            activityState: sp.activityState
-          });
-          drawNameAndBadges(ctx, sp.x, sp.y - 23, sp.username, false, false, sp.activityState === 'playing' ? '#4ade80' : '#c084fc');
-        }
+      // Joueurs actifs sur d'autres pages du site
+      siteActivityPlayers.forEach((sp) => {
+        drawList.push({
+          y: sp.y,
+          fn: () => {
+            drawPixelCharacter(ctx, sp.x, sp.y, sp.cfg, sp.dir, 0, false, {
+              seated: sp.seated,
+              activityState: sp.activityState
+            });
+            drawNameAndBadges(ctx, sp.x, sp.y - 23, sp.username, false, false, sp.activityState === 'playing' ? '#4ade80' : '#c084fc');
+          }
+        });
       });
-    });
+    }
 
-    // Joueurs distants dans le village
+    // Joueurs distants dans le village (ou membres du salon privé)
     remotePlayers.forEach((rp) => {
       drawList.push({
         y: rp.y,
@@ -4552,7 +4618,9 @@
             seated: false,
             activityState: rp.activityState || 'village'
           });
-          drawNameAndBadges(ctx, rp.x, rp.y - 23, rp.username, false, false);
+          const isRpHost = isPrivateLobby && lobbyHostKey && rp.id === lobbyHostKey;
+          drawNameAndBadges(ctx, rp.x, rp.y - 23, rp.username, false, false, isRpHost ? '#facc15' : null);
+          if (isRpHost) drawHostCrownAbove(ctx, rp.x, rp.y - 23);
         }
       });
     });
@@ -4565,7 +4633,9 @@
           seated: me.seated,
           activityState: me.activityState
         });
-        drawNameAndBadges(ctx, me.x, me.y - 23, me.username, true, false);
+        const isMeHost = isPrivateLobby && lobbyHostKey && me.id === lobbyHostKey;
+        drawNameAndBadges(ctx, me.x, me.y - 23, me.username, true, false, isMeHost ? '#facc15' : null);
+        if (isMeHost) drawHostCrownAbove(ctx, me.x, me.y - 23);
       }
     });
 
@@ -4618,9 +4688,11 @@
     });
 
     // K. Bulles de tchat / dialogue PNJ (toujours lisibles au-dessus)
-    NPCS.forEach((npc) => {
-      if (npc.bubbleText) drawSpeechBubble(ctx, npc.x, npc.y, npc.bubbleText);
-    });
+    if (!isPrivateLobby) {
+      NPCS.forEach((npc) => {
+        if (npc.bubbleText) drawSpeechBubble(ctx, npc.x, npc.y, npc.bubbleText);
+      });
+    }
     remotePlayers.forEach((rp) => {
       if (rp.bubbleText) drawSpeechBubble(ctx, rp.x, rp.y, rp.bubbleText);
     });
@@ -4708,36 +4780,38 @@
       };
     }
 
-    // 2. Joueurs sur d'autres pages / en jeu
-    let foundSp = null;
-    siteActivityPlayers.forEach((sp) => {
-      if (Math.abs(wx - sp.x) <= 13 && wy >= sp.y - 24 && wy <= sp.y + 4) {
-        foundSp = sp;
-      }
-    });
-    if (foundSp) {
-      return {
-        type: 'player',
-        layer: 'top',
-        data: foundSp,
-        title: foundSp.username,
-        subtitle: `${foundSp.activityLabel || 'En ligne'} • Cliquer pour profil/ami`,
-        bounds: { x: foundSp.x - 10, y: foundSp.y - 22, w: 20, h: 25 }
-      };
-    }
-
-    // 3. PNJ (assis & promeneurs)
-    for (let i = 0; i < NPCS.length; i++) {
-      const npc = NPCS[i];
-      if (Math.abs(wx - npc.x) <= 13 && wy >= npc.y - 24 && wy <= npc.y + 4) {
+    // 2. Joueurs sur d'autres pages / en jeu (Village public uniquement)
+    if (!isPrivateLobby) {
+      let foundSp = null;
+      siteActivityPlayers.forEach((sp) => {
+        if (Math.abs(wx - sp.x) <= 13 && wy >= sp.y - 24 && wy <= sp.y + 4) {
+          foundSp = sp;
+        }
+      });
+      if (foundSp) {
         return {
-          type: 'npc',
+          type: 'player',
           layer: 'top',
-          data: npc,
-          title: npc.name,
-          subtitle: `${npc.role} • Cliquer pour discuter`,
-          bounds: { x: npc.x - 10, y: npc.y - 22, w: 20, h: 25 }
+          data: foundSp,
+          title: foundSp.username,
+          subtitle: `${foundSp.activityLabel || 'En ligne'} • Cliquer pour profil/ami`,
+          bounds: { x: foundSp.x - 10, y: foundSp.y - 22, w: 20, h: 25 }
         };
+      }
+
+      // 3. PNJ (assis & promeneurs)
+      for (let i = 0; i < NPCS.length; i++) {
+        const npc = NPCS[i];
+        if (Math.abs(wx - npc.x) <= 13 && wy >= npc.y - 24 && wy <= npc.y + 4) {
+          return {
+            type: 'npc',
+            layer: 'top',
+            data: npc,
+            title: npc.name,
+            subtitle: `${npc.role} • Cliquer pour discuter`,
+            bounds: { x: npc.x - 10, y: npc.y - 22, w: 20, h: 25 }
+          };
+        }
       }
     }
 
@@ -5456,8 +5530,472 @@
     }
   }
 
+  function openPrivateLobbyAccessModal() {
+    openModal('SALON PRIVÉ DU VILLAGE (ONLINE)', (body) => {
+      const createBox = document.createElement('div');
+      createBox.className = 'lobby-modal-block';
+      const ch = document.createElement('h4');
+      ch.textContent = 'CRÉER UN SALON PRIVÉ';
+      const cp = document.createElement('p');
+      cp.textContent = 'Génère un code court de 5 caractères et ouvre un Village privé rien que pour ton groupe. Tu seras automatiquement Chef de groupe.';
+      const cBtn = document.createElement('button');
+      cBtn.type = 'button';
+      cBtn.className = 'village-btn village-btn-primary';
+      cBtn.textContent = 'CRÉER UN SALON';
+      cBtn.addEventListener('click', () => {
+        if (!window.ArcadaOnline) return;
+        cBtn.disabled = true;
+        cBtn.textContent = 'CRÉATION...';
+        const code = window.ArcadaOnline.generateLobbyCode();
+        window.ArcadaOnline.markLobbyCreator(code);
+        window.location.href = `village.html?lobby=${encodeURIComponent(code)}&create=1`;
+      });
+      createBox.append(ch, cp, cBtn);
+
+      const joinBox = document.createElement('div');
+      joinBox.className = 'lobby-modal-block';
+      const jh = document.createElement('h4');
+      jh.textContent = 'REJOINDRE UN SALON';
+      const jp = document.createElement('p');
+      jp.textContent = 'Saisis le code à 5 caractères donné par le Chef de groupe.';
+      const form = document.createElement('form');
+      form.className = 'lobby-join-row';
+      form.autocomplete = 'off';
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'lobby-code-field';
+      inp.maxLength = 5;
+      inp.placeholder = 'EX: K7M4P';
+      inp.setAttribute('aria-label', 'Code du salon à 5 caractères');
+      inp.addEventListener('input', () => {
+        inp.value = window.ArcadaOnline
+          ? window.ArcadaOnline.normalizeLobbyCode(inp.value)
+          : inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+      });
+      const jBtn = document.createElement('button');
+      jBtn.type = 'submit';
+      jBtn.className = 'village-btn village-btn-gold';
+      jBtn.textContent = 'REJOINDRE';
+      form.append(inp, jBtn);
+
+      const errEl = document.createElement('div');
+      errEl.className = 'lobby-modal-err';
+
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (!window.ArcadaOnline) return;
+        const code = window.ArcadaOnline.normalizeLobbyCode(inp.value);
+        inp.value = code;
+        if (!window.ArcadaOnline.isValidLobbyCode(code)) {
+          errEl.textContent = 'Code invalide : 5 caractères alphanumériques requis.';
+          return;
+        }
+        jBtn.disabled = true;
+        jBtn.textContent = 'VÉRIF...';
+        errEl.style.color = '#7dd3fc';
+        errEl.textContent = `Recherche du salon ${code}...`;
+        const res = await window.ArcadaOnline.probeLobbyExists(code, 1600);
+        if (res && res.exists) {
+          window.location.href = `village.html?lobby=${encodeURIComponent(code)}`;
+        } else {
+          jBtn.disabled = false;
+          jBtn.textContent = 'REJOINDRE';
+          errEl.style.color = '#fda4af';
+          errEl.textContent = (res && res.error) || `Le salon "${code}" est vide ou n'existe pas.`;
+        }
+      });
+
+      joinBox.append(jh, jp, form, errEl);
+      body.append(createBox, joinBox);
+    });
+  }
+
+  function broadcastLobbyGameSelection() {
+    if (!isPrivateLobby || lobbyHostKey !== me.id || !villageChannel || !villageChannelSubscribed) return;
+    try {
+      villageChannel.send({
+        type: 'broadcast',
+        event: 'LOBBY_GAME_SELECT',
+        payload: {
+          gameId: lobbySelectedGameId,
+          options: lobbySelectedOptions,
+          hostId: me.id
+        }
+      });
+    } catch (_) {}
+  }
+
+  function openLobbyGamePickerModal() {
+    if (!isPrivateLobby || lobbyHostKey !== me.id || !window.ArcadaOnline) return;
+    openModal('CHOISIR UN JEU MULTIJOUEUR', (body) => {
+      const info = document.createElement('p');
+      info.className = 'arc-friends-empty';
+      info.textContent = `Joueurs actuellement dans le salon : ${Math.max(1, lobbyMembers.length)}. Sélectionne un jeu puis clique sur LANCER LA PARTIE.`;
+      body.appendChild(info);
+
+      let draftGameId = lobbySelectedGameId || 'chess';
+      let draftOpts = Object.assign({ variant: 'classic', track: 'stade8' }, lobbySelectedOptions || {});
+
+      const grid = document.createElement('div');
+      grid.className = 'lobby-game-picker-grid';
+
+      const suboptWrap = document.createElement('div');
+
+      function renderSubopts() {
+        suboptWrap.textContent = '';
+        const gDef = window.ArcadaOnline.getGameDef(draftGameId);
+        if (!gDef) return;
+        if (gDef.hasVariant) {
+          const bar = document.createElement('div');
+          bar.className = 'lobby-subopt-bar';
+          const lbl = document.createElement('span');
+          lbl.textContent = 'VARIANTE PONG :';
+          bar.appendChild(lbl);
+          [
+            { id: 'classic', label: 'CLASSIQUE' },
+            { id: 'super', label: 'SUPER PONG' }
+          ].forEach((v) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'lobby-subopt-btn' + (draftOpts.variant === v.id ? ' is-active' : '');
+            b.textContent = v.label;
+            b.addEventListener('click', () => {
+              draftOpts.variant = v.id;
+              renderSubopts();
+            });
+            bar.appendChild(b);
+          });
+          suboptWrap.appendChild(bar);
+        } else if (gDef.hasTrack) {
+          const bar = document.createElement('div');
+          bar.className = 'lobby-subopt-bar';
+          const lbl = document.createElement('span');
+          lbl.textContent = 'CIRCUIT RC :';
+          bar.appendChild(lbl);
+          window.ArcadaOnline.RC_TRACKS.forEach((tr) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'lobby-subopt-btn' + (draftOpts.track === tr.id ? ' is-active' : '');
+            b.textContent = tr.name;
+            b.addEventListener('click', () => {
+              draftOpts.track = tr.id;
+              renderSubopts();
+            });
+            bar.appendChild(b);
+          });
+          suboptWrap.appendChild(bar);
+        }
+      }
+
+      const cardEls = new Map();
+      window.ArcadaOnline.ONLINE_GAMES.forEach((g) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'lobby-game-opt' + (draftGameId === g.id ? ' is-selected' : '');
+
+        const head = document.createElement('div');
+        head.className = 'lobby-game-opt-head';
+        const nm = document.createElement('span');
+        nm.className = 'lobby-game-opt-name';
+        nm.textContent = g.name;
+        const badge = document.createElement('span');
+        badge.className = 'lobby-game-opt-badge';
+        badge.textContent = g.playersLabel;
+        head.append(nm, badge);
+
+        const desc = document.createElement('div');
+        desc.className = 'lobby-game-opt-desc';
+        desc.textContent = g.desc;
+
+        card.append(head, desc);
+        card.addEventListener('click', () => {
+          draftGameId = g.id;
+          cardEls.forEach((el, id) => el.classList.toggle('is-selected', id === draftGameId));
+          renderSubopts();
+        });
+        cardEls.set(g.id, card);
+        grid.appendChild(card);
+      });
+
+      renderSubopts();
+
+      const footer = document.createElement('div');
+      footer.style.display = 'flex';
+      footer.style.justifyContent = 'flex-end';
+      footer.style.gap = '8px';
+      footer.style.flexWrap = 'wrap';
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'village-btn village-btn-gold';
+      confirmBtn.textContent = 'VALIDER CE JEU';
+      confirmBtn.addEventListener('click', () => {
+        lobbySelectedGameId = draftGameId;
+        lobbySelectedOptions = Object.assign({}, draftOpts);
+        broadcastLobbyGameSelection();
+        renderLobbyHud();
+        const gDef = window.ArcadaOnline.getGameDef(lobbySelectedGameId);
+        if (gDef) showToast('SALON PRIVÉ', `Jeu sélectionné : ${gDef.name} (${gDef.playersLabel}).`);
+        closeModal();
+      });
+
+      const launchNowBtn = document.createElement('button');
+      launchNowBtn.type = 'button';
+      launchNowBtn.className = 'village-btn village-btn-primary';
+      launchNowBtn.textContent = 'VALIDER & LANCER';
+      launchNowBtn.addEventListener('click', () => {
+        lobbySelectedGameId = draftGameId;
+        lobbySelectedOptions = Object.assign({}, draftOpts);
+        broadcastLobbyGameSelection();
+        renderLobbyHud();
+        closeModal();
+        launchLobbyMatch();
+      });
+
+      footer.append(confirmBtn, launchNowBtn);
+      body.append(grid, suboptWrap, footer);
+    });
+  }
+
+  function handleIncomingGameStart(payload) {
+    if (!isPrivateLobby || !payload || !payload.gameId || !payload.matchId || lobbyLaunchInProgress) return;
+    if (!window.ArcadaOnline) return;
+    const gDef = window.ArcadaOnline.getGameDef(payload.gameId);
+    if (!gDef) return;
+    lobbyLaunchInProgress = true;
+    const fullPayload = {
+      gameId: gDef.id,
+      matchId: String(payload.matchId),
+      players: Array.isArray(payload.players) ? payload.players : [],
+      hostId: payload.hostId || lobbyHostKey,
+      lobbyCode,
+      options: payload.options || {}
+    };
+    window.ArcadaOnline.saveMatchPayload(fullPayload);
+    showToast('MATCH EN LIGNE', `Lancement de ${gDef.name}...`, 2200);
+    const qs = new URLSearchParams({
+      match: fullPayload.matchId,
+      lobby: lobbyCode,
+      host: fullPayload.hostId || ''
+    });
+    if (fullPayload.options && fullPayload.options.variant) qs.set('variant', fullPayload.options.variant);
+    if (fullPayload.options && fullPayload.options.track) qs.set('track', fullPayload.options.track);
+    setTimeout(() => {
+      window.location.href = `${gDef.path}?${qs.toString()}`;
+    }, 180);
+  }
+
+  function launchLobbyMatch() {
+    if (!isPrivateLobby || !window.ArcadaOnline) return;
+    if (lobbyHostKey !== me.id) {
+      showToast('CHEF DE GROUPE', 'Seul le Chef de groupe peut lancer la partie.');
+      return;
+    }
+    if (!lobbySelectedGameId) {
+      openLobbyGamePickerModal();
+      return;
+    }
+    const gDef = window.ArcadaOnline.getGameDef(lobbySelectedGameId);
+    if (!gDef) {
+      openLobbyGamePickerModal();
+      return;
+    }
+    if (lobbyMembers.length < gDef.minPlayers) {
+      showToast('SALON PRIVÉ', `Il faut au moins ${gDef.minPlayers} joueurs dans le salon pour lancer ${gDef.name} !`);
+      return;
+    }
+    if (!villageChannel || !villageChannelSubscribed) {
+      showToast('CONNEXION', 'Connexion au salon en cours, réessaie dans un instant.');
+      return;
+    }
+
+    const matchId = window.ArcadaOnline.generateMatchId(lobbyCode);
+    const orderedPlayers = lobbyMembers.slice(0, gDef.maxPlayers).map((m, idx) => ({
+      key: m.key,
+      userId: m.userId || null,
+      username: m.username,
+      slot: idx
+    }));
+    const payload = {
+      gameId: gDef.id,
+      matchId,
+      players: orderedPlayers,
+      hostId: me.id,
+      lobbyCode,
+      options: Object.assign({}, lobbySelectedOptions)
+    };
+
+    try {
+      villageChannel.send({
+        type: 'broadcast',
+        event: 'GAME_START',
+        payload
+      });
+    } catch (_) {}
+
+    handleIncomingGameStart(payload);
+  }
+
+  function renderLobbyHud() {
+    if (!isPrivateLobby) return;
+    if (lobbyCodeValEl) lobbyCodeValEl.textContent = lobbyCode;
+    const count = Math.max(1, lobbyMembers.length);
+    if (lobbyPlayersCountEl) {
+      lobbyPlayersCountEl.textContent = `${count} JOUEUR${count > 1 ? 'S' : ''}`;
+    }
+    if (lobbyPlayersListEl) {
+      lobbyPlayersListEl.textContent = '';
+      lobbyMembers.forEach((m) => {
+        const isH = m.key === lobbyHostKey;
+        const isS = m.key === me.id;
+        const chip = document.createElement('span');
+        chip.className = 'lobby-player-chip' + (isH ? ' is-host' : '') + (isS ? ' is-self' : '');
+        if (isH && window.ArcadaOnline) {
+          chip.appendChild(window.ArcadaOnline.createCrownSvg(11));
+        }
+        const lbl = document.createElement('span');
+        lbl.textContent = m.username + (isH ? ' (CHEF)' : '') + (isS && !isH ? ' (TOI)' : '');
+        chip.appendChild(lbl);
+        lobbyPlayersListEl.appendChild(chip);
+      });
+    }
+
+    const amIHost = lobbyHostKey === me.id;
+    const gDef = (lobbySelectedGameId && window.ArcadaOnline)
+      ? window.ArcadaOnline.getGameDef(lobbySelectedGameId)
+      : null;
+
+    if (lobbyHostControlsEl) {
+      lobbyHostControlsEl.classList.toggle('hidden', !amIHost);
+    }
+    if (lobbyChooseGameBtnEl) {
+      lobbyChooseGameBtnEl.textContent = gDef ? `JEU : ${gDef.name}` : 'CHOISIR UN JEU';
+    }
+    if (lobbyLaunchBtnEl) {
+      lobbyLaunchBtnEl.textContent = 'LANCER LA PARTIE';
+    }
+    if (lobbySelectedGamePillEl) {
+      if (!amIHost && gDef) {
+        lobbySelectedGamePillEl.textContent = `JEU CHOISI : ${gDef.name} (ATTENTE DU CHEF)`;
+        lobbySelectedGamePillEl.classList.remove('hidden');
+      } else {
+        lobbySelectedGamePillEl.classList.add('hidden');
+      }
+    }
+  }
+
+  function recomputeLobbyHostFromPresence(presenceState) {
+    if (!isPrivateLobby) return;
+    const list = [];
+    let meFoundInState = false;
+    Object.keys(presenceState || {}).forEach((k) => {
+      if (k.startsWith('probe_')) return;
+      const arr = presenceState[k];
+      const info = Array.isArray(arr) ? arr[arr.length - 1] : null;
+      if (!info) return;
+      if (k === me.id) meFoundInState = true;
+      list.push({
+        key: k,
+        userId: info.userId || null,
+        username: sanitizeText(info.username || 'JOUEUR', 24),
+        joinedAt: Number(info.joinedAt || Date.now())
+      });
+    });
+    if (!meFoundInState) {
+      list.push({
+        key: me.id,
+        userId: me.userId,
+        username: me.username,
+        joinedAt: lobbyJoinedAt
+      });
+    }
+    list.sort((a, b) => (a.joinedAt - b.joinedAt) || a.key.localeCompare(b.key));
+
+    const prevHost = lobbyHostKey;
+    const nextKeys = new Set(list.map((m) => m.key));
+
+    // Annonces discrètes d'arrivée / départ dans le tchat privé
+    if (lobbyPrevMemberKeys.size > 0) {
+      list.forEach((m) => {
+        if (m.key !== me.id && !lobbyPrevMemberKeys.has(m.key)) {
+          appendVillageChatLine('SALON', `${m.username} a rejoint le salon.`, true);
+          if (prevHost === me.id && lobbySelectedGameId) {
+            setTimeout(broadcastLobbyGameSelection, 260);
+          }
+        }
+      });
+      lobbyMembers.forEach((oldM) => {
+        if (oldM.key !== me.id && !nextKeys.has(oldM.key)) {
+          appendVillageChatLine('SALON', `${oldM.username} a quitté le salon.`, true);
+        }
+      });
+    }
+
+    lobbyMembers = list;
+    lobbyPrevMemberKeys = nextKeys;
+    lobbyHostKey = list.length > 0 ? list[0].key : me.id;
+
+    if (prevHost && prevHost !== lobbyHostKey) {
+      const newHostObj = list.find((m) => m.key === lobbyHostKey);
+      if (newHostObj) {
+        const msg = newHostObj.key === me.id
+          ? 'Tu es maintenant Chef de groupe !'
+          : `${newHostObj.username} devient le nouveau Chef de groupe !`;
+        appendVillageChatLine('CHEF', msg, true);
+        showToast('CHEF DE GROUPE', msg);
+      }
+    }
+
+    // Si on a rejoint un salon directement via URL sans être créateur ni de retour de match, annule le garde si un autre joueur est là
+    if (remotePlayers.size > 0 && lobbyEmptyCheckTimer) {
+      clearTimeout(lobbyEmptyCheckTimer);
+      lobbyEmptyCheckTimer = null;
+    }
+
+    renderLobbyHud();
+  }
+
+  function openLobbyEmptyModal() {
+    openModal('SALON PRIVÉ VIDE OU INTROUVABLE', (body) => {
+      const p = document.createElement('p');
+      p.className = 'arc-friends-empty';
+      p.textContent = `Aucun autre joueur n'a été trouvé dans le salon "${lobbyCode}". Le code est peut-être expiré ou mal saisi.`;
+      const row = document.createElement('div');
+      row.style.display = 'flex';
+      row.style.gap = '8px';
+      row.style.flexWrap = 'wrap';
+
+      const keepBtn = document.createElement('button');
+      keepBtn.type = 'button';
+      keepBtn.className = 'village-btn village-btn-primary';
+      keepBtn.textContent = `CRÉER LE SALON ${lobbyCode}`;
+      keepBtn.addEventListener('click', () => {
+        lobbyCreatorPrivilege = true;
+        if (window.ArcadaOnline) window.ArcadaOnline.markLobbyCreator(lobbyCode);
+        closeModal();
+      });
+
+      const onlineLink = document.createElement('a');
+      onlineLink.href = `online.html?err=empty&code=${encodeURIComponent(lobbyCode)}`;
+      onlineLink.className = 'village-btn village-btn-gold';
+      onlineLink.textContent = 'RETOUR ONLINE';
+
+      const pubLink = document.createElement('a');
+      pubLink.href = 'village.html';
+      pubLink.className = 'village-btn village-btn-cyan';
+      pubLink.textContent = 'VILLAGE PUBLIC';
+
+      row.append(keepBtn, onlineLink, pubLink);
+      body.append(p, row);
+    });
+  }
+
   // ==================== SUPABASE REALTIME & IDENTITÉ AUTH ====================
   function updateOnlineCounter() {
+    if (isPrivateLobby) {
+      renderLobbyHud();
+      return;
+    }
     if (!onlineCountEl) return;
     const total = remotePlayers.size + siteActivityPlayers.size + 1;
     onlineCountEl.textContent = `${total} EN LIGNE`;
@@ -5480,7 +6018,13 @@
       }
     } else {
       me.userId = null;
-      me.username = 'INVITÉ';
+      if (isPrivateLobby && window.ArcadaOnline) {
+        const selfId = window.ArcadaOnline.getSelfIdentity();
+        me.id = selfId.key;
+        me.username = selfId.username;
+      } else {
+        me.username = 'INVITÉ';
+      }
       me.avatarUrl = null;
       me.cfg = loadLocalAvatarCfg();
     }
@@ -5489,7 +6033,7 @@
   function syncPresenceTrack() {
     if (!villageChannel || !villageChannelSubscribed) return;
     try {
-      villageChannel.track({
+      const trackPayload = {
         key: me.id,
         userId: me.userId,
         username: me.username,
@@ -5499,7 +6043,11 @@
         dir: me.dir,
         activityState: me.activityState,
         cfg: me.cfg
-      });
+      };
+      if (isPrivateLobby) {
+        trackPayload.joinedAt = lobbyJoinedAt;
+      }
+      villageChannel.track(trackPayload);
     } catch (_) {}
     updateOnlineCounter();
   }
@@ -5562,6 +6110,10 @@
   }
 
   function syncSiteActivityAvatars() {
+    if (isPrivateLobby) {
+      siteActivityPlayers.clear();
+      return;
+    }
     if (!window.ArcadaAuth || typeof window.ArcadaAuth.getOnlineUsersSnapshot !== 'function') return;
     const snap = window.ArcadaAuth.getOnlineUsersSnapshot();
     const keepKeys = new Set();
@@ -5620,7 +6172,8 @@
       villageChannel = null;
     }
 
-    const ch = window.ArcadaAuth.createRealtimeChannel('arcada-village-v2', {
+    const channelName = isPrivateLobby ? `lobby:${lobbyCode}` : 'arcada-village-v2';
+    const ch = window.ArcadaAuth.createRealtimeChannel(channelName, {
       config: { presence: { key: me.id }, broadcast: { self: false } }
     });
     if (!ch) return;
@@ -5631,7 +6184,7 @@
       const state = ch.presenceState() || {};
       const activeKeys = new Set();
       Object.keys(state).forEach((k) => {
-        if (k === me.id) return;
+        if (k === me.id || k.startsWith('probe_')) return;
         const arr = state[k];
         const info = Array.isArray(arr) ? arr[arr.length - 1] : null;
         if (!info) return;
@@ -5655,7 +6208,11 @@
       Array.from(remotePlayers.keys()).forEach((k) => {
         if (!activeKeys.has(k)) remotePlayers.delete(k);
       });
-      syncSiteActivityAvatars();
+      if (isPrivateLobby) {
+        recomputeLobbyHostFromPresence(state);
+      } else {
+        syncSiteActivityAvatars();
+      }
       updateOnlineCounter();
     });
 
@@ -5702,11 +6259,47 @@
       }
     });
 
+    if (isPrivateLobby) {
+      ch.on('broadcast', { event: 'LOBBY_GAME_SELECT' }, (msg) => {
+        if (villageChannel !== ch) return;
+        const p = msg && msg.payload;
+        if (!p) return;
+        lobbySelectedGameId = p.gameId || null;
+        if (p.options && typeof p.options === 'object') {
+          lobbySelectedOptions = Object.assign({ variant: 'classic', track: 'stade8' }, p.options);
+        }
+        renderLobbyHud();
+        const gDef = (lobbySelectedGameId && window.ArcadaOnline)
+          ? window.ArcadaOnline.getGameDef(lobbySelectedGameId)
+          : null;
+        if (gDef) {
+          showToast('SALON PRIVÉ', `Le Chef a choisi : ${gDef.name}`);
+        }
+      });
+
+      ch.on('broadcast', { event: 'GAME_START' }, (msg) => {
+        if (villageChannel !== ch) return;
+        const p = msg && msg.payload;
+        if (p) handleIncomingGameStart(p);
+      });
+    }
+
     ch.subscribe((status) => {
       if (villageChannel !== ch) return;
       if (status === 'SUBSCRIBED') {
         villageChannelSubscribed = true;
         syncPresenceTrack();
+        if (isPrivateLobby) {
+          recomputeLobbyHostFromPresence(ch.presenceState() || {});
+          if (!lobbyCreatorPrivilege && !lobbyReturningPrivilege) {
+            if (lobbyEmptyCheckTimer) clearTimeout(lobbyEmptyCheckTimer);
+            lobbyEmptyCheckTimer = setTimeout(() => {
+              if (remotePlayers.size === 0 && !lobbyCreatorPrivilege) {
+                openLobbyEmptyModal();
+              }
+            }, 1700);
+          }
+        }
       } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         villageChannelSubscribed = false;
       }
@@ -5741,6 +6334,69 @@
     modalBackdropEl = document.getElementById('villageModalBackdrop');
     modalTitleEl = document.getElementById('villageModalTitle');
     modalBodyEl = document.getElementById('villageModalBody');
+
+    // Références HUD Salon Privé (Vague 4A)
+    hudPublicEl = document.getElementById('villageHudPublic');
+    hudLobbyEl = document.getElementById('villageHudLobby');
+    lobbyCodeValEl = document.getElementById('lobbyCodeValue');
+    lobbyCopyBtnEl = document.getElementById('lobbyCopyBtn');
+    lobbyPlayersCountEl = document.getElementById('lobbyPlayersCount');
+    lobbyPlayersListEl = document.getElementById('lobbyPlayersList');
+    lobbySelectedGamePillEl = document.getElementById('lobbySelectedGamePill');
+    lobbyHostControlsEl = document.getElementById('lobbyHostControls');
+    lobbyChooseGameBtnEl = document.getElementById('lobbyChooseGameBtn');
+    lobbyLaunchBtnEl = document.getElementById('lobbyLaunchBtn');
+    lobbyLeaveBtnEl = document.getElementById('lobbyLeaveBtn');
+
+    if (isPrivateLobby) {
+      document.title = `Salon Privé ${lobbyCode} — Arcada`;
+      if (hudPublicEl) hudPublicEl.classList.add('hidden');
+      if (hudLobbyEl) hudLobbyEl.classList.remove('hidden');
+      const chatTitleEl = document.getElementById('villageChatTitle');
+      if (chatTitleEl) chatTitleEl.textContent = `TCHAT DU SALON ${lobbyCode}`;
+      if (chatInputEl) chatInputEl.placeholder = 'Message privé du salon (T)...';
+      // Mettre l'onglet ONLINE actif dans la navbar en mode salon privé
+      document.querySelectorAll('.nav-links .nav-link').forEach((lnk) => {
+        const href = String(lnk.getAttribute('href') || '');
+        lnk.classList.toggle('active', href.includes('online.html'));
+      });
+      renderLobbyHud();
+    }
+
+    const privateLobbyBtn = document.getElementById('villagePrivateLobbyBtn');
+    if (privateLobbyBtn) {
+      privateLobbyBtn.addEventListener('click', openPrivateLobbyAccessModal);
+    }
+    const lobbyCabinBtn = document.getElementById('lobbyCabinBtn');
+    if (lobbyCabinBtn) lobbyCabinBtn.addEventListener('click', openCabinModal);
+    if (lobbyCopyBtnEl) {
+      lobbyCopyBtnEl.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(lobbyCode);
+          lobbyCopyBtnEl.textContent = 'COPIÉ !';
+          showToast('CODE COPIÉ', `Partage le code ${lobbyCode} à tes amis !`, 2600);
+          setTimeout(() => { if (lobbyCopyBtnEl) lobbyCopyBtnEl.textContent = 'COPIER'; }, 1600);
+        } catch (_) {
+          showToast('CODE DU SALON', `Code : ${lobbyCode}`);
+        }
+      });
+    }
+    if (lobbyChooseGameBtnEl) {
+      lobbyChooseGameBtnEl.addEventListener('click', openLobbyGamePickerModal);
+    }
+    if (lobbyLaunchBtnEl) {
+      lobbyLaunchBtnEl.addEventListener('click', launchLobbyMatch);
+    }
+    if (lobbyLeaveBtnEl) {
+      lobbyLeaveBtnEl.addEventListener('click', () => {
+        if (villageChannel && window.ArcadaAuth && window.ArcadaAuth.removeRealtimeChannel) {
+          try { villageChannel.untrack(); } catch (_) {}
+          window.ArcadaAuth.removeRealtimeChannel(villageChannel);
+          villageChannel = null;
+        }
+        window.location.href = 'village.html';
+      });
+    }
 
     markQuestDone('visit_village');
     buildCollisionGrid();
@@ -5946,6 +6602,7 @@
     openCabinModal,
     openQuestsModal,
     openPodiumModal,
-    openArcadeHallModal
+    openArcadeHallModal,
+    openPrivateLobbyAccessModal
   });
 })();

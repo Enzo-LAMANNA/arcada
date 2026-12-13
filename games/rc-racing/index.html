@@ -235,7 +235,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=36"></script>
+  <script src="../common.js?v=38"></script>
+  <script src="../../js/arcada-online.js?v=1"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -391,7 +392,9 @@
 
     const keys = {};
     const onlineParams = new URLSearchParams(location.search);
-    const onlineMode = onlineParams.has('salon');
+    const isRealtimeMatch = onlineParams.has('match');
+    const isLegacyOnlineSalon = !isRealtimeMatch && onlineParams.has('salon');
+    const onlineMode = isLegacyOnlineSalon || isRealtimeMatch;
     const onlineCode = (onlineParams.get('salon') || '').toUpperCase();
     const onlineStatus = document.getElementById('rcOnlineStatus');
     let onlineSlot = 0;
@@ -400,6 +403,11 @@
     let onlinePollTimer;
     let onlineName = '';
     let onlinePeers = [];
+    let rtSession = null;
+    let rtReady = false;
+    let rtLastSendAt = 0;
+    const rtPeerMap = new Map();
+    const rtFinishes = [];
     let mode = '1P';
     let diff = 'hard';
     let totalLaps = 3; // 3 = Classé, 0 = Entraînement (∞)
@@ -885,21 +893,26 @@
 
     function drawOnlineCars() {
       for (const peer of onlinePeers) {
+        const col = (typeof peer.slot === 'number' && CAR_COLORS[peer.slot % CAR_COLORS.length])
+          ? CAR_COLORS[peer.slot % CAR_COLORS.length].main
+          : '#fb7185';
         ctx.save();
-        ctx.translate(peer.displayX, peer.displayY);
+        ctx.translate(Math.round(peer.displayX), Math.round(peer.displayY));
         ctx.rotate(peer.displayAngle);
-        ctx.globalAlpha = 0.75;
+        ctx.globalAlpha = 0.88;
         ctx.fillStyle = '#090c20';
         ctx.fillRect(-18, -10, 36, 20);
-        ctx.fillStyle = '#fb7185';
+        ctx.fillStyle = col;
         ctx.fillRect(-16, -8, 32, 16);
         ctx.fillStyle = '#fde68a';
         ctx.fillRect(6, -7, 7, 14);
         ctx.restore();
-        ctx.font = '12px system-ui';
+        ctx.font = 'bold 10px Silkscreen, monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#fff';
-        ctx.fillText(peer.username, peer.displayX, peer.displayY - 20);
+        ctx.fillStyle = '#070b18';
+        ctx.fillText(peer.username, Math.round(peer.displayX) + 1, Math.round(peer.displayY) - 19);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(peer.username, Math.round(peer.displayX), Math.round(peer.displayY) - 20);
         ctx.textAlign = 'left';
       }
     }
@@ -1319,6 +1332,22 @@
         }
       }
 
+      if (!paused && running && isRealtimeMatch && rtSession && cars[0]) {
+        const nowMs = performance.now();
+        if (nowMs - rtLastSendAt >= 48) {
+          rtLastSendAt = nowMs;
+          rtSession.send('race_pos', {
+            username: onlineName,
+            slot: onlineSlot,
+            x: Math.round(cars[0].x * 10) / 10,
+            y: Math.round(cars[0].y * 10) / 10,
+            angle: Math.round(cars[0].angle * 1000) / 1000,
+            lap: cars[0].lap,
+            finished: Boolean(cars[0].finished)
+          });
+        }
+      }
+
       if (raceOver) return;
       updateHud(dt);
 
@@ -1336,6 +1365,20 @@
           let isNewRecord = false;
 
           if (onlineMode) {
+            if (isRealtimeMatch && rtSession) {
+              const myEntry = { username: onlineName || 'TOI', time: bestHumanTime };
+              if (!rtFinishes.some((f) => f.username === myEntry.username)) {
+                rtFinishes.push(myEntry);
+                rtFinishes.sort((a, b) => a.time - b.time);
+              }
+              rtSession.send('race_finish', myEntry);
+              const boardTxt = rtFinishes.map((f, i) => `${i + 1}. ${f.username} (${formatChrono(f.time)})`).join(' • ');
+              overlayTitle.textContent = 'COURSE TERMINÉE';
+              overlaySub.textContent = boardTxt || ('Chrono : ' + formatChrono(bestHumanTime));
+              overlay.classList.remove('hidden');
+              rtSession.setEndActionsVisible(true, true);
+              return;
+            }
             overlayTitle.textContent = 'COURSE TERMINÉE';
             overlaySub.textContent = 'Chrono local : ' + formatChrono(bestHumanTime);
             overlay.classList.remove('hidden');
@@ -2144,7 +2187,7 @@
     }
 
     resetRace(false);
-    if (onlineMode) {
+    if (isLegacyOnlineSalon) {
       document.querySelector('.controls-bar').hidden = true;
       document.getElementById('circuitPicker').hidden = true;
       document.getElementById('rcOnlinePanel').hidden = false;
@@ -2153,6 +2196,88 @@
       overlaySub.textContent = 'Connexion au salon…';
       if (window.ArcadaAuth) joinOnlineRace();
       else window.addEventListener('arcada-online-auth-loaded', joinOnlineRace, { once: true });
+    } else if (isRealtimeMatch && window.ArcadaOnline) {
+      document.querySelector('.controls-bar').hidden = true;
+      document.getElementById('circuitPicker').hidden = true;
+      document.getElementById('rcOnlinePanel').hidden = true;
+      btnStart.hidden = true;
+      totalLaps = 3;
+      overlayTitle.textContent = 'RC RACING EN LIGNE';
+      overlaySub.textContent = 'Connexion au canal de course et attente des pilotes...';
+      overlay.classList.remove('hidden');
+
+      function startRtRaceRound(ctx) {
+        rtFinishes.length = 0;
+        rtPeerMap.clear();
+        onlinePeers = [];
+        onlineSlot = Math.max(0, ctx.mySlot);
+        onlineName = ctx.self ? ctx.self.username : 'PILOTE';
+        if (ctx.options && ctx.options.track) {
+          const tIdx = TRACKS.findIndex((t) => t.id === ctx.options.track);
+          if (tIdx >= 0) trackIdx = tIdx;
+        }
+        totalLaps = 3;
+        resetRace(true);
+        onlineGoAt = performance.now() + 2600;
+        countdown = 2.6;
+        rtSession.setEndActionsVisible(false);
+      }
+
+      rtSession = window.ArcadaOnline.createMatchSession({
+        gameId: 'rc-racing',
+        minPlayers: 2,
+        maxPlayers: 8,
+        events: ['race_pos', 'race_finish'],
+        onReady(ctx) {
+          if (!rtReady) {
+            rtReady = true;
+            startRtRaceRound(ctx);
+          }
+        },
+        onMessage(evName, payload) {
+          if (!payload) return;
+          if (evName === 'race_pos' && payload._from) {
+            const prev = rtPeerMap.get(payload._from);
+            const entry = {
+              key: payload._from,
+              username: String(payload.username || 'PILOTE'),
+              slot: Number(payload.slot || 0),
+              x: Number(payload.x || 0),
+              y: Number(payload.y || 0),
+              angle: Number(payload.angle || 0),
+              displayX: prev ? prev.displayX : Number(payload.x || 0),
+              displayY: prev ? prev.displayY : Number(payload.y || 0),
+              displayAngle: prev ? prev.displayAngle : Number(payload.angle || 0)
+            };
+            rtPeerMap.set(payload._from, entry);
+            onlinePeers = Array.from(rtPeerMap.values());
+          } else if (evName === 'race_finish' && payload.username) {
+            if (!rtFinishes.some((f) => f.username === payload.username)) {
+              rtFinishes.push({ username: String(payload.username), time: Number(payload.time || 0) });
+              rtFinishes.sort((a, b) => a.time - b.time);
+            }
+            if (raceOver) {
+              overlaySub.textContent = rtFinishes.map((f, i) => `${i + 1}. ${f.username} (${formatChrono(f.time)})`).join(' • ');
+            }
+          }
+        },
+        onRematch(_, ctx) {
+          startRtRaceRound(ctx);
+        },
+        onOpponentDisconnect(missing) {
+          if (missing && missing.key) {
+            rtPeerMap.delete(missing.key);
+            onlinePeers = Array.from(rtPeerMap.values());
+          }
+          if (!raceOver) {
+            running = false;
+            overlayTitle.textContent = 'PILOTE DÉCONNECTÉ';
+            overlaySub.textContent = `${missing.username} a quitté la course. Reviens au salon pour retrouver ton groupe.`;
+            overlay.classList.remove('hidden');
+            rtSession.setEndActionsVisible(true, false);
+          }
+        }
+      });
     }
     if (!onlineMode && window.ArcadaSave) {
       window.ArcadaSave.register({
