@@ -296,76 +296,7 @@
     [6]                 // 19 tower_e
   ];
 
-  // PNJ d'ambiance autonomes
-  const NPCS = [
-    {
-      id: 'npc_keeper',
-      name: 'GARDIEN PIXEL',
-      wp: 9, targetWp: 8, x: 132, y: 158, dir: 'down', walkFrame: 0, isWalking: false,
-      pauseTimer: 2.0, speed: 34,
-      cfg: { skin: 0, hairStyle: 3, hairColor: 4, outfit: 1, outfitColor: 0, accessory: 1 },
-      lines: [
-        'Bienvenue dans le village nocturne d\'Arcada !',
-        'Clique sur la Grande Salle pour lancer un jeu.',
-        'Les grillons chantent doucement ce soir...'
-      ],
-      lineIdx: 0, bubbleText: '', bubbleTimer: 0, nextAutoTalk: 8
-    },
-    {
-      id: 'npc_smith',
-      name: 'FORGERON 16-BIT',
-      wp: 11, targetWp: 17, x: 240, y: 384, dir: 'up', walkFrame: 0, isWalking: false,
-      pauseTimer: 3.2, speed: 30,
-      cfg: { skin: 2, hairStyle: 5, hairColor: 7, outfit: 3, outfitColor: 4, accessory: 5 },
-      lines: [
-        'Le feu de camp crépite bien cette nuit !',
-        'Passe à l\'Atelier pour relooker ton avatar.',
-        'La pluie nocturne se règle dans les Paramètres.'
-      ],
-      lineIdx: 0, bubbleText: '', bubbleTimer: 0, nextAutoTalk: 14
-    },
-    {
-      id: 'npc_scout',
-      name: 'ÉCLAIREUSE QUÊTES',
-      wp: 12, targetWp: 4, x: 558, y: 244, dir: 'left', walkFrame: 0, isWalking: false,
-      pauseTimer: 2.5, speed: 36,
-      cfg: { skin: 1, hairStyle: 2, hairColor: 3, outfit: 2, outfitColor: 2, accessory: 2 },
-      lines: [
-        'Jette un œil au Tableau des Quêtes !',
-        'Clique sur un joueur connecté pour l\'ajouter en ami.',
-        'Le Top 3 mondial brille au centre de la place !'
-      ],
-      lineIdx: 0, bubbleText: '', bubbleTimer: 0, nextAutoTalk: 19
-    },
-    {
-      id: 'npc_fisher',
-      name: 'VEILLEUR DU QUAI',
-      wp: 16, targetWp: 15, x: 644, y: 390, dir: 'right', walkFrame: 0, isWalking: false,
-      pauseTimer: 4.5, speed: 28,
-      cfg: { skin: 3, hairStyle: 0, hairColor: 1, outfit: 4, outfitColor: 5, accessory: 4 },
-      lines: [
-        'Les reflets de la lune dansent sur le lac...',
-        '60 FPS constants et ambiance 16-bit garantie !',
-        'Tu as essayé de cliquer sur la fontaine ?'
-      ],
-      lineIdx: 0, bubbleText: '', bubbleTimer: 0, nextAutoTalk: 24
-    },
-    {
-      id: 'npc_bard',
-      name: 'CHRONIQUEUR',
-      wp: 1, targetWp: 0, x: 326, y: 288, dir: 'right', walkFrame: 0, isWalking: false,
-      pauseTimer: 3.0, speed: 32,
-      cfg: { skin: 0, hairStyle: 4, hairColor: 2, outfit: 0, outfitColor: 3, accessory: 0 },
-      lines: [
-        'La Tour des Classements recense tous les records.',
-        'Appuie sur T pour discuter avec le village !',
-        'Chaque bâtiment cache une porte vers Arcada.'
-      ],
-      lineIdx: 0, bubbleText: '', bubbleTimer: 0, nextAutoTalk: 11
-    }
-  ];
-
-  // Quêtes journalières
+  // ==================== QUÊTES JOURNALIÈRES ====================
   function getTodayKey() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -392,7 +323,6 @@
   const DAILY_QUESTS = [
     { id: 'visit_village', title: 'EXPLORATEUR NOCTURNE', desc: 'Visiter le village nocturne d\'Arcada.', reward: 'STATUT EXPLORATEUR' },
     { id: 'fountain_wish', title: 'VŒU À LA FONTAINE', desc: 'Cliquer sur la fontaine centrale de la place.', reward: 'PORTE-BONHEUR' },
-    { id: 'talk_npc', title: 'VOISINAGE PIXEL', desc: 'Discuter avec un habitant du village.', reward: 'BONNE HUMEUR' },
     { id: 'say_hello', title: 'SALUT AU VILLAGE', desc: 'Envoyer un message dans le tchat du village.', reward: 'VOIX D\'ARCADA' },
     { id: 'custom_avatar', title: 'RELOOKING 16-BIT', desc: 'Personnaliser son sprite dans l\'Atelier Avatar.', reward: 'STYLE VALIDÉ' },
     { id: 'check_podium', title: 'RÊVE DE PODIUM', desc: 'Inspecter le Podium Top 3 Mondial.', reward: 'ESPRIT COMPÉTITIF' }
@@ -415,6 +345,7 @@
     id: 'guest_' + Math.random().toString(36).slice(2, 8),
     userId: null,
     username: 'INVITÉ',
+    avatarUrl: null,
     wp: 0,
     targetWp: 2,
     x: WAYPOINTS[0].x,
@@ -1919,24 +1850,7 @@
       }
     });
 
-    // 4. PNJ autonomes + petites bulles d'ambiance occasionnelles
-    NPCS.forEach((npc) => {
-      stepAutonomousWalker(npc, dt);
-      if (npc.bubbleTimer > 0) {
-        npc.bubbleTimer = Math.max(0, npc.bubbleTimer - dt);
-        if (npc.bubbleTimer === 0) npc.bubbleText = '';
-      } else {
-        npc.nextAutoTalk -= dt;
-        if (npc.nextAutoTalk <= 0) {
-          npc.bubbleText = npc.lines[npc.lineIdx % npc.lines.length];
-          npc.lineIdx++;
-          npc.bubbleTimer = 4.6;
-          npc.nextAutoTalk = 16 + Math.random() * 18;
-        }
-      }
-    });
-
-    // 5. Lampadaires (décroissance du scintillement au clic)
+    // 4. Lampadaires (décroissance du scintillement au clic)
     LAMPS.forEach((l) => {
       if (l.boost > 0) l.boost = Math.max(0, l.boost - dt * 1.6);
     });
@@ -2152,18 +2066,7 @@
     // Champions sur le Podium Top 3 Mondial
     drawList.push({ y: PODIUM.y + 32, fn: () => drawPodiumChampions(ctx) });
 
-    // PNJ autonomes
-    NPCS.forEach((npc) => {
-      drawList.push({
-        y: npc.y,
-        fn: () => {
-          drawPixelCharacter(ctx, npc.x, npc.y, npc.cfg, npc.dir, npc.walkFrame, npc.isWalking);
-          drawNameAndBadges(ctx, npc.x, npc.y - 23, npc.name, false, true);
-        }
-      });
-    });
-
-    // Joueurs distants temps réel
+    // Joueurs distants temps réel (Supabase Presence uniquement)
     remotePlayers.forEach((rp) => {
       drawList.push({
         y: rp.y,
@@ -2221,9 +2124,6 @@
     });
 
     // J. Bulles de dialogue / tchat (toujours au-dessus de tout pour une lisibilité parfaite)
-    NPCS.forEach((npc) => {
-      if (npc.bubbleText) drawSpeechBubble(ctx, npc.x, npc.y, npc.bubbleText);
-    });
     remotePlayers.forEach((rp) => {
       if (rp.bubbleText) drawSpeechBubble(ctx, rp.x, rp.y, rp.bubbleText);
     });
@@ -2294,34 +2194,19 @@
       };
     }
 
-    // 2. Joueur local
+    // 2. Joueur local (clic -> redirige vers profile.html)
     if (Math.abs(wx - me.x) <= 13 && wy >= me.y - 24 && wy <= me.y + 4) {
       return {
         type: 'self',
         layer: 'top',
         data: me,
         title: `${me.username} (TOI)`,
-        subtitle: 'Cliquer pour ouvrir l\'Atelier Avatar',
+        subtitle: 'Cliquer pour ouvrir ton profil',
         bounds: { x: me.x - 10, y: me.y - 22, w: 20, h: 25 }
       };
     }
 
-    // 3. PNJ autonomes
-    for (let i = 0; i < NPCS.length; i++) {
-      const npc = NPCS[i];
-      if (Math.abs(wx - npc.x) <= 13 && wy >= npc.y - 24 && wy <= npc.y + 4) {
-        return {
-          type: 'npc',
-          layer: 'top',
-          data: npc,
-          title: npc.name,
-          subtitle: 'Cliquer pour discuter',
-          bounds: { x: npc.x - 10, y: npc.y - 22, w: 20, h: 25 }
-        };
-      }
-    }
-
-    // 4. Podium Top 3 Mondial
+    // 3. Podium Top 3 Mondial
     if (wx >= PODIUM.x && wx <= PODIUM.x + PODIUM.w && wy >= PODIUM.y - 24 && wy <= PODIUM.y + PODIUM.h) {
       return {
         type: 'podium',
@@ -2470,19 +2355,7 @@
 
     if (hit.type === 'self') {
       if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
-      openCabinModal();
-      return;
-    }
-
-    if (hit.type === 'npc') {
-      if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
-      const npc = hit.data;
-      npc.bubbleText = npc.lines[npc.lineIdx % npc.lines.length];
-      npc.lineIdx++;
-      npc.bubbleTimer = 5.5;
-      npc.pauseTimer = Math.max(npc.pauseTimer, 3.0);
-      markQuestDone('talk_npc');
-      spawnSparkles(npc.x, npc.y - 16, '#5eead4', 6);
+      window.location.href = 'profile.html';
       return;
     }
 
@@ -2823,6 +2696,15 @@
 
       const left = document.createElement('div');
       left.className = 'arc-friend-left';
+
+      // Avatar du joueur (photo de profil si disponible ou avatar pixel par défaut)
+      if (window.ArcadaAuth && typeof window.ArcadaAuth.createAvatarEl === 'function') {
+        left.appendChild(window.ArcadaAuth.createAvatarEl({
+          username: rp.username,
+          avatar_url: rp.avatarUrl || null
+        }, 40));
+      }
+
       const info = document.createElement('div');
       info.className = 'arc-friend-info';
 
@@ -2849,10 +2731,34 @@
       txt.textContent = stMeta.label;
       status.append(dot, txt);
 
-      info.append(nameRow, status);
+      const rankLine = document.createElement('div');
+      rankLine.className = 'arc-friend-status';
+      rankLine.style.color = '#facc15';
+      rankLine.textContent = rp.userId ? 'RANG MONDIAL : CHARGEMENT...' : 'VISITEUR INVITÉ (NON CLASSÉ)';
+
+      info.append(nameRow, status, rankLine);
       left.appendChild(info);
       row.appendChild(left);
       body.appendChild(row);
+
+      // Récupération asynchrone du rang mondial exact du joueur
+      if (rp.userId && window.ArcadaAuth && typeof window.ArcadaAuth.getGlobalLeaderboard === 'function') {
+        window.ArcadaAuth.getGlobalLeaderboard(200).then((rows) => {
+          if (!Array.isArray(rows)) {
+            rankLine.textContent = 'RANG MONDIAL : NON CLASSÉ';
+            return;
+          }
+          const idx = rows.findIndex((r) => String(r.user_id) === String(rp.userId));
+          if (idx >= 0) {
+            const pts = Number(rows[idx].global_score || 0).toLocaleString('fr-FR');
+            rankLine.textContent = `RANG MONDIAL : #${idx + 1} — ${pts} PTS`;
+          } else {
+            rankLine.textContent = 'RANG MONDIAL : NON CLASSÉ';
+          }
+        }).catch(() => {
+          rankLine.textContent = 'RANG MONDIAL : INDISPONIBLE';
+        });
+      }
 
       const actions = document.createElement('div');
       actions.style.display = 'flex';
@@ -2864,6 +2770,14 @@
           id: rp.userId,
           username: rp.username
         }));
+      }
+
+      if (rp.userId) {
+        const profileLink = document.createElement('a');
+        profileLink.href = `profile.html?user=${encodeURIComponent(rp.userId)}`;
+        profileLink.className = 'village-btn village-btn-gold';
+        profileLink.textContent = 'VOIR LE PROFIL COMPLET';
+        actions.appendChild(profileLink);
       } else {
         const note = document.createElement('span');
         note.className = 'arc-friends-empty';
@@ -2968,6 +2882,7 @@
       me.userId = String(st.user.id);
       me.id = 'u_' + me.userId;
       me.username = String(st.profile.username || 'JOUEUR');
+      me.avatarUrl = st.profile.avatar_url || null;
       if (st.profile.avatar_config && typeof st.profile.avatar_config === 'object' && Object.keys(st.profile.avatar_config).length > 0) {
         me.cfg = Object.assign({}, DEFAULT_AVATAR_CFG, st.profile.avatar_config);
       } else {
@@ -2976,6 +2891,7 @@
     } else {
       me.userId = null;
       me.username = 'INVITÉ';
+      me.avatarUrl = null;
       me.cfg = loadLocalAvatarCfg();
     }
   }
@@ -2992,6 +2908,7 @@
         key: me.id,
         userId: me.userId,
         username: me.username,
+        avatarUrl: me.avatarUrl,
         x: Math.round(me.x),
         y: Math.round(me.y),
         dir: me.dir,
@@ -3011,6 +2928,7 @@
           key: me.id,
           userId: me.userId,
           username: me.username,
+          avatarUrl: me.avatarUrl,
           x: Math.round(me.x),
           y: Math.round(me.y),
           dir: me.dir,
@@ -3030,6 +2948,7 @@
       id: key,
       userId: info.userId || null,
       username: sanitizeText(info.username || 'JOUEUR', 24),
+      avatarUrl: info.avatarUrl || null,
       x: sx,
       y: sy,
       tx: sx,
@@ -3073,6 +2992,7 @@
         const existing = remotePlayers.get(k);
         if (existing) {
           existing.username = sanitizeText(info.username || existing.username, 24);
+          if (info.avatarUrl) existing.avatarUrl = info.avatarUrl;
           existing.cfg = info.cfg || existing.cfg;
           if (typeof info.x === 'number' && info.x >= 20 && info.x <= WORLD_W - 20) existing.tx = info.x;
           if (typeof info.y === 'number' && info.y >= 20 && info.y <= WORLD_H - 20) existing.ty = info.y;
@@ -3098,6 +3018,7 @@
         existing.dir = p.dir || existing.dir;
         if (p.cfg) existing.cfg = p.cfg;
         if (p.username) existing.username = sanitizeText(p.username, 24);
+        if (p.avatarUrl) existing.avatarUrl = p.avatarUrl;
         existing.lastSyncAt = performance.now();
       } else {
         remotePlayers.set(p.key, createRemoteWalker(p.key, p));

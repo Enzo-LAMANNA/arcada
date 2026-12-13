@@ -55,7 +55,6 @@
       resetBtn: 'RÉINITIALISER',
       closeBtn: 'FERMER',
       loading: 'CHARGEMENT...',
-      pcOptimal: 'Expérience optimale recommandée sur PC (clavier / manette).',
       gamepadConnected: 'MANETTE OK',
       gamepadDisconnected: 'MANETTE DÉBRANCHÉE',
       controlsHintTitle: 'COMMANDES',
@@ -102,7 +101,6 @@
       resetBtn: 'RESET',
       closeBtn: 'CLOSE',
       loading: 'LOADING...',
-      pcOptimal: 'Best experience recommended on PC (keyboard / gamepad).',
       gamepadConnected: 'GAMEPAD OK',
       gamepadDisconnected: 'GAMEPAD REMOVED',
       controlsHintTitle: 'CONTROLS',
@@ -301,11 +299,6 @@
       btn.title = t('settingsBtnTitle');
       btn.setAttribute('aria-label', t('settingsBtnTitle'));
     });
-    const pcNote = document.getElementById('arcPcOptimalNote');
-    if (pcNote) {
-      const txt = pcNote.querySelector('.arc-pc-note-text');
-      if (txt) txt.textContent = t('pcOptimal');
-    }
     const transLbl = document.querySelector('#arcPageTransition .arc-trans-label');
     if (transLbl) transLbl.textContent = t('loading');
     if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
@@ -733,21 +726,6 @@
     if (hudBar && !hudBar.querySelector('.arc-settings-gear-hud')) {
       const gearHud = createGearButton('arc-settings-gear-hud');
       hudBar.appendChild(gearHud);
-    }
-
-    // 3. Mention discrète "Expérience optimale sur PC" (visible sur tablette/smartphone)
-    if (!document.getElementById('arcPcOptimalNote')) {
-      const note = document.createElement('div');
-      note.id = 'arcPcOptimalNote';
-      note.className = 'arc-pc-optimal-note';
-      note.appendChild(makeIcon('pc-monitor', 13));
-      const sp = document.createElement('span');
-      sp.className = 'arc-pc-note-text';
-      sp.textContent = t('pcOptimal');
-      note.appendChild(sp);
-      const anchor = document.querySelector('.game-wrapper') || document.querySelector('main') || document.body;
-      if (anchor === document.body) document.body.appendChild(note);
-      else anchor.appendChild(note);
     }
   }
 
