@@ -56,7 +56,8 @@
   let presenceKey = null;
   let onlineCount = null;
   const onlineUserIds = new Set();
-  const onlineActivityMap = new Map(); // userId -> { activity, gameSlug, onlineAt }
+  const onlineActivityMap = new Map(); // userId -> { activity, gameSlug, pageKind, onlineAt }
+  const onlineSiteUsersMap = new Map(); // presenceKey -> { key, userId, username, avatarUrl, avatarConfig, activity, gameSlug, pageKind, onlineAt }
   let totalPlayersCache = null;
   let totalPlayersPromise = null;
   const founderMap = new Map(); // user_id -> 1..10 (10 premiers inscrits sur Arcada)
@@ -112,6 +113,17 @@
     });
   }
 
+  function readLocalAvatarCfgSafe() {
+    try {
+      const raw = window.localStorage.getItem('arcada_avatar_cfg_v1');
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      return p && typeof p === 'object' ? p : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function detectCurrentActivity() {
     try {
       const p = window.location.pathname.replace(/\\/g, '/').toLowerCase();
@@ -119,19 +131,25 @@
       if (gm && gm[1]) {
         const slug = gm[1];
         const title = (document.title || slug).replace(/\s*[—\-|].*$/, '').trim() || slug;
-        return { activity: `Joue à ${title}`, gameSlug: slug };
+        return { activity: `Joue à ${title}`, gameSlug: slug, pageKind: 'playing' };
       }
-      if (p.endsWith('/games/duo.html')) return { activity: 'Mode Duo', gameSlug: 'duo' };
-      if (p.endsWith('/leaderboard.html')) return { activity: 'Classements', gameSlug: null };
-      if (p.endsWith('/boutique.html')) return { activity: 'Boutique d\'Arcada', gameSlug: null };
-      if (p.endsWith('/succes.html')) return { activity: 'Panthéon des Trophées', gameSlug: null };
-      if (p.endsWith('/suggestions.html')) return { activity: 'Suggestions', gameSlug: null };
-      if (p.endsWith('/online.html')) return { activity: 'Arcade Online', gameSlug: null };
-      if (p.endsWith('/profile.html')) return { activity: 'Profil', gameSlug: null };
-      return { activity: 'Village Arcada', gameSlug: null };
+      if (p.endsWith('/games/duo.html')) return { activity: 'Mode Duo', gameSlug: 'duo', pageKind: 'playing' };
+      if (p.endsWith('/village.html')) return { activity: 'Village Arcada', gameSlug: null, pageKind: 'village' };
+      if (p.endsWith('/leaderboard.html')) return { activity: 'Classements', gameSlug: null, pageKind: 'browsing' };
+      if (p.endsWith('/boutique.html')) return { activity: 'Boutique d\'Arcada', gameSlug: null, pageKind: 'browsing' };
+      if (p.endsWith('/succes.html')) return { activity: 'Panthéon des Trophées', gameSlug: null, pageKind: 'browsing' };
+      if (p.endsWith('/suggestions.html')) return { activity: 'Suggestions', gameSlug: null, pageKind: 'browsing' };
+      if (p.endsWith('/online.html')) return { activity: 'Arcade Online', gameSlug: null, pageKind: 'browsing' };
+      if (p.endsWith('/profile.html')) return { activity: 'Profil', gameSlug: null, pageKind: 'browsing' };
+      if (p.endsWith('/index.html') || p.endsWith('/')) return { activity: 'Catalogue des jeux', gameSlug: null, pageKind: 'browsing' };
+      return { activity: 'Explore Arcada', gameSlug: null, pageKind: 'browsing' };
     } catch (_) {
-      return { activity: 'En ligne', gameSlug: null };
+      return { activity: 'En ligne', gameSlug: null, pageKind: 'browsing' };
     }
+  }
+
+  function getOnlineUsersSnapshot() {
+    return Array.from(onlineSiteUsersMap.values()).map((u) => ({ ...u }));
   }
 
   function getUserActivity(userId) {
@@ -189,19 +207,31 @@
         );
         onlineUserIds.clear();
         onlineActivityMap.clear();
+        onlineSiteUsersMap.clear();
         validKeys.forEach((k) => {
+          const entries = Array.isArray(st[k]) ? st[k] : [];
+          const latest = entries[entries.length - 1] || entries[0] || {};
           if (k.startsWith('u_')) {
             const uid = k.slice(2);
             onlineUserIds.add(uid);
-            const entries = Array.isArray(st[k]) ? st[k] : [];
-            const latest = entries[entries.length - 1] || entries[0] || {};
-            if (latest && (latest.activity || latest.gameSlug)) {
-              onlineActivityMap.set(uid, {
-                activity: String(latest.activity || 'En ligne'),
-                gameSlug: latest.gameSlug ? String(latest.gameSlug) : null,
-                onlineAt: latest.online_at || null
-              });
-            }
+            const actObj = {
+              activity: String(latest.activity || 'En ligne'),
+              gameSlug: latest.gameSlug ? String(latest.gameSlug) : null,
+              pageKind: latest.pageKind ? String(latest.pageKind) : 'browsing',
+              onlineAt: latest.online_at || null
+            };
+            onlineActivityMap.set(uid, actObj);
+            onlineSiteUsersMap.set(k, {
+              key: k,
+              userId: uid,
+              username: String(latest.user || 'JOUEUR'),
+              avatarUrl: latest.avatarUrl || null,
+              avatarConfig: (latest.avatarConfig && typeof latest.avatarConfig === 'object') ? latest.avatarConfig : null,
+              activity: actObj.activity,
+              gameSlug: actObj.gameSlug,
+              pageKind: actObj.pageKind,
+              onlineAt: actObj.onlineAt
+            });
           }
         });
         if (state.user && state.user.id) {
@@ -216,18 +246,32 @@
       } catch (_) {}
     });
 
+    async function trackSitePresence(targetCh) {
+      if (!targetCh) return;
+      try {
+        const act = detectCurrentActivity();
+        const cfg = (state.profile && state.profile.avatar_config && typeof state.profile.avatar_config === 'object' && Object.keys(state.profile.avatar_config).length)
+          ? state.profile.avatar_config
+          : readLocalAvatarCfgSafe();
+        await targetCh.track({
+          online_at: new Date().toISOString(),
+          userId: state.user ? String(state.user.id) : null,
+          user: state.profile ? state.profile.username : 'guest',
+          avatarUrl: state.profile ? (state.profile.avatar_url || null) : null,
+          avatarConfig: cfg,
+          activity: act.activity,
+          gameSlug: act.gameSlug,
+          pageKind: act.pageKind
+        });
+      } catch (_) {}
+    }
+
+    ch._arcRetrack = () => trackSitePresence(ch);
+
     ch.subscribe(async (status) => {
       if (presenceChannel !== ch) return;
       if (status === 'SUBSCRIBED') {
-        try {
-          const act = detectCurrentActivity();
-          await ch.track({
-            online_at: new Date().toISOString(),
-            user: state.profile ? state.profile.username : 'guest',
-            activity: act.activity,
-            gameSlug: act.gameSlug
-          });
-        } catch (_) {}
+        await trackSitePresence(ch);
         if (state.user && state.user.id) onlineUserIds.add(String(state.user.id));
         if (onlineCount === null) {
           onlineCount = 1;
@@ -317,22 +361,57 @@
     if (!client || !uid) return null;
     let { data, error } = await client
       .from('profiles')
-      .select('id, username, avatar_url, bio, country_code, arcoins, hub_visible, created_at')
+      .select('id, username, avatar_url, avatar_config, bio, country_code, arcoins, hub_visible, created_at')
       .eq('id', uid)
       .maybeSingle();
-    if (error && /arcoins|hub_visible|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+    if (error && /avatar_config|arcoins|hub_visible|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
       ({ data, error } = await client
         .from('profiles')
-        .select('id, username, avatar_url, bio, country_code, created_at')
+        .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
         .eq('id', uid)
         .maybeSingle());
+      if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+        ({ data, error } = await client
+          .from('profiles')
+          .select('id, username, avatar_url, bio, country_code, created_at')
+          .eq('id', uid)
+          .maybeSingle());
+      }
     }
     if (error || !data) return null;
     return {
       ...data,
+      avatar_config: (data.avatar_config && typeof data.avatar_config === 'object') ? data.avatar_config : null,
       arcoins: Number(data.arcoins || 0),
-      hub_visible: data.hub_visible !== false
+      hub_visible: true
     };
+  }
+
+  async function getProfilesAvatarConfigs(userIds) {
+    await init();
+    if (!state.configured || !client || !Array.isArray(userIds) || !userIds.length) return {};
+    const cleanIds = [...new Set(userIds.map((x) => String(x || '').trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+    if (!cleanIds.length) return {};
+    try {
+      const { data, error } = await client
+        .from('profiles')
+        .select('id, username, avatar_url, avatar_config')
+        .in('id', cleanIds);
+      if (error || !Array.isArray(data)) return {};
+      const out = {};
+      data.forEach((row) => {
+        if (row && row.id) {
+          out[String(row.id)] = {
+            username: row.username || '',
+            avatar_url: row.avatar_url || null,
+            avatar_config: (row.avatar_config && typeof row.avatar_config === 'object') ? row.avatar_config : null
+          };
+        }
+      });
+      return out;
+    } catch (_) {
+      return {};
+    }
   }
 
   async function updateHubVisibility(visible) {
@@ -466,7 +545,7 @@
         loadScriptOnce(`${root}js/arcada-audio.js?v=2`).catch(() => {});
       }
       if (!window.ArcadaSettings) {
-        loadScriptOnce(`${root}js/arcada-settings.js?v=3`).catch(() => {});
+        loadScriptOnce(`${root}js/arcada-settings.js?v=4`).catch(() => {});
       }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
@@ -2730,6 +2809,7 @@
         const { data, error } = await client.rpc('update_my_avatar_config', { p_config: clean });
         if (!error && data && state.profile) {
           state.profile.avatar_config = data;
+          if (presenceChannel && typeof presenceChannel._arcRetrack === 'function') presenceChannel._arcRetrack();
           notify();
           return data;
         }
@@ -2737,6 +2817,7 @@
     }
     if (state.profile) {
       state.profile.avatar_config = clean;
+      if (presenceChannel && typeof presenceChannel._arcRetrack === 'function') presenceChannel._arcRetrack();
       notify();
     }
     return clean;
@@ -2854,6 +2935,8 @@
     onOnlineCount,
     isUserOnline,
     getUserActivity,
+    getOnlineUsersSnapshot,
+    getProfilesAvatarConfigs,
     createPresenceDot,
     createRealtimeChannel,
     removeRealtimeChannel,

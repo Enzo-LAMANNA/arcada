@@ -41,13 +41,11 @@
       touchAuto: 'AUTO',
       touchOn: 'TOUJOURS',
       touchOff: 'MASQUER',
-      sectionSocial: 'VILLAGE & CONFIDENTIALITÉ',
-      hubVisibleLabel: 'VISIBLE DANS LE VILLAGE',
-      hubHint: 'Affiche ton personnage aux autres joueurs dans le village Arcada.',
-      villageRainLabel: 'PLUIE NOCTURNE (VILLAGE)',
-      villageRainHint: 'Active ou coupe la météo pluie nocturne pixel art dans Arcada.',
+      sectionSocial: 'VILLAGE NOCTURNE',
+      villageRainLabel: 'PLUIE ALÉATOIRE (VILLAGE)',
+      villageRainHint: 'Alterne aléatoirement entre nuit étoilée et averses nocturnes.',
       villageAmbienceLabel: 'AMBIANCE NUIT (VILLAGE)',
-      villageAmbienceHint: 'Grillons, léger vent dans les feuilles et chouette lointaine.',
+      villageAmbienceHint: 'Grillons, vent léger, pluie douce et chouette lointaine.',
       on: 'ACTIF',
       off: 'INACTIF',
       enterFs: 'ACTIVER',
@@ -87,13 +85,11 @@
       touchAuto: 'AUTO',
       touchOn: 'ALWAYS',
       touchOff: 'HIDE',
-      sectionSocial: 'VILLAGE & PRIVACY',
-      hubVisibleLabel: 'VISIBLE IN VILLAGE',
-      hubHint: 'Show your character to other players in Arcada Village.',
-      villageRainLabel: 'NIGHT RAIN (VILLAGE)',
-      villageRainHint: 'Toggle pixel-art night rain weather in Arcada Village.',
+      sectionSocial: 'NIGHT VILLAGE',
+      villageRainLabel: 'RANDOM NIGHT RAIN',
+      villageRainHint: 'Randomly alternates between starry night and rain showers.',
       villageAmbienceLabel: 'NIGHT AMBIENCE (VILLAGE)',
-      villageAmbienceHint: 'Crickets, gentle breeze and distant owl in the village.',
+      villageAmbienceHint: 'Crickets, gentle breeze, soft rain and distant owl.',
       on: 'ON',
       off: 'OFF',
       enterFs: 'ENTER',
@@ -139,7 +135,7 @@
         touchPad: ['auto', 'on', 'off'].includes(parsed.touchPad) ? parsed.touchPad : 'auto',
         keyScheme: parsed.keyScheme === 'zqsd' ? 'zqsd' : 'arrows',
         showFps: Boolean(parsed.showFps),
-        hubVisible: parsed.hubVisible !== false,
+        hubVisible: true,
         villageRain: parsed.villageRain !== false,
         villageAmbience: parsed.villageAmbience !== false,
         villageAmbienceVolume: Number.isFinite(Number(parsed.villageAmbienceVolume))
@@ -270,7 +266,7 @@
   }
 
   // ==================== LANGUE FR / EN ====================
-  function applyLanguage() {
+  function applyLanguage(rerenderModal = false) {
     if (document.documentElement) {
       document.documentElement.lang = current.lang;
     }
@@ -301,7 +297,7 @@
     });
     const transLbl = document.querySelector('#arcPageTransition .arc-trans-label');
     if (transLbl) transLbl.textContent = t('loading');
-    if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
+    if (rerenderModal && modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
       renderModalContent();
     }
   }
@@ -334,11 +330,13 @@
   }
 
   // ==================== DISPATCH & SYNC ====================
-  function notifyAll(syncHubCloud = false) {
+  function notifyAll(langChanged = false) {
     saveSettings();
     applyScanlines();
     applyFpsCounter();
-    applyLanguage();
+    if (langChanged) {
+      applyLanguage(true);
+    }
     if (window.ArcadaAudio && typeof window.ArcadaAudio.syncFromSettings === 'function') {
       window.ArcadaAudio.syncFromSettings(current);
     }
@@ -347,18 +345,117 @@
       try { cb(snap); } catch (_) {}
     });
     window.dispatchEvent(new CustomEvent('arcada-settings-change', { detail: snap }));
-
-    if (syncHubCloud && window.ArcadaAuth && typeof window.ArcadaAuth.updateHubVisibility === 'function') {
-      window.ArcadaAuth.updateHubVisibility(Boolean(current.hubVisible)).catch(() => {});
-    }
   }
 
-  function update(patch, options = {}) {
+  function update(patch) {
     if (!patch || typeof patch !== 'object') return { ...current };
-    const hubChanged = Object.prototype.hasOwnProperty.call(patch, 'hubVisible') && Boolean(patch.hubVisible) !== current.hubVisible;
-    current = { ...current, ...patch };
-    notifyAll(Boolean(options.syncCloud || hubChanged));
+    const prevLang = current.lang;
+    current = { ...current, ...patch, hubVisible: true };
+    notifyAll(current.lang !== prevLang);
     return { ...current };
+  }
+
+  // ==================== STYLES SLIDERS 100 % PIXEL ART ====================
+  function ensurePixelSliderStyles() {
+    if (document.getElementById('arcPxSliderStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'arcPxSliderStyles';
+    style.textContent = `
+      .arc-px-slider {
+        position: relative;
+        width: 148px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        cursor: ew-resize;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        flex-shrink: 0;
+        outline: none;
+      }
+      .arc-px-slider.is-disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .arc-px-slider-track {
+        position: relative;
+        width: 100%;
+        height: 14px;
+        background: #0a1026;
+        border: 2px solid #2b3d75;
+        box-shadow: 0 2px 0 #040712, inset 0 2px 0 #050816;
+        border-radius: 0;
+        overflow: hidden;
+      }
+      .arc-px-slider:focus-visible .arc-px-slider-track {
+        border-color: #facc15;
+      }
+      .arc-px-slider-fill {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: linear-gradient(180deg, #7dd3fc 0%, #38bdf8 35%, #0284c7 100%);
+        border-radius: 0;
+        pointer-events: none;
+      }
+      .arc-px-slider.is-muted .arc-px-slider-fill {
+        background: linear-gradient(180deg, #64748b 0%, #475569 50%, #334155 100%);
+      }
+      .arc-px-slider-notches {
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(
+          90deg,
+          transparent 0px,
+          transparent 12px,
+          rgba(5, 8, 22, 0.85) 12px,
+          rgba(5, 8, 22, 0.85) 14px
+        );
+        pointer-events: none;
+      }
+      .arc-px-slider-thumb {
+        position: absolute;
+        top: 1px;
+        width: 14px;
+        height: 22px;
+        margin-left: -7px;
+        background: #facc15;
+        border: 2px solid #050814;
+        box-shadow:
+          inset 2px 2px 0 #fef9c3,
+          inset -2px -2px 0 #b45309,
+          0 2px 0 #040712;
+        border-radius: 0;
+        pointer-events: none;
+        image-rendering: pixelated;
+      }
+      .arc-px-slider-thumb::after {
+        content: "";
+        position: absolute;
+        left: 3px;
+        top: 5px;
+        width: 4px;
+        height: 8px;
+        background: repeating-linear-gradient(180deg, #713f12 0 2px, transparent 2px 4px);
+      }
+      .arc-px-slider:hover .arc-px-slider-thumb,
+      .arc-px-slider.is-dragging .arc-px-slider-thumb {
+        background: #fde047;
+        box-shadow:
+          inset 2px 2px 0 #ffffff,
+          inset -2px -2px 0 #ca8a04,
+          0 0 0 1px #38bdf8,
+          0 2px 0 #040712;
+      }
+      @media (max-width: 520px) {
+        .arc-px-slider {
+          width: 118px;
+        }
+      }
+    `;
+    document.head.appendChild(style);
   }
 
   // ==================== MODALE PARAMÈTRES PIXEL ART ====================
@@ -439,49 +536,135 @@
   }
 
   function makeVolumeRow(iconName, label, value, muted, onRange, onMute) {
+    ensurePixelSliderStyles();
     const row = document.createElement('div');
     row.className = 'arc-set-row arc-set-row-slider';
 
+    let currentVal = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    let isMuted = Boolean(muted);
+
     const left = document.createElement('div');
     left.className = 'arc-set-label';
-    left.appendChild(makeIcon(muted ? 'volume-mute' : iconName, 15));
+    const iconSlot = document.createElement('span');
+    iconSlot.style.display = 'inline-flex';
+    iconSlot.appendChild(makeIcon(isMuted ? 'volume-mute' : iconName, 15));
     const sp = document.createElement('span');
     sp.textContent = label;
-    left.appendChild(sp);
+    left.append(iconSlot, sp);
 
     const right = document.createElement('div');
     right.className = 'arc-set-slider-wrap';
 
-    const range = document.createElement('input');
-    range.type = 'range';
-    range.min = '0';
-    range.max = '100';
-    range.step = '5';
-    range.value = String(value);
-    range.className = 'arc-set-range';
-    range.disabled = current.globalMuted;
+    // Slider 100 % Pixel Art (cranté carré + curseur pixelisé, glissement fluide souris & tactile)
+    const slider = document.createElement('div');
+    slider.className = 'arc-px-slider' + (isMuted ? ' is-muted' : '') + (current.globalMuted ? ' is-disabled' : '');
+    slider.setAttribute('role', 'slider');
+    slider.setAttribute('tabindex', current.globalMuted ? '-1' : '0');
+    slider.setAttribute('aria-label', label);
+    slider.setAttribute('aria-valuemin', '0');
+    slider.setAttribute('aria-valuemax', '100');
+    slider.setAttribute('aria-valuenow', String(currentVal));
+
+    const track = document.createElement('div');
+    track.className = 'arc-px-slider-track';
+
+    const fill = document.createElement('div');
+    fill.className = 'arc-px-slider-fill';
+
+    const notches = document.createElement('div');
+    notches.className = 'arc-px-slider-notches';
+
+    track.append(fill, notches);
+
+    const thumb = document.createElement('div');
+    thumb.className = 'arc-px-slider-thumb';
+
+    slider.append(track, thumb);
 
     const pct = document.createElement('span');
     pct.className = 'arc-set-pct';
-    pct.textContent = muted || current.globalMuted ? '0%' : `${value}%`;
-
-    range.addEventListener('input', () => {
-      const v = Math.max(0, Math.min(100, Number(range.value) || 0));
-      pct.textContent = `${v}%`;
-      onRange(v);
-    });
 
     const muteBtn = document.createElement('button');
     muteBtn.type = 'button';
-    muteBtn.className = 'arc-set-mute-btn' + (muted ? ' is-muted' : '');
-    muteBtn.title = muted ? 'Activer' : 'Couper';
-    muteBtn.appendChild(makeIcon(muted ? 'volume-mute' : 'volume-on', 14));
+    muteBtn.className = 'arc-set-mute-btn' + (isMuted ? ' is-muted' : '');
+    muteBtn.title = isMuted ? 'Activer' : 'Couper';
+    muteBtn.appendChild(makeIcon(isMuted ? 'volume-mute' : 'volume-on', 14));
+
+    function syncVisual(v, mutedNow) {
+      const clamped = Math.max(0, Math.min(100, Math.round(v)));
+      currentVal = clamped;
+      isMuted = Boolean(mutedNow);
+      const displayPct = isMuted || current.globalMuted ? 0 : clamped;
+      fill.style.width = `${clamped}%`;
+      thumb.style.left = `${clamped}%`;
+      slider.setAttribute('aria-valuenow', String(clamped));
+      slider.classList.toggle('is-muted', isMuted);
+      pct.textContent = `${displayPct}%`;
+      muteBtn.classList.toggle('is-muted', isMuted);
+      muteBtn.title = isMuted ? 'Activer' : 'Couper';
+      iconSlot.innerHTML = '';
+      iconSlot.appendChild(makeIcon(isMuted ? 'volume-mute' : iconName, 15));
+      muteBtn.innerHTML = '';
+      muteBtn.appendChild(makeIcon(isMuted ? 'volume-mute' : 'volume-on', 14));
+    }
+    syncVisual(currentVal, isMuted);
+
+    function applyClientX(clientX) {
+      if (current.globalMuted) return;
+      const rect = track.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const nextVal = Math.round(ratio * 100);
+      if (nextVal !== currentVal || (nextVal > 0 && isMuted)) {
+        syncVisual(nextVal, nextVal === 0);
+        onRange(nextVal);
+      }
+    }
+
+    let dragging = false;
+    slider.addEventListener('pointerdown', (e) => {
+      if (current.globalMuted) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      dragging = true;
+      slider.classList.add('is-dragging');
+      try { slider.setPointerCapture(e.pointerId); } catch (_) {}
+      applyClientX(e.clientX);
+    });
+
+    slider.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      applyClientX(e.clientX);
+    });
+
+    function endDrag(e) {
+      if (!dragging) return;
+      dragging = false;
+      slider.classList.remove('is-dragging');
+      try { slider.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    slider.addEventListener('pointerup', endDrag);
+    slider.addEventListener('pointercancel', endDrag);
+
+    slider.addEventListener('keydown', (e) => {
+      if (current.globalMuted) return;
+      let delta = 0;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') delta = -5;
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') delta = 5;
+      else return;
+      e.preventDefault();
+      const nextVal = Math.max(0, Math.min(100, currentVal + delta));
+      syncVisual(nextVal, nextVal === 0);
+      onRange(nextVal);
+    });
+
     muteBtn.addEventListener('click', () => {
       if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
       onMute();
     });
 
-    right.append(range, pct, muteBtn);
+    right.append(slider, pct, muteBtn);
     row.append(left, right);
     return row;
   }
@@ -623,17 +806,8 @@
       )
     ));
 
-    // 4. VILLAGE & CONFIDENTIALITÉ
+    // 4. VILLAGE NOCTURNE (présence toujours visible, ambiance & météo aléatoire)
     modalBody.appendChild(makeSectionTitle(t('sectionSocial')));
-    modalBody.appendChild(makeSwitchRow(
-      current.hubVisible ? 'eye-on' : 'eye-off',
-      t('hubVisibleLabel'),
-      makeToggleBtn(current.hubVisible, t('on'), t('off'), () => {
-        update({ hubVisible: !current.hubVisible }, { syncCloud: true });
-        renderModalContent();
-      }),
-      t('hubHint')
-    ));
     modalBody.appendChild(makeSwitchRow(
       'sparkle',
       t('villageRainLabel'),
@@ -662,7 +836,7 @@
     resetBtn.textContent = t('resetBtn');
     resetBtn.addEventListener('click', () => {
       if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
-      update({ ...DEFAULTS }, { syncCloud: true });
+      update({ ...DEFAULTS });
       renderModalContent();
     });
 
@@ -837,17 +1011,8 @@
     observer.observe(document.body, { childList: true, subtree: true });
     setTimeout(() => observer.disconnect(), 6000);
 
-    // Synchro initiale de hub_visible depuis le profil Supabase si connecté
-    if (window.ArcadaAuth && typeof window.ArcadaAuth.ready === 'function') {
-      window.ArcadaAuth.ready().then((snap) => {
-        if (snap && snap.profile && typeof snap.profile.hub_visible === 'boolean') {
-          if (snap.profile.hub_visible !== current.hubVisible) {
-            current.hubVisible = snap.profile.hub_visible;
-            saveSettings();
-          }
-        }
-      }).catch(() => {});
-    }
+    // Présence village toujours active
+    current.hubVisible = true;
   }
 
   if (document.readyState === 'loading') {
