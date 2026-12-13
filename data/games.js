@@ -113,6 +113,26 @@ window.ARCADA_GAMES = [
     defaultRating: 4.9,
     description: 'Éclate les ballons rebondissants avec ton grappin et des bonus d\'armes autour du monde.'
   },
+  {
+    id: 'color-splash',
+    name: 'Color Splash',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/color-splash/index.html',
+    defaultRating: 4.9,
+    description: 'Repeins un monde monochrome en couleurs vives à coups de sauts splash et de pistolet à peinture.'
+  },
+  {
+    id: 'critter-clash',
+    name: 'Critter Clash',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/critter-clash/index.html',
+    defaultRating: 4.9,
+    description: 'Choisis ta mascotte 16-bit, survis aux vagues infinies et cumule des améliorations d\'XP.'
+  },
 
   // AVENTURE
   {
@@ -343,6 +363,16 @@ window.ARCADA_GAMES = [
   },
 
   // SPORT
+  {
+    id: 'air-hockey',
+    name: 'Air Hockey',
+    genre: 'sport',
+    genreLabel: 'SPORT',
+    accent: 'orange',
+    url: 'games/air-hockey/index.html',
+    defaultRating: 4.9,
+    description: 'Duel arcade néon 16-bit sur table glacée à la souris ou au clavier avec 3 niveaux d\'IA.'
+  },
   {
     id: 'pong',
     name: 'Pong',

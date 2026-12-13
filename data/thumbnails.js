@@ -263,5 +263,214 @@
       ctx.fillStyle = '#090d18'; ctx.fillText('JETPACK ÉVASION', 11, 183);
       ctx.fillStyle = '#fef08a'; ctx.fillText('JETPACK ÉVASION', 10, 182);
     }
+
+    // 3. Miniatures pixel art dédiées (Vague 3C : Air Hockey, Color Splash, Critter Clash)
+    const pxEll = (cx, cy, rx, ry, col) => {
+      ctx.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx)), ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy++) {
+        const ny = dy / ryi;
+        const sp = Math.floor(rxi * Math.sqrt(Math.max(0, 1 - ny * ny)));
+        ctx.fillRect(Math.round(cx - sp), Math.round(cy + dy), sp * 2 + 1, 1);
+      }
+    };
+    const drawMat = (rows, pal, ox, oy, sc) => {
+      for (let y = 0; y < rows.length; y++) {
+        for (let x = 0; x < rows[y].length; x++) {
+          const c = pal[rows[y][x]];
+          if (c) px(ox + x * sc, oy + y * sc, sc, sc, c);
+        }
+      }
+    };
+
+    if (gameId === 'air-hockey') {
+      px(0, 0, W, H, '#050816');
+      px(10, 12, W - 20, H - 24, '#334155');
+      px(14, 16, W - 28, H - 32, '#1e2948');
+      px(18, 20, W - 36, H - 40, '#0e203e');
+      for (let y = 20; y < H - 20; y += 16) {
+        for (let x = 18; x < W - 18; x += 16) {
+          if (((x + y) / 16) % 2 === 0) px(x, y, Math.min(16, W - 18 - x), Math.min(16, H - 20 - y), '#11264a');
+          px(x + 7, y + 7, 2, 2, '#1e3f72');
+        }
+      }
+      px(18, 20, W - 36, 3, '#38bdf8');
+      px(18, H - 23, W - 36, 3, '#38bdf8');
+      px(18, 20, 3, 44, '#22d3ee'); px(18, H - 64, 3, 44, '#22d3ee');
+      px(W - 21, 20, 3, 44, '#ff1b7c'); px(W - 21, H - 64, 3, 44, '#ff1b7c');
+      for (let y = 26; y < H - 26; y += 12) px(159, y, 2, 7, '#38bdf8');
+      for (let a = 0; a < 48; a++) {
+        const ang = (a / 48) * Math.PI * 2;
+        px(Math.round(160 + Math.cos(ang) * 32), Math.round(95 + Math.sin(ang) * 32), 2, 2, '#38bdf8');
+      }
+      pxEll(160, 95, 5, 5, '#facc15');
+      pxEll(122, 108, 6, 6, 'rgba(249,115,22,0.35)');
+      pxEll(138, 102, 8, 8, 'rgba(250,204,21,0.55)');
+      pxEll(158, 94, 12, 10, '#070a18');
+      pxEll(158, 93, 10, 10, '#f59e0b');
+      pxEll(157, 92, 6, 6, '#fef08a');
+      px(155, 90, 3, 3, '#ffffff');
+      pxEll(76, 106, 22, 16, 'rgba(4,7,18,0.55)');
+      pxEll(74, 102, 22, 22, '#060918');
+      pxEll(74, 102, 19, 19, '#94a3b8');
+      pxEll(74, 102, 16, 16, '#0891b2');
+      pxEll(73, 100, 12, 12, '#22d3ee');
+      pxEll(73, 100, 8, 8, '#060918');
+      pxEll(72, 99, 6, 6, '#a5f3fc');
+      px(70, 97, 3, 3, '#ffffff');
+      pxEll(248, 84, 22, 16, 'rgba(4,7,18,0.55)');
+      pxEll(246, 80, 22, 22, '#060918');
+      pxEll(246, 80, 19, 19, '#94a3b8');
+      pxEll(246, 80, 16, 16, '#be123c');
+      pxEll(245, 78, 12, 12, '#ff1b7c');
+      pxEll(245, 78, 8, 8, '#060918');
+      pxEll(244, 77, 6, 6, '#fbcfe8');
+      px(242, 75, 3, 3, '#ffffff');
+      [[174, 78, '#fef08a'], [182, 98, '#38bdf8'], [148, 76, '#ffffff'], [170, 110, '#f97316']].forEach(([sx, sy, sc]) => {
+        px(sx, sy - 3, 2, 8, sc); px(sx - 3, sy, 8, 2, sc);
+      });
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('AIR HOCKEY', 13, 181);
+      ctx.fillStyle = '#7dd3fc'; ctx.fillText('AIR HOCKEY', 12, 180);
+      return;
+    }
+
+    if (gameId === 'color-splash') {
+      for (let y = 0; y < H; y += 16) {
+        for (let x = 0; x < W; x += 16) {
+          const chk = ((x + y) / 16) % 2 === 0;
+          const painted = x < 175 || (x < 225 && y > 40 && y < 145);
+          px(x, y, 16, 16, painted ? (chk ? '#22c55e' : '#16a34a') : (chk ? '#475569' : '#334155'));
+        }
+      }
+      pxEll(110, 112, 54, 34, '#ff1b7c');
+      pxEll(160, 86, 38, 26, '#38bdf8');
+      pxEll(76, 76, 30, 22, '#facc15');
+      pxEll(188, 124, 24, 18, '#a855f7');
+      pxEll(206, 94, 12, 10, '#ff1b7c');
+      pxEll(108, 134, 20, 7, 'rgba(6,10,24,0.45)');
+      drawMat([
+        '....KKKKKKKK....',
+        '..KKWWWWWWWWKK..',
+        '.KWWWWLLLLLLLLK.',
+        '.KWWLLLLLLLLLLK.',
+        'KWWLLKELLKELLLSK',
+        'KWWLLKKLLKKLLLSK',
+        'KWWLPLLLLLLPLDSK',
+        '.KWLLLLLLLLLLDK.',
+        '.KSSLLLLLLLLDDK.',
+        '..KKDDDDDDDDKK..',
+        '...KLLK..KLLK...',
+        '...KKKK..KKKK...'
+      ], { K: '#0c1021', W: '#ffffff', L: '#f1f5f9', S: '#cbd5e1', D: '#94a3b8', P: '#fda4af', E: '#0f172a' }, 82, 82, 3);
+      px(130, 104, 18, 9, '#090d22');
+      px(132, 106, 13, 5, '#cbd5e1');
+      px(145, 106, 4, 5, '#ff1b7c');
+      [[164, 105, '#ff1b7c'], [184, 96, '#facc15'], [202, 88, '#38bdf8']].forEach(([bx, by, bc]) => {
+        pxEll(bx, by, 7, 7, '#090d22'); pxEll(bx, by, 5, 5, bc); px(bx - 2, by - 2, 2, 2, '#ffffff');
+      });
+      pxEll(256, 132, 18, 6, 'rgba(6,10,24,0.45)');
+      drawMat([
+        '....KKKKKK....',
+        '..KKHHMMMMKK..',
+        '.KHHWMMMMMMMK.',
+        'KHMMEEMMMMEEMK',
+        'KMMMEWMMMMEWMK',
+        'KMMSSSSSSSSDDK',
+        '.KDDDDDDDDDDK.',
+        '..KKKKKKKKKK..'
+      ], { K: '#0a0d16', H: '#e2e8f0', M: '#94a3b8', S: '#64748b', D: '#334155', E: '#0f172a', W: '#ffffff' }, 236, 106, 3);
+      drawMat([
+        '....KKKK....',
+        '...KHHHHK...',
+        'KK.KHMMMK.KK',
+        'KMKHEEMEMKMK',
+        '.KKHMMMMMKK.',
+        '...KSMMMDK..',
+        '...KDDDDDK..',
+        '...KK...KK..'
+      ], { K: '#0a0d16', H: '#cbd5e1', M: '#94a3b8', S: '#64748b', D: '#334155', E: '#0f172a' }, 262, 42, 3);
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('COLOR SPLASH', 13, 181);
+      ctx.fillStyle = '#fef08a'; ctx.fillText('COLOR SPLASH', 12, 180);
+      return;
+    }
+
+    if (gameId === 'critter-clash') {
+      px(0, 0, W, H, '#0f172e');
+      for (let y = 14; y < H - 14; y += 20) {
+        for (let x = 14; x < W - 14; x += 20) {
+          px(x, y, 19, 19, ((x + y) / 20) % 2 === 0 ? '#1b2747' : '#17223e');
+          px(x, y, 19, 2, '#273866');
+        }
+      }
+      [[18, 18], [302, 18], [18, 172], [302, 172]].forEach(([fx, fy]) => {
+        pxEll(fx, fy, 10, 10, 'rgba(250,204,21,0.22)');
+        px(fx - 4, fy - 5, 8, 9, '#f97316'); px(fx - 2, fy - 3, 4, 5, '#fef08a');
+      });
+      for (let a = 0; a < 44; a++) {
+        const ang = (a / 44) * Math.PI * 2;
+        px(Math.round(160 + Math.cos(ang) * 44), Math.round(95 + Math.sin(ang) * 44), 2, 2, '#38bdf855');
+      }
+      pxEll(92, 126, 18, 6, 'rgba(4,7,18,0.55)');
+      drawMat([
+        '..KK....KK..',
+        '...K....K...',
+        '.KKKKKKKKKK.',
+        'KLBBBBBBBBMK',
+        'KBKCCCCCCKMK',
+        'KBKCWCCWCKMK',
+        'KBKCCCCCCKMK',
+        'KBKKKKKKKKMK',
+        '.KDDDDDDDDK.',
+        '..KDK..KDK..',
+        '..KKK..KKK..'
+      ], { K: '#080c1c', L: '#7dd3fc', B: '#3b82f6', M: '#1d4ed8', D: '#1e3a8a', C: '#22d3ee', W: '#ffffff' }, 74, 88, 3);
+
+      pxEll(160, 134, 18, 6, 'rgba(4,7,18,0.55)');
+      drawMat([
+        '.KK......KK.',
+        'KLPK....KPLK',
+        'KLBBKKKKBBLK',
+        'KBBBBBBBBBBK',
+        'KBBEWBBBEWBK',
+        'KBPBWWWWBPBK',
+        '.KBBWWWWBBK.',
+        '..KMMMMMMK..',
+        '..KDK..KDK..',
+        '..KKK..KKK..'
+      ], { K: '#080c1c', L: '#93c5fd', B: '#38bdf8', M: '#0284c7', D: '#0369a1', P: '#fda4af', W: '#ffffff', E: '#0f172a' }, 142, 98, 3);
+
+      pxEll(230, 126, 18, 6, 'rgba(4,7,18,0.55)');
+      drawMat([
+        '....KKKK....',
+        '....KGGK....',
+        '..KKKKKKKK..',
+        '.KLOOMMOODK.',
+        'KLOMYMMYMODK',
+        'KLOOMMMMOODK',
+        'KMOMYYYYMODK',
+        '.KDDMMMMDDK.',
+        '..KKKKKKKK..'
+      ], { K: '#1a0a04', G: '#22c55e', L: '#fb923c', O: '#f97316', M: '#ea580c', D: '#9a3412', Y: '#fef08a' }, 212, 94, 3);
+
+      drawMat([
+        'KK......KK',
+        '.KMKKKKMK.',
+        '..KMMMMK..',
+        '..KMEEMK..',
+        '..KMWWMK..',
+        '...KDDK...',
+        '..KK..KK..'
+      ], { K: '#10071e', M: '#a855f7', D: '#6b21a8', E: '#facc15', W: '#ffffff' }, 252, 34, 3);
+      [[54, 48, '#22c55e'], [156, 42, '#facc15'], [200, 56, '#38bdf8']].forEach(([gx, gy, gc]) => {
+        px(gx - 3, gy - 5, 6, 10, '#070a18');
+        px(gx - 2, gy - 4, 4, 8, gc);
+        px(gx - 1, gy - 3, 2, 2, '#ffffff');
+      });
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('CRITTER CLASH', 13, 181);
+      ctx.fillStyle = '#e9d5ff'; ctx.fillText('CRITTER CLASH', 12, 180);
+    }
   };
 })();

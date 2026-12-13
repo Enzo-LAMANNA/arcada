@@ -72,7 +72,7 @@
   const pendingByGameId = new Map();    // file d'envoi par carte/difficulté indépendante
   const sessionByGameId = new Map();    // gameId -> session_id anti-triche côté serveur
   let activeRcTrackName = 'GRAND STADE (EN 8)';
-  const DIFF_RANKED_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong']);
+  const DIFF_RANKED_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey']);
   const VALID_DIFF_KEYS = new Set(['easy', 'medium', 'hard']);
   const DIFF_LABELS = { easy: 'FACILE', medium: 'MOYEN', hard: 'DIFFICILE' };
   const initDiffParam = String(params.get('diff') || '').toLowerCase();
@@ -297,7 +297,10 @@
     'magma-slam': 25000,
     'astro-vac': 25000,
     '2048': 32768,
-    'horror-terminal': 25
+    'horror-terminal': 25,
+    'air-hockey': 2500,
+    'color-splash': 8000,
+    'critter-clash': 8000
   };
 
   // Blocage strict en phase capture de tout événement clavier/souris/tactile synthétique (!ev.isTrusted)
@@ -848,7 +851,7 @@
 
   // ==================== VERROUILLAGE DIFFICULTÉ MAX (SANS LANCEMENT AUTO) ====================
   // Les jeux chess, checkers, sudoku et pong exposent un sélecteur de difficulté 3 niveaux au démarrage.
-  const DIFF_SELECTOR_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong']);
+  const DIFF_SELECTOR_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey']);
   const allowDiffSelector = DIFF_SELECTOR_GAMES.has(gameSlug) || Boolean(document.body && document.body.dataset.allowDiff === 'true');
   if (allowDiffSelector && document.body) {
     document.body.classList.add('arc-allow-diff');
@@ -2378,7 +2381,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=38&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=39&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
@@ -2639,7 +2642,7 @@
       const watchedIds =
         gameSlug === 'hangman' ? ['streakEl'] :
         gameSlug === 'platformer' ? ['levelEl'] :
-        gameSlug === 'pong' ? ['rankedScoreEl'] :
+        (gameSlug === 'pong' || gameSlug === 'air-hockey') ? ['rankedScoreEl'] :
         ['scoreEl'];
 
       let obsDebounce = null;
@@ -2798,7 +2801,7 @@
         exitFullscreen();
         return;
       }
-      if (isOnlineMatch && !isGameOverlayVisible()) {
+      if (!isGameOverlayVisible() && document.getElementById('btnPause')) {
         e.preventDefault();
         openSmartPause();
         return;

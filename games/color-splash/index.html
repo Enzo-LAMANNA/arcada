@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Color Splash — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.62rem;
+      padding: 5px 12px;
+      border: 2px solid #ff1b7c;
+      background: rgba(255, 27, 124, 0.16);
+      color: #fda4af;
+      letter-spacing: 0.06em;
+    }
+    .hearts-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .cov-bar-wrap {
+      width: 140px;
+      height: 12px;
+      background: #0b1024;
+      border: 2px solid #33417a;
+      padding: 1px;
+    }
+    .cov-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #ff1b7c, #facc15, #4ade80, #38bdf8);
+      transition: width 0.12s linear;
+    }
+    #splashCanvas {
+      cursor: crosshair;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ COLOR SPLASH</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>COLOR SPLASH</h1>
+      <p>Catégorie ACTION — Repeins le monde monochrome à 100 % et repousse les créatures grises</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" id="scoreEl" style="color:#facc15;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">ZONE</span>
+        <span class="hud-value" id="zoneEl" style="color:#38bdf8;">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">PEINTURE : <span id="covPctEl" style="color:#4ade80;">0%</span></span>
+        <div class="cov-bar-wrap"><div class="cov-bar-fill" id="covBarFill"></div></div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <div class="hearts-row" id="heartsEl"></div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" id="bestEl" style="color:#6ee71b;">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="splashCanvas" width="864" height="528"></canvas>
+      <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">PEINTURE ARCADE INFINIE</span>
+        <h2 class="overlay-title" id="overlayTitle">COLOR SPLASH</h2>
+        <p class="overlay-sub" id="overlaySub">Marche pour peindre le sol, saute (Espace) pour déclencher une éclaboussure circulaire et tire (Clic gauche ou E / X / Shift) pour repeindre les slimes, cactus et loups gris !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>DÉPLACER :</strong> Z Q S D ou Flèches</span>
+      <span><strong>SAUT SPLASH :</strong> Espace</span>
+      <span><strong>TIRER :</strong> Clic gauche (360°) ou E / X / Shift</span>
+      <span><strong>PAUSE :</strong> Entrée ou Échap</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=41"></script>
+  <script>
+  (function () {
+    const canvas = document.getElementById('splashCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const VW = canvas.width;
+    const VH = canvas.height;
+    const CELL = 16;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const zoneEl = document.getElementById('zoneEl');
+    const covPctEl = document.getElementById('covPctEl');
+    const covBarFill = document.getElementById('covBarFill');
+    const heartsEl = document.getElementById('heartsEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayBadge = document.getElementById('overlayBadge');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    // ==================== PIXEL ART SPRITE BUILDER ====================
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      return { c, g };
+    }
+
+    function compileSprite(rows, pal) {
+      const h = rows.length;
+      const w = rows[0].length;
+      const { c, g } = makeCanvas(w, h);
+      for (let y = 0; y < h; y++) {
+        const r = rows[y];
+        for (let x = 0; x < w; x++) {
+          const ch = r[x];
+          if (ch === '.' || ch === ' ') continue;
+          const col = pal[ch];
+          if (!col) continue;
+          g.fillStyle = col;
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    function pxEllipse(g, cx, cy, rx, ry, col) {
+      g.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx));
+      const ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy++) {
+        const t = dy / ryi;
+        const span = Math.floor(rxi * Math.sqrt(Math.max(0, 1 - t * t)));
+        g.fillRect(Math.round(cx - span), Math.round(cy + dy), span * 2 + 1, 1);
+      }
+    }
+
+    // Heart pixel art SVG for HUD (zero emoji)
+    function makeHeartSvg(full) {
+      const col = full ? '#ff1b7c' : '#283159';
+      const hi = full ? '#fda4af' : '#394478';
+      const dark = full ? '#9d174d' : '#161c38';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '16');
+      svg.setAttribute('viewBox', '0 0 11 10');
+      svg.setAttribute('shape-rendering', 'crispEdges');
+      const rects = [
+        [2,0,2,1,'#090d22'],[7,0,2,1,'#090d22'],
+        [1,1,1,1,'#090d22'],[4,1,3,1,'#090d22'],[9,1,1,1,'#090d22'],
+        [0,2,1,3,'#090d22'],[10,2,1,3,'#090d22'],
+        [1,5,1,1,'#090d22'],[9,5,1,1,'#090d22'],
+        [2,6,1,1,'#090d22'],[8,6,1,1,'#090d22'],
+        [3,7,1,1,'#090d22'],[7,7,1,1,'#090d22'],
+        [4,8,1,1,'#090d22'],[6,8,1,1,'#090d22'],[5,9,1,1,'#090d22'],
+        [2,1,2,1,col],[7,1,2,1,col],[1,2,9,3,col],[2,5,7,1,col],[3,6,5,1,dark],[4,7,3,1,dark],[5,8,1,1,dark],
+        [2,2,2,1,hi],[2,3,1,1,'#ffffff']
+      ];
+      rects.forEach(([x,y,w,h,f]) => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('x', x); r.setAttribute('y', y);
+        r.setAttribute('width', w); r.setAttribute('height', h);
+        r.setAttribute('fill', f);
+        svg.appendChild(r);
+      });
+      return svg;
+    }
+
+    function renderHearts(hp, maxHp) {
+      heartsEl.innerHTML = '';
+      for (let i = 0; i < maxHp; i++) {
+        heartsEl.appendChild(makeHeartSvg(i < hp));
+      }
+    }
+
+    // ==================== HERO SPRITES (22x22 organic white round character) ====================
+    const HERO_PAL = {
+      K: '#0c1021', // 1px dark outline
+      W: '#ffffff', // pure white highlight
+      L: '#f1f5f9', // soft white body
+      S: '#cbd5e1', // light cool shade
+      D: '#94a3b8', // deeper shade
+      P: '#fda4af', // soft rosy cheek
+      E: '#0f172a'  // expressive eyes
+    };
+    const HERO_PAL_HURT = {
+      K: '#450a0a', W: '#ffffff', L: '#fecaca', S: '#f87171', D: '#dc2626', P: '#ffffff', E: '#450a0a'
+    };
+
+    const HERO_IDLE_0 = [
+      '......KKKKKKKKKK......',
+      '....KKWWWWWWWWWWKK....',
+      '...KWWWWWWWWWWWWLLK...',
+      '..KWWWWLLLLLLLLLLLLK..',
+      '..KWWWLLLLLLLLLLLLSK..',
+      '.KWWWLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLPPLLLLLLPPLLLSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '..KWLLLLLLLLLLLLLDSK..',
+      '..KSSLLLLLLLLLLLDDSK..',
+      '...KSSSLLLLLLLLDDDK...',
+      '....KDDSSSSSSSSDDK....',
+      '....KKDDDDDDDDDDKK....',
+      '.....KLLKK..KKLLK.....',
+      '.....KSSK....KSSK.....',
+      '.....KKKK....KKKK.....',
+      '......................'
+    ];
+    const HERO_IDLE_1 = [
+      '......................',
+      '......KKKKKKKKKK......',
+      '....KKWWWWWWWWWWKK....',
+      '...KWWWWWWWWWWWWLLK...',
+      '..KWWWWLLLLLLLLLLLLK..',
+      '.KWWWWLLLLLLLLLLLLLSK.',
+      '.KWWWLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLPPLLLLLLPPLLLSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '..KWLLLLLLLLLLLLLDSK..',
+      '..KSSLLLLLLLLLLLDDSK..',
+      '...KSSSLLLLLLLLDDDK...',
+      '....KDDSSSSSSSSDDK....',
+      '....KKDDDDDDDDDDKK....',
+      '.....KLLKK..KKLLK.....',
+      '.....KSSK....KSSK.....',
+      '.....KKKK....KKKK.....',
+      '......................'
+    ];
+    const HERO_WALK_0 = [
+      '......KKKKKKKKKK......',
+      '....KKWWWWWWWWWWKK....',
+      '...KWWWWWWWWWWWWLLK...',
+      '..KWWWWLLLLLLLLLLLLK..',
+      '..KWWWLLLLLLLLLLLLSK..',
+      '.KWWWLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLPPLLLLLLPPLLLSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '..KWLLLLLLLLLLLLLDSK..',
+      '..KSSLLLLLLLLLLLDDSK..',
+      '...KSSSLLLLLLLLDDDK...',
+      '....KDDSSSSSSSSDDK....',
+      '...KKDDDDDDDDDDDDKK...',
+      '...KLLKK......KLLK....',
+      '...KSSK........KK.....',
+      '...KKKK...............',
+      '......................'
+    ];
+    const HERO_WALK_1 = [
+      '......KKKKKKKKKK......',
+      '....KKWWWWWWWWWWKK....',
+      '...KWWWWWWWWWWWWLLK...',
+      '..KWWWWLLLLLLLLLLLLK..',
+      '..KWWWLLLLLLLLLLLLSK..',
+      '.KWWWLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLLLLLLLLLLLLLLSK.',
+      '.KWWLLPPLLLLLLPPLLLSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '.KWWLLLLLLLLLLLLLLDSK.',
+      '..KWLLLLLLLLLLLLLDSK..',
+      '..KSSLLLLLLLLLLLDDSK..',
+      '...KSSSLLLLLLLLDDDK...',
+      '....KDDSSSSSSSSDDK....',
+      '...KKDDDDDDDDDDDDKK...',
+      '....KLLK......KKLLK...',
+      '.....KK........KSSK...',
+      '...............KKKK...',
+      '......................'
+    ];
+    const HERO_JUMP = [
+      '.......KKKKKKKK.......',
+      '.....KKWWWWWWWWKK.....',
+      '....KWWWWWWWWWWLLK....',
+      '...KWWWLLLLLLLLLLLK...',
+      '...KWWLLLLLLLLLLLLK...',
+      '..KWWWLLLLLLLLLLLLSK..',
+      '..KWWLLLLLLLLLLLLLSK..',
+      '..KWWLLLLLLLLLLLLLSK..',
+      '..KWWLPPLLLLLLPPLLSK..',
+      '..KWWLLLLLLLLLLLLDSK..',
+      '..KWWLLLLLLLLLLLLDSK..',
+      '...KWLLLLLLLLLLLDSK...',
+      '...KSSLLLLLLLLLDDSK...',
+      '....KSSLLLLLLSDDDK....',
+      '....KDDSSSSSSSDDDK....',
+      '.....KKDDDDDDDDKK.....',
+      '.....KLLK....KLLK.....',
+      '....KSSK......KSSK....',
+      '....KKKK......KKKK....',
+      '......................'
+    ];
+
+    const SPR_HERO = {
+      idle: [compileSprite(HERO_IDLE_0, HERO_PAL), compileSprite(HERO_IDLE_1, HERO_PAL)],
+      walk: [compileSprite(HERO_WALK_0, HERO_PAL), compileSprite(HERO_IDLE_1, HERO_PAL), compileSprite(HERO_WALK_1, HERO_PAL), compileSprite(HERO_IDLE_0, HERO_PAL)],
+      jump: compileSprite(HERO_JUMP, HERO_PAL),
+      hurt: compileSprite(HERO_IDLE_0, HERO_PAL_HURT)
+    };
+
+    // ==================== GRAY ENEMY SPRITES (Slime, Cactus, Wolf) ====================
+    // 1. Slime (20x18, 3 frames)
+    const SLIME_PAL_GRAY = { K: '#0a0d16', H: '#e2e8f0', M: '#94a3b8', S: '#64748b', D: '#334155', E: '#0f172a', W: '#ffffff' };
+    const SLIME_PAL_COLOR = { K: '#1e1035', H: '#fbcfe8', M: '#ff1b7c', S: '#db2777', D: '#831843', E: '#0f172a', W: '#ffffff' };
+    const SLIME_F0 = [
+      '......KKKKKKKK......',
+      '....KKHHMMMMMMKK....',
+      '...KHHWMMMMMMMMMK...',
+      '..KHHWMMMMMMMMMMMK..',
+      '..KHMMMMMMMMMMMMMK..',
+      '.KHMMMEEMMMMMEEMMSK.',
+      '.KMMMMEWMMMMMEWMMSK.',
+      '.KMMMMMMMMMMMMMMMSK.',
+      '.KMMMMSMMMMMMSMMDSK.',
+      'KMMMSSSMMMMMMSSSDDSK',
+      'KMMSSSSSSSSSSSSSDDSK',
+      'KSSDDDDDDDDDDDDDDDSK',
+      '.KDDDDDDDDDDDDDDDDK.',
+      '..KKKKKKKKKKKKKKKK..'
+    ];
+    const SLIME_F1 = [
+      '....................',
+      '.....KKKKKKKKKK.....',
+      '...KKHHMMMMMMMMKK...',
+      '..KHHWMMMMMMMMMMMK..',
+      '.KHHWMMMMMMMMMMMMMK.',
+      '.KHMMMEEMMMMMEEMMSK.',
+      '.KMMMMEWMMMMMEWMMSK.',
+      'KMMMMMMMMMMMMMMMMMSK',
+      'KMMMMSSMMMMMMSSMMDSK',
+      'KMMSSSSSSSSSSSSSDDSK',
+      'KSSDDDDDDDDDDDDDDDSK',
+      'KDDDDDDDDDDDDDDDDDDK',
+      '.KKKKKKKKKKKKKKKKKK.',
+      '....................'
+    ];
+    const SPR_SLIME_G = [compileSprite(SLIME_F0, SLIME_PAL_GRAY), compileSprite(SLIME_F1, SLIME_PAL_GRAY)];
+    const SPR_SLIME_C = [compileSprite(SLIME_F0, SLIME_PAL_COLOR), compileSprite(SLIME_F1, SLIME_PAL_COLOR)];
+
+    // 2. Cactus (20x22, 2 frames)
+    const CACTUS_PAL_GRAY = { K: '#0a0d16', H: '#cbd5e1', M: '#94a3b8', S: '#64748b', D: '#334155', F: '#e2e8f0', E: '#0f172a', W: '#ffffff' };
+    const CACTUS_PAL_COLOR = { K: '#0b2412', H: '#86efac', M: '#22c55e', S: '#16a34a', D: '#166534', F: '#facc15', E: '#0f172a', W: '#ffffff' };
+    const CACTUS_F0 = [
+      '........KKKK........',
+      '.......KFFFFK.......',
+      '......KKHHHHKK......',
+      '.....KHHMMMMMSK.....',
+      '.KKK.KHMMMMMMSK.KKK.',
+      'KHHMKHMEEMMMEEMKMHSK',
+      'KHMMKHMEWMMMEWMKMMDK',
+      'KHMMKHHMMMMMMSKKMMDK',
+      'KSMMKHHMMMMMMSKKSMDK',
+      '.KKMKKHMMMMMMSKMDDK.',
+      '..KKSDHMMMMMMSKDDK..',
+      '....KKHMMMMMMSKKK...',
+      '.....KHMMMMMMSK.....',
+      '.....KSMMMMMMDK.....',
+      '.....KSMMMMMMDK.....',
+      '.....KSSDDDDDDK.....',
+      '.....KDDKKKKDDK.....',
+      '.....KDDK..KDDK.....',
+      '.....KKKK..KKKK.....'
+    ];
+    const CACTUS_F1 = [
+      '........KKKK........',
+      '.......KFFFFK.......',
+      '......KKHHHHKK......',
+      '.....KHHMMMMMSK.....',
+      '.KKK.KHMMMMMMSK.KKK.',
+      'KHHMKHMEEMMMEEMKMHSK',
+      'KHMMKHMEWMMMEWMKMMDK',
+      'KHMMKHHMMMMMMSKKMMDK',
+      '.KKMKHHMMMMMMSKKSMDK',
+      '..KKSDHMMMMMMSKMDDK.',
+      '....KKHMMMMMMSKDDK..',
+      '.....KHMMMMMMSKKK...',
+      '.....KHMMMMMMSK.....',
+      '.....KSMMMMMMDK.....',
+      '.....KSMMMMMMDK.....',
+      '.....KSSDDDDDDK.....',
+      '....KKDDK..KDDKK....',
+      '....KDDK....KDDK....',
+      '....KKKK....KKKK....'
+    ];
+    const SPR_CACTUS_G = [compileSprite(CACTUS_F0, CACTUS_PAL_GRAY), compileSprite(CACTUS_F1, CACTUS_PAL_GRAY)];
+    const SPR_CACTUS_C = [compileSprite(CACTUS_F0, CACTUS_PAL_COLOR), compileSprite(CACTUS_F1, CACTUS_PAL_COLOR)];
+
+    // 3. Little Wolf (24x20, 2 frames facing right — flipped when moving left)
+    const WOLF_PAL_GRAY = { K: '#0a0d16', H: '#e2e8f0', M: '#94a3b8', S: '#64748b', D: '#334155', E: '#f8fafc', N: '#0f172a' };
+    const WOLF_PAL_COLOR = { K: '#1e1b4b', H: '#7dd3fc', M: '#38bdf8', S: '#0284c7', D: '#1d4ed8', E: '#fef08a', N: '#0f172a' };
+    const WOLF_F0 = [
+      '.............KK..KK.....',
+      '............KHK.KHK.....',
+      '...........KHMMKMMK.....',
+      '..KKK......KHHHHMMMK....',
+      '.KHHMK....KHHMMMMMMKK...',
+      'KHHMMK...KHHMMMEEMMMMK..',
+      'KSMMMKK..KHHMMMNNMMMMNK.',
+      '.KSDMMMKKKHHHMMMMMMMMNK.',
+      '..KKDDMMMMMMMMMMHHHHKK..',
+      '...KSSMMMMMMMMMMHHHK....',
+      '...KSSMMMMMMMMMMSSK.....',
+      '...KSSSDDDDDDDDSSSK.....',
+      '....KDDK......KDDK......',
+      '...KDDK........KDDK.....',
+      '...KKK..........KKK.....'
+    ];
+    const WOLF_F1 = [
+      '.............KK..KK.....',
+      '............KHK.KHK.....',
+      '...........KHMMKMMK.....',
+      '...KKK.....KHHHHMMMK....',
+      '..KHHMK...KHHMMMMMMKK...',
+      '.KHHMMK..KHHMMMEEMMMMK..',
+      '.KSMMMKK.KHHMMMNNMMMMNK.',
+      '..KSDMMKKKHHHMMMMMMMMNK.',
+      '...KDDMMMMMMMMMMHHHHKK..',
+      '...KSSMMMMMMMMMMHHHK....',
+      '...KSSMMMMMMMMMMSSK.....',
+      '...KSSSDDDDDDDDSSSK.....',
+      '.....KDDK....KDDK.......',
+      '......KDDK..KDDK........',
+      '......KKK....KKK........'
+    ];
+    const SPR_WOLF_G = [compileSprite(WOLF_F0, WOLF_PAL_GRAY), compileSprite(WOLF_F1, WOLF_PAL_GRAY)];
+    const SPR_WOLF_C = [compileSprite(WOLF_F0, WOLF_PAL_COLOR), compileSprite(WOLF_F1, WOLF_PAL_COLOR)];
+
+    // Rainbow Paint Bomb sprite (16x16)
+    const BOMB_SPR = compileSprite([
+      '........KK......',
+      '.......KYYK.....',
+      '......KK.KK.....',
+      '.....KKKKKK.....',
+      '...KKRRYYGGKK...',
+      '..KRRWWYYGGBBK..',
+      '.KRRWWYYYGGGBBK.',
+      '.KRRYYYYGGGBBBK.',
+      '.KPPYYYYCCCBBBK.',
+      '.KPPPYYCCCCBBBK.',
+      '..KPPPCCCCBBBK..',
+      '...KKPPCCBBKK...',
+      '.....KKKKKK.....'
+    ], {
+      K: '#090d22', W: '#ffffff', Y: '#facc15', R: '#ff1b7c', G: '#4ade80', B: '#38bdf8', C: '#22d3ee', P: '#a855f7'
+    });
+
+    // ==================== ZONE BIOME PALETTES ====================
+    const BIOMES = [
+      {
+        name: 'PRAIRIE ÉMERAUDE',
+        ground: ['#22c55e', '#16a34a', '#15803d', '#4ade80'],
+        border: ['#14532d', '#166534', '#86efac'],
+        flower: ['#ff1b7c', '#facc15', '#38bdf8'],
+        paint: ['#ff1b7c', '#38bdf8', '#facc15', '#a855f7', '#fb923c']
+      },
+      {
+        name: 'JARDIN CORAIL',
+        ground: ['#f43f5e', '#e11d48', '#be123c', '#fb7185'],
+        border: ['#881337', '#9f1239', '#fda4af'],
+        flower: ['#facc15', '#22d3ee', '#4ade80'],
+        paint: ['#22d3ee', '#facc15', '#4ade80', '#a855f7', '#ffffff']
+      },
+      {
+        name: 'OASIS TURQUOISE',
+        ground: ['#06b6d4', '#0891b2', '#0e7490', '#22d3ee'],
+        border: ['#164e63', '#155e75', '#67e8f9'],
+        flower: ['#ff1b7c', '#facc15', '#fb923c'],
+        paint: ['#facc15', '#ff1b7c', '#4ade80', '#fb923c', '#c084fc']
+      },
+      {
+        name: 'VERGER DORÉ',
+        ground: ['#eab308', '#ca8a04', '#a16207', '#facc15'],
+        border: ['#713f12', '#854d0e', '#fef08a'],
+        flower: ['#ff1b7c', '#38bdf8', '#a855f7'],
+        paint: ['#ff1b7c', '#38bdf8', '#a855f7', '#4ade80', '#f43f5e']
+      },
+      {
+        name: 'CRISTAL NÉON',
+        ground: ['#7c3aed', '#6d28d9', '#5b21b6', '#a78bfa'],
+        border: ['#3b0764', '#4c1d95', '#ddd6fe'],
+        flower: ['#22d3ee', '#facc15', '#4ade80'],
+        paint: ['#22d3ee', '#facc15', '#4ade80', '#ff1b7c', '#fb923c']
+      }
+    ];
+
+    // ==================== WORLD & GAME STATE ====================
+    let worldCols = 50;
+    let worldRows = 30;
+    let worldW = worldCols * CELL;
+    let worldH = worldRows * CELL;
+    const WALL = 24;
+
+    let grayCanvas = null;
+    let colorCanvas = null;
+    let paintCanvas = null;
+    let paintCtx = null;
+    let gridPainted = null; // Uint8Array(worldCols * worldRows)
+    let paintedCount = 0;
+    let totalPaintable = 1;
+
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let zone = 1;
+    let score = 0;
+    let hp = 3;
+    const MAX_HP = 3;
+    let animClock = 0;
+    let lastTime = 0;
+    let shakeTime = 0;
+    let shakeAmp = 0;
+    let zoneClearTimer = 0;
+    let bannerText = '';
+    let bannerCol = '#facc15';
+    let bannerTimer = 0;
+    let paintHueIdx = 0;
+    let camX = 0, camY = 0;
+
+    const player = {
+      x: 400, y: 240,
+      vx: 0, vy: 0,
+      z: 0, vz: 0, // jump altitude
+      jumpCd: 0,
+      aimX: 1, aimY: 0,
+      fireCd: 0,
+      invuln: 0,
+      walkAnim: 0,
+      squash: 0,
+      blinkTimer: 2.5
+    };
+
+    let enemies = [];
+    let bullets = [];
+    let particles = [];
+    let shockwaves = [];
+    let bombs = [];
+    let spawnTimer = 2.0;
+    let bombTimer = 7.0;
+
+    const keys = Object.create(null);
+    let mouseDown = false;
+    let mouseCanvasX = VW / 2;
+    let mouseCanvasY = VH / 2;
+    let mouseMovedRecently = 0;
+
+    function readBest() {
+      return Math.max(0, parseInt(localStorage.getItem('arcada_color_splash_best') || '0', 10) || 0);
+    }
+    function saveBest(v) {
+      if (v > readBest()) {
+        try { localStorage.setItem('arcada_color_splash_best', String(v)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(v, readBest()));
+    }
+
+    function playSfx(kind) {
+      if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
+        try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
+      }
+    }
+
+    function addScore(pts, immediate = false) {
+      if (pts <= 0) return;
+      score += Math.round(pts);
+      scoreEl.textContent = String(score);
+      saveBest(score);
+      window.dispatchEvent(new CustomEvent('arcada-score-update', {
+        detail: { score, immediate }
+      }));
+    }
+
+    function triggerShake(amp, dur) {
+      shakeAmp = Math.max(shakeAmp, amp);
+      shakeTime = Math.max(shakeTime, dur);
+    }
+
+    function showBanner(text, col, dur = 1.4) {
+      bannerText = text;
+      bannerCol = col;
+      bannerTimer = dur;
+    }
+
+    // Build synchronized Monochrome + Color world textures
+    function buildZoneMaps(zNum) {
+      const biome = BIOMES[(zNum - 1) % BIOMES.length];
+      worldCols = Math.min(78, 48 + (zNum - 1) * 6);
+      worldRows = Math.min(48, 28 + (zNum - 1) * 4);
+      worldW = worldCols * CELL;
+      worldH = worldRows * CELL;
+
+      const gWrap = makeCanvas(worldW, worldH);
+      const cWrap = makeCanvas(worldW, worldH);
+      const pWrap = makeCanvas(worldW, worldH);
+      grayCanvas = gWrap.c;
+      colorCanvas = cWrap.c;
+      paintCanvas = pWrap.c;
+      paintCtx = pWrap.g;
+
+      const gg = gWrap.g;
+      const cg = cWrap.g;
+
+      // Seeded deterministic PRNG per zone
+      let seed = zNum * 9973 + 1337;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+      const grayTiles = ['#475569', '#3f4b5e', '#334155', '#64748b'];
+      const grayBorder = ['#1e293b', '#0f172a', '#94a3b8'];
+
+      // Draw textured 16x16 tiles (both monochrome and vibrant color)
+      for (let r = 0; r < worldRows; r++) {
+        for (let c = 0; c < worldCols; c++) {
+          const tx = c * CELL;
+          const ty = r * CELL;
+          const isEdge = (r === 0 || r === worldRows - 1 || c === 0 || c === worldCols - 1);
+          if (isEdge) {
+            // Sculpted stone border
+            gg.fillStyle = grayBorder[0]; gg.fillRect(tx, ty, CELL, CELL);
+            gg.fillStyle = grayBorder[1]; gg.fillRect(tx + 1, ty + 1, CELL - 2, CELL - 2);
+            gg.fillStyle = grayBorder[2]; gg.fillRect(tx + 2, ty + 2, CELL - 4, 2);
+            gg.fillStyle = '#334155'; gg.fillRect(tx + 3, ty + 4, CELL - 6, CELL - 7);
+
+            cg.fillStyle = biome.border[0]; cg.fillRect(tx, ty, CELL, CELL);
+            cg.fillStyle = biome.border[1]; cg.fillRect(tx + 1, ty + 1, CELL - 2, CELL - 2);
+            cg.fillStyle = biome.border[2]; cg.fillRect(tx + 2, ty + 2, CELL - 4, 2);
+            cg.fillStyle = biome.ground[2]; cg.fillRect(tx + 3, ty + 4, CELL - 6, CELL - 7);
+          } else {
+            const checker = (r + c) % 2;
+            const noise = rnd();
+            const gCol = noise < 0.14 ? grayTiles[2] : (checker ? grayTiles[0] : grayTiles[1]);
+            const cCol = noise < 0.14 ? biome.ground[2] : (checker ? biome.ground[0] : biome.ground[1]);
+            gg.fillStyle = gCol; gg.fillRect(tx, ty, CELL, CELL);
+            cg.fillStyle = cCol; cg.fillRect(tx, ty, CELL, CELL);
+
+            // Pixel grass tufts / mosaic details
+            if (noise > 0.72) {
+              gg.fillStyle = grayTiles[3];
+              gg.fillRect(tx + 3, ty + 4, 2, 4);
+              gg.fillRect(tx + 6, ty + 6, 2, 3);
+              cg.fillStyle = biome.ground[3];
+              cg.fillRect(tx + 3, ty + 4, 2, 4);
+              cg.fillRect(tx + 6, ty + 6, 2, 3);
+            } else if (noise < 0.11) {
+              // Small pixel flower (gray -> vibrant flower!)
+              const fCol = biome.flower[(r * 7 + c * 3) % biome.flower.length];
+              gg.fillStyle = '#1e293b';
+              gg.fillRect(tx + 6, ty + 6, 4, 4);
+              gg.fillStyle = '#cbd5e1';
+              gg.fillRect(tx + 7, ty + 5, 2, 2);
+              gg.fillRect(tx + 7, ty + 9, 2, 2);
+              gg.fillRect(tx + 5, ty + 7, 2, 2);
+              gg.fillRect(tx + 9, ty + 7, 2, 2);
+              gg.fillStyle = '#f8fafc';
+              gg.fillRect(tx + 7, ty + 7, 2, 2);
+
+              cg.fillStyle = '#0f172a';
+              cg.fillRect(tx + 6, ty + 6, 4, 4);
+              cg.fillStyle = fCol;
+              cg.fillRect(tx + 7, ty + 5, 2, 2);
+              cg.fillRect(tx + 7, ty + 9, 2, 2);
+              cg.fillRect(tx + 5, ty + 7, 2, 2);
+              cg.fillRect(tx + 9, ty + 7, 2, 2);
+              cg.fillStyle = '#fef08a';
+              cg.fillRect(tx + 7, ty + 7, 2, 2);
+            } else if (noise > 0.45 && noise < 0.52) {
+              // Subtle pixel pebble
+              gg.fillStyle = '#273145'; gg.fillRect(tx + 9, ty + 10, 4, 3);
+              gg.fillStyle = '#94a3b8'; gg.fillRect(tx + 10, ty + 10, 2, 1);
+              cg.fillStyle = biome.border[0]; cg.fillRect(tx + 9, ty + 10, 4, 3);
+              cg.fillStyle = biome.border[2]; cg.fillRect(tx + 10, ty + 10, 2, 1);
+            }
+          }
+        }
+      }
+
+      // Initialize paintCanvas as copy of monochrome gray world
+      paintCtx.drawImage(grayCanvas, 0, 0);
+
+      gridPainted = new Uint8Array(worldCols * worldRows);
+      paintedCount = 0;
+      totalPaintable = (worldCols - 2) * (worldRows - 2);
+      updateCoverageHUD();
+    }
+
+    function updateCoverageHUD() {
+      const pct = Math.min(100, Math.round((paintedCount / Math.max(1, totalPaintable)) * 100));
+      covPctEl.textContent = `${pct}%`;
+      covBarFill.style.width = `${pct}%`;
+      return pct;
+    }
+
+    function getCurrentPaintColor() {
+      const biome = BIOMES[(zone - 1) % BIOMES.length];
+      return biome.paint[paintHueIdx % biome.paint.length];
+    }
+
+    // Paint organic circular splash onto paintCanvas & track cells
+    function paintCircle(wx, wy, radius, splashCol, awardPoints = true) {
+      const cMin = Math.max(1, Math.floor((wx - radius) / CELL));
+      const cMax = Math.min(worldCols - 2, Math.floor((wx + radius) / CELL));
+      const rMin = Math.max(1, Math.floor((wy - radius) / CELL));
+      const rMax = Math.min(worldRows - 2, Math.floor((wy + radius) / CELL));
+
+      let newlyPainted = 0;
+      for (let r = rMin; r <= rMax; r++) {
+        for (let c = cMin; c <= cMax; c++) {
+          const cx = c * CELL + CELL * 0.5;
+          const cy = r * CELL + CELL * 0.5;
+          const d = Math.hypot(cx - wx, cy - wy);
+          if (d <= radius + 4) {
+            const idx = r * worldCols + c;
+            if (gridPainted[idx] === 0) {
+              gridPainted[idx] = 1;
+              paintedCount++;
+              newlyPainted++;
+              // Reveal vivid color tile from colorCanvas
+              paintCtx.drawImage(colorCanvas, c * CELL, r * CELL, CELL, CELL, c * CELL, r * CELL, CELL, CELL);
+              // Overlay subtle artistic paint glaze tint on fresh splash
+              paintCtx.globalAlpha = 0.24;
+              paintCtx.fillStyle = splashCol;
+              paintCtx.fillRect(c * CELL, r * CELL, CELL, CELL);
+              paintCtx.globalAlpha = 1;
+              // Tiny bright paint droplet accent
+              if ((c * 13 + r * 7) % 3 === 0) {
+                paintCtx.fillStyle = splashCol;
+                paintCtx.fillRect(c * CELL + ((c * 5) % 10) + 2, r * CELL + ((r * 3) % 10) + 2, 4, 4);
+              }
+            }
+          }
+        }
+      }
+
+      if (newlyPainted > 0 && awardPoints) {
+        addScore(newlyPainted * 4);
+        const pct = updateCoverageHUD();
+        if (pct >= 96 && zoneClearTimer <= 0 && running) {
+          completeZone();
+        }
+      }
+      return newlyPainted;
+    }
+
+    // Gray enemies erase painted tiles back to monochrome
+    function eraseCircle(wx, wy, radius) {
+      const cMin = Math.max(1, Math.floor((wx - radius) / CELL));
+      const cMax = Math.min(worldCols - 2, Math.floor((wx + radius) / CELL));
+      const rMin = Math.max(1, Math.floor((wy - radius) / CELL));
+      const rMax = Math.min(worldRows - 2, Math.floor((wy + radius) / CELL));
+      let erased = 0;
+      for (let r = rMin; r <= rMax; r++) {
+        for (let c = cMin; c <= cMax; c++) {
+          const cx = c * CELL + CELL * 0.5;
+          const cy = r * CELL + CELL * 0.5;
+          if (Math.hypot(cx - wx, cy - wy) <= radius) {
+            const idx = r * worldCols + c;
+            if (gridPainted[idx] === 1) {
+              gridPainted[idx] = 0;
+              paintedCount = Math.max(0, paintedCount - 1);
+              erased++;
+              paintCtx.drawImage(grayCanvas, c * CELL, r * CELL, CELL, CELL, c * CELL, r * CELL, CELL, CELL);
+            }
+          }
+        }
+      }
+      if (erased > 0) updateCoverageHUD();
+    }
+
+    function spawnParticles(x, y, col, count, speed = 150) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = speed * (0.35 + Math.random() * 0.85);
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 25,
+          life: 0.25 + Math.random() * 0.3,
+          maxLife: 0.55,
+          size: Math.random() < 0.4 ? 6 : 4,
+          col
+        });
+      }
+    }
+
+    function spawnWave(x, y, col, maxR) {
+      shockwaves.push({ x, y, r: 8, maxR, col, life: 0.32, maxLife: 0.32 });
+    }
+
+    function completeZone() {
+      // Fill remaining pixels to 100% in a burst of color
+      for (let r = 1; r < worldRows - 1; r++) {
+        for (let c = 1; c < worldCols - 1; c++) {
+          const idx = r * worldCols + c;
+          if (gridPainted[idx] === 0) {
+            gridPainted[idx] = 1;
+            paintedCount++;
+            paintCtx.drawImage(colorCanvas, c * CELL, r * CELL, CELL, CELL, c * CELL, r * CELL, CELL, CELL);
+          }
+        }
+      }
+      updateCoverageHUD();
+      const bonus = 800 + zone * 350;
+      addScore(bonus, true);
+      if (hp < MAX_HP) {
+        hp++;
+        renderHearts(hp, MAX_HP);
+      }
+      enemies.forEach((e) => {
+        spawnParticles(e.x, e.y, getCurrentPaintColor(), 14, 220);
+      });
+      enemies.length = 0;
+      bullets.length = 0;
+      spawnWave(player.x, player.y, '#facc15', 220);
+      triggerShake(6, 0.25);
+      showBanner(`ZONE ${zone} 100% ! +${bonus} PTS`, '#4ade80', 1.6);
+      zoneClearTimer = 1.65;
+      playSfx('win');
+    }
+
+    function spawnEnemy(forceType = null) {
+      const maxEn = Math.min(18, 5 + zone * 2);
+      if (enemies.length >= maxEn) return;
+
+      // Pick spawn point on arena edge away from player
+      let sx = WALL + 32, sy = WALL + 32;
+      for (let tries = 0; tries < 10; tries++) {
+        const side = Math.floor(Math.random() * 4);
+        if (side === 0) { sx = WALL + 24 + Math.random() * (worldW - WALL * 2 - 48); sy = WALL + 24; }
+        else if (side === 1) { sx = WALL + 24 + Math.random() * (worldW - WALL * 2 - 48); sy = worldH - WALL - 24; }
+        else if (side === 2) { sx = WALL + 24; sy = WALL + 24 + Math.random() * (worldH - WALL * 2 - 48); }
+        else { sx = worldW - WALL - 24; sy = WALL + 24 + Math.random() * (worldH - WALL * 2 - 48); }
+        if (Math.hypot(sx - player.x, sy - player.y) > 190) break;
+      }
+
+      const roll = Math.random();
+      const type = forceType || (zone === 1
+        ? (roll < 0.55 ? 'slime' : (roll < 0.85 ? 'cactus' : 'wolf'))
+        : (roll < 0.36 ? 'slime' : (roll < 0.68 ? 'cactus' : 'wolf')));
+
+      const spdScale = 1 + Math.min(0.65, (zone - 1) * 0.09);
+      const defs = {
+        slime:  { hp: 2, speed: 62 * spdScale, r: 16, eraseR: 16, score: 60 },
+        cactus: { hp: 3, speed: 78 * spdScale, r: 18, eraseR: 18, score: 95 },
+        wolf:   { hp: 2, speed: 122 * spdScale, r: 17, eraseR: 15, score: 120 }
+      };
+      const d = defs[type];
+      enemies.push({
+        type,
+        x: sx, y: sy,
+        vx: 0, vy: 0,
+        kbX: 0, kbY: 0,
+        hp: d.hp,
+        maxHp: d.hp,
+        speed: d.speed,
+        r: d.r,
+        eraseR: d.eraseR,
+        score: d.score,
+        facing: 1,
+        paintFlash: 0,
+        eraseTick: 0.2,
+        anim: Math.random() * 6
+      });
+    }
+
+    function initZone(zNum) {
+      zone = zNum;
+      zoneEl.textContent = String(zone);
+      buildZoneMaps(zone);
+      enemies.length = 0;
+      bullets.length = 0;
+      bombs.length = 0;
+      player.x = worldW / 2;
+      player.y = worldH / 2;
+      player.z = 0;
+      player.vz = 0;
+      player.invuln = 1.0;
+      paintCircle(player.x, player.y, 44, getCurrentPaintColor(), false);
+      updateCoverageHUD();
+      const initCount = Math.min(8, 3 + zone);
+      for (let i = 0; i < initCount; i++) spawnEnemy();
+      spawnTimer = 2.6;
+      bombTimer = 5.5;
+      showBanner(`ZONE ${zone} — ${BIOMES[(zone - 1) % BIOMES.length].name}`, '#38bdf8', 1.45);
+    }
+
+    function resetGame(showTitle) {
+      running = !showTitle;
+      paused = false;
+      gameOver = false;
+      score = 0;
+      hp = MAX_HP;
+      zoneClearTimer = 0;
+      paintHueIdx = 0;
+      particles.length = 0;
+      shockwaves.length = 0;
+      scoreEl.textContent = '0';
+      bestEl.textContent = String(readBest());
+      renderHearts(hp, MAX_HP);
+      btnPause.textContent = 'PAUSE';
+      initZone(1);
+      if (showTitle) {
+        overlayBadge.textContent = 'PEINTURE ARCADE INFINIE';
+        overlayTitle.textContent = 'COLOR SPLASH';
+        overlaySub.textContent = 'Marche pour peindre le sol, saute (Espace) pour une éclaboussure circulaire et tire (Clic gauche ou E / X / Shift) pour repeindre les créatures grises !';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+        playSfx('start');
+      }
+    }
+
+    function triggerJump() {
+      if (!running || paused || gameOver || zoneClearTimer > 0) return;
+      if (player.z > 0 || player.jumpCd > 0) return;
+      player.vz = 335;
+      player.jumpCd = 0.25;
+      player.squash = -0.25;
+      playSfx('jump');
+    }
+
+    function firePaint() {
+      if (!running || paused || gameOver || zoneClearTimer > 0 || player.fireCd > 0) return;
+      player.fireCd = 0.14;
+      const col = getCurrentPaintColor();
+      paintHueIdx = (paintHueIdx + 1) % 5;
+      const spd = 510;
+      const ang = Math.atan2(player.aimY, player.aimX);
+      bullets.push({
+        x: player.x + Math.cos(ang) * 18,
+        y: player.y + Math.sin(ang) * 18 - player.z * 0.4,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        col,
+        life: 0.62,
+        paintTick: 0.05
+      });
+      spawnParticles(player.x + Math.cos(ang) * 20, player.y + Math.sin(ang) * 20, col, 3, 95);
+      playSfx('blip');
+    }
+
+    function triggerBombExplosion(bx, by) {
+      const col = getCurrentPaintColor();
+      paintHueIdx++;
+      paintCircle(bx, by, 98, col, true);
+      spawnWave(bx, by, col, 108);
+      spawnParticles(bx, by, col, 28, 260);
+      spawnParticles(bx, by, '#facc15', 14, 210);
+      triggerShake(6, 0.22);
+      playSfx('coin');
+      // Paint and knockback enemies in radius
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        const d = Math.hypot(e.x - bx, e.y - by);
+        if (d < 120) {
+          damageEnemy(i, 3, e.x - bx, e.y - by, col);
+        }
+      }
+    }
+
+    function damageEnemy(idx, dmg, pushX, pushY, col) {
+      const e = enemies[idx];
+      if (!e) return;
+      e.hp -= dmg;
+      e.paintFlash = 0.22;
+      const len = Math.max(1, Math.hypot(pushX, pushY));
+      e.kbX = (pushX / len) * 240;
+      e.kbY = (pushY / len) * 240;
+      spawnParticles(e.x, e.y, col, 7, 150);
+
+      if (e.hp <= 0) {
+        // Enemy fully repainted -> colorful burst!
+        paintCircle(e.x, e.y, 44, col, true);
+        spawnWave(e.x, e.y, col, 52);
+        spawnParticles(e.x, e.y, col, 18, 220);
+        addScore(e.score);
+        enemies.splice(idx, 1);
+        playSfx('hit');
+      } else {
+        playSfx('blip');
+      }
+    }
+
+    function hurtPlayer(fromX, fromY) {
+      if (player.invuln > 0 || player.z > 10 || zoneClearTimer > 0) return;
+      hp--;
+      renderHearts(hp, MAX_HP);
+      player.invuln = 1.4;
+      triggerShake(6, 0.24);
+      spawnParticles(player.x, player.y, '#ff1b7c', 14, 180);
+      playSfx('hurt');
+      const dx = player.x - fromX;
+      const dy = player.y - fromY;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      player.x = Math.max(WALL + 14, Math.min(worldW - WALL - 14, player.x + (dx / d) * 28));
+      player.y = Math.max(WALL + 14, Math.min(worldH - WALL - 14, player.y + (dy / d) * 28));
+
+      if (hp <= 0) {
+        running = false;
+        gameOver = true;
+        saveBest(score);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        overlayBadge.textContent = `ZONE ${zone} ATTEINTE`;
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Les créatures grises t'ont submergé !`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        playSfx('gameover');
+      }
+    }
+
+    function update(dt) {
+      if (zoneClearTimer > 0) {
+        zoneClearTimer -= dt;
+        if (zoneClearTimer <= 0) {
+          initZone(zone + 1);
+        }
+        return;
+      }
+
+      if (player.fireCd > 0) player.fireCd -= dt;
+      if (player.jumpCd > 0) player.jumpCd -= dt;
+      if (player.invuln > 0) player.invuln -= dt;
+      if (player.squash !== 0) player.squash *= Math.pow(0.82, dt * 60);
+      if (mouseMovedRecently > 0) mouseMovedRecently -= dt;
+
+      player.blinkTimer -= dt;
+      if (player.blinkTimer < -0.14) player.blinkTimer = 2.2 + Math.random() * 2.5;
+
+      // Player movement
+      let mx = 0, my = 0;
+      if (keys.left) mx -= 1;
+      if (keys.right) mx += 1;
+      if (keys.up) my -= 1;
+      if (keys.down) my += 1;
+
+      const moving = mx !== 0 || my !== 0;
+      if (moving) {
+        const len = Math.hypot(mx, my);
+        mx /= len; my /= len;
+        const spd = player.z > 0 ? 245 : 215;
+        player.x += mx * spd * dt;
+        player.y += my * spd * dt;
+        player.walkAnim += dt * 11;
+        if (mouseMovedRecently <= 0 && !mouseDown) {
+          player.aimX = mx;
+          player.aimY = my;
+        }
+      }
+
+      // Clamp inside arena
+      player.x = Math.max(WALL + 14, Math.min(worldW - WALL - 14, player.x));
+      player.y = Math.max(WALL + 14, Math.min(worldH - WALL - 14, player.y));
+
+      // Mouse 360 aim when mouse recently used or pressed
+      if (mouseMovedRecently > 0 || mouseDown) {
+        const worldMouseX = mouseCanvasX + camX;
+        const worldMouseY = mouseCanvasY + camY;
+        const adx = worldMouseX - player.x;
+        const ady = worldMouseY - player.y;
+        const al = Math.hypot(adx, ady);
+        if (al > 4) {
+          player.aimX = adx / al;
+          player.aimY = ady / al;
+        }
+      }
+
+      // Jump physics & landing circular splash
+      if (player.z > 0 || player.vz > 0) {
+        player.z += player.vz * dt;
+        player.vz -= 980 * dt;
+        if (player.z <= 0) {
+          player.z = 0;
+          player.vz = 0;
+          player.squash = 0.28;
+          // Big circular landing splash!
+          const col = getCurrentPaintColor();
+          paintHueIdx++;
+          paintCircle(player.x, player.y, 64, col, true);
+          spawnWave(player.x, player.y, col, 74);
+          spawnParticles(player.x, player.y, col, 18, 195);
+          triggerShake(4, 0.14);
+          playSfx('hit');
+          for (let i = enemies.length - 1; i >= 0; i--) {
+            const e = enemies[i];
+            const d = Math.hypot(e.x - player.x, e.y - player.y);
+            if (d < 86) {
+              damageEnemy(i, 2, e.x - player.x, e.y - player.y, col);
+            }
+          }
+        }
+      } else if (moving) {
+        // Walking paints trail beneath feet
+        paintCircle(player.x, player.y + 6, 18, getCurrentPaintColor(), true);
+      }
+
+      // Continuous firing (mouse left click OR E/X/Shift)
+      if (mouseDown || keys.shoot) {
+        firePaint();
+      }
+
+      // Update paint bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+        b.paintTick -= dt;
+        if (b.paintTick <= 0) {
+          b.paintTick = 0.045;
+          paintCircle(b.x, b.y, 14, b.col, true);
+        }
+        let hit = false;
+        // Hit rainbow bomb?
+        for (let bi = bombs.length - 1; bi >= 0; bi--) {
+          const bm = bombs[bi];
+          if (Math.hypot(b.x - bm.x, b.y - bm.y) < 22) {
+            bombs.splice(bi, 1);
+            triggerBombExplosion(bm.x, bm.y);
+            hit = true;
+            break;
+          }
+        }
+        // Hit gray enemy?
+        if (!hit) {
+          for (let ei = enemies.length - 1; ei >= 0; ei--) {
+            const e = enemies[ei];
+            if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + 8) {
+              paintCircle(b.x, b.y, 24, b.col, true);
+              damageEnemy(ei, 1, b.vx, b.vy, b.col);
+              hit = true;
+              break;
+            }
+          }
+        }
+        // Wall or lifetime end -> final paint splatter!
+        if (hit || b.life <= 0 || b.x < WALL || b.x > worldW - WALL || b.y < WALL || b.y > worldH - WALL) {
+          if (!hit) {
+            paintCircle(b.x, b.y, 28, b.col, true);
+            spawnParticles(b.x, b.y, b.col, 6, 120);
+          }
+          bullets.splice(i, 1);
+        }
+      }
+
+      // Rainbow paint bomb spawns
+      bombTimer -= dt;
+      if (bombTimer <= 0 && bombs.length < 2) {
+        bombTimer = 8.5 + Math.random() * 4;
+        bombs.push({
+          x: WALL + 48 + Math.random() * (worldW - WALL * 2 - 96),
+          y: WALL + 48 + Math.random() * (worldH - WALL * 2 - 96),
+          anim: 0
+        });
+      }
+      for (let i = bombs.length - 1; i >= 0; i--) {
+        bombs[i].anim += dt;
+        if (player.z < 12 && Math.hypot(player.x - bombs[i].x, player.y - bombs[i].y) < 28) {
+          const bm = bombs.splice(i, 1)[0];
+          triggerBombExplosion(bm.x, bm.y);
+        }
+      }
+
+      // Enemy spawning & AI
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnEnemy();
+        spawnTimer = Math.max(1.3, 3.2 - zone * 0.22);
+      }
+
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        e.anim += dt * (e.type === 'wolf' ? 9 : 5.5);
+        if (e.paintFlash > 0) e.paintFlash = Math.max(0, e.paintFlash - dt);
+
+        // Apply knockback decay
+        if (Math.hypot(e.kbX, e.kbY) > 6) {
+          e.x += e.kbX * dt;
+          e.y += e.kbY * dt;
+          e.kbX *= Math.pow(0.84, dt * 60);
+          e.kbY *= Math.pow(0.84, dt * 60);
+        } else {
+          const dx = player.x - e.x;
+          const dy = player.y - e.y;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          // Slight weaving for slimes/cactus, direct pursuit for wolf
+          const wobble = e.type === 'wolf' ? 0 : Math.sin(e.anim * 0.9 + i) * 0.45;
+          const ang = Math.atan2(dy, dx) + wobble;
+          e.vx = Math.cos(ang) * e.speed;
+          e.vy = Math.sin(ang) * e.speed;
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
+          if (Math.abs(e.vx) > 5) e.facing = e.vx >= 0 ? 1 : -1;
+        }
+
+        e.x = Math.max(WALL + 14, Math.min(worldW - WALL - 14, e.x));
+        e.y = Math.max(WALL + 14, Math.min(worldH - WALL - 14, e.y));
+
+        // Enemies erase paint as they roam!
+        e.eraseTick -= dt;
+        if (e.eraseTick <= 0) {
+          e.eraseTick = 0.26;
+          eraseCircle(e.x, e.y + 4, e.eraseR);
+        }
+
+        // Player collision (unless jumping over them)
+        if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + 12) {
+          hurtPlayer(e.x, e.y);
+        }
+      }
+
+      // Smooth camera centered on player (clamped to world bounds)
+      const targetCamX = worldW <= VW ? -(VW - worldW) / 2 : Math.max(0, Math.min(worldW - VW, player.x - VW / 2));
+      const targetCamY = worldH <= VH ? -(VH - worldH) / 2 : Math.max(0, Math.min(worldH - VH, player.y - VH / 2));
+      const camLerp = 1 - Math.exp(-10 * dt);
+      camX += (targetCamX - camX) * camLerp;
+      camY += (targetCamY - camY) * camLerp;
+    }
+
+    function updateFX(dt) {
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+        if (shakeTime === 0) shakeAmp = 0;
+      }
+      if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 260 * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const w = shockwaves[i];
+        w.life -= dt;
+        w.r = 8 + (1 - w.life / w.maxLife) * (w.maxR - 8);
+        if (w.life <= 0) shockwaves.splice(i, 1);
+      }
+    }
+
+    function drawPxRing(cx, cy, r, col) {
+      ctx.fillStyle = col;
+      const steps = Math.max(16, Math.round(r * 1.5));
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 4, 4);
+      }
+    }
+
+    function drawPaintBlaster(px, py, ang, nozzleCol) {
+      ctx.save();
+      ctx.translate(Math.round(px), Math.round(py));
+      const flipY = Math.cos(ang) < 0 ? -1 : 1;
+      ctx.rotate(ang);
+      ctx.scale(1, flipY);
+      // 16-bit pixel art paint blaster (outline + 3 shades + colored paint tank)
+      ctx.fillStyle = '#090d22';
+      ctx.fillRect(4, -6, 16, 10);
+      ctx.fillRect(8, -9, 7, 4);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(5, -5, 13, 7);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(5, -5, 13, 2);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(5, 0, 12, 2);
+      // Paint canister on top
+      ctx.fillStyle = nozzleCol;
+      ctx.fillRect(9, -8, 5, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(10, -8, 2, 1);
+      // Colored nozzle tip
+      ctx.fillStyle = nozzleCol;
+      ctx.fillRect(18, -4, 3, 5);
+      ctx.restore();
+    }
+
+    function render() {
+      ctx.fillStyle = '#070a18';
+      ctx.fillRect(0, 0, VW, VH);
+
+      ctx.save();
+      let sx = 0, sy = 0;
+      if (shakeTime > 0) {
+        sx = Math.round((Math.random() * 2 - 1) * shakeAmp);
+        sy = Math.round((Math.random() * 2 - 1) * shakeAmp);
+      }
+      ctx.translate(Math.round(-camX + sx), Math.round(-camY + sy));
+
+      // 1. World canvas (monochrome transitioning to vibrant 16-bit color)
+      ctx.drawImage(paintCanvas, 0, 0);
+
+      // 2. Shockwaves
+      for (let i = 0; i < shockwaves.length; i++) {
+        const w = shockwaves[i];
+        ctx.globalAlpha = Math.max(0, w.life / w.maxLife);
+        drawPxRing(w.x, w.y, w.r, w.col);
+        ctx.globalAlpha = 1;
+      }
+
+      // 3. Rainbow paint bombs
+      for (let i = 0; i < bombs.length; i++) {
+        const bm = bombs[i];
+        const bob = Math.round(Math.sin(bm.anim * 5) * 3);
+        pxEllipse(ctx, Math.round(bm.x), Math.round(bm.y + 12), 12, 5, 'rgba(6, 10, 24, 0.42)');
+        ctx.drawImage(BOMB_SPR, Math.round(bm.x - 16), Math.round(bm.y - 16 + bob), 32, 26);
+      }
+
+      // 4. Y-sorted entities (enemies + hero)
+      const drawList = [];
+      for (let i = 0; i < enemies.length; i++) drawList.push({ y: enemies[i].y, kind: 'enemy', obj: enemies[i] });
+      drawList.push({ y: player.y, kind: 'player', obj: player });
+      drawList.sort((a, b) => a.y - b.y);
+
+      for (let i = 0; i < drawList.length; i++) {
+        const item = drawList[i];
+        if (item.kind === 'enemy') {
+          const e = item.obj;
+          const fi = Math.floor(e.anim) % 2;
+          const tinted = e.paintFlash > 0 || e.hp < e.maxHp;
+          let spr;
+          let sw = 36, sh = 32;
+          if (e.type === 'slime') { spr = tinted ? SPR_SLIME_C[fi] : SPR_SLIME_G[fi]; sw = 36; sh = 26; }
+          else if (e.type === 'cactus') { spr = tinted ? SPR_CACTUS_C[fi] : SPR_CACTUS_G[fi]; sw = 36; sh = 36; }
+          else { spr = tinted ? SPR_WOLF_C[fi] : SPR_WOLF_G[fi]; sw = 44; sh = 28; }
+
+          // Elliptical ground shadow
+          pxEllipse(ctx, Math.round(e.x), Math.round(e.y + 12), sw * 0.36, 6, 'rgba(6, 10, 24, 0.45)');
+          ctx.save();
+          ctx.translate(Math.round(e.x), Math.round(e.y));
+          if (e.type === 'wolf' && e.facing < 0) ctx.scale(-1, 1);
+          const hop = e.type === 'cactus' ? Math.abs(Math.sin(e.anim * 1.3)) * -5 : 0;
+          ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh + 14 + hop), sw, sh);
+          ctx.restore();
+        } else {
+          // Hero
+          const blinkHide = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
+          // Elliptical ground shadow (shrinks when jumping!)
+          const shScale = Math.max(0.45, 1 - player.z / 90);
+          pxEllipse(ctx, Math.round(player.x), Math.round(player.y + 13), Math.round(15 * shScale), Math.round(6 * shScale), 'rgba(6, 10, 24, 0.48)');
+
+          if (!blinkHide) {
+            const moving = keys.left || keys.right || keys.up || keys.down;
+            let spr;
+            if (player.invuln > 1.1) spr = SPR_HERO.hurt;
+            else if (player.z > 2) spr = SPR_HERO.jump;
+            else if (moving) spr = SPR_HERO.walk[Math.floor(player.walkAnim) % SPR_HERO.walk.length];
+            else spr = SPR_HERO.idle[Math.floor(animClock * 2.8) % 2];
+
+            const sw = Math.round(40 * (1 + player.squash * 0.4));
+            const sh = Math.round(36 * (1 - player.squash * 0.35));
+            const hx = Math.round(player.x - sw / 2);
+            const hy = Math.round(player.y - sh + 15 - player.z);
+            ctx.drawImage(spr, hx, hy, sw, sh);
+
+            // Expressive animated eyes tracking aim direction!
+            if (player.blinkTimer > 0) {
+              const exOff = Math.round(player.aimX * 3);
+              const eyOff = Math.round(player.aimY * 2);
+              const baseEyeY = hy + Math.round(sh * 0.36) + eyOff;
+              const leftEyeX = Math.round(player.x - 6 + exOff);
+              const rightEyeX = Math.round(player.x + 3 + exOff);
+              ctx.fillStyle = '#0c1021';
+              ctx.fillRect(leftEyeX, baseEyeY, 3, 5);
+              ctx.fillRect(rightEyeX, baseEyeY, 3, 5);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(leftEyeX, baseEyeY, 1, 2);
+              ctx.fillRect(rightEyeX, baseEyeY, 1, 2);
+            } else {
+              // Blinking cute eyes
+              const baseEyeY = hy + Math.round(sh * 0.41);
+              ctx.fillStyle = '#0c1021';
+              ctx.fillRect(Math.round(player.x - 6), baseEyeY, 4, 2);
+              ctx.fillRect(Math.round(player.x + 3), baseEyeY, 4, 2);
+            }
+
+            // Paint blaster aimed at target
+            const ang = Math.atan2(player.aimY, player.aimX);
+            drawPaintBlaster(player.x, player.y - 4 - player.z, ang, getCurrentPaintColor());
+          }
+        }
+      }
+
+      // 5. Paint droplets (bullets)
+      for (let i = 0; i < bullets.length; i++) {
+        const b = bullets[i];
+        pxEllipse(ctx, Math.round(b.x), Math.round(b.y), 7, 7, '#090d22');
+        pxEllipse(ctx, Math.round(b.x), Math.round(b.y), 5, 5, b.col);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 2), 2, 2);
+      }
+
+      // 6. Paint particles
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), p.size + 2, p.size + 2);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.restore();
+
+      // 7. Screen-space zone banner
+      if (bannerTimer > 0 && bannerText) {
+        ctx.font = '700 20px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#050816';
+        ctx.fillText(bannerText, VW / 2 + 2, 46 + 2);
+        ctx.fillStyle = bannerCol;
+        ctx.fillText(bannerText, VW / 2, 46);
+      }
+    }
+
+    function tick(ts) {
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.033, Math.max(0.001, (ts - lastTime) / 1000));
+      lastTime = ts;
+      animClock += dt;
+
+      if (running && !paused && !gameOver) {
+        update(dt);
+        updateFX(dt);
+      } else {
+        updateFX(dt * 0.4);
+      }
+      render();
+      requestAnimationFrame(tick);
+    }
+
+    // ==================== UNIFIED CONTROLS ====================
+    function setDirKey(e, down) {
+      const k = (e.key || '').toLowerCase();
+      const c = e.code;
+      if (c === 'ArrowUp' || c === 'KeyW' || k === 'z' || k === 'w') keys.up = down;
+      if (c === 'ArrowDown' || c === 'KeyS' || k === 's') keys.down = down;
+      if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
+      if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
+      if (c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') keys.shoot = down;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      setDirKey(e, true);
+      if (e.code === 'Space') {
+        if (running && !paused && !gameOver) {
+          e.preventDefault();
+          if (!e.repeat) triggerJump();
+        }
+      }
+      if (e.code === 'KeyP' && running && !gameOver) {
+        togglePause();
+      }
+    });
+    window.addEventListener('keyup', (e) => setDirKey(e, false));
+
+    function updateMouse(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      mouseCanvasX = ((clientX - rect.left) / rect.width) * VW;
+      mouseCanvasY = ((clientY - rect.top) / rect.height) * VH;
+      mouseMovedRecently = 1.6;
+    }
+    canvas.addEventListener('pointermove', (e) => updateMouse(e.clientX, e.clientY));
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      updateMouse(e.clientX, e.clientY);
+      mouseDown = true;
+      firePaint();
+    });
+    window.addEventListener('pointerup', () => { mouseDown = false; });
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+    }
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(false));
+    btnStart.addEventListener('click', () => resetGame(false));
+
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const d = ev.detail || {};
+      const cb = Math.max(0, Math.round(Number(d.best) || 0));
+      if (cb > readBest()) {
+        try { localStorage.setItem('arcada_color_splash_best', String(cb)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(cb, readBest()));
+    });
+
+    resetGame(true);
+    requestAnimationFrame(tick);
+  })();
+  </script>
+</body>
+</html>

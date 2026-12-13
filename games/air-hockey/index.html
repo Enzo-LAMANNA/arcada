@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Air Hockey — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    .hud-score-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .player-swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border: 2px solid #050714;
+      flex-shrink: 0;
+    }
+    .hud-target {
+      padding: 4px 12px;
+      background: rgba(9, 11, 28, 0.85);
+      border: 2px solid #2b3570;
+      font-size: 0.62rem;
+      color: var(--yellow);
+      letter-spacing: 0.05em;
+    }
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.62rem;
+      padding: 5px 12px;
+      border: 2px solid #38bdf8;
+      background: rgba(14, 165, 233, 0.16);
+      color: #7dd3fc;
+      letter-spacing: 0.06em;
+    }
+    .diff-picker {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin: 6px 0 4px;
+    }
+    .diff-pick-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 0;
+      border: 3px solid #394485;
+      background: #101533;
+      color: #cbd5e1;
+      cursor: pointer;
+      box-shadow: 3px 3px 0 #050714;
+      transition: transform 0.08s ease, border-color 0.1s ease, color 0.1s ease;
+    }
+    .diff-pick-btn:hover { transform: translate(-1px, -1px); color: #ffffff; border-color: #64748b; }
+    .diff-pick-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #050714; }
+    .diff-pick-btn[data-diff="easy"].diff-active {
+      background: #14532d; border-color: #4ade80; color: #bbf7d0;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+    .diff-pick-btn[data-diff="medium"].diff-active {
+      background: #713f12; border-color: #facc15; color: #fef08a;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+    .diff-pick-btn[data-diff="hard"].diff-active {
+      background: #831843; border-color: #ff1b7c; color: #fbcfe8;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+    #hockeyCanvas {
+      cursor: crosshair;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body data-no-duo="true" data-allow-diff="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ AIR HOCKEY</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>AIR HOCKEY</h1>
+      <p>Catégorie SPORT — Duel arcade néon 16-bit en 7 points avec enchaînement de manches</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group" id="diffGroup">
+        <span class="ctrl-group-label">DIFFICULTÉ :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-score-wrap">
+          <span class="player-swatch" style="background:#22d3ee;"></span>
+          <span class="hud-label">JOUEUR</span>
+        </span>
+        <span class="hud-value" id="scoreP1" style="color:#38bdf8;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" id="rankedScoreEl" style="color:#facc15;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-target" id="roundDisplay">MANCHE 1 • 7 PTS</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-score-wrap">
+          <span class="player-swatch" id="aiSwatch" style="background:#f59e0b;"></span>
+          <span class="hud-label" id="aiLabel">IA MOYEN</span>
+        </span>
+        <span class="hud-value" id="scoreP2" style="color:#ff1b7c;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" id="bestEl" style="color:#6ee71b;">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="hockeyCanvas" width="880" height="520"></canvas>
+      <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">DUEL ARCADE • PREMIER À 7 BUTS</span>
+        <h2 class="overlay-title" id="overlayTitle">AIR HOCKEY</h2>
+        <p class="overlay-sub" id="overlaySub">Déplace ton maillet à la souris ou avec Z Q S D / Flèches. Utilise Espace, Clic gauche ou E / X / Shift pour déclencher une impulsion Smash !</p>
+        <div class="diff-picker" id="overlayDiffPicker">
+          <button type="button" class="diff-pick-btn" data-diff="easy">FACILE</button>
+          <button type="button" class="diff-pick-btn diff-active" data-diff="medium">MOYEN</button>
+          <button type="button" class="diff-pick-btn" data-diff="hard">DIFFICILE</button>
+        </div>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>DÉPLACER :</strong> Souris ou Z Q S D / Flèches</span>
+      <span><strong>SMASH / IMPULSION :</strong> Espace / Clic gauche / E / X / Shift</span>
+      <span><strong>PAUSE :</strong> Entrée ou Échap</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=41"></script>
+  <script>
+  (function () {
+    const canvas = document.getElementById('hockeyCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const scoreP1El = document.getElementById('scoreP1');
+    const scoreP2El = document.getElementById('scoreP2');
+    const rankedScoreEl = document.getElementById('rankedScoreEl');
+    const bestEl = document.getElementById('bestEl');
+    const roundDisplayEl = document.getElementById('roundDisplay');
+    const aiLabelEl = document.getElementById('aiLabel');
+    const aiSwatchEl = document.getElementById('aiSwatch');
+    const overlay = document.getElementById('overlay');
+    const overlayBadge = document.getElementById('overlayBadge');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+    const overlayDiffPicker = document.getElementById('overlayDiffPicker');
+
+    // Table geometry (pixel-aligned 16-bit proportions)
+    const FRAME = 28;
+    const T_LEFT = FRAME;
+    const T_TOP = FRAME;
+    const T_RIGHT = W - FRAME;
+    const T_BOTTOM = H - FRAME;
+    const T_W = T_RIGHT - T_LEFT;
+    const T_H = T_BOTTOM - T_TOP;
+    const MID_X = W / 2;
+    const MID_Y = H / 2;
+    const GOAL_HALF = 86;
+    const GOAL_TOP = MID_Y - GOAL_HALF;
+    const GOAL_BOT = MID_Y + GOAL_HALF;
+    const CORNER_R = 26;
+
+    const WIN_GOALS = 7;
+    const MALLET_R = 28;
+    const PUCK_R = 16;
+
+    const DIFFS = {
+      easy: {
+        label: 'FACILE',
+        aiColor: '#4ade80',
+        aiMid: '#16a34a',
+        aiDark: '#14532d',
+        aiLight: '#bbf7d0',
+        aiSpeed: 310,
+        aiAttackSpeed: 370,
+        reactLag: 0.20,
+        aimJitter: 36,
+        defendX: T_RIGHT - 72,
+        puckCap: 880,
+        scoreMult: 1.0
+      },
+      medium: {
+        label: 'MOYEN',
+        aiColor: '#facc15',
+        aiMid: '#d97706',
+        aiDark: '#78350f',
+        aiLight: '#fef08a',
+        aiSpeed: 455,
+        aiAttackSpeed: 540,
+        reactLag: 0.11,
+        aimJitter: 18,
+        defendX: T_RIGHT - 84,
+        puckCap: 980,
+        scoreMult: 1.0
+      },
+      hard: {
+        label: 'DIFFICILE',
+        aiColor: '#ff1b7c',
+        aiMid: '#be123c',
+        aiDark: '#6b0f2a',
+        aiLight: '#fbcfe8',
+        aiSpeed: 620,
+        aiAttackSpeed: 730,
+        reactLag: 0.04,
+        aimJitter: 6,
+        defendX: T_RIGHT - 96,
+        puckCap: 1080,
+        scoreMult: 1.0
+      }
+    };
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const initDiffParam = String(urlParams.get('diff') || '').toLowerCase();
+    let diff = DIFFS[initDiffParam] ? initDiffParam : 'medium';
+
+    // ==================== PIXEL ART SPRITE ENGINE (OFFSCREEN) ====================
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      return { c, g };
+    }
+
+    function pxEllipse(g, cx, cy, rx, ry, col) {
+      g.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx));
+      const ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy++) {
+        const t = dy / ryi;
+        const span = Math.floor(rxi * Math.sqrt(Math.max(0, 1 - t * t)));
+        g.fillRect(Math.round(cx - span), Math.round(cy + dy), span * 2 + 1, 1);
+      }
+    }
+
+    // Build detailed 32x32 16-bit Mallet sprite (base + metallic rim + 3D handle + specular)
+    function buildMalletSprite(pal) {
+      const S = 32;
+      const { c, g } = makeCanvas(S, S);
+      const cx = 15.5, cy = 15.5;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          if (d > 15.2) continue;
+          let col = null;
+          if (d > 14.0) {
+            col = '#060918'; // 1px dark outline
+          } else if (d > 12.2) {
+            // Outer metallic bumper with top-left highlight and bottom-right shade
+            const light = (-dx * 0.7 - dy * 0.7) / 14;
+            col = light > 0.35 ? '#e2e8f0' : (light > -0.1 ? '#94a3b8' : '#334155');
+          } else if (d > 11.1) {
+            col = '#0a0f24'; // Inner groove
+          } else if (d > 6.8) {
+            // Colored main deck (4 shades)
+            const light = (-dx * 0.65 - dy * 0.75) / 11;
+            if (light > 0.42) col = pal.light;
+            else if (light > 0.05) col = pal.main;
+            else if (light > -0.35) col = pal.mid;
+            else col = pal.dark;
+          } else if (d > 5.7) {
+            col = '#060918'; // Handle base outline
+          } else {
+            // Raised center striker knob (3D dome shifted slightly up-left)
+            const hd = Math.hypot(dx + 0.8, dy + 1.0);
+            if (hd < 2.1) col = '#ffffff';
+            else if (hd < 3.6) col = pal.light;
+            else if (hd < 4.9) col = pal.main;
+            else col = pal.dark;
+          }
+          if (col) {
+            g.fillStyle = col;
+            g.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      // Subtle pixel rivets at 4 cardinal points on colored ring
+      g.fillStyle = '#ffffff';
+      g.fillRect(15, 4, 2, 1);
+      g.fillRect(4, 15, 1, 2);
+      g.fillStyle = '#060918';
+      g.fillRect(15, 27, 2, 1);
+      g.fillRect(27, 15, 1, 2);
+      return c;
+    }
+
+    // Build detailed 20x20 16-bit Luminous Puck sprites (normal + hot/smash)
+    function buildPuckSprite(hot) {
+      const S = 20;
+      const { c, g } = makeCanvas(S, S);
+      const cx = 9.5, cy = 9.5;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          if (d > 9.3) continue;
+          let col = '#070a18';
+          if (d <= 8.2) {
+            if (d > 6.6) {
+              const l = (-dx - dy) / 9;
+              col = hot
+                ? (l > 0.2 ? '#fef08a' : (l > -0.25 ? '#f59e0b' : '#b45309'))
+                : (l > 0.2 ? '#e0f2fe' : (l > -0.25 ? '#38bdf8' : '#0369a1'));
+            } else if (d > 5.5) {
+              col = hot ? '#7c2d12' : '#0c4a6e';
+            } else {
+              const cd = Math.hypot(dx + 0.8, dy + 0.8);
+              if (cd < 2.2) col = '#ffffff';
+              else if (cd < 4.0) col = hot ? '#fde047' : '#7dd3fc';
+              else col = hot ? '#f97316' : '#0ea5e9';
+            }
+          }
+          g.fillStyle = col;
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    // Build 12x12 pixel art spark sprite
+    function buildSparkSprite(core, edge) {
+      const mat = [
+        '.....ee.....',
+        '.....ee.....',
+        '....eCCe....',
+        '..e.eCCe.e..',
+        '...eCWWCe...',
+        'eeeCWWWWCeee',
+        'eeeCWWWWCeee',
+        '...eCWWCe...',
+        '..e.eCCe.e..',
+        '....eCCe....',
+        '.....ee.....',
+        '.....ee.....'
+      ];
+      const { c, g } = makeCanvas(12, 12);
+      for (let y = 0; y < 12; y++) {
+        for (let x = 0; x < 12; x++) {
+          const ch = mat[y][x];
+          if (ch === '.') continue;
+          g.fillStyle = ch === 'W' ? '#ffffff' : (ch === 'C' ? core : edge);
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    const SPR_PLAYER_MALLET = buildMalletSprite({ light: '#a5f3fc', main: '#22d3ee', mid: '#0891b2', dark: '#164e63' });
+    const SPR_PLAYER_MALLET_BOOST = buildMalletSprite({ light: '#ffffff', main: '#fef08a', mid: '#38bdf8', dark: '#0369a1' });
+    const SPR_AI_MALLETS = {
+      easy: buildMalletSprite({ light: '#bbf7d0', main: '#4ade80', mid: '#16a34a', dark: '#14532d' }),
+      medium: buildMalletSprite({ light: '#fef08a', main: '#facc15', mid: '#d97706', dark: '#78350f' }),
+      hard: buildMalletSprite({ light: '#fbcfe8', main: '#ff1b7c', mid: '#be123c', dark: '#500724' })
+    };
+    const SPR_PUCK = buildPuckSprite(false);
+    const SPR_PUCK_HOT = buildPuckSprite(true);
+    const SPR_SPARK_CYAN = buildSparkSprite('#67e8f9', '#0284c7');
+    const SPR_SPARK_GOLD = buildSparkSprite('#fef08a', '#f59e0b');
+    const SPR_SPARK_PINK = buildSparkSprite('#fda4af', '#ff1b7c');
+
+    // Pre-rendered detailed 16-bit Ice Table (880x520)
+    const tableCache = (function buildTableCanvas() {
+      const { c, g } = makeCanvas(W, H);
+      const px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+
+      // Outer cabinet dark void
+      px(0, 0, W, H, '#050816');
+
+      // Beveled metallic outer frame (4 layers)
+      px(4, 4, W - 8, H - 8, '#1e2948');
+      px(6, 6, W - 12, H - 12, '#3b4a78');
+      px(10, 10, W - 20, H - 20, '#253159');
+      px(16, 16, W - 32, H - 32, '#131b38');
+      px(22, 22, W - 44, H - 44, '#090e24');
+
+      // Highlight top/left bevel & dark bottom/right bevel
+      px(6, 6, W - 12, 3, '#64748b');
+      px(6, 6, 3, H - 12, '#64748b');
+      px(6, H - 9, W - 12, 3, '#0b1024');
+      px(W - 9, 6, 3, H - 12, '#0b1024');
+
+      // Corner metallic plates with pixel rivets
+      const corners = [
+        [8, 8], [W - 32, 8], [8, H - 32], [W - 32, H - 32]
+      ];
+      corners.forEach(([cx, cy]) => {
+        px(cx, cy, 24, 24, '#2d3b66');
+        px(cx + 2, cy + 2, 20, 20, '#475569');
+        px(cx + 3, cy + 3, 18, 2, '#94a3b8');
+        px(cx + 4, cy + 4, 4, 4, '#0f172a');
+        px(cx + 5, cy + 5, 2, 2, '#cbd5e1');
+        px(cx + 16, cy + 16, 4, 4, '#0f172a');
+        px(cx + 17, cy + 17, 2, 2, '#cbd5e1');
+      });
+
+      // Textured icy playing surface (pixel tile pattern + frost streaks + air holes)
+      const TILE = 16;
+      for (let ty = T_TOP; ty < T_BOTTOM; ty += TILE) {
+        for (let tx = T_LEFT; tx < T_RIGHT; tx += TILE) {
+          const checker = ((tx / TILE) + (ty / TILE)) % 2 === 0;
+          const distCenter = Math.hypot((tx + 8 - MID_X) / (T_W * 0.55), (ty + 8 - MID_Y) / (T_H * 0.55));
+          const col = distCenter < 0.72
+            ? (checker ? '#102446' : '#0e203e')
+            : (checker ? '#0c1b36' : '#0a172f');
+          px(tx, ty, Math.min(TILE, T_RIGHT - tx), Math.min(TILE, T_BOTTOM - ty), col);
+          // Micro air-hockey air vent dot every 32px
+          if (((tx - T_LEFT) % 32 === 0) && ((ty - T_TOP) % 32 === 0)) {
+            px(tx + 7, ty + 7, 2, 2, '#1c3b6b');
+          }
+        }
+      }
+
+      // Subtle diagonal pixel ice sheen bands
+      g.fillStyle = 'rgba(125, 211, 252, 0.045)';
+      for (let s = -H; s < W; s += 88) {
+        for (let y = T_TOP; y < T_BOTTOM; y += 2) {
+          const x = s + Math.floor((y - T_TOP) * 0.65);
+          const bx = Math.max(T_LEFT, x);
+          const ex = Math.min(T_RIGHT, x + 22);
+          if (ex > bx) g.fillRect(bx, y, ex - bx, 2);
+        }
+      }
+
+      // Inner neon border rails (top, bottom, and goal-framed sides)
+      px(T_LEFT, T_TOP, T_W, 4, '#38bdf8');
+      px(T_LEFT, T_TOP + 4, T_W, 2, '#0284c7');
+      px(T_LEFT, T_BOTTOM - 4, T_W, 4, '#38bdf8');
+      px(T_LEFT, T_BOTTOM - 6, T_W, 2, '#0284c7');
+
+      // Left side walls (cyan side)
+      px(T_LEFT, T_TOP, 4, GOAL_TOP - T_TOP, '#22d3ee');
+      px(T_LEFT, GOAL_BOT, 4, T_BOTTOM - GOAL_BOT, '#22d3ee');
+      // Right side walls (magenta side)
+      px(T_RIGHT - 4, T_TOP, 4, GOAL_TOP - T_TOP, '#ff1b7c');
+      px(T_RIGHT - 4, GOAL_BOT, 4, T_BOTTOM - GOAL_BOT, '#ff1b7c');
+
+      // Center dividing line (glowing pixel dashes)
+      px(MID_X - 3, T_TOP + 6, 6, T_H - 12, 'rgba(56, 189, 248, 0.16)');
+      for (let y = T_TOP + 10; y < T_BOTTOM - 10; y += 16) {
+        px(MID_X - 1, y, 2, 10, '#38bdf8');
+      }
+
+      // Attack zone lines
+      px(T_LEFT + Math.round(T_W * 0.25), T_TOP + 8, 2, T_H - 16, 'rgba(34, 211, 238, 0.22)');
+      px(T_RIGHT - Math.round(T_W * 0.25), T_TOP + 8, 2, T_H - 16, 'rgba(255, 27, 124, 0.22)');
+
+      // Pixel art center ring + inner emblem
+      function drawPxRing(cx, cy, r, thick, col) {
+        g.fillStyle = col;
+        const ri = Math.ceil(r + thick);
+        for (let dy = -ri; dy <= ri; dy++) {
+          for (let dx = -ri; dx <= ri; dx++) {
+            const d = Math.hypot(dx, dy);
+            if (d >= r - thick * 0.5 && d <= r + thick * 0.5) {
+              g.fillRect(Math.round(cx + dx), Math.round(cy + dy), 1, 1);
+            }
+          }
+        }
+      }
+      drawPxRing(MID_X, MID_Y, 64, 4, 'rgba(56, 189, 248, 0.22)');
+      drawPxRing(MID_X, MID_Y, 64, 2, '#38bdf8');
+      drawPxRing(MID_X, MID_Y, 20, 2, '#facc15');
+      pxEllipse(g, MID_X, MID_Y, 6, 6, '#1e3a6d');
+      pxEllipse(g, MID_X, MID_Y, 3, 3, '#facc15');
+
+      // Goal creases (semi-circles)
+      function drawGoalCrease(gx, dir, col) {
+        g.fillStyle = col;
+        const r = GOAL_HALF + 8;
+        for (let dy = -r - 2; dy <= r + 2; dy++) {
+          for (let dx = 0; dx <= r + 2; dx++) {
+            const d = Math.hypot(dx, dy);
+            if (d >= r - 1.5 && d <= r + 1.5) {
+              g.fillRect(Math.round(gx + dx * dir), Math.round(MID_Y + dy), 1, 1);
+            }
+          }
+        }
+      }
+      drawGoalCrease(T_LEFT, 1, 'rgba(34, 211, 238, 0.55)');
+      drawGoalCrease(T_RIGHT, -1, 'rgba(255, 27, 124, 0.55)');
+
+      // Recessed Goal Pockets with pixel net grid
+      // Left goal (player's goal)
+      px(4, GOAL_TOP - 4, T_LEFT - 4, GOAL_HALF * 2 + 8, '#0b1024');
+      px(8, GOAL_TOP, T_LEFT - 8, GOAL_HALF * 2, '#050814');
+      for (let gy = GOAL_TOP + 6; gy < GOAL_BOT; gy += 10) {
+        px(10, gy, T_LEFT - 12, 1, 'rgba(34, 211, 238, 0.28)');
+      }
+      for (let gx = 12; gx < T_LEFT; gx += 6) {
+        px(gx, GOAL_TOP + 2, 1, GOAL_HALF * 2 - 4, 'rgba(34, 211, 238, 0.22)');
+      }
+      // Goal posts
+      px(T_LEFT - 6, GOAL_TOP - 6, 10, 8, '#e2e8f0');
+      px(T_LEFT - 4, GOAL_TOP - 4, 6, 4, '#22d3ee');
+      px(T_LEFT - 6, GOAL_BOT - 2, 10, 8, '#e2e8f0');
+      px(T_LEFT - 4, GOAL_BOT, 6, 4, '#22d3ee');
+
+      // Right goal (AI's goal)
+      px(T_RIGHT, GOAL_TOP - 4, W - T_RIGHT - 4, GOAL_HALF * 2 + 8, '#0b1024');
+      px(T_RIGHT, GOAL_TOP, W - T_RIGHT - 8, GOAL_HALF * 2, '#050814');
+      for (let gy = GOAL_TOP + 6; gy < GOAL_BOT; gy += 10) {
+        px(T_RIGHT + 2, gy, W - T_RIGHT - 12, 1, 'rgba(255, 27, 124, 0.28)');
+      }
+      for (let gx = T_RIGHT + 4; gx < W - 10; gx += 6) {
+        px(gx, GOAL_TOP + 2, 1, GOAL_HALF * 2 - 4, 'rgba(255, 27, 124, 0.22)');
+      }
+      px(T_RIGHT - 4, GOAL_TOP - 6, 10, 8, '#e2e8f0');
+      px(T_RIGHT - 2, GOAL_TOP - 4, 6, 4, '#ff1b7c');
+      px(T_RIGHT - 4, GOAL_BOT - 2, 10, 8, '#e2e8f0');
+      px(T_RIGHT - 2, GOAL_BOT, 6, 4, '#ff1b7c');
+
+      return c;
+    })();
+
+    // ==================== GAME STATE ====================
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let betweenRounds = false;
+    let roundNum = 1;
+    let totalScore = 0;
+    let p1Goals = 0;
+    let p2Goals = 0;
+    let rallyHits = 0;
+    let serveTimer = 0;
+    let animClock = 0;
+    let shakeTime = 0;
+    let shakeAmp = 5;
+    let goalFlash = 0;
+    let goalFlashCol = '#22d3ee';
+    let bannerText = '';
+    let bannerCol = '#facc15';
+    let bannerTimer = 0;
+    let lastTime = 0;
+
+    const p1 = {
+      x: T_LEFT + 110,
+      y: MID_Y,
+      vx: 0,
+      vy: 0,
+      prevX: T_LEFT + 110,
+      prevY: MID_Y,
+      boostTimer: 0,
+      boostCd: 0,
+      flash: 0
+    };
+
+    const ai = {
+      x: T_RIGHT - 110,
+      y: MID_Y,
+      vx: 0,
+      vy: 0,
+      prevX: T_RIGHT - 110,
+      prevY: MID_Y,
+      targetX: T_RIGHT - 90,
+      targetY: MID_Y,
+      thinkTimer: 0,
+      jitterY: 0,
+      flash: 0
+    };
+
+    const puck = {
+      x: MID_X,
+      y: MID_Y,
+      vx: 0,
+      vy: 0,
+      hotTimer: 0,
+      stuckTimer: 0,
+      trail: []
+    };
+
+    const particles = [];
+    const shockwaves = [];
+    const wallFlashes = []; // { side, pos, t, col }
+
+    // Input state
+    const keys = Object.create(null);
+    let mouseActive = false;
+    let mouseX = T_LEFT + 110;
+    let mouseY = MID_Y;
+
+    function getBestKey(d = diff) {
+      return `arcada_air_hockey_best_${d}`;
+    }
+    function readBest(d = diff) {
+      return Math.max(0, parseInt(localStorage.getItem(getBestKey(d)) || '0', 10) || 0);
+    }
+    function saveBest(val, d = diff) {
+      if (val > readBest(d)) {
+        try { localStorage.setItem(getBestKey(d), String(val)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(val, readBest(d)));
+    }
+
+    function playSfx(kind) {
+      if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
+        try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
+      }
+    }
+
+    function spawnSparks(x, y, count, spr, speedBase) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = speedBase * (0.45 + Math.random() * 0.9);
+        particles.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 0.22 + Math.random() * 0.26,
+          maxLife: 0.48,
+          spr,
+          size: Math.random() < 0.45 ? 10 : 6
+        });
+      }
+    }
+
+    function spawnWave(x, y, col, maxR) {
+      shockwaves.push({ x, y, r: 10, maxR, col, life: 0.26, maxLife: 0.26 });
+    }
+
+    function triggerShake(amp, dur) {
+      shakeAmp = Math.max(shakeAmp, amp);
+      shakeTime = Math.max(shakeTime, dur);
+    }
+
+    function showBanner(text, col, dur = 1.15) {
+      bannerText = text;
+      bannerCol = col;
+      bannerTimer = dur;
+    }
+
+    function addScore(pts, immediate = false) {
+      if (pts <= 0) return;
+      totalScore += Math.round(pts);
+      rankedScoreEl.textContent = String(totalScore);
+      saveBest(totalScore, diff);
+      window.dispatchEvent(new CustomEvent('arcada-score-update', {
+        detail: { score: totalScore, immediate }
+      }));
+    }
+
+    function updateDiffUI() {
+      const cfg = DIFFS[diff];
+      aiLabelEl.textContent = `IA ${cfg.label}`;
+      aiSwatchEl.style.background = cfg.aiColor;
+      document.querySelectorAll('[data-diff]').forEach((b) => {
+        b.classList.toggle('diff-active', b.dataset.diff === diff);
+      });
+      bestEl.textContent = String(readBest(diff));
+      roundDisplayEl.textContent = `MANCHE ${roundNum} • ${WIN_GOALS} PTS`;
+    }
+
+    function setDifficulty(nextDiff, notify = true) {
+      if (!DIFFS[nextDiff]) return;
+      diff = nextDiff;
+      updateDiffUI();
+      if (notify) {
+        window.dispatchEvent(new CustomEvent('arcada-diff-change', {
+          detail: { diff, best: readBest(diff) }
+        }));
+      }
+      if (running || gameOver) {
+        resetMatch(true);
+      }
+    }
+
+    function resetPositions(serveToPlayer) {
+      p1.x = T_LEFT + 115;
+      p1.y = MID_Y;
+      p1.vx = 0; p1.vy = 0;
+      p1.prevX = p1.x; p1.prevY = p1.y;
+      p1.boostTimer = 0;
+
+      ai.x = T_RIGHT - 115;
+      ai.y = MID_Y;
+      ai.vx = 0; ai.vy = 0;
+      ai.prevX = ai.x; ai.prevY = ai.y;
+      ai.targetX = ai.x; ai.targetY = ai.y;
+
+      puck.x = serveToPlayer === null ? MID_X : (serveToPlayer ? MID_X - 75 : MID_X + 75);
+      puck.y = MID_Y;
+      puck.vx = 0;
+      puck.vy = 0;
+      puck.hotTimer = 0;
+      puck.stuckTimer = 0;
+      puck.trail.length = 0;
+      rallyHits = 0;
+      serveTimer = 0.65;
+    }
+
+    function resetMatch(showTitleOverlay) {
+      running = !showTitleOverlay;
+      paused = false;
+      gameOver = false;
+      betweenRounds = false;
+      roundNum = 1;
+      totalScore = 0;
+      p1Goals = 0;
+      p2Goals = 0;
+      particles.length = 0;
+      shockwaves.length = 0;
+      wallFlashes.length = 0;
+      scoreP1El.textContent = '0';
+      scoreP2El.textContent = '0';
+      rankedScoreEl.textContent = '0';
+      btnPause.textContent = 'PAUSE';
+      updateDiffUI();
+      resetPositions(null);
+      if (showTitleOverlay) {
+        overlayBadge.textContent = `DUEL ARCADE • ${DIFFS[diff].label}`;
+        overlayTitle.textContent = 'AIR HOCKEY';
+        overlaySub.textContent = 'Déplace ton maillet à la souris ou avec Z Q S D / Flèches. Utilise Espace, Clic gauche ou E / X / Shift pour une impulsion Smash !';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlayDiffPicker.style.display = 'flex';
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+        showBanner('ENGAGEMENT !', '#38bdf8', 0.9);
+        playSfx('start');
+      }
+    }
+
+    function startNextRound() {
+      roundNum++;
+      p1Goals = 0;
+      p2Goals = 0;
+      betweenRounds = false;
+      running = true;
+      paused = false;
+      scoreP1El.textContent = '0';
+      scoreP2El.textContent = '0';
+      updateDiffUI();
+      resetPositions(null);
+      overlay.classList.add('hidden');
+      showBanner(`MANCHE ${roundNum}`, '#facc15', 1.1);
+      playSfx('start');
+    }
+
+    function triggerBoost() {
+      if (!running || paused || gameOver || p1.boostCd > 0) return;
+      p1.boostTimer = 0.18;
+      p1.boostCd = 0.72;
+      p1.flash = 0.2;
+      spawnWave(p1.x, p1.y, '#38bdf8', 54);
+      spawnSparks(p1.x, p1.y, 8, SPR_SPARK_CYAN, 170);
+      playSfx('jump');
+    }
+
+    function clampPlayer(obj, isLeft) {
+      const minX = isLeft ? T_LEFT + 4 + MALLET_R : MID_X + MALLET_R + 2;
+      const maxX = isLeft ? MID_X - MALLET_R - 2 : T_RIGHT - 4 - MALLET_R;
+      const minY = T_TOP + 6 + MALLET_R;
+      const maxY = T_BOTTOM - 6 - MALLET_R;
+      obj.x = Math.max(minX, Math.min(maxX, obj.x));
+      obj.y = Math.max(minY, Math.min(maxY, obj.y));
+    }
+
+    function updatePlayer(dt) {
+      p1.prevX = p1.x;
+      p1.prevY = p1.y;
+      if (p1.boostTimer > 0) p1.boostTimer = Math.max(0, p1.boostTimer - dt);
+      if (p1.boostCd > 0) p1.boostCd = Math.max(0, p1.boostCd - dt);
+      if (p1.flash > 0) p1.flash = Math.max(0, p1.flash - dt);
+
+      let dx = 0, dy = 0;
+      if (keys.left) dx -= 1;
+      if (keys.right) dx += 1;
+      if (keys.up) dy -= 1;
+      if (keys.down) dy += 1;
+
+      const kbMoving = dx !== 0 || dy !== 0;
+      if (kbMoving) {
+        mouseActive = false;
+        const len = Math.hypot(dx, dy);
+        dx /= len; dy /= len;
+        const spd = p1.boostTimer > 0 ? 860 : 540;
+        p1.x += dx * spd * dt;
+        p1.y += dy * spd * dt;
+      } else if (mouseActive) {
+        const tx = Math.max(T_LEFT + 4 + MALLET_R, Math.min(MID_X - MALLET_R - 2, mouseX));
+        const ty = Math.max(T_TOP + 6 + MALLET_R, Math.min(T_BOTTOM - 6 - MALLET_R, mouseY));
+        const maxStep = (p1.boostTimer > 0 ? 1150 : 880) * dt;
+        const mdx = tx - p1.x;
+        const mdy = ty - p1.y;
+        const dist = Math.hypot(mdx, mdy);
+        if (dist > 0.5) {
+          const step = Math.min(dist, maxStep);
+          p1.x += (mdx / dist) * step;
+          p1.y += (mdy / dist) * step;
+        }
+      }
+
+      if (p1.boostTimer > 0 && !kbMoving && !mouseActive) {
+        // Auto-lunge toward puck on keyboard smash if idle
+        const ang = Math.atan2(puck.y - p1.y, puck.x - p1.x);
+        p1.x += Math.cos(ang) * 520 * dt;
+        p1.y += Math.sin(ang) * 520 * dt;
+      }
+
+      clampPlayer(p1, true);
+      p1.vx = (p1.x - p1.prevX) / Math.max(0.001, dt);
+      p1.vy = (p1.y - p1.prevY) / Math.max(0.001, dt);
+    }
+
+    function updateAI(dt) {
+      ai.prevX = ai.x;
+      ai.prevY = ai.y;
+      if (ai.flash > 0) ai.flash = Math.max(0, ai.flash - dt);
+
+      const cfg = DIFFS[diff];
+      const roundBoost = 1 + Math.min(0.28, (roundNum - 1) * 0.06);
+      ai.thinkTimer -= dt;
+      if (ai.thinkTimer <= 0) {
+        ai.thinkTimer = cfg.reactLag;
+        ai.jitterY = (Math.random() * 2 - 1) * cfg.aimJitter;
+      }
+
+      const puckInAiHalf = puck.x > MID_X - 18;
+      let tx = cfg.defendX;
+      let ty = MID_Y;
+      let spd = cfg.aiSpeed * roundBoost;
+
+      if (puckInAiHalf && serveTimer <= 0) {
+        if (puck.x > ai.x + 10) {
+          // Puck behind AI: retreat smoothly around it without own-goaling
+          tx = Math.min(T_RIGHT - MALLET_R - 8, puck.x + 36);
+          ty = puck.y < MID_Y ? puck.y + 46 : puck.y - 46;
+          spd = cfg.aiAttackSpeed * roundBoost;
+        } else {
+          // Strike the puck toward player's goal
+          tx = puck.x + 12;
+          ty = puck.y + ai.jitterY * 0.45;
+          spd = cfg.aiAttackSpeed * roundBoost;
+        }
+      } else {
+        // Predictive defense
+        let predY = puck.y;
+        if (puck.vx > 30) {
+          const tReach = (cfg.defendX - puck.x) / puck.vx;
+          if (tReach > 0 && tReach < 1.2) {
+            predY = puck.y + puck.vy * tReach;
+            while (predY < T_TOP + PUCK_R || predY > T_BOTTOM - PUCK_R) {
+              if (predY < T_TOP + PUCK_R) predY = 2 * (T_TOP + PUCK_R) - predY;
+              if (predY > T_BOTTOM - PUCK_R) predY = 2 * (T_BOTTOM - PUCK_R) - predY;
+            }
+          }
+        }
+        tx = cfg.defendX;
+        ty = Math.max(GOAL_TOP - 24, Math.min(GOAL_BOT + 24, predY + ai.jitterY));
+      }
+
+      const dx = tx - ai.x;
+      const dy = ty - ai.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1) {
+        const step = Math.min(dist, spd * dt);
+        ai.x += (dx / dist) * step;
+        ai.y += (dy / dist) * step;
+      }
+
+      clampPlayer(ai, false);
+      ai.vx = (ai.x - ai.prevX) / Math.max(0.001, dt);
+      ai.vy = (ai.y - ai.prevY) / Math.max(0.001, dt);
+    }
+
+    function resolveMalletPuck(mallet, isPlayer) {
+      const dx = puck.x - mallet.x;
+      const dy = puck.y - mallet.y;
+      const dist = Math.hypot(dx, dy);
+      const minD = MALLET_R + PUCK_R;
+      if (dist >= minD || dist < 0.0001) return;
+
+      const nx = dx / dist;
+      const ny = dy / dist;
+      // Separate overlap
+      puck.x = mallet.x + nx * (minD + 0.8);
+      puck.y = mallet.y + ny * (minD + 0.8);
+
+      const relVx = puck.vx - mallet.vx;
+      const relVy = puck.vy - mallet.vy;
+      const relAlongN = relVx * nx + relVy * ny;
+
+      const boostMult = (isPlayer && mallet.boostTimer > 0) ? 1.38 : 1.0;
+      if (relAlongN < 0) {
+        const impulse = -(1.85) * relAlongN;
+        puck.vx += impulse * nx;
+        puck.vy += impulse * ny;
+      }
+      // Transfer mallet velocity cleanly
+      puck.vx += mallet.vx * 0.48 * boostMult;
+      puck.vy += mallet.vy * 0.48 * boostMult;
+
+      // Minimum crisp bounce speed
+      let spd = Math.hypot(puck.vx, puck.vy);
+      const minSpd = (isPlayer && mallet.boostTimer > 0) ? 690 : 340;
+      const cap = DIFFS[diff].puckCap * (isPlayer && mallet.boostTimer > 0 ? 1.15 : 1.0);
+      if (spd < minSpd) {
+        puck.vx = nx * minSpd;
+        puck.vy = ny * minSpd;
+        spd = minSpd;
+      } else if (spd > cap) {
+        puck.vx = (puck.vx / spd) * cap;
+        puck.vy = (puck.vy / spd) * cap;
+        spd = cap;
+      }
+
+      mallet.flash = 0.16;
+      const isSmash = spd > 650 || (isPlayer && mallet.boostTimer > 0);
+      if (isSmash) {
+        puck.hotTimer = 0.85;
+        triggerShake(4.5, 0.14);
+        spawnWave(puck.x, puck.y, isPlayer ? '#facc15' : '#ff1b7c', 48);
+        spawnSparks(puck.x, puck.y, 12, isPlayer ? SPR_SPARK_GOLD : SPR_SPARK_PINK, 260);
+        if (isPlayer) {
+          rallyHits++;
+          if (rallyHits <= 6) addScore(20);
+          showBanner('SMASH !', '#facc15', 0.45);
+        }
+      } else {
+        spawnSparks(puck.x, puck.y, 6, isPlayer ? SPR_SPARK_CYAN : SPR_SPARK_PINK, 160);
+      }
+      playSfx('hit');
+    }
+
+    function handleGoal(scoredByPlayer) {
+      if (scoredByPlayer) {
+        p1Goals++;
+        scoreP1El.textContent = String(p1Goals);
+        goalFlashCol = '#22d3ee';
+        const goalPts = 120 + (puck.hotTimer > 0 ? 50 : 0) + (roundNum - 1) * 25;
+        addScore(goalPts);
+        showBanner(puck.hotTimer > 0 ? 'BUT SMASH !' : 'BUT !', '#4ade80', 1.1);
+        spawnSparks(T_RIGHT - 16, MID_Y, 26, SPR_SPARK_GOLD, 320);
+        spawnWave(T_RIGHT - 8, MID_Y, '#4ade80', 110);
+        playSfx('coin');
+      } else {
+        p2Goals++;
+        scoreP2El.textContent = String(p2Goals);
+        goalFlashCol = '#ff1b7c';
+        showBanner('BUT IA !', '#ff1b7c', 1.1);
+        spawnSparks(T_LEFT + 16, MID_Y, 22, SPR_SPARK_PINK, 280);
+        spawnWave(T_LEFT + 8, MID_Y, '#ff1b7c', 110);
+        playSfx('hurt');
+      }
+      goalFlash = 0.35;
+      triggerShake(7, 0.24);
+
+      if (p1Goals >= WIN_GOALS) {
+        // Round won!
+        const margin = p1Goals - p2Goals;
+        const winBonus = 400 + margin * 110 + (p2Goals === 0 ? 250 : 0);
+        addScore(winBonus, true);
+        running = false;
+        betweenRounds = true;
+        overlayBadge.textContent = `MANCHE ${roundNum} REMPORTÉE • +${winBonus} PTS`;
+        overlayTitle.textContent = 'VICTOIRE !';
+        overlaySub.textContent = `Score du match : ${p1Goals} - ${p2Goals}. Total : ${totalScore} PTS. Enchaîne la manche ${roundNum + 1} pour faire exploser ton record !`;
+        btnStart.textContent = `MANCHE ${roundNum + 1}`;
+        overlayDiffPicker.style.display = 'none';
+        overlay.classList.remove('hidden');
+        playSfx('win');
+      } else if (p2Goals >= WIN_GOALS) {
+        // Game Over!
+        running = false;
+        gameOver = true;
+        saveBest(totalScore, diff);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: totalScore } }));
+        overlayBadge.textContent = `FIN DE PARTIE • ${DIFFS[diff].label}`;
+        overlayTitle.textContent = 'DÉFAITE';
+        overlaySub.textContent = `Match perdu ${p1Goals} - ${p2Goals} (Manche ${roundNum}). Score final : ${totalScore} PTS — Record : ${readBest(diff)} PTS.`;
+        btnStart.textContent = 'REJOUER';
+        overlayDiffPicker.style.display = 'flex';
+        overlay.classList.remove('hidden');
+        playSfx('gameover');
+      } else {
+        resetPositions(!scoredByPlayer);
+      }
+    }
+
+    function updatePuck(dt) {
+      if (serveTimer > 0) {
+        serveTimer = Math.max(0, serveTimer - dt);
+        return;
+      }
+      if (puck.hotTimer > 0) puck.hotTimer = Math.max(0, puck.hotTimer - dt);
+
+      const SUBS = 4;
+      const sdt = dt / SUBS;
+      for (let s = 0; s < SUBS; s++) {
+        puck.x += puck.vx * sdt;
+        puck.y += puck.vy * sdt;
+
+        // Gentle ice friction
+        const damp = Math.pow(0.988, sdt * 60);
+        puck.vx *= damp;
+        puck.vy *= damp;
+
+        // Top / Bottom wall bounce
+        if (puck.y - PUCK_R < T_TOP + 4) {
+          puck.y = T_TOP + 4 + PUCK_R;
+          puck.vy = Math.abs(puck.vy) * 0.96;
+          wallFlashes.push({ side: 'top', pos: puck.x, t: 0.2, col: '#38bdf8' });
+          spawnSparks(puck.x, T_TOP + 6, 5, SPR_SPARK_CYAN, 140);
+          playSfx('blip');
+        } else if (puck.y + PUCK_R > T_BOTTOM - 4) {
+          puck.y = T_BOTTOM - 4 - PUCK_R;
+          puck.vy = -Math.abs(puck.vy) * 0.96;
+          wallFlashes.push({ side: 'bottom', pos: puck.x, t: 0.2, col: '#38bdf8' });
+          spawnSparks(puck.x, T_BOTTOM - 6, 5, SPR_SPARK_CYAN, 140);
+          playSfx('blip');
+        }
+
+        const inGoalY = puck.y > GOAL_TOP + 6 && puck.y < GOAL_BOT - 6;
+
+        // Left wall or goal
+        if (!inGoalY && puck.x - PUCK_R < T_LEFT + 4) {
+          puck.x = T_LEFT + 4 + PUCK_R;
+          puck.vx = Math.abs(puck.vx) * 0.96;
+          wallFlashes.push({ side: 'left', pos: puck.y, t: 0.2, col: '#22d3ee' });
+          spawnSparks(T_LEFT + 6, puck.y, 5, SPR_SPARK_CYAN, 140);
+          playSfx('blip');
+        } else if (inGoalY && puck.x < T_LEFT - PUCK_R * 0.45) {
+          handleGoal(false);
+          return;
+        }
+
+        // Right wall or goal
+        if (!inGoalY && puck.x + PUCK_R > T_RIGHT - 4) {
+          puck.x = T_RIGHT - 4 - PUCK_R;
+          puck.vx = -Math.abs(puck.vx) * 0.96;
+          wallFlashes.push({ side: 'right', pos: puck.y, t: 0.2, col: '#ff1b7c' });
+          spawnSparks(T_RIGHT - 6, puck.y, 5, SPR_SPARK_PINK, 140);
+          playSfx('blip');
+        } else if (inGoalY && puck.x > T_RIGHT + PUCK_R * 0.45) {
+          handleGoal(true);
+          return;
+        }
+
+        // Goal post corner bounces
+        const posts = [
+          [T_LEFT, GOAL_TOP], [T_LEFT, GOAL_BOT],
+          [T_RIGHT, GOAL_TOP], [T_RIGHT, GOAL_BOT]
+        ];
+        for (let i = 0; i < posts.length; i++) {
+          const pdx = puck.x - posts[i][0];
+          const pdy = puck.y - posts[i][1];
+          const pd = Math.hypot(pdx, pdy);
+          if (pd < PUCK_R + 6 && pd > 0.01) {
+            const pnx = pdx / pd, pny = pdy / pd;
+            puck.x = posts[i][0] + pnx * (PUCK_R + 6.5);
+            puck.y = posts[i][1] + pny * (PUCK_R + 6.5);
+            const dot = puck.vx * pnx + puck.vy * pny;
+            if (dot < 0) {
+              puck.vx -= 1.9 * dot * pnx;
+              puck.vy -= 1.9 * dot * pny;
+              spawnSparks(posts[i][0], posts[i][1], 8, SPR_SPARK_GOLD, 190);
+              playSfx('blip');
+            }
+          }
+        }
+
+        resolveMalletPuck(p1, true);
+        resolveMalletPuck(ai, false);
+      }
+
+      // Anti-stuck nudge if puck stops completely near an edge
+      const spdNow = Math.hypot(puck.vx, puck.vy);
+      if (spdNow < 28) {
+        puck.stuckTimer += dt;
+        if (puck.stuckTimer > 1.8) {
+          puck.stuckTimer = 0;
+          const ang = Math.atan2(MID_Y - puck.y, MID_X - puck.x);
+          puck.vx += Math.cos(ang) * 180;
+          puck.vy += Math.sin(ang) * 180;
+        }
+      } else {
+        puck.stuckTimer = 0;
+      }
+
+      // Energy trail
+      puck.trail.push({ x: puck.x, y: puck.y, hot: puck.hotTimer > 0 });
+      if (puck.trail.length > 12) puck.trail.shift();
+    }
+
+    function updateFX(dt) {
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+        if (shakeTime === 0) shakeAmp = 0;
+      }
+      if (goalFlash > 0) goalFlash = Math.max(0, goalFlash - dt);
+      if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= Math.pow(0.92, dt * 60);
+        pt.vy *= Math.pow(0.92, dt * 60);
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const w = shockwaves[i];
+        w.life -= dt;
+        w.r = 10 + (1 - w.life / w.maxLife) * (w.maxR - 10);
+        if (w.life <= 0) shockwaves.splice(i, 1);
+      }
+      for (let i = wallFlashes.length - 1; i >= 0; i--) {
+        wallFlashes[i].t -= dt;
+        if (wallFlashes[i].t <= 0) wallFlashes.splice(i, 1);
+      }
+    }
+
+    function drawPxCircleOutline(cx, cy, r, col) {
+      ctx.fillStyle = col;
+      const steps = Math.max(16, Math.round(r * 1.6));
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 3, 3);
+      }
+    }
+
+    function drawShadow(cx, cy, rx, ry) {
+      pxEllipse(ctx, Math.round(cx), Math.round(cy), rx, ry, 'rgba(3, 6, 18, 0.45)');
+    }
+
+    function render() {
+      ctx.save();
+      if (shakeTime > 0) {
+        const sx = Math.round((Math.random() * 2 - 1) * shakeAmp);
+        const sy = Math.round((Math.random() * 2 - 1) * shakeAmp);
+        ctx.translate(sx, sy);
+      }
+
+      // 1. Pre-rendered 16-bit ice table
+      ctx.drawImage(tableCache, 0, 0);
+
+      // 2. Pulsing goal LEDs on cabinet frame
+      const ledPulse = Math.sin(animClock * 5) > 0;
+      for (let i = 0; i < 6; i++) {
+        const ly = GOAL_TOP + 14 + i * 28;
+        ctx.fillStyle = (puck.x < T_LEFT + 140 && ledPulse) ? '#fef08a' : '#22d3ee';
+        ctx.fillRect(10, ly, 4, 6);
+        ctx.fillStyle = (puck.x > T_RIGHT - 140 && ledPulse) ? '#fef08a' : '#ff1b7c';
+        ctx.fillRect(W - 14, ly, 4, 6);
+      }
+
+      // 3. Wall impact glow bars
+      for (let i = 0; i < wallFlashes.length; i++) {
+        const wf = wallFlashes[i];
+        ctx.globalAlpha = Math.max(0, wf.t / 0.2);
+        ctx.fillStyle = '#ffffff';
+        if (wf.side === 'top') ctx.fillRect(Math.round(wf.pos - 28), T_TOP, 56, 6);
+        else if (wf.side === 'bottom') ctx.fillRect(Math.round(wf.pos - 28), T_BOTTOM - 6, 56, 6);
+        else if (wf.side === 'left') ctx.fillRect(T_LEFT, Math.round(wf.pos - 28), 6, 56);
+        else ctx.fillRect(T_RIGHT - 6, Math.round(wf.pos - 28), 6, 56);
+        ctx.globalAlpha = 1;
+      }
+
+      // 4. Shockwaves (pixelated circles)
+      for (let i = 0; i < shockwaves.length; i++) {
+        const w = shockwaves[i];
+        ctx.globalAlpha = Math.max(0, w.life / w.maxLife);
+        drawPxCircleOutline(w.x, w.y, w.r, w.col);
+        ctx.globalAlpha = 1;
+      }
+
+      // 5. Puck energy trail
+      for (let i = 0; i < puck.trail.length; i++) {
+        const tr = puck.trail[i];
+        const frac = (i + 1) / puck.trail.length;
+        const rad = Math.max(3, Math.round(PUCK_R * frac * 0.78));
+        ctx.globalAlpha = frac * 0.42;
+        pxEllipse(ctx, Math.round(tr.x), Math.round(tr.y), rad, rad, tr.hot ? '#f59e0b' : '#38bdf8');
+      }
+      ctx.globalAlpha = 1;
+
+      // 6. Elliptical ground shadows
+      drawShadow(puck.x + 3, puck.y + 5, PUCK_R, PUCK_R * 0.72);
+      drawShadow(p1.x + 4, p1.y + 6, MALLET_R, MALLET_R * 0.75);
+      drawShadow(ai.x + 4, ai.y + 6, MALLET_R, MALLET_R * 0.75);
+
+      // 7. Puck sprite (20x20 scaled 2x -> 40x40, centered)
+      const pSpr = puck.hotTimer > 0 ? SPR_PUCK_HOT : SPR_PUCK;
+      ctx.drawImage(pSpr, Math.round(puck.x - 18), Math.round(puck.y - 18), 36, 36);
+
+      // 8. Player mallet sprite (32x32 scaled 2x -> 64x64)
+      const mSpr = (p1.boostTimer > 0 || p1.flash > 0) ? SPR_PLAYER_MALLET_BOOST : SPR_PLAYER_MALLET;
+      ctx.drawImage(mSpr, Math.round(p1.x - 30), Math.round(p1.y - 30), 60, 60);
+
+      // Boost recharge arc pixel dots under player mallet
+      if (p1.boostCd > 0) {
+        const readyFrac = 1 - p1.boostCd / 0.72;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(Math.round(p1.x - 18), Math.round(p1.y + 32), 36, 5);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(Math.round(p1.x - 17), Math.round(p1.y + 33), Math.round(34 * readyFrac), 3);
+      }
+
+      // 9. AI mallet sprite
+      const aiSpr = SPR_AI_MALLETS[diff] || SPR_AI_MALLETS.medium;
+      ctx.drawImage(aiSpr, Math.round(ai.x - 30), Math.round(ai.y - 30), 60, 60);
+      if (ai.flash > 0) {
+        ctx.globalAlpha = 0.55;
+        drawPxCircleOutline(ai.x, ai.y, MALLET_R + 4, '#ffffff');
+        ctx.globalAlpha = 1;
+      }
+
+      // 10. Pixel art sparks
+      for (let i = 0; i < particles.length; i++) {
+        const pt = particles[i];
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.drawImage(pt.spr, Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), pt.size, pt.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // 11. Goal screen flash
+      if (goalFlash > 0) {
+        ctx.globalAlpha = (goalFlash / 0.35) * 0.25;
+        ctx.fillStyle = goalFlashCol;
+        ctx.fillRect(T_LEFT, T_TOP, T_W, T_H);
+        ctx.globalAlpha = 1;
+      }
+
+      // 12. Center pixel banner
+      if (bannerTimer > 0 && bannerText) {
+        ctx.font = '700 26px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#050816';
+        ctx.fillText(bannerText, MID_X + 3, MID_Y - 72 + 3);
+        ctx.fillStyle = bannerCol;
+        ctx.fillText(bannerText, MID_X, MID_Y - 72);
+      }
+
+      ctx.restore();
+    }
+
+    function tick(ts) {
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.033, Math.max(0.001, (ts - lastTime) / 1000));
+      lastTime = ts;
+      animClock += dt;
+
+      if (running && !paused && !gameOver) {
+        updatePlayer(dt);
+        updateAI(dt);
+        updatePuck(dt);
+        updateFX(dt);
+      } else {
+        updateFX(dt * 0.5);
+      }
+
+      render();
+      requestAnimationFrame(tick);
+    }
+
+    // ==================== UNIFIED CONTROLS ====================
+    function setDirKey(e, down) {
+      const k = (e.key || '').toLowerCase();
+      const c = e.code;
+      if (c === 'ArrowUp' || c === 'KeyW' || k === 'z' || k === 'w') keys.up = down;
+      if (c === 'ArrowDown' || c === 'KeyS' || k === 's') keys.down = down;
+      if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
+      if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      setDirKey(e, true);
+      if (['Space', 'KeyE', 'KeyX', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+        if (running && !paused && !gameOver) {
+          e.preventDefault();
+          if (!e.repeat) triggerBoost();
+        }
+      }
+      if (e.code === 'KeyP' && running && !gameOver) {
+        togglePause();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      setDirKey(e, false);
+    });
+
+    function updateMousePos(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      mouseX = ((clientX - rect.left) / rect.width) * W;
+      mouseY = ((clientY - rect.top) / rect.height) * H;
+      mouseActive = true;
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!running || paused || gameOver) return;
+      updateMousePos(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (!running || paused || gameOver) return;
+      updateMousePos(e.clientX, e.clientY);
+      triggerBoost();
+    });
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+    }
+
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetMatch(false));
+    btnStart.addEventListener('click', () => {
+      if (betweenRounds) startNextRound();
+      else resetMatch(false);
+    });
+
+    document.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => setDifficulty(btn.dataset.diff, true));
+    });
+
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const d = ev.detail || {};
+      if (d.diff && d.diff !== diff) return;
+      const cloudBest = Math.max(0, Math.round(Number(d.best) || 0));
+      if (cloudBest > readBest(diff)) {
+        try { localStorage.setItem(getBestKey(diff), String(cloudBest)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(cloudBest, readBest(diff)));
+    });
+
+    updateDiffUI();
+    resetMatch(true);
+    requestAnimationFrame(tick);
+  })();
+  </script>
+</body>
+</html>

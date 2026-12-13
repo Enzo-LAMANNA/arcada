@@ -585,12 +585,12 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=24`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=25`); } catch (_) {}
       }
-      // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong)
+      // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong/air-hockey)
       if (window.ArcadaRanks && window.ArcadaRanks.GAME_THRESHOLDS) {
         const gt = window.ArcadaRanks.GAME_THRESHOLDS;
-        ['chess', 'checkers', 'sudoku', 'pong'].forEach((baseId) => {
+        ['chess', 'checkers', 'sudoku', 'pong', 'air-hockey'].forEach((baseId) => {
           if (!gt[baseId]) return;
           ['easy', 'medium', 'hard'].forEach((d) => {
             const subId = `${baseId}-${d}`;
