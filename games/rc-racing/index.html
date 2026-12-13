@@ -237,6 +237,7 @@
 
   <script src="../common.js?v=40"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
+  <script src="../../js/net-smooth.js?v=smooth1"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -423,6 +424,11 @@
     let rtReady = false;
     let rtSoloWithAi = false;
     let rtLastSendAt = 0;
+    let rtLastSentX = 0;
+    let rtLastSentY = 0;
+    let rtLastSentAngle = 0;
+    let rtWasMovingSent = false;
+    let rtSentInitial = false;
     let rtTotalHumans = 1;
     let rtSelfFinished = false;
     let rtFinishCountdownEndAt = 0;
@@ -941,6 +947,16 @@
     function drawOnlineCars(vehicleType, rankMap) {
       const vType = vehicleType || (TRACKS[trackIdx] && TRACKS[trackIdx].vehicle) || 'f1';
       for (const peer of onlinePeers) {
+        let drawX = peer.displayX;
+        let drawY = peer.displayY;
+        let drawAngle = peer.displayAngle;
+        if (isRealtimeMatch) {
+          const ns = window.NetSmooth ? window.NetSmooth.getState(peer.key) : null;
+          if (!ns) continue;
+          drawX = ns.drawX;
+          drawY = ns.drawY;
+          drawAngle = ns.drawAngle;
+        }
         const pal = ONLINE_CAR_COLORS[Math.max(0, Number(peer.slot || 0)) % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0];
         const rk = rankMap && peer.key ? rankMap.get(peer.key) : null;
         const rkTag = rk ? `#${rk} ` : '';
@@ -949,9 +965,9 @@
           human: null,
           driverName: `${rkTag}${String(peer.username || 'PILOTE').slice(0, 10)}`,
           pal,
-          x: peer.displayX,
-          y: peer.displayY,
-          angle: peer.displayAngle,
+          x: drawX,
+          y: drawY,
+          angle: drawAngle,
           boostTimer: peer.boostTimer || 0,
           isOnlinePeer: true,
           liveRank: rk
@@ -1338,26 +1354,35 @@
       }
     }
 
+    function sendRtCarPos(car, forceZeroVel = false) {
+      if (!rtSession || !car) return;
+      rtSession.send('race_pos', {
+        username: onlineName,
+        slot: onlineSlot,
+        x: Math.round(car.x * 10) / 10,
+        y: Math.round(car.y * 10) / 10,
+        vx: forceZeroVel ? 0 : (Math.round(car.vx * 10) / 10),
+        vy: forceZeroVel ? 0 : (Math.round(car.vy * 10) / 10),
+        angle: Math.round(car.angle * 1000) / 1000,
+        lap: car.lap,
+        progress: Math.round(getProgress(car) * 10) / 10,
+        finished: Boolean(car.finished),
+        boost: car.boostTimer > 0
+      });
+      if (window.NetSmooth) window.NetSmooth.recordTx();
+    }
+
     function update(dt) {
       animTime += dt;
-      // Snapshot Interpolation Buffer 60 FPS (renderTime = performance.now() - 95 ms)
-      const renderTime = performance.now() - 95;
-      const fallbackBlend = 1 - Math.exp(-12 * dt);
-      for (const peer of onlinePeers) {
-        if (peer.snapBuf && peer.snapBuf.size > 0) {
-          const s = peer.snapBuf.sample(renderTime);
-          if (s) {
-            peer.displayX = s.x;
-            peer.displayY = s.y;
-            peer.displayAngle = s.angle;
-            peer.boostTimer = (s.state && s.state.boost) ? 0.5 : 0;
-            continue;
-          }
+      // En mode legacy salon (hors Realtime Broadcast), lissage basique des positions
+      if (!isRealtimeMatch && onlinePeers.length > 0) {
+        const fallbackBlend = 1 - Math.exp(-12 * dt);
+        for (const peer of onlinePeers) {
+          peer.displayX += (peer.x - peer.displayX) * fallbackBlend;
+          peer.displayY += (peer.y - peer.displayY) * fallbackBlend;
+          const delta = peer.angle - peer.displayAngle;
+          peer.displayAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * fallbackBlend;
         }
-        peer.displayX += (peer.x - peer.displayX) * fallbackBlend;
-        peer.displayY += (peer.y - peer.displayY) * fallbackBlend;
-        const delta = peer.angle - peer.displayAngle;
-        peer.displayAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * fallbackBlend;
       }
       for (let i = particles.length - 1; i >= 0; i--) {
         particles[i].x += particles[i].vx * dt; particles[i].y += particles[i].vy * dt; particles[i].life -= dt;
@@ -1368,6 +1393,15 @@
       if (!running && !raceOver) return;
       if (countdown > 0 && !raceOver) {
         countdown = onlineMode ? Math.max(0, (onlineGoAt - performance.now()) / 1000) : Math.max(0, countdown - dt);
+        if (isRealtimeMatch && rtSession && cars[0] && !rtSentInitial) {
+          rtSentInitial = true;
+          rtLastSendAt = performance.now();
+          rtLastSentX = cars[0].x;
+          rtLastSentY = cars[0].y;
+          rtLastSentAngle = cars[0].angle;
+          rtWasMovingSent = false;
+          sendRtCarPos(cars[0], true);
+        }
         return;
       }
 
@@ -1393,24 +1427,28 @@
 
       if (!paused && running && isRealtimeMatch && rtSession && cars[0]) {
         const nowMs = performance.now();
-        const adaptiveTickMs = window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs
-          ? window.ArcadaOnline.getAdaptiveTickMs(rtTotalHumans)
-          : (rtTotalHumans <= 3 ? 40 : 80);
-        if (nowMs - rtLastSendAt >= adaptiveTickMs) {
+        const adaptiveTickMs = rtTotalHumans <= 4 ? 50 : 75;
+        const c0 = cars[0];
+        const angDelta = Math.abs(Math.atan2(Math.sin(c0.angle - rtLastSentAngle), Math.cos(c0.angle - rtLastSentAngle)));
+        const isMovingOrTurning = Math.hypot(c0.vx, c0.vy) > 1.5 || Math.abs(c0.angVel || 0) > 0.02 || Math.hypot(c0.x - rtLastSentX, c0.y - rtLastSentY) > 0.5 || angDelta > 0.01;
+        if (isMovingOrTurning) {
+          if (nowMs - rtLastSendAt >= adaptiveTickMs) {
+            rtLastSendAt = nowMs;
+            rtLastSentX = c0.x;
+            rtLastSentY = c0.y;
+            rtLastSentAngle = c0.angle;
+            rtWasMovingSent = true;
+            rtSentInitial = true;
+            sendRtCarPos(c0, false);
+          }
+        } else if (rtWasMovingSent || !rtSentInitial) {
           rtLastSendAt = nowMs;
-          rtSession.send('race_pos', {
-            username: onlineName,
-            slot: onlineSlot,
-            x: Math.round(cars[0].x * 10) / 10,
-            y: Math.round(cars[0].y * 10) / 10,
-            vx: Math.round(cars[0].vx * 10) / 10,
-            vy: Math.round(cars[0].vy * 10) / 10,
-            angle: Math.round(cars[0].angle * 1000) / 1000,
-            lap: cars[0].lap,
-            progress: Math.round(getProgress(cars[0]) * 10) / 10,
-            finished: Boolean(cars[0].finished),
-            boost: cars[0].boostTimer > 0
-          });
+          rtLastSentX = c0.x;
+          rtLastSentY = c0.y;
+          rtLastSentAngle = c0.angle;
+          rtWasMovingSent = false;
+          rtSentInitial = true;
+          sendRtCarPos(c0, true);
         }
       }
 
@@ -2184,8 +2222,16 @@
       ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1; ctx.strokeRect(fx + 2, fy - 14, 8, 6);
 
       for (const peer of onlinePeers) {
+        let pxPos = peer.displayX;
+        let pyPos = peer.displayY;
+        if (isRealtimeMatch) {
+          const ns = window.NetSmooth ? window.NetSmooth.getState(peer.key) : null;
+          if (!ns) continue;
+          pxPos = ns.drawX;
+          pyPos = ns.drawY;
+        }
         const pCol = (ONLINE_CAR_COLORS[Math.max(0, Number(peer.slot || 0)) % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0]).main;
-        const pcx = mx + (peer.displayX / WORLD_W) * mw, pcy = my + (peer.displayY / WORLD_H) * mh;
+        const pcx = mx + (pxPos / WORLD_W) * mw, pcy = my + (pyPos / WORLD_H) * mh;
         ctx.fillStyle = pCol;
         ctx.fillRect(pcx - 2, pcy - 2, 5, 5);
       }
@@ -2322,6 +2368,9 @@
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
       update(dt);
+      if (isRealtimeMatch && window.NetSmooth) {
+        window.NetSmooth.step(Math.max(0.001, Math.min(0.05, dt)));
+      }
       draw();
       requestAnimationFrame(loop);
     }
@@ -2448,6 +2497,7 @@
         }
         if (broadcastIt && rtSession) {
           rtSession.send('race_finish', { key: String(key), username: String(username || 'PILOTE'), time: Number(timeSec || raceTime) });
+          if (window.NetSmooth) window.NetSmooth.recordTx();
         }
         const total = Math.max(1, rtTotalHumans);
         if (rtFinishes.length >= total) {
@@ -2457,7 +2507,10 @@
         // Dès que les 3 premiers ont franchi la ligne (s'il reste des pilotes en piste), lance un chrono de 15 s !
         if (rtFinishes.length >= 3 && rtFinishCountdownEndAt === 0) {
           rtFinishCountdownEndAt = Date.now() + 15000;
-          if (rtSession) rtSession.send('race_countdown', { endsAt: rtFinishCountdownEndAt });
+          if (rtSession) {
+            rtSession.send('race_countdown', { endsAt: rtFinishCountdownEndAt });
+            if (window.NetSmooth) window.NetSmooth.recordTx();
+          }
         }
       }
 
@@ -2465,6 +2518,10 @@
         rtFinishes.length = 0;
         rtPeerMap.clear();
         onlinePeers = [];
+        if (window.NetSmooth) window.NetSmooth.clear();
+        rtWasMovingSent = false;
+        rtSentInitial = false;
+        rtLastSendAt = 0;
         rtSelfFinished = false;
         rtFinishCountdownEndAt = 0;
         rtTotalHumans = Math.max(1, (ctx.players && ctx.players.length) || 1);
@@ -2483,6 +2540,7 @@
         rtSession.setEndActionsVisible(false);
       }
 
+      if (window.NetSmooth) window.NetSmooth.showNetHud();
       rtSession = window.ArcadaOnline.createMatchSession({
         gameId: 'rc-racing',
         minPlayers: 1,
@@ -2496,6 +2554,7 @@
         },
         onMessage(evName, payload) {
           if (!payload) return;
+          if (window.NetSmooth) window.NetSmooth.recordRx();
           if (evName === 'race_pos' && payload._from) {
             let entry = rtPeerMap.get(payload._from);
             const px = Number(payload.x || 0);
@@ -2508,25 +2567,16 @@
                 key: payload._from,
                 username: String(payload.username || 'PILOTE'),
                 slot: Number(payload.slot || 0),
-                x: px,
-                y: py,
-                angle: pang,
                 progress: Number(payload.progress || 0),
-                displayX: px,
-                displayY: py,
-                displayAngle: pang,
-                boostTimer: payload.boost ? 0.5 : 0,
-                snapBuf: window.ArcadaOnline.createSnapshotBuffer(95, 4)
+                boostTimer: payload.boost ? 0.5 : 0
               };
               rtPeerMap.set(payload._from, entry);
             }
             entry.username = String(payload.username || entry.username);
             entry.slot = Number(payload.slot ?? entry.slot);
-            entry.x = px;
-            entry.y = py;
-            entry.angle = pang;
             entry.progress = Number(payload.progress || entry.progress);
-            entry.snapBuf.push({ x: px, y: py, vx: pvx, vy: pvy, angle: pang, state: { boost: Boolean(payload.boost), finished: Boolean(payload.finished) } });
+            entry.boostTimer = payload.boost ? 0.5 : 0;
+            if (window.NetSmooth) window.NetSmooth.pushState(payload._from, px, py, pvx, pvy, pang);
             onlinePeers = Array.from(rtPeerMap.values());
           } else if (evName === 'race_finish' && payload.username) {
             registerRtFinish(payload.key || payload._from || payload.username, payload.username, payload.time, false);
@@ -2545,6 +2595,7 @@
         onOpponentDisconnect(missing, ctx) {
           if (missing && missing.key) {
             rtPeerMap.delete(missing.key);
+            if (window.NetSmooth) window.NetSmooth.remove(missing.key);
             onlinePeers = Array.from(rtPeerMap.values());
           }
           rtTotalHumans = Math.max(1, ctx && ctx.presentKeys ? ctx.presentKeys.size : 1);

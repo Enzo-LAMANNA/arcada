@@ -75,6 +75,7 @@
 
   <script src="../common.js?v=40"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
+  <script src="../../js/net-smooth.js?v=smooth1"></script>
   <script>
     (function () {
       const canvas = document.getElementById('gameCanvas');
@@ -372,13 +373,20 @@
       let camRow = -1.2;
       let laserRow = -5.5;
       let lastSendAt = 0;
+      let lastSentX = -9999;
+      let lastSentRow = -9999;
+      let lastSentDir = 'up';
+      let lastSentAlive = true;
+      let lastSentFinished = false;
+      let wasMovingSent = false;
+      let sentInitialPos = false;
       let particles = [];
       let toastMsg = '';
       let toastTimer = 0;
       let screenShake = 0;
 
       let me = null;
-      const peers = new Map(); // key -> { ..., snapBuf }
+      const peers = new Map(); // key -> metadata (coordonnees gerees exclusivement par NetSmooth)
       let aiChickens = [];
       let finishes = [];
       let elimLog = [];
@@ -807,6 +815,15 @@
         return H - (r - camRow) * TILE - TILE / 2;
       }
 
+      function getEntityRow(ch) {
+        if (!ch) return 0;
+        if (peers.has(ch.key) && window.NetSmooth) {
+          const ns = window.NetSmooth.getState(ch.key);
+          if (ns) return ns.drawY / TILE;
+        }
+        return ch.row || 0;
+      }
+
       function createChickenEntity(key, username, slot, isBot = false) {
         const startCol = Math.max(1, Math.min(COLS - 2, 3 + ((slot * 1) % 10)));
         const sx = startCol * TILE + TILE / 2;
@@ -818,8 +835,7 @@
           hopT: 1, squash: 0, bumpTimer: 0, bumpDx: 0, bumpDy: 0,
           dir: 'up', alive: true, finished: false, finishTime: 0,
           checkpointRow: 0, respawnTimer: 0,
-          aiTimer: 0.25 + Math.random() * 0.35,
-          snapBuf: window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer ? window.ArcadaOnline.createSnapshotBuffer(95, 4) : null
+          aiTimer: 0.25 + Math.random() * 0.35
         };
       }
 
@@ -885,6 +901,7 @@
             showMiniToast(`ELIMINE (${reason}) !`);
             if (session && peers.size > 0) {
               session.send('cluck_elim', { key: selfKey, username: selfName, row: Math.floor(ch.row) });
+              if (window.NetSmooth) window.NetSmooth.recordTx();
             }
           }
           checkBattleRoyaleEnd();
@@ -898,6 +915,7 @@
         }
         if (broadcastIt && session && peers.size > 0) {
           session.send('race_finish', { key: String(key), username: String(username || 'POULET'), time: Number(timeSec || matchTime) });
+          if (window.NetSmooth) window.NetSmooth.recordTx();
         }
         if (finishes.length >= totalRacers) {
           finalizeCourse();
@@ -905,7 +923,10 @@
         }
         if (finishes.length >= 3 && finishCountdownEndAt === 0) {
           finishCountdownEndAt = Date.now() + 15000;
-          if (session && peers.size > 0) session.send('race_countdown', { endsAt: finishCountdownEndAt });
+          if (session && peers.size > 0) {
+            session.send('race_countdown', { endsAt: finishCountdownEndAt });
+            if (window.NetSmooth) window.NetSmooth.recordTx();
+          }
         }
       }
 
@@ -917,7 +938,7 @@
         const rest = [];
         const allList = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
         allList.forEach((p) => {
-          if (!finKeys.has(p.key)) rest.push({ key: p.key, username: p.username, row: Math.floor(p.row || 0), dnf: true });
+          if (!finKeys.has(p.key)) rest.push({ key: p.key, username: p.username, row: Math.floor(getEntityRow(p)), dnf: true });
         });
         rest.sort((a, b) => b.row - a.row);
         const board = [...finishes, ...rest];
@@ -937,10 +958,10 @@
         if (shouldEnd) {
           gameOver = true;
           running = false;
-          const winner = alive[0] || allList.sort((a, b) => (b.row || 0) - (a.row || 0))[0];
+          const winner = alive[0] || allList.sort((a, b) => getEntityRow(b) - getEntityRow(a))[0];
           const myAlive = me && me.alive;
           const rankOrder = [
-            ...alive.map((p) => ({ key: p.key, username: p.username, row: Math.floor(p.row || 0), alive: true })),
+            ...alive.map((p) => ({ key: p.key, username: p.username, row: Math.floor(getEntityRow(p)), alive: true })),
             ...elimLog.slice().reverse()
           ];
           const myRank = Math.max(1, rankOrder.findIndex((x) => x.key === selfKey) + 1);
@@ -1186,7 +1207,7 @@
         }
       }
 
-      function drawChickenSprite(ch, isSelf) {
+      function drawChickenSprite(ch, isSelf, overrideX = null, overrideRow = null) {
         const pal = CHICKEN_PALS[ch.slot % CHICKEN_PALS.length];
         const hopArc = ch.hopT < 1 ? Math.sin(ch.hopT * Math.PI) * 20 : 0;
         let bumpX = 0, bumpY = 0;
@@ -1194,13 +1215,15 @@
           const amt = Math.sin((ch.bumpTimer / 0.12) * Math.PI) * 5;
           bumpX = ch.bumpDx * amt; bumpY = -ch.bumpDy * amt;
         }
-        const cx = Math.round(ch.x + bumpX);
-        const cy = Math.round(rowToScreenY(ch.row) + bumpY);
+        const drawPosX = overrideX !== null ? overrideX : ch.x;
+        const drawPosRow = overrideRow !== null ? overrideRow : ch.row;
+        const cx = Math.round(drawPosX + bumpX);
+        const cy = Math.round(rowToScreenY(drawPosRow) + bumpY);
 
         if (isSelf) {
-          const activeCol = Math.max(0, Math.min(COLS - 1, Math.round((ch.x - TILE / 2) / TILE)));
+          const activeCol = Math.max(0, Math.min(COLS - 1, Math.round((drawPosX - TILE / 2) / TILE)));
           const cellX = activeCol * TILE;
-          const cellY = Math.round(H - (Math.round(ch.row) - camRow + 1) * TILE);
+          const cellY = Math.round(H - (Math.round(drawPosRow) - camRow + 1) * TILE);
           ctx.fillStyle = 'rgba(250, 204, 21, 0.42)';
           ctx.fillRect(cellX + 4, cellY + 4, 10, 2); ctx.fillRect(cellX + 4, cellY + 4, 2, 10);
           ctx.fillRect(cellX + TILE - 14, cellY + 4, 10, 2); ctx.fillRect(cellX + TILE - 6, cellY + 4, 2, 10);
@@ -1223,7 +1246,7 @@
 
         drawSprite(cx - 20, py - 24, sprite, pal, PX, flipX);
 
-        if (getBiomeForRow(Math.round(ch.row)) === 'space') {
+        if (getBiomeForRow(Math.round(drawPosRow)) === 'space') {
           pxDither(cx - 16, py - 24, 32, 26, 'rgba(56, 189, 248, 0.16)', 2, 0);
           drawSprite(cx - 20, py - 28, SPR_SPACE_HELMET, { O: 'rgba(125, 211, 252, 0.90)', c: 'rgba(56, 189, 248, 0.35)', W: 'rgba(255, 255, 255, 0.78)' }, PX, false);
         }
@@ -1272,13 +1295,18 @@
           }
         }
 
-        // Poulets tries du haut vers le bas (Y-sort propre)
+        // Poulets tries du haut vers le bas (joueurs distants dessines exclusivement via NetSmooth)
         const drawList = [];
-        peers.forEach((p) => { if (p.alive) drawList.push({ ch: p, isSelf: false }); });
-        aiChickens.forEach((b) => { if (b.alive && b.respawnTimer <= 0) drawList.push({ ch: b, isSelf: false }); });
-        if (me && me.alive && me.respawnTimer <= 0) drawList.push({ ch: me, isSelf: true });
-        drawList.sort((a, b) => b.ch.row - a.ch.row);
-        drawList.forEach((item) => drawChickenSprite(item.ch, item.isSelf));
+        peers.forEach((p) => {
+          if (!p.alive) return;
+          const ns = window.NetSmooth ? window.NetSmooth.getState(p.key) : null;
+          if (!ns) return;
+          drawList.push({ ch: p, isSelf: false, drawX: ns.drawX, drawRow: ns.drawY / TILE });
+        });
+        aiChickens.forEach((b) => { if (b.alive && b.respawnTimer <= 0) drawList.push({ ch: b, isSelf: false, drawX: b.x, drawRow: b.row }); });
+        if (me && me.alive && me.respawnTimer <= 0) drawList.push({ ch: me, isSelf: true, drawX: me.x, drawRow: me.row });
+        drawList.sort((a, b) => b.drawRow - a.drawRow);
+        drawList.forEach((item) => drawChickenSprite(item.ch, item.isSelf, item.drawX, item.drawRow));
 
         // Particules pixel art
         for (let i = 0; i < particles.length; i++) {
@@ -1318,6 +1346,25 @@
         ctx.restore();
       }
 
+      function sendMyCluckPos() {
+        if (!session || !me) return;
+        // Sauts par cases : vx: 0, vy: 0 pour glissement exponentiel sans aucun overshoot
+        session.send('cluck_pos', {
+          key: selfKey,
+          username: selfName,
+          slot: selfSlot,
+          x: Math.round(me.x * 10) / 10,
+          row: Math.round(me.row * 100) / 100,
+          vx: 0,
+          vy: 0,
+          dir: me.dir,
+          hopT: Math.round(me.hopT * 100) / 100,
+          alive: me.alive,
+          finished: me.finished
+        });
+        if (window.NetSmooth) window.NetSmooth.recordTx();
+      }
+
       function stepFixed(dt) {
         animTime += dt;
         if (toastTimer > 0) toastTimer = Math.max(0, toastTimer - dt);
@@ -1329,28 +1376,22 @@
           if (particles[i].life <= 0) particles.splice(i, 1);
         }
 
-        // Snapshot Interpolation Buffer 60 FPS (renderTime = performance.now() - 95 ms)
         const now = performance.now();
-        const renderTime = now - 95;
-        peers.forEach((p) => {
-          if (p.snapBuf && p.snapBuf.size > 0) {
-            const s = p.snapBuf.sample(renderTime);
-            if (s) {
-              p.x = s.x;
-              p.row = s.y;
-              if (s.state) {
-                if (s.state.dir) p.dir = s.state.dir;
-                p.hopT = typeof s.state.hopT === 'number' ? s.state.hopT : 1;
-                p.alive = Boolean(s.state.alive);
-                p.finished = Boolean(s.state.finished);
-              }
-            }
-          }
-        });
 
         if (!running || gameOver) return;
         if (countdown > 0) {
           countdown = Math.max(0, countdown - dt);
+          if (session && peers.size > 0 && me && !sentInitialPos) {
+            sentInitialPos = true;
+            lastSendAt = now;
+            lastSentX = me.x;
+            lastSentRow = me.row;
+            lastSentDir = me.dir;
+            lastSentAlive = me.alive;
+            lastSentFinished = me.finished;
+            wasMovingSent = false;
+            sendMyCluckPos();
+          }
           return;
         }
 
@@ -1371,7 +1412,7 @@
         let targetRow = me && me.alive ? me.row : 0;
         if (!me || !me.alive) {
           const allAlive = [...Array.from(peers.values()), ...aiChickens].filter((p) => p.alive);
-          if (allAlive.length) targetRow = Math.max(...allAlive.map((p) => p.row));
+          if (allAlive.length) targetRow = Math.max(...allAlive.map((p) => getEntityRow(p)));
         }
         camRow += (Math.max(-1.2, targetRow - 2.6) - camRow) * Math.min(1, dt * 7.5);
 
@@ -1386,26 +1427,35 @@
           if (finishCountdownEndAt > 0 && Date.now() >= finishCountdownEndAt) finalizeCourse();
         }
 
-        // Diffusion Broadcast adaptative : 40 ms (2-3J), 80 ms (4-10J)
+        // Diffusion Broadcast adaptative : 50 ms (2-4J), 75 ms (>4J), uniquement en mouvement + 1 paquet final a l'arret
         const connectedCount = 1 + peers.size;
-        const adaptiveTickMs = window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs
-          ? window.ArcadaOnline.getAdaptiveTickMs(connectedCount)
-          : (connectedCount <= 3 ? 40 : 80);
-        if (session && peers.size > 0 && me && now - lastSendAt >= adaptiveTickMs) {
-          lastSendAt = now;
-          session.send('cluck_pos', {
-            key: selfKey,
-            username: selfName,
-            slot: selfSlot,
-            x: Math.round(me.x * 10) / 10,
-            row: Math.round(me.row * 100) / 100,
-            vx: Math.round(me.vx * 10) / 10,
-            vy: Math.round(me.vy * 100) / 100,
-            dir: me.dir,
-            hopT: Math.round(me.hopT * 100) / 100,
-            alive: me.alive,
-            finished: me.finished
-          });
+        const adaptiveTickMs = connectedCount <= 4 ? 50 : 75;
+        if (session && peers.size > 0 && me) {
+          const isMoving = me.hopT < 1 || Math.abs(me.x - lastSentX) > 0.5 || Math.abs(me.row - lastSentRow) > 0.005;
+          const stateChanged = me.dir !== lastSentDir || me.alive !== lastSentAlive || me.finished !== lastSentFinished;
+          if (isMoving || stateChanged) {
+            if (now - lastSendAt >= adaptiveTickMs) {
+              lastSendAt = now;
+              lastSentX = me.x;
+              lastSentRow = me.row;
+              lastSentDir = me.dir;
+              lastSentAlive = me.alive;
+              lastSentFinished = me.finished;
+              wasMovingSent = isMoving;
+              sentInitialPos = true;
+              sendMyCluckPos();
+            }
+          } else if (wasMovingSent || !sentInitialPos) {
+            lastSendAt = now;
+            lastSentX = me.x;
+            lastSentRow = me.row;
+            lastSentDir = me.dir;
+            lastSentAlive = me.alive;
+            lastSentFinished = me.finished;
+            wasMovingSent = false;
+            sentInitialPos = true;
+            sendMyCluckPos();
+          }
         }
       }
 
@@ -1429,6 +1479,12 @@
 
         lanes.clear();
         peers.clear();
+        if (window.NetSmooth) window.NetSmooth.clear();
+        lastSendAt = 0;
+        lastSentX = -9999;
+        lastSentRow = -9999;
+        wasMovingSent = false;
+        sentInitialPos = false;
         aiChickens = [];
         finishes = [];
         elimLog = [];
@@ -1448,7 +1504,7 @@
           ctxInfo.players.forEach((p) => {
             if (p.key === selfKey) return;
             const c = createChickenEntity(p.key, p.username, p.slot, false);
-            if (c.snapBuf) c.snapBuf.push({ x: c.x, y: c.row, vx: 0, vy: 0, angle: 0, state: { dir: 'up', hopT: 1, alive: true, finished: false } });
+            if (window.NetSmooth) window.NetSmooth.pushState(p.key, c.x, c.row * TILE, 0, 0, 0);
             peers.set(p.key, c);
           });
           totalRacers = ctxInfo.players.length;
@@ -1505,17 +1561,20 @@
       let acc = 0, lastTs = 0;
       function loop(ts) {
         if (!lastTs) lastTs = ts;
-        acc += Math.min(0.1, (ts - lastTs) / 1000);
+        const rawDt = Math.min(0.1, (ts - lastTs) / 1000);
+        acc += rawDt;
         lastTs = ts;
         while (acc >= FIXED_DT) {
           stepFixed(FIXED_DT);
           acc -= FIXED_DT;
         }
+        if (window.NetSmooth) window.NetSmooth.step(Math.max(0.001, Math.min(0.05, rawDt)));
         draw();
         requestAnimationFrame(loop);
       }
 
       if (window.ArcadaOnline && window.ArcadaOnline.getMatchParamsFromUrl()) {
+        if (window.NetSmooth) window.NetSmooth.showNetHud();
         session = window.ArcadaOnline.createMatchSession({
           gameId: 'cluck-dash',
           minPlayers: 1,
@@ -1526,6 +1585,7 @@
           },
           onMessage(evName, p) {
             if (!p) return;
+            if (window.NetSmooth) window.NetSmooth.recordRx();
             if (evName === 'cluck_pos' && p.key && p.key !== selfKey) {
               let peer = peers.get(p.key);
               if (!peer) {
@@ -1534,15 +1594,12 @@
               }
               peer.username = String(p.username || peer.username);
               peer.slot = Number(p.slot ?? peer.slot);
-              if (peer.snapBuf) {
-                peer.snapBuf.push({
-                  x: Number(p.x || peer.x),
-                  y: Number(p.row || peer.row),
-                  vx: Number(p.vx || 0),
-                  vy: Number(p.vy || 0),
-                  angle: 0,
-                  state: { dir: p.dir || 'up', hopT: Number(p.hopT ?? 1), alive: Boolean(p.alive), finished: Boolean(p.finished) }
-                });
+              if (p.dir) peer.dir = p.dir;
+              if (typeof p.hopT === 'number') peer.hopT = p.hopT;
+              if (typeof p.alive === 'boolean') peer.alive = p.alive;
+              if (typeof p.finished === 'boolean') peer.finished = p.finished;
+              if (window.NetSmooth && typeof p.x === 'number' && typeof p.row === 'number') {
+                window.NetSmooth.pushState(p.key, Number(p.x), Number(p.row) * TILE, 0, 0, 0);
               }
             } else if (evName === 'cluck_elim' && p.key) {
               const peer = peers.get(p.key);
@@ -1566,7 +1623,10 @@
             startRound(ctxInfo);
           },
           onOpponentDisconnect(missing, ctxInfo) {
-            if (missing && missing.key) peers.delete(missing.key);
+            if (missing && missing.key) {
+              peers.delete(missing.key);
+              if (window.NetSmooth) window.NetSmooth.remove(missing.key);
+            }
             totalRacers = Math.max(1, 1 + peers.size + aiChickens.length);
             if (cluckMode === 'battle_royale') checkBattleRoyaleEnd();
             else if (!gameOver && finishes.length >= totalRacers && finishes.length > 0) finalizeCourse();

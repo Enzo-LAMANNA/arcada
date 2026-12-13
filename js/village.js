@@ -713,6 +713,7 @@
   let lastSentDir = 'down';
   let lastSentWalk = false;
   let lastSentAct = 'village';
+  let wasMovingSent = false;
   let lastChatSentAt = 0;
 
   // Top 3 Mondial
@@ -4087,6 +4088,8 @@
         const ok = trySlideMove(me, (dx / dist) * step, (dy / dist) * step);
         if (!ok) {
           walkPath.length = 0;
+          me.vx = 0;
+          me.vy = 0;
           me.isWalking = false;
           me.walkFrame = 0;
         } else {
@@ -4122,49 +4125,44 @@
     cam.x += (targetCamX - cam.x) * camAlpha;
     cam.y += (targetCamY - cam.y) * camAlpha;
 
-    // 3. Broadcast temps réel adaptatif (40 ms pour 2-3J, 80 ms pour 4-10J) UNIQUEMENT si status === 'SUBSCRIBED'
+    // 3. Broadcast temps réel adaptatif (50 ms pour 2-4J, 75 ms au-delà) UNIQUEMENT en mouvement/rotation + 1 paquet final à l'arrêt
     const now = performance.now();
     const totalConnected = 1 + remotePlayers.size;
-    const adaptiveTickMs = totalConnected <= 3 ? 40 : 80;
-    const posChanged = Math.hypot(me.x - lastSentX, me.y - lastSentY) > 0.8;
-    const stateChanged = me.dir !== lastSentDir || me.isWalking !== lastSentWalk || me.activityState !== lastSentAct;
-    if (villageChannel && villageChannelSubscribed && (((posChanged || stateChanged) && now - lastBroadcastPosAt >= adaptiveTickMs) || now - lastBroadcastPosAt >= 2800)) {
-      lastBroadcastPosAt = now;
-      lastSentX = me.x;
-      lastSentY = me.y;
-      lastSentDir = me.dir;
-      lastSentWalk = me.isWalking;
-      lastSentAct = me.activityState;
-      broadcastMyPosition();
+    const adaptiveTickMs = totalConnected <= 4 ? 50 : 75;
+    const isMovingNow = Math.hypot(me.vx, me.vy) > 0.5 || me.isWalking;
+    const posChanged = Math.hypot(me.x - lastSentX, me.y - lastSentY) > 0.5;
+    const turnedOrState = me.dir !== lastSentDir || me.activityState !== lastSentAct;
+    if (villageChannel && villageChannelSubscribed) {
+      if (isMovingNow || posChanged || turnedOrState) {
+        if (now - lastBroadcastPosAt >= adaptiveTickMs) {
+          lastBroadcastPosAt = now;
+          lastSentX = me.x;
+          lastSentY = me.y;
+          lastSentDir = me.dir;
+          lastSentWalk = isMovingNow;
+          lastSentAct = me.activityState;
+          wasMovingSent = isMovingNow;
+          broadcastMyPosition(!isMovingNow);
+        }
+      } else if (wasMovingSent) {
+        lastBroadcastPosAt = now;
+        lastSentX = me.x;
+        lastSentY = me.y;
+        lastSentDir = me.dir;
+        lastSentWalk = false;
+        lastSentAct = me.activityState;
+        wasMovingSent = false;
+        broadcastMyPosition(true);
+      }
     }
 
-    // 4. Snapshot Interpolation Buffer 60 FPS (renderTime = performance.now() - 95 ms, 4 derniers snapshots)
-    const renderTime = now - 95;
+    // 4. Animation marche & bulles des joueurs distants (coordonnees gerees exclusivement par NetSmooth)
     remotePlayers.forEach((rp) => {
-      const sample = sampleVillageSnapshot(rp, renderTime);
-      if (sample) {
-        const ddx = sample.x - rp.x;
-        const ddy = sample.y - rp.y;
-        const dist = Math.hypot(ddx, ddy);
-        if (dist > 180) {
-          rp.x = sample.x;
-          rp.y = sample.y;
-        } else if (dist > 0.05) {
-          if (canStandAt(sample.x, sample.y, 4)) {
-            rp.x = sample.x;
-            rp.y = sample.y;
-          } else {
-            trySlideMove(rp, ddx, ddy);
-          }
-        }
-        const st = sample.state || {};
-        if (st.dir) rp.dir = st.dir;
-        else if (dist > 0.25) {
-          if (Math.abs(ddx) > Math.abs(ddy)) rp.dir = ddx < 0 ? 'left' : 'right';
-          else rp.dir = ddy < 0 ? 'up' : 'down';
-        }
-        const speedMag = Math.hypot(sample.vx || 0, sample.vy || 0);
-        rp.isWalking = Boolean((dist > 0.25 || speedMag > 8 || st.isWalking) && (now - (rp.lastSyncAt || 0) < 420));
+      const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
+      if (ns) {
+        const remDist = Math.hypot(ns.targetX - ns.drawX, ns.targetY - ns.drawY);
+        const speedMag = Math.hypot(ns.vx || 0, ns.vy || 0);
+        rp.isWalking = Boolean((remDist > 0.6 || speedMag > 8 || rp.remoteWalking) && (now - (rp.lastSyncAt || 0) < 420));
         if (rp.isWalking) rp.walkFrame += dt * 10.5;
         else rp.walkFrame = 0;
       }
@@ -4204,7 +4202,8 @@
       }
       if (!someoneBehind) {
         remotePlayers.forEach((rp) => {
-          if (checkBehind(rp)) someoneBehind = true;
+          const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
+          if (ns && checkBehind({ x: ns.drawX, y: ns.drawY })) someoneBehind = true;
         });
       }
 
@@ -4615,18 +4614,22 @@
       });
     }
 
-    // Joueurs distants dans le village (ou membres du salon privé)
+    // Joueurs distants dans le village (ou membres du salon privé) — exclusivement via NetSmooth
     remotePlayers.forEach((rp) => {
+      const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
+      if (!ns) return;
+      const dx = ns.drawX;
+      const dy = ns.drawY;
       drawList.push({
-        y: rp.y,
+        y: dy,
         fn: () => {
-          drawPixelCharacter(ctx, rp.x, rp.y, rp.cfg || DEFAULT_AVATAR_CFG, rp.dir, rp.walkFrame, rp.isWalking, {
+          drawPixelCharacter(ctx, dx, dy, rp.cfg || DEFAULT_AVATAR_CFG, rp.dir, rp.walkFrame, rp.isWalking, {
             seated: false,
             activityState: rp.activityState || 'village'
           });
           const isRpHost = isPrivateLobby && lobbyHostKey && rp.id === lobbyHostKey;
-          drawNameAndBadges(ctx, rp.x, rp.y - 23, rp.username, false, false, isRpHost ? '#facc15' : null);
-          if (isRpHost) drawHostCrownAbove(ctx, rp.x, rp.y - 23);
+          drawNameAndBadges(ctx, dx, dy - 23, rp.username, false, false, isRpHost ? '#facc15' : null);
+          if (isRpHost) drawHostCrownAbove(ctx, dx, dy - 23);
         }
       });
     });
@@ -4700,7 +4703,8 @@
       });
     }
     remotePlayers.forEach((rp) => {
-      if (rp.bubbleText) drawSpeechBubble(ctx, rp.x, rp.y, rp.bubbleText);
+      const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
+      if (ns && rp.bubbleText) drawSpeechBubble(ctx, ns.drawX, ns.drawY, rp.bubbleText);
     });
     if (me.bubbleText) drawSpeechBubble(ctx, me.x, me.y, me.bubbleText);
 
@@ -4745,6 +4749,9 @@
       stepFixed(FIXED_DT);
       accTime -= FIXED_DT;
     }
+    if (window.NetSmooth) {
+      window.NetSmooth.step(Math.max(0.001, Math.min(0.05, rawDt)));
+    }
     renderFrame();
     rafId = window.requestAnimationFrame(loop);
   }
@@ -4767,12 +4774,16 @@
 
     // 1. Joueurs distants dans le village
     let foundRp = null;
+    let foundRpPos = null;
     remotePlayers.forEach((rp) => {
-      if (Math.abs(wx - rp.x) <= 13 && wy >= rp.y - 24 && wy <= rp.y + 4) {
+      const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
+      if (!ns) return;
+      if (Math.abs(wx - ns.drawX) <= 13 && wy >= ns.drawY - 24 && wy <= ns.drawY + 4) {
         foundRp = rp;
+        foundRpPos = ns;
       }
     });
-    if (foundRp) {
+    if (foundRp && foundRpPos) {
       const sub = foundRp.activityState === 'chatting'
         ? "En train d'écrire dans le tchat • Cliquer pour profil/ami"
         : 'En promenade dans le village • Cliquer pour profil/ami';
@@ -4782,7 +4793,7 @@
         data: foundRp,
         title: foundRp.username,
         subtitle: sub,
-        bounds: { x: foundRp.x - 10, y: foundRp.y - 22, w: 20, h: 25 }
+        bounds: { x: foundRpPos.drawX - 10, y: foundRpPos.drawY - 22, w: 20, h: 25 }
       };
     }
 
@@ -6288,10 +6299,12 @@
     updateOnlineCounter();
   }
 
-  function broadcastMyPosition() {
+  function broadcastMyPosition(forceZeroVel = false) {
     if (!villageChannel || !villageChannelSubscribed) return;
     try {
       const ang = me.dir === 'right' ? 0 : (me.dir === 'down' ? Math.PI / 2 : (me.dir === 'left' ? Math.PI : -Math.PI / 2));
+      const sendVx = forceZeroVel ? 0 : (Math.round(me.vx * 10) / 10);
+      const sendVy = forceZeroVel ? 0 : (Math.round(me.vy * 10) / 10);
       villageChannel.send({
         type: 'broadcast',
         event: 'village_pos',
@@ -6302,79 +6315,20 @@
           avatarUrl: me.avatarUrl,
           x: Math.round(me.x * 10) / 10,
           y: Math.round(me.y * 10) / 10,
-          vx: Math.round(me.vx * 10) / 10,
-          vy: Math.round(me.vy * 10) / 10,
+          vx: sendVx,
+          vy: sendVy,
           angle: Math.round(ang * 100) / 100,
           dir: me.dir,
-          isWalking: me.isWalking,
+          isWalking: forceZeroVel ? false : me.isWalking,
           activityState: me.activityState,
           cfg: me.cfg
         }
       });
+      if (window.NetSmooth) window.NetSmooth.recordTx();
     } catch (_) {}
   }
 
-  function pushVillageSnapshot(rp, snap) {
-    if (!rp.snapshots) rp.snapshots = [];
-    const now = performance.now();
-    const prev = rp.snapshots.length > 0 ? rp.snapshots[rp.snapshots.length - 1] : null;
-    const t = prev && now <= prev.t ? prev.t + 1 : now;
-    rp.snapshots.push({
-      t,
-      x: snap.x,
-      y: snap.y,
-      vx: Number(snap.vx || 0),
-      vy: Number(snap.vy || 0),
-      angle: Number(snap.angle || 0),
-      state: { dir: snap.dir || rp.dir, isWalking: Boolean(snap.isWalking) }
-    });
-    while (rp.snapshots.length > 4) rp.snapshots.shift();
-  }
-
-  function sampleVillageSnapshot(rp, renderTime) {
-    const buf = rp.snapshots;
-    if (!buf || buf.length === 0) return null;
-    if (buf.length === 1) return buf[0];
-    if (renderTime <= buf[0].t) return buf[0];
-    const last = buf[buf.length - 1];
-    if (renderTime >= last.t) {
-      const extraSec = Math.min(0.08, Math.max(0, (renderTime - last.t) / 1000));
-      return {
-        t: renderTime,
-        x: last.x + last.vx * extraSec,
-        y: last.y + last.vy * extraSec,
-        vx: last.vx,
-        vy: last.vy,
-        angle: last.angle,
-        state: last.state
-      };
-    }
-    for (let i = 0; i < buf.length - 1; i++) {
-      const s0 = buf[i];
-      const s1 = buf[i + 1];
-      if (renderTime >= s0.t && renderTime <= s1.t) {
-        const span = Math.max(1, s1.t - s0.t);
-        const alpha = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
-        return {
-          t: renderTime,
-          x: s0.x + (s1.x - s0.x) * alpha,
-          y: s0.y + (s1.y - s0.y) * alpha,
-          vx: s0.vx + (s1.vx - s0.vx) * alpha,
-          vy: s0.vy + (s1.vy - s0.vy) * alpha,
-          angle: s0.angle + Math.atan2(Math.sin(s1.angle - s0.angle), Math.cos(s1.angle - s0.angle)) * alpha,
-          state: alpha >= 0.5 ? s1.state : s0.state
-        };
-      }
-    }
-    return last;
-  }
-
   function createRemotePlayer(key, info) {
-    const validPos = typeof info.x === 'number' && typeof info.y === 'number' &&
-      info.x >= 20 && info.x <= WORLD_W - 20 && info.y >= 20 && info.y <= WORLD_H - 20 &&
-      canStandAt(info.x, info.y, 4);
-    const sx = validPos ? info.x : 550;
-    const sy = validPos ? info.y : 394;
     const uname = sanitizeText(info.username || 'JOUEUR', 24);
     const cached = info.userId ? profileAvatarCache.get(String(info.userId)) : null;
     const cfg = info.cfg
@@ -6388,22 +6342,21 @@
       userId: info.userId || null,
       username: uname,
       avatarUrl: info.avatarUrl || null,
-      x: sx,
-      y: sy,
-      tx: sx,
-      ty: sy,
       dir: info.dir || 'down',
       walkFrame: 0,
       isWalking: false,
       remoteWalking: Boolean(info.isWalking),
       activityState: info.activityState || 'village',
       cfg,
-      snapshots: [],
       bubbleText: '',
       bubbleTimer: 0,
       lastSyncAt: performance.now()
     };
-    pushVillageSnapshot(rp, { x: sx, y: sy, vx: 0, vy: 0, angle: 0, dir: rp.dir, isWalking: false });
+    if (typeof info.x === 'number' && typeof info.y === 'number' && window.NetSmooth) {
+      const cx = Math.max(20, Math.min(WORLD_W - 20, info.x));
+      const cy = Math.max(20, Math.min(WORLD_H - 20, info.y));
+      window.NetSmooth.pushState(key, cx, cy, Number(info.vx || 0), Number(info.vy || 0), Number(info.angle || 0));
+    }
     return rp;
   }
 
@@ -6465,6 +6418,7 @@
   function connectVillageRealtime() {
     if (!window.ArcadaAuth || !window.ArcadaAuth.createRealtimeChannel) return;
     villageChannelSubscribed = false;
+    if (window.NetSmooth) window.NetSmooth.clear();
     if (villageChannel) {
       window.ArcadaAuth.removeRealtimeChannel(villageChannel);
       villageChannel = null;
@@ -6501,10 +6455,13 @@
         }
       });
       Array.from(remotePlayers.keys()).forEach((k) => {
-        if (!activeKeys.has(k)) remotePlayers.delete(k);
+        if (!activeKeys.has(k)) {
+          remotePlayers.delete(k);
+          if (window.NetSmooth) window.NetSmooth.remove(k);
+        }
       });
       if (newPeerDetected && villageChannelSubscribed) {
-        broadcastMyPosition();
+        broadcastMyPosition(true);
       }
       if (isPrivateLobby) {
         recomputeLobbyHostFromPresence(state);
@@ -6518,24 +6475,13 @@
       if (villageChannel !== ch) return;
       const p = msg && msg.payload;
       if (!p || !p.key || p.key === me.id) return;
+      if (window.NetSmooth) window.NetSmooth.recordRx();
       const existing = remotePlayers.get(p.key);
       if (existing) {
-        if (typeof p.x === 'number' && typeof p.y === 'number') {
+        if (typeof p.x === 'number' && typeof p.y === 'number' && window.NetSmooth) {
           const cx = Math.max(20, Math.min(WORLD_W - 20, p.x));
           const cy = Math.max(20, Math.min(WORLD_H - 20, p.y));
-          if (canStandAt(cx, cy, 4)) {
-            existing.tx = cx;
-            existing.ty = cy;
-            pushVillageSnapshot(existing, {
-              x: cx,
-              y: cy,
-              vx: Number(p.vx || 0),
-              vy: Number(p.vy || 0),
-              angle: Number(p.angle || 0),
-              dir: p.dir || existing.dir,
-              isWalking: Boolean(p.isWalking)
-            });
-          }
+          window.NetSmooth.pushState(p.key, cx, cy, Number(p.vx || 0), Number(p.vy || 0), Number(p.angle || 0));
         }
         if (p.dir) existing.dir = p.dir;
         if (typeof p.isWalking === 'boolean') existing.remoteWalking = p.isWalking;
@@ -6554,6 +6500,7 @@
 
     ch.on('broadcast', { event: 'village_chat' }, (msg) => {
       if (villageChannel !== ch) return;
+      if (window.NetSmooth) window.NetSmooth.recordRx();
       const p = msg && msg.payload;
       if (!p || !p.text) return;
       const clean = sanitizeText(p.text, 120);
@@ -6913,6 +6860,7 @@
     });
 
     lastTs = 0;
+    if (window.NetSmooth) window.NetSmooth.showNetHud();
     rafId = window.requestAnimationFrame(loop);
   }
 

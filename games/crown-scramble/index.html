@@ -76,6 +76,7 @@
 
   <script src="../common.js?v=40"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
+  <script src="../../js/net-smooth.js?v=smooth1"></script>
   <script>
     (function () {
       const canvas = document.getElementById('gameCanvas');
@@ -304,6 +305,13 @@
       let timeLeft = ROUND_DURATION;
       let animClock = 0;
       let lastSendAt = 0;
+      let lastSentX = -9999;
+      let lastSentY = -9999;
+      let lastSentZ = 0;
+      let lastSentFx = 1;
+      let lastSentDash = false;
+      let wasMovingSent = false;
+      let sentInitialPos = false;
       let lastHostSyncAt = 0;
 
       const keys = {};
@@ -334,23 +342,37 @@
         return { x: s[0], y: s[1] };
       }
 
+      function isRemoteHuman(f) {
+        return Boolean(f && f.key !== selfKey && !f.isBot);
+      }
+
+      function getFighterPos(f) {
+        if (!f) return { x: W / 2, y: H / 2 };
+        if (isRemoteHuman(f) && window.NetSmooth) {
+          const ns = window.NetSmooth.getState(f.key);
+          if (ns) return { x: ns.drawX, y: ns.drawY };
+        }
+        return { x: f.x, y: f.y };
+      }
+
       function createFighter(key, username, slot, isBot = false) {
         const sp = getSpawnPos(slot);
         return {
           key, username, slot, isBot,
           x: sp.x, y: sp.y,
           vx: 0, vy: 0,
+          netVx: 0, netVy: 0,
           z: 0, vz: 0,
           facingX: 1, facingY: 0,
           walkClock: 0,
           dashTimer: 0,
           dashCd: 0,
           dashTrail: [],
+          remoteDash: false,
           stunTimer: 0,
           hitFlash: 0,
           portalCd: 0,
-          score: 0,
-          snapBuf: window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer ? window.ArcadaOnline.createSnapshotBuffer(95, 4) : null
+          score: 0
         };
       }
 
@@ -438,23 +460,29 @@
           targetCrown.immuneTimer = 0.65;
           target.stunTimer = 1.0;
           target.hitFlash = 0.45;
-          const dx = target.x - attacker.x, dy = target.y - attacker.y;
+          const attPos = getFighterPos(attacker);
+          const tgtPos = getFighterPos(target);
+          const dx = tgtPos.x - attPos.x, dy = tgtPos.y - attPos.y;
           const d = Math.hypot(dx, dy) || 1;
           target.vx = (dx / d) * 260;
           target.vy = (dy / d) * 260;
-          spawnBurst(target.x, target.y, '#facc15', 22);
-          shockwaves.push({ x: target.x, y: target.y, r: 10, maxR: 62, life: 0.34, maxLife: 0.34, col: '#facc15' });
+          spawnBurst(tgtPos.x, tgtPos.y, '#facc15', 22);
+          shockwaves.push({ x: tgtPos.x, y: tgtPos.y, r: 10, maxR: 62, life: 0.34, maxLife: 0.34, col: '#facc15' });
           if (session && fighters.size > 1) {
             session.send('crown_steal', { crownId: targetCrown.id, attackerKey: attacker.key, victimKey: target.key });
+            if (window.NetSmooth) window.NetSmooth.recordTx();
           }
           if (window.ArcadaAudio) window.ArcadaAudio.playSfx('hit');
         } else if (session && attacker.key === selfKey) {
           session.send('steal_req', { crownId: targetCrown.id, attackerKey: selfKey, victimKey: target.key, method });
+          if (window.NetSmooth) window.NetSmooth.recordTx();
         }
       }
 
       function moveFighter(f, dt, ax, ay) {
         const mp = getCurrentArena();
+        const startX = f.x, startY = f.y;
+        let teleported = false;
         if (f.dashCd > 0) f.dashCd = Math.max(0, f.dashCd - dt);
         if (f.portalCd > 0) f.portalCd = Math.max(0, f.portalCd - dt);
         if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
@@ -476,7 +504,8 @@
               crowns.forEach((cr) => {
                 if (cr.holderKey && cr.holderKey !== f.key) {
                   const holder = fighters.get(cr.holderKey);
-                  if (holder && Math.hypot(holder.x - f.x, holder.y - f.y) < 48) {
+                  const hp = getFighterPos(holder);
+                  if (holder && Math.hypot(hp.x - f.x, hp.y - f.y) < 48) {
                     attemptSteal(f, holder, 'stomp');
                   }
                 }
@@ -499,7 +528,8 @@
           crowns.forEach((cr) => {
             if (cr.holderKey && cr.holderKey !== f.key) {
               const holder = fighters.get(cr.holderKey);
-              if (holder && Math.hypot(holder.x - f.x, holder.y - f.y) < 44) {
+              const hp = getFighterPos(holder);
+              if (holder && Math.hypot(hp.x - f.x, hp.y - f.y) < 44) {
                 attemptSteal(f, holder, 'dash');
               }
             }
@@ -526,6 +556,7 @@
         if (inRectList(f.x, f.y, rad - 2, mp.walls)) {
           const sp = getSpawnPos(f.slot);
           f.x = sp.x; f.y = sp.y;
+          teleported = true;
         }
 
         if (f.portalCd <= 0) {
@@ -535,6 +566,7 @@
             if (Math.hypot(f.x - px, f.y - py) < 20) {
               f.x = pr.toX * T + T / 2; f.y = pr.toY * T + T / 2;
               f.portalCd = 1.4;
+              teleported = true;
               spawnBurst(f.x, f.y, pr.col, 16);
               break;
             }
@@ -545,12 +577,21 @@
           spawnBurst(f.x, f.y, '#f97316', 18);
           const sp = getSpawnPos(f.slot);
           f.x = sp.x; f.y = sp.y;
+          teleported = true;
           const held = getHeldCrown(f.key);
           if (isHost && held) {
             held.holderKey = null;
             held.x = held.spawnX;
             held.y = held.spawnY;
           }
+        }
+
+        if (teleported) {
+          f.netVx = 0;
+          f.netVy = 0;
+        } else {
+          f.netVx = dt > 0 ? (f.x - startX) / dt : 0;
+          f.netVy = dt > 0 ? (f.y - startY) / dt : 0;
         }
 
         // Ramassage d'une couronne libre (max 1 couronne par joueur)
@@ -565,6 +606,7 @@
                 if (window.ArcadaAudio) window.ArcadaAudio.playSfx('coin');
               } else if (session && f.key === selfKey) {
                 session.send('crown_pickup', { crownId: cr.id, key: selfKey });
+                if (window.NetSmooth) window.NetSmooth.recordTx();
               }
               break;
             }
@@ -609,11 +651,21 @@
         particles = [];
         shockwaves = [];
         slashArcs = [];
+        if (window.NetSmooth) window.NetSmooth.clear();
+        lastSendAt = 0;
+        lastSentX = -9999;
+        lastSentY = -9999;
+        wasMovingSent = false;
+        sentInitialPos = false;
         fighters.forEach((f) => {
           const sp = getSpawnPos(f.slot);
-          f.x = sp.x; f.y = sp.y; f.vx = 0; f.vy = 0; f.z = 0; f.vz = 0;
-          f.stunTimer = 0; f.hitFlash = 0; f.dashTimer = 0; f.dashTrail = [];
-          if (f.snapBuf) { f.snapBuf.reset(); f.snapBuf.push({ x: sp.x, y: sp.y, vx: 0, vy: 0, angle: 0, state: { z: 0, stun: 0, fx: 1 } }); }
+          f.vx = 0; f.vy = 0; f.netVx = 0; f.netVy = 0; f.z = 0; f.vz = 0;
+          f.stunTimer = 0; f.hitFlash = 0; f.dashTimer = 0; f.dashTrail = []; f.remoteDash = false;
+          if (isRemoteHuman(f)) {
+            if (window.NetSmooth) window.NetSmooth.pushState(f.key, sp.x, sp.y, 0, 0, 0);
+          } else {
+            f.x = sp.x; f.y = sp.y;
+          }
         });
         setupCrownsForRound();
         overlay.classList.add('hidden');
@@ -658,7 +710,10 @@
           intermissionTimer = Math.max(0, intermissionTimer - dt);
           if (isHost && intermissionTimer <= 0) {
             const nxt = roundNum + 1;
-            if (session && fighters.size > 1) session.send('cs_round', { roundNum: nxt });
+            if (session && fighters.size > 1) {
+              session.send('cs_round', { roundNum: nxt });
+              if (window.NetSmooth) window.NetSmooth.recordTx();
+            }
             startNextRoundOnBoard(nxt);
           }
           return;
@@ -679,25 +734,20 @@
           moveFighter(meF, dt, ax, ay);
         }
 
-        // Snapshot Interpolation Buffer 60 FPS (renderTime = now - 95 ms) pour tous les joueurs distants
+        // Animations & effets des joueurs distants (positions gerees exclusivement par NetSmooth)
         const now = performance.now();
-        const renderTime = now - 95;
         fighters.forEach((f) => {
           if (f.key === selfKey) return;
           if (f.isBot) {
             updateBotFighter(f, dt);
-          } else if (f.snapBuf && f.snapBuf.size > 0) {
-            const s = f.snapBuf.sample(renderTime);
-            if (s) {
-              const moved = Math.hypot(s.x - f.x, s.y - f.y);
-              f.x = s.x; f.y = s.y;
-              if (moved > 0.3) f.walkClock += dt * 11;
-              if (s.state) {
-                f.z = Number(s.state.z || 0);
-                f.facingX = Number(s.state.fx ?? f.facingX);
-                if (s.state.dash && Math.random() < 0.6) {
-                  f.dashTrail.push({ x: f.x, y: f.y - f.z, life: 0.14, maxLife: 0.14 });
-                }
+          } else {
+            const ns = window.NetSmooth ? window.NetSmooth.getState(f.key) : null;
+            if (ns) {
+              const remDist = Math.hypot(ns.targetX - ns.drawX, ns.targetY - ns.drawY);
+              const spdMag = Math.hypot(ns.vx || 0, ns.vy || 0);
+              if (remDist > 0.6 || spdMag > 15) f.walkClock += dt * 11;
+              if (f.remoteDash && Math.random() < 0.6) {
+                f.dashTrail.push({ x: ns.drawX, y: ns.drawY - f.z, life: 0.14, maxLife: 0.14 });
               }
             }
             if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
@@ -714,8 +764,9 @@
           if (cr.holderKey) {
             const h = fighters.get(cr.holderKey);
             if (h) {
-              cr.x = h.x;
-              cr.y = h.y - 30 - h.z;
+              const hp = getFighterPos(h);
+              cr.x = hp.x;
+              cr.y = hp.y - 30 - h.z;
               if (isHost) h.score += 10 * dt;
             } else {
               cr.holderKey = null;
@@ -729,11 +780,17 @@
           if (roundNum < TOTAL_ROUNDS) {
             intermissionTimer = 3.5;
             const st = Array.from(fighters.values()).map((x) => ({ key: x.key, username: x.username, score: Math.floor(x.score) })).sort((a, b) => b.score - a.score);
-            if (session && fighters.size > 1) session.send('cs_intermission', { nextRound: roundNum + 1, standings: st });
+            if (session && fighters.size > 1) {
+              session.send('cs_intermission', { nextRound: roundNum + 1, standings: st });
+              if (window.NetSmooth) window.NetSmooth.recordTx();
+            }
             showIntermissionOverlay(roundNum + 1, st);
           } else {
             const st = Array.from(fighters.values()).map((x) => ({ key: x.key, username: x.username, score: Math.floor(x.score) })).sort((a, b) => b.score - a.score);
-            if (session && fighters.size > 1) session.send('match_end', { standings: st });
+            if (session && fighters.size > 1) {
+              session.send('match_end', { standings: st });
+              if (window.NetSmooth) window.NetSmooth.recordTx();
+            }
             finalizeMatch(st);
             return;
           }
@@ -746,21 +803,53 @@
         hudCrowns.textContent = `${crowns.length} COURONNE${crowns.length > 1 ? 'S' : ''}`;
         hudArena.textContent = getCurrentArena().name;
 
-        // Broadcast adaptatif (40 ms pour 2-3J, 80 ms pour 4-10J)
+        // Broadcast adaptatif : 50 ms (2-4J), 75 ms (>4J), uniquement en mouvement/rotation + 1 paquet final a l'arret
         const humanCount = Math.max(1, Array.from(fighters.values()).filter((f) => !f.isBot).length);
-        const tickMs = window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs
-          ? window.ArcadaOnline.getAdaptiveTickMs(humanCount)
-          : (humanCount <= 3 ? 40 : 80);
+        const tickMs = humanCount <= 4 ? 50 : 75;
 
-        if (session && humanCount > 1 && meF && now - lastSendAt >= tickMs) {
-          lastSendAt = now;
-          session.send('cs_pos', {
-            key: selfKey, username: selfName, slot: selfSlot,
-            x: Math.round(meF.x * 10) / 10, y: Math.round(meF.y * 10) / 10,
-            vx: Math.round(meF.vx), vy: Math.round(meF.vy),
-            z: Math.round(meF.z), fx: meF.facingX < 0 ? -1 : 1,
-            dash: meF.dashTimer > 0
-          });
+        if (session && humanCount > 1 && meF) {
+          const curFx = meF.facingX < 0 ? -1 : 1;
+          const curDash = meF.dashTimer > 0;
+          const isMovingNow = Math.hypot(meF.netVx || 0, meF.netVy || 0) > 1.5 || meF.z > 0.5 || curDash;
+          const changed = Math.hypot(meF.x - lastSentX, meF.y - lastSentY) > 0.5 || Math.abs(meF.z - lastSentZ) > 0.5 || curFx !== lastSentFx || curDash !== lastSentDash;
+          if (isMovingNow || changed) {
+            if (now - lastSendAt >= tickMs) {
+              lastSendAt = now;
+              lastSentX = meF.x;
+              lastSentY = meF.y;
+              lastSentZ = meF.z;
+              lastSentFx = curFx;
+              lastSentDash = curDash;
+              wasMovingSent = isMovingNow;
+              sentInitialPos = true;
+              session.send('cs_pos', {
+                key: selfKey, username: selfName, slot: selfSlot,
+                x: Math.round(meF.x * 10) / 10, y: Math.round(meF.y * 10) / 10,
+                vx: Math.round(isMovingNow ? (meF.netVx || 0) : 0),
+                vy: Math.round(isMovingNow ? (meF.netVy || 0) : 0),
+                z: Math.round(meF.z), fx: curFx,
+                dash: curDash
+              });
+              if (window.NetSmooth) window.NetSmooth.recordTx();
+            }
+          } else if (wasMovingSent || !sentInitialPos) {
+            lastSendAt = now;
+            lastSentX = meF.x;
+            lastSentY = meF.y;
+            lastSentZ = meF.z;
+            lastSentFx = curFx;
+            lastSentDash = false;
+            wasMovingSent = false;
+            sentInitialPos = true;
+            session.send('cs_pos', {
+              key: selfKey, username: selfName, slot: selfSlot,
+              x: Math.round(meF.x * 10) / 10, y: Math.round(meF.y * 10) / 10,
+              vx: 0, vy: 0,
+              z: Math.round(meF.z), fx: curFx,
+              dash: false
+            });
+            if (window.NetSmooth) window.NetSmooth.recordTx();
+          }
         }
         if (session && humanCount > 1 && isHost && now - lastHostSyncAt >= 120) {
           lastHostSyncAt = now;
@@ -770,6 +859,7 @@
             crowns: crowns.map((cr) => ({ id: cr.id, hk: cr.holderKey, x: Math.round(cr.x), y: Math.round(cr.y) })),
             scores: Array.from(fighters.values()).map((f) => ({ key: f.key, s: Math.floor(f.score) }))
           });
+          if (window.NetSmooth) window.NetSmooth.recordTx();
         }
       }
 
@@ -947,12 +1037,22 @@
           ctx.restore();
         });
 
-        // 8. Personnages expressifs 16-bit (Y-sortes proprement)
-        const sortedDraw = Array.from(fighters.values()).sort((a, b) => a.y - b.y);
-        sortedDraw.forEach((f) => {
+        // 8. Personnages expressifs 16-bit (Y-sortes proprement, distants exclusivement via NetSmooth)
+        const sortedDraw = Array.from(fighters.values())
+          .map((f) => {
+            if (isRemoteHuman(f)) {
+              const ns = window.NetSmooth ? window.NetSmooth.getState(f.key) : null;
+              if (!ns) return null;
+              return { f, px: ns.drawX, py: ns.drawY, ns };
+            }
+            return { f, px: f.x, py: f.y, ns: null };
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.py - b.py);
+        sortedDraw.forEach(({ f, px, py, ns }) => {
           const pal = FIGHTER_PALS[f.slot % FIGHTER_PALS.length];
           const isHolder = Boolean(getHeldCrown(f.key));
-          const sx = Math.round(f.x), sy = Math.round(f.y);
+          const sx = Math.round(px), sy = Math.round(py);
           const shakeX = f.stunTimer > 0 ? (Math.floor(animClock * 32) % 2 === 0 ? -2 : 2) : 0;
           const fy = Math.round(sy - f.z);
           const flipX = f.facingX < -0.1;
@@ -976,7 +1076,9 @@
           pxOvalShadow(sx, sy + 12, Math.round(14 * shScale), Math.round(5 * shScale), 'rgba(0,0,0,0.46)');
 
           // Choix frame marche/idle + flash blanc/jaune sur etourdissement
-          const isMoving = Math.hypot(f.vx, f.vy) > 15;
+          const isMoving = ns
+            ? (Math.hypot(ns.vx || 0, ns.vy || 0) > 15 || Math.hypot(ns.targetX - ns.drawX, ns.targetY - ns.drawY) > 1.2)
+            : (Math.hypot(f.vx, f.vy) > 15);
           const walkStep = Math.floor(f.walkClock) % 2;
           const spr = isMoving ? (walkStep === 0 ? SPR_HERO_WALK1 : SPR_HERO_WALK2) : SPR_HERO_IDLE;
           const flashOn = f.hitFlash > 0 && Math.floor(animClock * 28) % 2 === 0;
@@ -1054,6 +1156,12 @@
         adminBotsActive = Boolean(ctxInfo.adminBotsEnabled && (!ctxInfo.players || ctxInfo.players.length <= 1));
 
         fighters.clear();
+        if (window.NetSmooth) window.NetSmooth.clear();
+        lastSendAt = 0;
+        lastSentX = -9999;
+        lastSentY = -9999;
+        wasMovingSent = false;
+        sentInitialPos = false;
         particles = [];
         shockwaves = [];
         slashArcs = [];
@@ -1066,7 +1174,9 @@
         if (ctxInfo.players && ctxInfo.players.length > 1) {
           ctxInfo.players.forEach((p) => {
             const f = createFighter(p.key, p.username, p.slot, false);
-            if (f.snapBuf) f.snapBuf.push({ x: f.x, y: f.y, vx: 0, vy: 0, angle: 0, state: { z: 0, fx: 1, dash: false } });
+            if (p.key !== selfKey && window.NetSmooth) {
+              window.NetSmooth.pushState(p.key, f.x, f.y, 0, 0, 0);
+            }
             fighters.set(p.key, f);
           });
         } else {
@@ -1115,17 +1225,20 @@
       let acc = 0, lastTs = 0;
       function loop(ts) {
         if (!lastTs) lastTs = ts;
-        acc += Math.min(0.1, (ts - lastTs) / 1000);
+        const rawDt = Math.min(0.1, (ts - lastTs) / 1000);
+        acc += rawDt;
         lastTs = ts;
         while (acc >= FIXED_DT) {
           stepFixed(FIXED_DT);
           acc -= FIXED_DT;
         }
+        if (window.NetSmooth) window.NetSmooth.step(Math.max(0.001, Math.min(0.05, rawDt)));
         draw();
         requestAnimationFrame(loop);
       }
 
       if (window.ArcadaOnline && window.ArcadaOnline.getMatchParamsFromUrl()) {
+        if (window.NetSmooth) window.NetSmooth.showNetHud();
         session = window.ArcadaOnline.createMatchSession({
           gameId: 'crown-scramble',
           minPlayers: 1,
@@ -1136,21 +1249,18 @@
           },
           onMessage(evName, p) {
             if (!p) return;
+            if (window.NetSmooth) window.NetSmooth.recordRx();
             if (evName === 'cs_pos' && p.key && p.key !== selfKey) {
               let f = fighters.get(p.key);
               if (!f) {
                 f = createFighter(p.key, p.username || 'JOUEUR', Number(p.slot || 1), false);
                 fighters.set(p.key, f);
               }
-              if (f.snapBuf) {
-                f.snapBuf.push({
-                  x: Number(p.x || f.x),
-                  y: Number(p.y || f.y),
-                  vx: Number(p.vx || 0),
-                  vy: Number(p.vy || 0),
-                  angle: 0,
-                  state: { z: Number(p.z || 0), fx: Number(p.fx ?? 1), dash: Boolean(p.dash) }
-                });
+              if (typeof p.z === 'number') f.z = p.z;
+              if (typeof p.fx === 'number') f.facingX = p.fx;
+              f.remoteDash = Boolean(p.dash);
+              if (window.NetSmooth && typeof p.x === 'number' && typeof p.y === 'number') {
+                window.NetSmooth.pushState(p.key, Number(p.x), Number(p.y), Number(p.vx || 0), Number(p.vy || 0), 0);
               }
             } else if (evName === 'cs_host' && !isHost) {
               if (typeof p.roundNum === 'number' && p.roundNum !== roundNum) {
@@ -1175,18 +1285,23 @@
             } else if (evName === 'steal_req' && isHost) {
               const att = fighters.get(p.attackerKey);
               const vic = fighters.get(p.victimKey);
-              if (att && vic && Math.hypot(att.x - vic.x, att.y - vic.y) < 80) {
-                attemptSteal(att, vic, p.method);
+              if (att && vic) {
+                const ap = getFighterPos(att);
+                const vp = getFighterPos(vic);
+                if (Math.hypot(ap.x - vp.x, ap.y - vp.y) < 80) {
+                  attemptSteal(att, vic, p.method);
+                }
               }
             } else if (evName === 'crown_steal') {
               const cr = crowns.find((c) => c.id === p.crownId) || crowns[0];
               if (cr) { cr.holderKey = p.attackerKey; cr.immuneTimer = 0.65; }
               const vic = fighters.get(p.victimKey);
               if (vic) {
+                const vp = getFighterPos(vic);
                 vic.stunTimer = 1.0;
                 vic.hitFlash = 0.45;
-                spawnBurst(vic.x, vic.y, '#facc15', 20);
-                shockwaves.push({ x: vic.x, y: vic.y, r: 10, maxR: 60, life: 0.34, maxLife: 0.34, col: '#facc15' });
+                spawnBurst(vp.x, vp.y, '#facc15', 20);
+                shockwaves.push({ x: vp.x, y: vp.y, r: 10, maxR: 60, life: 0.34, maxLife: 0.34, col: '#facc15' });
               }
             } else if (evName === 'crown_pickup' && isHost) {
               const cr = crowns.find((c) => c.id === p.crownId);
@@ -1215,6 +1330,7 @@
           onOpponentDisconnect(missing) {
             if (!missing || !missing.key) return;
             fighters.delete(missing.key);
+            if (window.NetSmooth) window.NetSmooth.remove(missing.key);
             crowns.forEach((cr) => {
               if (cr.holderKey === missing.key) {
                 cr.holderKey = null; cr.x = cr.spawnX; cr.y = cr.spawnY;

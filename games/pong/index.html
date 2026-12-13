@@ -228,6 +228,7 @@
 
   <script src="../common.js?v=40"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
+  <script src="../../js/net-smooth.js?v=smooth1"></script>
   <script>
     (function () {
     const canvas = document.getElementById('pongCanvas');
@@ -451,18 +452,47 @@
     let onlineIsPhysHost = false;
     let onlineLastStateSent = 0;
     let onlineLastPaddleSent = 0;
-    let remoteP2TargetY = H / 2 - PADDLE_H / 2;
-    let remoteP2TargetVy = 0;
+    let lastSentP2Y = H / 2 - PADDLE_H / 2;
+    let wasP2MovingSent = false;
+    let sentInitialP2 = false;
+    let wasStateMovingSent = false;
     let onlineRoundIdx = 0;
-    const remoteP2SnapBuf = (window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer)
-      ? window.ArcadaOnline.createSnapshotBuffer(95, 4)
-      : null;
-    const remoteBallSnapBuf = (window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer)
-      ? window.ArcadaOnline.createSnapshotBuffer(95, 4)
-      : null;
-    const remoteP1SnapBuf = (window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer)
-      ? window.ArcadaOnline.createSnapshotBuffer(95, 4)
-      : null;
+
+    function isRemotePaddle(side) {
+      if (!isOnlineMatch) return false;
+      if (side === 'p1') return !onlineIsPhysHost;
+      if (onlineIsPhysHost) return !onlineSoloAi && !onlineSoloNoBot;
+      return onlineMySlot !== 1;
+    }
+
+    function getEffectivePaddleY(side, paddle) {
+      if (isRemotePaddle(side) && window.NetSmooth) {
+        const ns = window.NetSmooth.getState(side);
+        if (ns) return Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - paddle.h, ns.drawY));
+      }
+      return paddle.y;
+    }
+
+    function getEffectivePaddleVy(side, paddle) {
+      if (isRemotePaddle(side) && window.NetSmooth) {
+        const ns = window.NetSmooth.getState(side);
+        if (ns) return ns.vy || 0;
+      }
+      return paddle.vy || 0;
+    }
+
+    function getEffectiveBallPos() {
+      if (isOnlineMatch && !onlineIsPhysHost && window.NetSmooth) {
+        const ns = window.NetSmooth.getState('ball');
+        if (ns) {
+          return {
+            x: ns.drawX,
+            y: Math.max(WALL_T, Math.min(H - WALL_T - BALL_SIZE, ns.drawY))
+          };
+        }
+      }
+      return { x: ball.x, y: ball.y };
+    }
 
     function getOnlinePlayerName(idx) {
       if (onlineSoloAi && idx === 1) return 'BOT TEST';
@@ -475,22 +505,34 @@
     function sendOnlinePongState(force = false) {
       if (!isOnlineMatch || !onlineIsPhysHost || !onlineSession) return;
       const now = performance.now();
-      const tickMs = (window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs)
-        ? window.ArcadaOnline.getAdaptiveTickMs(2)
-        : 40;
-      if (!force && now - onlineLastStateSent < tickMs) return;
+      const tickMs = 50; // 20 Hz pour 2 joueurs
+      const isMoving = Math.abs(p1.vy) > 0.5 || (serveTimer <= 0 && Math.hypot(ball.vx, ball.vy) > 0.5);
+      if (!force) {
+        if (isMoving) {
+          if (now - onlineLastStateSent < tickMs) return;
+          wasStateMovingSent = true;
+        } else if (wasStateMovingSent) {
+          wasStateMovingSent = false;
+        } else {
+          return;
+        }
+      } else {
+        wasStateMovingSent = isMoving;
+      }
       onlineLastStateSent = now;
+      const p2EffY = getEffectivePaddleY('p2', p2);
+      const p2EffVy = getEffectivePaddleVy('p2', p2);
       onlineSession.send('state', {
         p1y: Math.round(p1.y * 10) / 10,
-        p1vy: Math.round(p1.vy),
+        p1vy: isMoving ? Math.round(p1.vy) : 0,
         p1h: Math.round(p1.h * 10) / 10,
-        p2y: Math.round(p2.y * 10) / 10,
-        p2vy: Math.round(p2.vy),
+        p2y: Math.round(p2EffY * 10) / 10,
+        p2vy: Math.round(p2EffVy),
         p2h: Math.round(p2.h * 10) / 10,
         bx: Math.round(ball.x * 10) / 10,
         by: Math.round(ball.y * 10) / 10,
-        bvx: Math.round(ball.vx),
-        bvy: Math.round(ball.vy),
+        bvx: (serveTimer <= 0 && isMoving) ? Math.round(ball.vx) : 0,
+        bvy: (serveTimer <= 0 && isMoving) ? Math.round(ball.vy) : 0,
         bspd: Math.round(ball.speed),
         turbo: ball.turbo,
         lastHitBy: ball.lastHitBy,
@@ -506,6 +548,7 @@
         orbs: variant === 'super' ? powerOrbs.map((o) => ({ t: o.type, x: Math.round(o.x), y: Math.round(o.y), r: o.r })) : [],
         obs: variant === 'super' ? obstacles.map((ob) => ({ x: ob.x, y: ob.y, w: ob.w, h: ob.h, tm: Math.round(ob.timer * 10) / 10, mt: ob.maxTimer })) : []
       });
+      if (window.NetSmooth) window.NetSmooth.recordTx();
     }
 
     function applyOnlinePongState(st) {
@@ -514,33 +557,19 @@
         variant = st.variant;
         syncVariantUI();
       }
-      if (remoteP1SnapBuf) {
-        remoteP1SnapBuf.push({ x: 0, y: Number(st.p1y || p1.y), vx: 0, vy: Number(st.p1vy || 0), angle: 0, state: { h: Number(st.p1h || PADDLE_H) } });
-      } else {
-        p1.y += (Number(st.p1y) - p1.y) * 0.65;
-      }
-      p1.h = Number(st.p1h || PADDLE_H);
-      if (onlineMySlot !== 1) {
-        if (remoteP2SnapBuf) {
-          remoteP2SnapBuf.push({ x: 0, y: Number(st.p2y || p2.y), vx: 0, vy: Number(st.p2vy || 0), angle: 0, state: { h: Number(st.p2h || PADDLE_H) } });
-        } else {
-          p2.y += (Number(st.p2y) - p2.y) * 0.65;
+      if (window.NetSmooth) {
+        if (typeof st.p1y === 'number') {
+          window.NetSmooth.pushState('p1', p1.x, Number(st.p1y), 0, Number(st.p1vy || 0), 0);
+        }
+        if (onlineMySlot !== 1 && typeof st.p2y === 'number') {
+          window.NetSmooth.pushState('p2', p2.x, Number(st.p2y), 0, Number(st.p2vy || 0), 0);
+        }
+        if (typeof st.bx === 'number' && typeof st.by === 'number') {
+          window.NetSmooth.pushState('ball', Number(st.bx), Number(st.by), Number(st.bvx || 0), Number(st.bvy || 0), 0);
         }
       }
+      p1.h = Number(st.p1h || PADDLE_H);
       p2.h = Number(st.p2h || PADDLE_H);
-      if (remoteBallSnapBuf) {
-        remoteBallSnapBuf.push({
-          x: Number(st.bx),
-          y: Number(st.by),
-          vx: Number(st.bvx || 0),
-          vy: Number(st.bvy || 0),
-          angle: 0,
-          state: { turbo: Boolean(st.turbo), lastHitBy: st.lastHitBy || null }
-        });
-      } else {
-        ball.x = Number(st.bx);
-        ball.y = Number(st.by);
-      }
       ball.vx = Number(st.bvx || 0);
       ball.vy = Number(st.bvy || 0);
       ball.speed = Number(st.bspd || DIFFS.medium.ballBase);
@@ -1045,11 +1074,13 @@
     function handlePaddleHit(paddle, side) {
       const isLeft = side === 'p1';
       const pColor = isLeft ? palette[0] : palette[1];
-      const hitNorm = ((ball.y + BALL_SIZE / 2) - (paddle.y + paddle.h / 2)) / (paddle.h / 2);
+      const effY = getEffectivePaddleY(side, paddle);
+      const effVy = getEffectivePaddleVy(side, paddle);
+      const hitNorm = ((ball.y + BALL_SIZE / 2) - (effY + paddle.h / 2)) / (paddle.h / 2);
       const clampedHit = Math.max(-1.0, Math.min(1.0, hitNorm));
       // Rebond dynamique : angle progressif selon le point d'impact + effet directionnel lié au mouvement de la raquette
       const curvedHit = Math.sign(clampedHit) * Math.pow(Math.abs(clampedHit), 1.18);
-      const spinInfluence = Math.max(-1, Math.min(1, (paddle.vy || 0) / paddle.speed)) * 0.22;
+      const spinInfluence = Math.max(-1, Math.min(1, effVy / paddle.speed)) * 0.22;
       const angle = Math.max(-1.16, Math.min(1.16, curvedHit * 1.08 + spinInfluence));
 
       const cfg = DIFFS[diff];
@@ -1120,15 +1151,19 @@
     }
 
     function updatePaddleHeight(p, dt) {
+      const side = (p === p1) ? 'p1' : 'p2';
+      const remote = isRemotePaddle(side);
       const targetH = (variant === 'super' && p.giantTimer > 0) ? GIANT_PADDLE_H : PADDLE_H;
       if (Math.abs(p.h - targetH) > 0.5) {
         const oldCenter = p.y + p.h / 2;
         p.h += (targetH - p.h) * Math.min(1, dt * 14);
-        p.y = oldCenter - p.h / 2;
+        if (!remote) p.y = oldCenter - p.h / 2;
       } else {
         p.h = targetH;
       }
-      p.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p.h, p.y));
+      if (!remote) {
+        p.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p.h, p.y));
+      }
     }
 
     function update(dt) {
@@ -1168,45 +1203,42 @@
 
       if (!running || paused || gameOver) return;
 
-      // Mode Match Online — Client (Slot 1 / Spectateur) : Snapshot Interpolation Buffer 60 FPS (renderTime = now - 95 ms)
+      // Mode Match Online — Client (Slot 1 / Spectateur) : positions distantes gerees exclusivement par NetSmooth
       if (isOnlineMatch && !onlineIsPhysHost) {
         const now = performance.now();
-        const renderTime = now - 95;
         if (onlineMySlot === 1) {
           const myUp = Boolean(keys['KeyW'] || keys['KeyZ'] || keys['ArrowUp']);
           const myDown = Boolean(keys['KeyS'] || keys['ArrowDown']);
           const myDir = (myUp && myDown) ? lastVertP2 : (myDown ? 1 : (myUp ? -1 : 0));
-          p2.vy = myDir * p2.speed;
-          p2.y += p2.vy * dt;
+          const prevY = p2.y;
+          p2.y += myDir * p2.speed * dt;
           updatePaddleHeight(p2, dt);
-          const tickMs = (window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs) ? window.ArcadaOnline.getAdaptiveTickMs(2) : 40;
-          if (onlineSession && now - onlineLastPaddleSent >= tickMs) {
-            onlineLastPaddleSent = now;
-            onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: Math.round(p2.vy) });
-          }
-        } else if (remoteP2SnapBuf && remoteP2SnapBuf.size > 0) {
-          const s2 = remoteP2SnapBuf.sample(renderTime);
-          if (s2) p2.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, s2.y));
-        }
-        if (remoteP1SnapBuf && remoteP1SnapBuf.size > 0) {
-          const s1 = remoteP1SnapBuf.sample(renderTime);
-          if (s1) p1.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p1.h, s1.y));
-        }
-        if (remoteBallSnapBuf && remoteBallSnapBuf.size > 0) {
-          const sb = remoteBallSnapBuf.sample(renderTime);
-          if (sb) {
-            ball.x = sb.x;
-            ball.y = Math.max(WALL_T, Math.min(H - WALL_T - BALL_SIZE, sb.y));
-            if (serveTimer <= 0) {
-              ball.trail.push({ x: ball.x, y: ball.y, turbo: ball.turbo });
-              while (ball.trail.length > (ball.turbo ? 16 : 10)) ball.trail.shift();
+          p2.vy = dt > 0 ? (p2.y - prevY) / dt : 0;
+          const p2Moving = Math.abs(p2.vy) > 0.5 || Math.abs(p2.y - lastSentP2Y) > 0.5;
+          if (onlineSession) {
+            if (p2Moving) {
+              if (now - onlineLastPaddleSent >= 50) {
+                onlineLastPaddleSent = now;
+                lastSentP2Y = p2.y;
+                wasP2MovingSent = true;
+                sentInitialP2 = true;
+                onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: Math.round(p2.vy) });
+                if (window.NetSmooth) window.NetSmooth.recordTx();
+              }
+            } else if (wasP2MovingSent || !sentInitialP2) {
+              onlineLastPaddleSent = now;
+              lastSentP2Y = p2.y;
+              wasP2MovingSent = false;
+              sentInitialP2 = true;
+              onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: 0 });
+              if (window.NetSmooth) window.NetSmooth.recordTx();
             }
           }
-        } else if (serveTimer <= 0) {
-          ball.x += ball.vx * dt;
-          ball.y += ball.vy * dt;
-          if (ball.y <= WALL_T) { ball.y = WALL_T; ball.vy = Math.abs(ball.vy); }
-          if (ball.y + BALL_SIZE >= H - WALL_T) { ball.y = H - WALL_T - BALL_SIZE; ball.vy = -Math.abs(ball.vy); }
+        }
+        if (serveTimer <= 0) {
+          const bp = getEffectiveBallPos();
+          ball.trail.push({ x: bp.x, y: bp.y, turbo: ball.turbo });
+          while (ball.trail.length > (ball.turbo ? 16 : 10)) ball.trail.shift();
         }
         if (serveTimer > 0) serveTimer = Math.max(0, serveTimer - dt);
         return;
@@ -1269,22 +1301,20 @@
         const myUp = Boolean(keys['KeyW'] || keys['KeyZ'] || keys['ArrowUp']);
         const myDown = Boolean(keys['KeyS'] || keys['ArrowDown']);
         const myDir = (myUp && myDown) ? lastVertP1 : (myDown ? 1 : (myUp ? -1 : 0));
-        p1.vy = myDir * p1.speed;
-        p1.y += p1.vy * dt;
+        const prevP1Y = p1.y;
+        p1.y += myDir * p1.speed * dt;
+        updatePaddleHeight(p1, dt);
+        p1.vy = dt > 0 ? (p1.y - prevP1Y) / dt : 0;
         if (onlineSoloAi) {
           updateAI(dt);
+          updatePaddleHeight(p2, dt);
         } else if (onlineSoloNoBot) {
           // 1 joueur online sans bot : raquette droite immobile (mur d'entrainement, zero bot auto)
           p2.vy = 0;
-        } else if (remoteP2SnapBuf && remoteP2SnapBuf.size > 0) {
-          const s2 = remoteP2SnapBuf.sample(performance.now() - 95);
-          if (s2) {
-            p2.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, s2.y));
-            p2.vy = s2.vy || 0;
-          }
+          updatePaddleHeight(p2, dt);
         } else {
-          p2.y += (remoteP2TargetY - p2.y) * Math.min(1, dt * 24);
-          p2.vy = remoteP2TargetVy;
+          // Raquette distante p2 : position geree exclusivement par NetSmooth (ne jamais reecrire p2.y)
+          updatePaddleHeight(p2, dt);
         }
       } else {
         const p1Up = Boolean(keys['KeyW'] || keys['KeyZ'] || (mode === '1P' && keys['ArrowUp']));
@@ -1302,10 +1332,9 @@
         } else {
           updateAI(dt);
         }
+        updatePaddleHeight(p1, dt);
+        updatePaddleHeight(p2, dt);
       }
-
-      updatePaddleHeight(p1, dt);
-      updatePaddleHeight(p2, dt);
 
       // Temps d'attente court avant engagement
       if (serveTimer > 0) {
@@ -1378,12 +1407,13 @@
         }
 
         // Collision raquette droite (J2 / IA)
+        const p2ColY = getEffectivePaddleY('p2', p2);
         if (
           ball.vx > 0 &&
           ball.x + BALL_SIZE >= p2.x &&
           ball.x <= p2.x + PADDLE_W &&
-          ball.y + BALL_SIZE >= p2.y &&
-          ball.y <= p2.y + p2.h
+          ball.y + BALL_SIZE >= p2ColY &&
+          ball.y <= p2ColY + p2.h
         ) {
           handlePaddleHit(p2, 'p2');
         }
@@ -1540,7 +1570,7 @@
 
     function drawPaddle(p, side, col) {
       const x = Math.round(p.x);
-      const y = Math.round(p.y);
+      const y = Math.round(getEffectivePaddleY(side, p));
       const h = Math.round(p.h);
       const isLeft = side === 'p1';
 
@@ -1793,8 +1823,9 @@
         ctx.stroke();
       }
 
-      const bx = Math.round(ball.x);
-      const by = Math.round(ball.y);
+      const bpDraw = getEffectiveBallPos();
+      const bx = Math.round(bpDraw.x);
+      const by = Math.round(bpDraw.y);
 
       // Indicateur subtil du dernier joueur ayant touché la balle en mode Super Pong
       if (variant === 'super' && ball.lastHitBy !== null && !ball.turbo) {
@@ -1939,6 +1970,9 @@
     function loop(ts) {
       const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0.016);
       lastTime = ts;
+      if (isOnlineMatch && window.NetSmooth) {
+        window.NetSmooth.step(Math.max(0.001, Math.min(0.05, dt)));
+      }
       update(dt);
       draw();
       requestAnimationFrame(loop);
@@ -2019,6 +2053,7 @@
       overlaySub.textContent = 'Connexion au match et attente de ton adversaire... (Contrôles : Z/S ou Flèches ↑/↓)';
       overlay.classList.remove('hidden');
 
+      if (window.NetSmooth) window.NetSmooth.showNetHud();
       onlineSession = window.ArcadaOnline.createMatchSession({
         gameId: 'pong',
         minPlayers: 1,
@@ -2040,22 +2075,22 @@
           if (!onlineReady) {
             onlineReady = true;
             onlineSession.setEndActionsVisible(false);
-            if (remoteP1SnapBuf) remoteP1SnapBuf.reset();
-            if (remoteP2SnapBuf) remoteP2SnapBuf.reset();
-            if (remoteBallSnapBuf) remoteBallSnapBuf.reset();
+            if (window.NetSmooth) window.NetSmooth.clear();
+            wasP2MovingSent = false;
+            sentInitialP2 = false;
+            wasStateMovingSent = false;
             resetMatch(true);
             if (onlineIsPhysHost && !singlePlayer) sendOnlinePongState(true);
           }
         },
         onMessage(evName, payload) {
+          if (window.NetSmooth) window.NetSmooth.recordRx();
           if (evName === 'paddle' && onlineIsPhysHost && payload) {
             const py = typeof payload.y === 'number'
               ? Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, payload.y))
-              : remoteP2TargetY;
+              : (H / 2 - p2.h / 2);
             const pvy = typeof payload.vy === 'number' ? payload.vy : 0;
-            remoteP2TargetY = py;
-            remoteP2TargetVy = pvy;
-            if (remoteP2SnapBuf) remoteP2SnapBuf.push({ x: 0, y: py, vx: 0, vy: pvy, angle: 0, state: null });
+            if (window.NetSmooth) window.NetSmooth.pushState('p2', p2.x, py, 0, pvy, 0);
           } else if (evName === 'state' && !onlineIsPhysHost && payload) {
             applyOnlinePongState(payload);
           }
@@ -2067,9 +2102,10 @@
           onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
           labelP1El.textContent = getOnlinePlayerName(0);
           labelP2El.textContent = getOnlinePlayerName(1);
-          if (remoteP1SnapBuf) remoteP1SnapBuf.reset();
-          if (remoteP2SnapBuf) remoteP2SnapBuf.reset();
-          if (remoteBallSnapBuf) remoteBallSnapBuf.reset();
+          if (window.NetSmooth) window.NetSmooth.clear();
+          wasP2MovingSent = false;
+          sentInitialP2 = false;
+          wasStateMovingSent = false;
           onlineSession.setEndActionsVisible(false);
           resetMatch(true);
           if (onlineIsPhysHost && !singlePlayer) sendOnlinePongState(true);
@@ -2080,6 +2116,10 @@
           onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
           labelP1El.textContent = getOnlinePlayerName(0);
           labelP2El.textContent = getOnlinePlayerName(1);
+          if (window.NetSmooth) window.NetSmooth.clear();
+          wasP2MovingSent = false;
+          sentInitialP2 = false;
+          wasStateMovingSent = false;
           onlineSession.setEndActionsVisible(false);
           resetMatch(true);
         },
