@@ -49,3 +49,17 @@ Le code de secours est déjà généré et haché dès l'inscription. Pour que l
 1. Installez la CLI Supabase ou utilisez l'éditeur d'Edge Functions dans le tableau de bord Supabase (**Edge Functions → Deploy a new function → `reset-password`**).
 2. Collez le contenu de `supabase/functions/reset-password/index.ts` et déployez-la avec **Verify JWT désactivé** (`--no-verify-jwt`, car l'utilisateur qui a oublié son mot de passe n'est pas connecté).
    *(Les variables `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont injectées automatiquement côté serveur Supabase sans jamais toucher à GitHub.)*
+
+## Mise à jour des suggestions, des classements et de RC Racing en ligne
+
+Sur une base Arcada déjà à jour (schéma, tchat, suggestions, sécurité V3 et rangs VOID.EXE), appliquer dans cet ordre :
+
+1. [arcada_balance_and_suggestions.sql](supabase/arcada_balance_and_suggestions.sql) pour le quota des suggestions et les seuils.
+2. [rc_racing_online.sql](supabase/rc_racing_online.sql) pour les amis, salons et courses RC Racing.
+3. Si le propriétaire du classement valide le record historique de bxstien, [restore_bxstien_dino_score.sql](supabase/restore_bxstien_dino_score.sql). Un record déjà supérieur est conservé.
+
+Valider les migrations sur une base de test avant de publier le front-end. Les suggestions utilisent l’heure Europe/Paris. Le compteur quotidien repart à zéro à minuit et le délai de 3 h reste applicable après minuit.
+
+Les courses RC Racing en ligne sont amicales. Le salon choisit un départ commun et synchronise la position des voitures. Les voitures des autres joueurs s’affichent sans collision et les chronos n’alimentent pas le classement public.
+
+Les classements solo continuent d’utiliser les sessions signées V3 et les contrôles serveur sur les scores. La simulation reste dans le navigateur, où une extension peut intervenir. Une validation complète du résultat demanderait une simulation serveur ou des replays vérifiables.
