@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=18">
+  <link rel="stylesheet" href="../common.css?v=19">
   <style>
     #gameCanvas {
       image-rendering: pixelated;
@@ -82,7 +82,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=34"></script>
+  <script src="../common.js?v=35"></script>
   <script>
     (function () {
       'use strict';
@@ -104,7 +104,7 @@
 
       const W = canvas.width;
       const H = canvas.height;
-      const BEST_KEY = 'arcada_platformer_best';
+      const BEST_KEY = 'arcada_platformer_best_v2';
       const keys = {};
 
       const DIFFS = {
@@ -201,6 +201,20 @@
       let levelNum = 1;
       let bestLevel = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
       bestEl.textContent = String(bestLevel);
+
+      window.addEventListener('arcada-cloud-best', (ev) => {
+        const cloudVal = Number(ev && ev.detail && ev.detail.best);
+        if (!Number.isFinite(cloudVal)) return;
+        if (cloudVal === 0 && !running) {
+          bestLevel = 0;
+          bestEl.textContent = '0';
+          try { localStorage.setItem(BEST_KEY, '0'); } catch (_) {}
+        } else if (cloudVal > bestLevel) {
+          bestLevel = cloudVal;
+          bestEl.textContent = String(bestLevel);
+          try { localStorage.setItem(BEST_KEY, String(bestLevel)); } catch (_) {}
+        }
+      });
       let totalCoins = 0;
       let running = false;
       let paused = false;
@@ -479,15 +493,18 @@
         popups.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
       }
 
-      function saveBest(n) {
+      function saveBest(n, forceSync = false) {
         if (n > bestLevel) {
           bestLevel = n;
           bestEl.textContent = String(bestLevel);
           try { localStorage.setItem(BEST_KEY, String(bestLevel)); } catch (_) {}
         }
+        if (n > 0 && (running || forceSync)) {
+          window.dispatchEvent(new CustomEvent('arcada-score-update', { detail: { score: n, immediate: forceSync } }));
+        }
       }
 
-      function loadLevel(n) {
+      function loadLevel(n, recordProgress = false) {
         levelNum = n;
         lvl = generateProceduralLevel(n);
         player.x = lvl.spawn.x;
@@ -504,7 +521,9 @@
 
         levelEl.textContent = String(levelNum);
         biomeEl.textContent = `${lvl.biome.name} • ${lvl.arch.label}`;
-        saveBest(levelNum);
+        if (recordProgress) {
+          saveBest(levelNum, true);
+        }
 
         bannerTitle = `NIVEAU ${levelNum} — ${lvl.biome.name}`;
         bannerSub = `${lvl.arch.label} • ${lvl.biome.tag} (${Math.round(lvl.worldW / 100)}m)`;
@@ -552,7 +571,8 @@
         running = false;
         shakeTimer = 0.25;
         spawnDust(player.x + player.w / 2, player.y + player.h / 2, '#ff1b7c', 22);
-        saveBest(levelNum);
+        saveBest(levelNum, true);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: levelNum } }));
         overlayTitle.textContent = 'GAME OVER';
         overlaySub.textContent = `${reason} — Niveau atteint : ${levelNum} (Record : ${bestLevel}) • Pièces : ${totalCoins}`;
         btnStart.textContent = 'REJOUER';
@@ -771,7 +791,7 @@
         // 10. Portail de fin -> Niveau aléatoire suivant !
         if (rectHit(player, lvl.portal)) {
           spawnDust(lvl.portal.x + 18, lvl.portal.y + 30, '#c084fc', 24);
-          loadLevel(levelNum + 1);
+          loadLevel(levelNum + 1, true);
         }
       }
 

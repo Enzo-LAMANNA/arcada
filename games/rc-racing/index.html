@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=18">
+  <link rel="stylesheet" href="../common.css?v=19">
   <style>
     .circuit-picker {
       display: flex;
@@ -227,7 +227,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=34"></script>
+  <script src="../common.js?v=35"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -482,6 +482,26 @@
       }));
       return val;
     }
+
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const d = ev && ev.detail;
+      if (!d || !d.gameId || !d.gameId.startsWith('rc-racing-')) return;
+      const tid = d.gameId.slice('rc-racing-'.length);
+      const tIdx = TRACKS.findIndex((t) => t.id === tid);
+      if (tIdx === -1) return;
+      const cloudCs = Number(d.best || 0);
+      if (!Number.isFinite(cloudCs) || cloudCs <= 0) return;
+      const cloudSec = cloudCs / 100;
+      const curLocal = Number(localStorage.getItem(bestKey(tIdx)) || 0);
+      if (curLocal === 0 || cloudSec < curLocal) {
+        try { localStorage.setItem(bestKey(tIdx), String(cloudSec)); } catch (_) {}
+      }
+      if (tIdx === trackIdx) {
+        const displayBest = (curLocal > 0 && curLocal < cloudSec) ? curLocal : cloudSec;
+        hudBest.textContent = formatChrono(displayBest);
+      }
+      refreshTrackButtonsLabels();
+    });
 
     // Lissage Chaikin 4 passes + 8 passes de relaxation : virages larges et 100% fluides sans pincement
     function buildSmoothChaikinTrack(rawPts) {

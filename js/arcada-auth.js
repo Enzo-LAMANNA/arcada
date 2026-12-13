@@ -15,6 +15,30 @@
   const EMAIL_DOMAIN = 'users.arcada.local';
   const USERNAME_RE = /^[a-zA-Z0-9_-]{3,20}$/;
   const ADMIN_USERNAMES = new Set(['intakk_ii']);
+  const SPECIAL_ROLE_BADGES = {
+    bxstien: {
+      id: 'collaborator',
+      label: 'Collaborateur',
+      icon: 'badge-collab',
+      tag: 'COLLABORATEUR',
+      title: 'COLLABORATEUR ARCADA',
+      subtitle: 'Collaborateur officiel contribuant au développement et à l\'évolution de la plateforme Arcada.'
+    },
+    larpmanna: {
+      id: 'tryharder',
+      label: 'Tryharder',
+      icon: 'badge-tryhard',
+      tag: 'TRYHARDER',
+      title: 'TRYHARDER ARCADA',
+      subtitle: 'Joueur reconnu pour sa persévérance extrême et ses performances acharnées sur Arcada.'
+    }
+  };
+  const ARCOINS_TOOLTIP_TEXT = "Pour l'instant cela ne sert à rien mais plus tard tu pourras les dépenser";
+  const LEADERBOARD_CACHE_TTL_MS = 30 * 1000;
+  const LEADERBOARD_CACHE_PREFIX = 'arc_lb_cache_v1_';
+  const lbMemoryCache = new Map();
+  let sessionKeepAliveTimer = null;
+  let lastSessionRefreshAt = 0;
   const DELETE_CONFIRM_PHRASE = 'Je suis en train de supprimer mon profil et je suis ok.';
   const SIGNUP_COOLDOWN_MS = 60 * 1000;
   const MAX_AVATAR_BYTES = 524288; // 512 Ko (également imposé côté serveur Supabase Storage)
@@ -239,13 +263,20 @@
 
   async function fetchOwnProfile(uid) {
     if (!client || !uid) return null;
-    const { data, error } = await client
+    let { data, error } = await client
       .from('profiles')
-      .select('id, username, avatar_url, bio, country_code, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
       .eq('id', uid)
       .maybeSingle();
-    if (error) return null;
-    return data;
+    if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+      ({ data, error } = await client
+        .from('profiles')
+        .select('id, username, avatar_url, bio, country_code, created_at')
+        .eq('id', uid)
+        .maybeSingle());
+    }
+    if (error || !data) return null;
+    return { ...data, arcoins: Number(data.arcoins || 0) };
   }
 
   let currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
@@ -310,7 +341,14 @@
 
     const icon = document.createElement('div');
     icon.className = 'arc-ban-icon';
-    icon.textContent = '⛔';
+    icon.innerHTML =
+      '<svg class="arc-px-icon" width="42" height="42" viewBox="0 0 12 12" fill="none" shape-rendering="crispEdges" aria-hidden="true">' +
+      '<rect x="3" y="1" width="6" height="1" fill="#ef4444"/><rect x="2" y="2" width="1" height="1" fill="#ef4444"/>' +
+      '<rect x="9" y="2" width="1" height="1" fill="#ef4444"/><rect x="1" y="3" width="1" height="6" fill="#ef4444"/>' +
+      '<rect x="10" y="3" width="1" height="6" fill="#ef4444"/><rect x="2" y="9" width="1" height="1" fill="#ef4444"/>' +
+      '<rect x="9" y="9" width="1" height="1" fill="#ef4444"/><rect x="3" y="10" width="6" height="1" fill="#ef4444"/>' +
+      '<rect x="3" y="5" width="6" height="2" fill="#f8fafc"/>' +
+      '</svg>';
 
     const title = document.createElement('h1');
     title.className = 'arc-ban-title';
@@ -349,7 +387,7 @@
         try { await loadScriptOnce(`${root}config/supabase-config.js?v=6`); } catch (_) {}
       }
       if (!window.ArcadaIcons) {
-        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=1`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=2`); } catch (_) {}
       }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
@@ -361,7 +399,7 @@
         try { await loadScriptOnce(`${root}js/achievements.js?v=6`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=8`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=9`).catch(() => {});
       }
 
       if (!isConfigured()) {
@@ -379,11 +417,50 @@
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: false
+          detectSessionInUrl: false,
+          storage: window.localStorage
         }
       });
 
       state.configured = true;
+
+      async function keepSessionAlive(forceRefresh = false) {
+        if (!client || !state.configured) return;
+        const now = Date.now();
+        if (!forceRefresh && now - lastSessionRefreshAt < 60 * 1000) return;
+        try {
+          const { data: sData } = await client.auth.getSession();
+          const sess = sData && sData.session ? sData.session : null;
+          if (!sess || !sess.refresh_token) return;
+          const expiresAtMs = Number(sess.expires_at || 0) * 1000;
+          const remainingMs = expiresAtMs - now;
+          // Rafraîchit en arrière-plan dès qu'il reste moins de 35 min ou sur forceRefresh périodique
+          if (forceRefresh || !expiresAtMs || remainingMs < 35 * 60 * 1000) {
+            lastSessionRefreshAt = now;
+            const { data: refData } = await client.auth.refreshSession();
+            if (refData && refData.session && refData.session.user) {
+              state.user = refData.session.user;
+              state.isGuest = false;
+              if (!state.profile || state.profile.id !== refData.session.user.id) {
+                state.profile = await fetchOwnProfile(refData.session.user.id);
+                notify();
+              }
+            }
+          }
+        } catch (_) {
+          // Ne jamais déconnecter sur erreur réseau temporaire
+        }
+      }
+
+      if (!sessionKeepAliveTimer && typeof window !== 'undefined') {
+        sessionKeepAliveTimer = setInterval(() => {
+          keepSessionAlive(false);
+        }, 15 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') keepSessionAlive(false);
+        });
+        window.addEventListener('online', () => keepSessionAlive(true));
+      }
 
       const [{ data: sessData }] = await Promise.all([
         client.auth.getSession(),
@@ -393,10 +470,22 @@
       state.user = user;
       state.profile = user ? await fetchOwnProfile(user.id) : null;
       state.isGuest = !user;
-      if (user) await fetchMyBanStatus();
+      if (user) {
+        await fetchMyBanStatus();
+        keepSessionAlive(false);
+      }
 
-      client.auth.onAuthStateChange(async (_event, session) => {
+      client.auth.onAuthStateChange(async (event, session) => {
         const u = session ? session.user : null;
+        if (!u && event !== 'SIGNED_OUT') {
+          // Évite toute déconnexion intempestive hors clic explicite sur Déconnexion
+          try {
+            const { data: check } = await client.auth.getSession();
+            if (check && check.session && check.session.user) return;
+          } catch (_) {
+            return;
+          }
+        }
         state.user = u;
         state.profile = u ? await fetchOwnProfile(u.id) : null;
         state.isGuest = !u;
@@ -454,10 +543,10 @@
     }
 
     const { data: available, error: availErr } = await client.rpc('check_username_available', {
-      p_username: cleanUser
+      p_username: cleanUser.toLowerCase()
     });
     if (availErr) throw new Error('Erreur lors de la vérification du pseudo.');
-    if (!available) throw new Error('Ce pseudo est déjà pris ou non autorisé. Choisis-en un autre.');
+    if (!available) throw new Error('Ce pseudo est déjà pris (majuscules/minuscules comprises). Choisis-en un autre.');
 
     const { data, error } = await client.auth.signUp({
       email: toInternalEmail(cleanUser),
@@ -568,6 +657,7 @@
     };
     const { data, error } = await client.rpc('admin_set_ban', payload);
     if (error) throw new Error(error.message || 'Impossible de modifier le statut du joueur.');
+    invalidateLeaderboardCache();
     return data;
   }
 
@@ -580,6 +670,7 @@
       p_game_id: String(gameId)
     });
     if (error) throw new Error(error.message || 'Impossible de supprimer ce score.');
+    invalidateLeaderboardCache(gameId);
     return true;
   }
 
@@ -591,6 +682,7 @@
       p_target_user_id: String(targetUserId)
     });
     if (error) throw new Error(error.message || 'Impossible de réinitialiser les scores.');
+    invalidateLeaderboardCache();
     return Number(data || 0);
   }
 
@@ -709,15 +801,23 @@
     const cleanCountry = String(country_code || 'FR').toUpperCase();
     if (!/^[A-Z]{2}$/.test(cleanCountry)) throw new Error('Code pays invalide.');
 
-    const { data, error } = await client
+    let { data, error } = await client
       .from('profiles')
       .update({ bio: cleanBio, country_code: cleanCountry })
       .eq('id', state.user.id)
-      .select('id, username, avatar_url, bio, country_code, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
       .single();
+    if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+      ({ data, error } = await client
+        .from('profiles')
+        .update({ bio: cleanBio, country_code: cleanCountry })
+        .eq('id', state.user.id)
+        .select('id, username, avatar_url, bio, country_code, created_at')
+        .single());
+    }
 
     if (error) throw new Error(error.message || 'Erreur lors de la sauvegarde du profil.');
-    state.profile = data;
+    state.profile = { ...data, arcoins: Number((data && data.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0) };
     notify();
     if (window.ArcadaAchievements) {
       setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 350);
@@ -817,15 +917,23 @@
     const { data: urlData } = client.storage.from('avatars').getPublicUrl(path);
     const avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
 
-    const { data: prof, error: profErr } = await client
+    let { data: prof, error: profErr } = await client
       .from('profiles')
       .update({ avatar_url: avatarUrl })
       .eq('id', uid)
-      .select('id, username, avatar_url, bio, country_code, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
       .single();
+    if (profErr && /arcoins|42703|column/i.test(`${profErr.code || ''} ${profErr.message || ''}`)) {
+      ({ data: prof, error: profErr } = await client
+        .from('profiles')
+        .update({ avatar_url: avatarUrl })
+        .eq('id', uid)
+        .select('id, username, avatar_url, bio, country_code, created_at')
+        .single());
+    }
 
     if (profErr) throw new Error(profErr.message || 'Impossible de lier l\'avatar au profil.');
-    state.profile = prof;
+    state.profile = { ...prof, arcoins: Number((prof && prof.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0) };
     notify();
     if (window.ArcadaAchievements) {
       setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 350);
@@ -841,15 +949,23 @@
     const uid = state.user.id;
     await client.storage.from('avatars').remove([`${uid}/avatar.png`, `${uid}/avatar.jpeg`]).catch(() => {});
 
-    const { data: prof, error } = await client
+    let { data: prof, error } = await client
       .from('profiles')
       .update({ avatar_url: null })
       .eq('id', uid)
-      .select('id, username, avatar_url, bio, country_code, created_at')
+      .select('id, username, avatar_url, bio, country_code, arcoins, created_at')
       .single();
+    if (error && /arcoins|42703|column/i.test(`${error.code || ''} ${error.message || ''}`)) {
+      ({ data: prof, error } = await client
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('id', uid)
+        .select('id, username, avatar_url, bio, country_code, created_at')
+        .single());
+    }
 
     if (error) throw new Error('Impossible de supprimer l\'avatar.');
-    state.profile = prof;
+    state.profile = { ...prof, arcoins: Number((prof && prof.arcoins) ?? (state.profile && state.profile.arcoins) ?? 0) };
     notify();
     return prof;
   }
@@ -914,6 +1030,9 @@
       ({ data, error } = await client.rpc('submit_score', payload));
     }
     if (error) return { saved: false, reason: error.message };
+    if (data && (data.saved || data.is_new_best)) {
+      invalidateLeaderboardCache(gameId);
+    }
     return data || { saved: false };
   }
 
@@ -1018,15 +1137,84 @@
     });
   }
 
-  async function getGameLeaderboard(gameId, limit = 50) {
+  // ==================== CACHE LOCAL 30s SUR LES CLASSEMENTS ====================
+  function readLbCache(cacheKey) {
+    const now = Date.now();
+    const mem = lbMemoryCache.get(cacheKey);
+    if (mem && (now - mem.ts) < LEADERBOARD_CACHE_TTL_MS) {
+      return mem.data;
+    }
+    try {
+      const raw = window.localStorage.getItem(LEADERBOARD_CACHE_PREFIX + cacheKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.ts && (now - parsed.ts) < LEADERBOARD_CACHE_TTL_MS && Array.isArray(parsed.data)) {
+        lbMemoryCache.set(cacheKey, parsed);
+        return parsed.data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function writeLbCache(cacheKey, data) {
+    if (!Array.isArray(data)) return;
+    const entry = { ts: Date.now(), data };
+    lbMemoryCache.set(cacheKey, entry);
+    try {
+      window.localStorage.setItem(LEADERBOARD_CACHE_PREFIX + cacheKey, JSON.stringify(entry));
+    } catch (_) {}
+  }
+
+  function invalidateLeaderboardCache(gameId = null) {
+    if (!gameId) {
+      lbMemoryCache.clear();
+    } else {
+      for (const k of lbMemoryCache.keys()) {
+        if (k.startsWith('global_') || k.startsWith(`game_${gameId}_`)) {
+          lbMemoryCache.delete(k);
+        }
+      }
+    }
+    try {
+      const toRemove = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (!k || !k.startsWith(LEADERBOARD_CACHE_PREFIX)) continue;
+        if (!gameId || k.startsWith(`${LEADERBOARD_CACHE_PREFIX}global_`) || k.startsWith(`${LEADERBOARD_CACHE_PREFIX}game_${gameId}_`)) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => window.localStorage.removeItem(k));
+    } catch (_) {}
+  }
+
+  async function getGameLeaderboard(gameId, limit = 50, force = false) {
     await init();
     if (!state.configured || !client) return [];
+    const cacheKey = `game_${gameId}_${limit}`;
+    if (!force) {
+      const cached = readLbCache(cacheKey);
+      if (cached) return cached;
+    }
     const { data, error } = await client.rpc('get_game_leaderboard', {
       p_game_id: gameId,
       p_limit: limit
     });
     if (error) return [];
-    return data || [];
+    const rows = (data || []).filter((r) => Number(r.best_score) > 0).map((r, idx) => {
+      const isVoidTie = gameId === 'horror-terminal' && Number(r.best_score) >= 25;
+      return {
+        ...r,
+        rank: isVoidTie ? 1 : Number(r.rank || (idx + 1)),
+        is_tie_first: isVoidTie
+      };
+    });
+    if (gameId === 'horror-terminal') {
+      const tieCount = rows.filter((r) => r.is_tie_first).length;
+      rows.forEach((r) => { r.tie_first_count = r.is_tie_first ? tieCount : 0; });
+    }
+    writeLbCache(cacheKey, rows);
+    return rows;
   }
 
   // Classement mondial V2 (100 000 PTS max par jeu & pondération décroissante 0,85) :
@@ -1036,9 +1224,14 @@
   // - Score du jeu                       : ROUND((perf_pts + rank_pts) * coeff_pop)
   // - Score Mondial Total                : ROUND(SUM(G_i * 0.85^(i-1))) trié décroissant
   // (Le compteur de parties est conservé uniquement pour les profils et js/achievements.js)
-  async function getGlobalLeaderboard(limit = 200) {
+  async function getGlobalLeaderboard(limit = 200, force = false) {
     await init();
     if (!state.configured || !client) return [];
+    const cacheKey = `global_${limit}_${isCurrentUserAdmin() ? 'adm' : 'pub'}`;
+    if (!force) {
+      const cached = readLbCache(cacheKey);
+      if (cached) return cached;
+    }
 
     // Lecture souple de plays_count (avec repli automatique sur submissions_count si besoin)
     const scoresPromise = client
@@ -1107,7 +1300,8 @@
 
       list.forEach((s, idx) => {
         const bestVal = Number(s.best_score);
-        const pos = idx + 1;
+        const isVoidTieFirst = gameId === 'horror-terminal' && bestVal >= 25;
+        const pos = isVoidTieFirst ? 1 : (idx + 1);
         const playsCount = Math.max(1, Number(s.plays_count ?? s.submissions_count ?? 1));
 
         const calc = (window.ArcadaRanks && window.ArcadaRanks.computeGameWeightedPoints)
@@ -1128,8 +1322,8 @@
         const entry = userAgg.get(s.user_id);
         entry.totalPlays += playsCount;
         entry.gamesPlayed += 1;
-        if (n >= 2 && idx === 0) entry.firstPlaces += 1;
-        if (n >= 2 && idx <= 2) entry.podiums += 1;
+        if (n >= 2 && pos === 1) entry.firstPlaces += 1;
+        if (n >= 2 && pos <= 3) entry.podiums += 1;
         entry.perGamePts[gameId] = {
           pts: calc.pts,
           perfPts: calc.perfPts,
@@ -1232,11 +1426,13 @@
     });
 
     const totalRanked = ranked.length;
-    return ranked.slice(0, limit).map((row, idx) => ({
+    const out = ranked.slice(0, limit).map((row, idx) => ({
       ...row,
       rank: idx + 1,
       total_ranked: totalRanked
     }));
+    writeLbCache(cacheKey, out);
+    return out;
   }
 
   async function getPlayerPublicCard(userId) {
@@ -1375,6 +1571,86 @@
 
   function isAdmin(username) {
     return ADMIN_USERNAMES.has(String(username || '').trim().toLowerCase());
+  }
+
+  function getSpecialBadgeInfo(username) {
+    const key = String(username || '').trim().toLowerCase();
+    return SPECIAL_ROLE_BADGES[key] || null;
+  }
+
+  function createSpecialBadge(username, options = {}) {
+    const info = getSpecialBadgeInfo(username);
+    if (!info) return null;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `special-role-badge special-badge-${info.id}` + (options.compact ? ' is-compact' : '');
+    btn.title = `${info.label} Arcada`;
+    btn.setAttribute('aria-label', `Badge ${info.label}`);
+    if (window.ArcadaIcons && window.ArcadaIcons.has(info.icon)) {
+      btn.appendChild(window.ArcadaIcons.create(info.icon, options.compact ? 11 : 12));
+    }
+    const lbl = document.createElement('span');
+    lbl.textContent = info.label;
+    btn.appendChild(lbl);
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      showBadgePopover(btn, {
+        variant: info.id,
+        rankTag: info.tag,
+        title: info.title,
+        subtitle: info.subtitle
+      });
+    });
+    return btn;
+  }
+
+  function createArcoinSvg(size = 14) {
+    if (window.ArcadaIcons && window.ArcadaIcons.has('arcoin')) {
+      return window.ArcadaIcons.create('arcoin', size);
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('arc-px-icon');
+    [
+      [3, 0, 6, 1, '#451a03'], [2, 1, 8, 10, '#f59e0b'], [1, 3, 10, 6, '#facc15'],
+      [3, 2, 6, 1, '#fef08a'], [5, 3, 2, 1, '#92400e'], [4, 4, 1, 5, '#92400e'],
+      [7, 4, 1, 5, '#92400e'], [5, 6, 2, 1, '#92400e']
+    ].forEach(([x, y, w, h, c]) => {
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      r.setAttribute('x', String(x)); r.setAttribute('y', String(y));
+      r.setAttribute('width', String(w)); r.setAttribute('height', String(h));
+      r.setAttribute('fill', c);
+      svg.appendChild(r);
+    });
+    return svg;
+  }
+
+  function createArcoinsPill(amount = 0) {
+    const val = Math.max(0, Math.floor(Number(amount) || 0));
+    const pill = document.createElement('span');
+    pill.className = 'arc-arcoins-pill';
+    pill.tabIndex = 0;
+    pill.title = ARCOINS_TOOLTIP_TEXT;
+    pill.setAttribute('aria-label', `${val.toLocaleString('fr-FR')} Arcoins — ${ARCOINS_TOOLTIP_TEXT}`);
+
+    pill.appendChild(createArcoinSvg(14));
+    const numEl = document.createElement('span');
+    numEl.className = 'arc-arcoins-val';
+    numEl.textContent = val.toLocaleString('fr-FR');
+    pill.appendChild(numEl);
+
+    const tip = document.createElement('span');
+    tip.className = 'arc-arcoins-tooltip';
+    tip.setAttribute('role', 'tooltip');
+    tip.textContent = ARCOINS_TOOLTIP_TEXT;
+    pill.appendChild(tip);
+    return pill;
   }
 
   function createAdminBadge(username, options = {}) {
@@ -1664,6 +1940,37 @@
 
         const uIn = document.createElement('input');
         uIn.className = 'arc-input'; uIn.placeholder = 'Ex: Enzo_42 (3-20 car.)'; uIn.required = true; uIn.minLength = 3; uIn.maxLength = 20;
+        const uHint = document.createElement('div');
+        uHint.className = 'arc-username-hint';
+        let uCheckTimer = null;
+        let uCheckSeq = 0;
+        uIn.addEventListener('input', () => {
+          const raw = String(uIn.value || '').trim();
+          clearTimeout(uCheckTimer);
+          uHint.className = 'arc-username-hint';
+          if (!raw) { uHint.textContent = ''; return; }
+          if (!USERNAME_RE.test(raw)) {
+            uHint.className = 'arc-username-hint is-err';
+            uHint.textContent = '3 à 20 car. : lettres, chiffres, _ ou - uniquement.';
+            return;
+          }
+          uHint.className = 'arc-username-hint is-wait';
+          uHint.textContent = 'Vérification de disponibilité...';
+          const seq = ++uCheckSeq;
+          uCheckTimer = setTimeout(async () => {
+            try {
+              const { data: ok } = await client.rpc('check_username_available', { p_username: raw.toLowerCase() });
+              if (seq !== uCheckSeq) return;
+              if (ok) {
+                uHint.className = 'arc-username-hint is-ok';
+                uHint.textContent = 'Pseudo disponible.';
+              } else {
+                uHint.className = 'arc-username-hint is-err';
+                uHint.textContent = 'Ce pseudo est déjà pris (majuscules/minuscules comprises).';
+              }
+            } catch (_) {}
+          }, 320);
+        });
         const pIn = document.createElement('input');
         pIn.type = 'password'; pIn.className = 'arc-input'; pIn.placeholder = 'Min. 8 caractères'; pIn.required = true; pIn.minLength = 8;
         const p2In = document.createElement('input');
@@ -1690,10 +1997,13 @@
         hpInput.setAttribute('aria-hidden', 'true');
         hpInput.style.cssText = 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
 
+        const uField = makeField('PSEUDO UNIQUE (sans espace)', uIn);
+        uField.appendChild(uHint);
+
         form.append(
           info,
           hpInput,
-          makeField('PSEUDO UNIQUE (sans espace)', uIn),
+          uField,
           makeField('MOT DE PASSE (min. 8 car.)', pIn),
           makeField('CONFIRMER LE MOT DE PASSE', p2In),
           makeField('DRAPEAU / PAYS', cSel),
@@ -1821,9 +2131,10 @@
         const nameSpan = document.createElement('span');
         nameSpan.textContent = snap.profile.username;
         pill.appendChild(nameSpan);
-        // Barre du haut épurée : PP + drapeau + nom uniquement (juste l'étoile multicolore pour l'admin)
         const adm = createAdminBadge(snap.profile.username, { compact: true });
         if (adm) pill.appendChild(adm);
+        const spec = createSpecialBadge(snap.profile.username, { compact: true });
+        if (spec) pill.appendChild(spec);
         const nDot = document.createElement('span');
         nDot.className = 'arc-notif-dot' + (unreadSummary.total_unread > 0 ? ' is-visible' : '');
         nDot.setAttribute('data-notif-dot', '1');
@@ -1831,6 +2142,8 @@
           ? `${unreadSummary.total_unread} notification${unreadSummary.total_unread > 1 ? 's' : ''} non lue${unreadSummary.total_unread > 1 ? 's' : ''}`
           : '';
         pill.appendChild(nDot);
+
+        const arcoinsPill = createArcoinsPill(snap.profile.arcoins);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
@@ -1852,7 +2165,7 @@
           '</svg>';
         logoutBtn.addEventListener('click', () => signOut());
 
-        container.append(pill, logoutBtn);
+        container.append(arcoinsPill, pill, logoutBtn);
         syncNotifDotsInDOM();
       } else {
         const guestTag = document.createElement('span');
@@ -2195,6 +2508,18 @@
     return Boolean(data);
   }
 
+  async function getMySuggestionQuota() {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    try {
+      const { data, error } = await client.rpc('get_my_suggestion_quota');
+      if (error || !data) return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function adminReplySuggestion(suggestionId, replyText) {
     await init();
     requireConfigured();
@@ -2336,6 +2661,7 @@
     renderStatusPills,
     getGameLeaderboard,
     getGlobalLeaderboard,
+    invalidateLeaderboardCache,
     getPlayerPublicCard,
     getLatestRecordDatesMap,
     getAllPlayersBasic,
@@ -2352,6 +2678,7 @@
     onUnreadChange,
     onRealtimeChatEvent,
     getSuggestions,
+    getMySuggestionQuota,
     createSuggestion,
     deleteSuggestion,
     adminReplySuggestion,
@@ -2363,6 +2690,9 @@
     formatDateOnly,
     isAdmin,
     createAdminBadge,
+    getSpecialBadgeInfo,
+    createSpecialBadge,
+    createArcoinsPill,
     getFounderRank,
     createFounderBadge,
     createFlagEl,

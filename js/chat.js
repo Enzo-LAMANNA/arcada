@@ -205,6 +205,8 @@
       const nm = document.createElement('span');
       nm.textContent = `@${p.username}`;
       opt.appendChild(nm);
+      const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(p.username, { compact: true });
+      if (spb) opt.appendChild(spb);
       opt.addEventListener('mousedown', (ev) => {
         ev.preventDefault();
         applyMentionPick(p.username);
@@ -286,6 +288,8 @@
 
         const adm = window.ArcadaAuth.createAdminBadge(m.username);
         if (adm) meta.appendChild(adm);
+        const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(m.username, { compact: true });
+        if (spb) meta.appendChild(spb);
 
         const tm = document.createElement('span');
         tm.className = 'arc-chat-msg-time';
@@ -397,7 +401,7 @@
     const searchIn = document.createElement('input');
     searchIn.type = 'search';
     searchIn.className = 'arc-dm-search';
-    searchIn.placeholder = '🔍 Nouveau MP : tape un pseudo...';
+    searchIn.placeholder = 'Nouveau MP : tape un pseudo...';
 
     const listBox = document.createElement('div');
     listBox.style.display = 'flex';
@@ -433,6 +437,8 @@
           const sp = document.createElement('span');
           sp.textContent = p.username;
           nm.appendChild(sp);
+          const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(p.username, { compact: true });
+          if (spb) nm.appendChild(spb);
           const sub = document.createElement('div');
           sub.className = 'arc-dm-conv-preview';
           sub.textContent = 'Cliquer pour ouvrir un MP →';
@@ -467,6 +473,8 @@
         const sp = document.createElement('span');
         sp.textContent = c.username;
         nm.appendChild(sp);
+        const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(c.username, { compact: true });
+        if (spb) nm.appendChild(spb);
         if (c.unread_count > 0) {
           const pill = document.createElement('span');
           pill.className = 'arc-chat-tab-pill is-visible';
@@ -522,12 +530,14 @@
     const pName = document.createElement('span');
     pName.textContent = activePartner.username;
     left.appendChild(pName);
+    const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(activePartner.username, { compact: true });
+    if (spb) left.appendChild(spb);
 
     const isBlocked = blockedSet.has(activePartner.id);
     const blkBtn = document.createElement('button');
     blkBtn.type = 'button';
     blkBtn.className = 'arc-chat-mini-act danger';
-    blkBtn.textContent = isBlocked ? '✓ DÉBLOQUER' : '🚫 BLOQUER';
+    blkBtn.textContent = isBlocked ? '✓ DÉBLOQUER' : '✕ BLOQUER';
     blkBtn.addEventListener('click', async () => {
       try {
         const res = await window.ArcadaAuth.toggleBlockUser(activePartner.id);

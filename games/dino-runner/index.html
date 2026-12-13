@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=18">
+  <link rel="stylesheet" href="../common.css?v=19">
   <style>
     #gameCanvas {
       image-rendering: pixelated;
@@ -74,7 +74,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=34"></script>
+  <script src="../common.js?v=35"></script>
   <script>
     (function () {
       'use strict';
@@ -615,6 +615,15 @@
       let best = Number(localStorage.getItem(BEST_KEY) || 0);
       bestEl.textContent = best;
 
+      window.addEventListener('arcada-cloud-best', (ev) => {
+        const cloudVal = Number(ev && ev.detail && ev.detail.best);
+        if (Number.isFinite(cloudVal) && cloudVal > best) {
+          best = cloudVal;
+          bestEl.textContent = best;
+          try { localStorage.setItem(BEST_KEY, String(best)); } catch (_) {}
+        }
+      });
+
       const keys = {};
       let dino = null;
       let obstacles = [];
@@ -764,7 +773,12 @@
         midX = (midX + speed * 0.32 * dt) % 900;
         cloudX = (cloudX + speed * 0.06 * dt) % 1200;
         score += speed * dt * 0.04;
-        scoreEl.textContent = Math.floor(score);
+        const curIntScore = Math.floor(score);
+        scoreEl.textContent = curIntScore;
+        if (curIntScore > best) {
+          best = curIntScore;
+          bestEl.textContent = best;
+        }
 
         const newBiomeIdx = getBiomeIdx();
         if (newBiomeIdx !== lastBiomeIdx) {
@@ -857,6 +871,7 @@
             running = false;
             const sc = Math.floor(score);
             if (sc > best) { best = sc; localStorage.setItem(BEST_KEY, String(best)); bestEl.textContent = best; }
+            window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: sc } }));
             overlayTitle.textContent = 'GAME OVER';
             overlaySub.textContent = `Score : ${sc} (${biome.name}) — Record : ${best} • ENTRÉE pour rejouer`;
             btnStart.textContent = 'REJOUER';

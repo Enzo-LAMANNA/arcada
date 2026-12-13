@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=17">
-  <link rel="stylesheet" href="css/account.css?v=24">
+  <link rel="stylesheet" href="css/account.css?v=25">
 </head>
 <body>
   <header class="navbar">
@@ -136,7 +136,8 @@
           </div>
 
           <div class="tier-legend tier-legend-global" id="globalTierLegend" style="margin:10px 0 10px;"></div>
-          <p class="lb-click-hint">ℹ Clique sur un joueur pour voir sa bio, ses jeux, ses records et son total de parties.</p>
+          <p class="lb-click-hint">Clique sur un joueur pour voir sa bio, ses jeux, ses records et son total de parties.</p>
+          <p class="lb-refresh-hint"><span>Si votre score ne s'affiche pas à jour, rafraîchissez la page avec <kbd>Ctrl + F5</kbd>.</span></p>
 
           <div class="lb-table-wrap">
             <table class="lb-table">
@@ -189,6 +190,7 @@
           <div class="lb-map-tabs hidden" id="lbMapTabs" role="tablist" aria-label="Choisir une carte"></div>
 
           <div class="tier-legend tier-legend-game" id="gameTierLegend" style="margin:10px 0 12px;"></div>
+          <p class="lb-refresh-hint"><span>Si votre score ne s'affiche pas à jour, rafraîchissez la page avec <kbd>Ctrl + F5</kbd>.</span></p>
 
           <div class="lb-table-wrap">
             <table class="lb-table">
@@ -358,11 +360,11 @@
   <script src="data/games.js?v=13"></script>
   <script src="data/thumbnails.js?v=20"></script>
   <script src="config/supabase-config.js?v=6"></script>
-  <script src="js/pixel-icons.js?v=1"></script>
+  <script src="js/pixel-icons.js?v=2"></script>
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=23"></script>
   <script src="js/achievements.js?v=6"></script>
-  <script src="js/arcada-auth.js?v=30"></script>
+  <script src="js/arcada-auth.js?v=31"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   parentId: 'rc-racing', shortLabel: '🏟 GRAND STADE (8)', thumbId: 'rc-racing', name: 'RC Racing — Grand Stade (en 8)',  genreLabel: 'COURSE', url: 'games/rc-racing/index.html?track=stade8',   description: 'Circuit en 8 entouré de gradins animés au volant de Formule 1.' },
@@ -609,10 +611,10 @@
     const globalTiersOnly = (window.ArcadaRanks.GLOBAL_TIERS || window.ArcadaRanks.TIERS).slice(1);
     renderLegend(globalTierLegend, window.ArcadaRanks.GLOBAL_THRESHOLDS, false, '', false, globalTiersOnly, window.ArcadaRanks.GLOBAL_RANK_LABELS);
 
-    function makeRankPosition(rank) {
+    function makeRankPosition(rank, isExAequoFirst = false) {
       const span = document.createElement('span');
-      span.className = 'rank-pos ' + (rank <= 3 ? `rank-pos-${rank}` : 'row-accent');
-      span.textContent = rank === 1 ? '1ER' : `${rank}E`;
+      span.className = 'rank-pos ' + (rank <= 3 ? `rank-pos-${rank}` : 'row-accent') + (isExAequoFirst ? ' rank-pos-exaequo' : '');
+      span.textContent = isExAequoFirst ? '1ER EX-AEQUO' : (rank === 1 ? '1ER' : `${rank}E`);
       return span;
     }
 
@@ -639,6 +641,8 @@
 
       const adm = window.ArcadaAuth.createAdminBadge(row.username);
       if (adm) top.appendChild(adm);
+      const spec = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(row.username, { compact: true });
+      if (spec) top.appendChild(spec);
       const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(row.user_id);
       if (fnd) top.appendChild(fnd);
       if (window.ArcadaAuth.isCurrentUserAdmin && window.ArcadaAuth.isCurrentUserAdmin() && row.ban_info && row.ban_info.ban_type && row.ban_info.ban_type !== 'none') {
@@ -678,6 +682,8 @@
       pcTitle.appendChild(nm);
       const adm = window.ArcadaAuth.createAdminBadge(p.username);
       if (adm) pcTitle.appendChild(adm);
+      const spec = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(p.username);
+      if (spec) pcTitle.appendChild(spec);
       const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(p.id, { detailed: true });
       if (fnd) pcTitle.appendChild(fnd);
 
@@ -1216,7 +1222,8 @@
         tr.className = `arcade-row-${idx % 5}${topCls}` + (myId && r.user_id === myId ? ' is-me' : '');
 
         const tdR = document.createElement('td');
-        tdR.appendChild(makeRankPosition(Number(r.rank)));
+        const isVoidExAequo = Boolean(g && g.id === 'horror-terminal' && Number(r.best_score) >= 25 && Number(r.tie_first_count || 0) >= 2);
+        tdR.appendChild(makeRankPosition(Number(r.rank), isVoidExAequo));
 
         const tdP = document.createElement('td');
         tdP.appendChild(makePlayerCell(r));
@@ -1375,6 +1382,8 @@
           top.appendChild(nm);
           const adm = window.ArcadaAuth.createAdminBadge(r.username);
           if (adm) top.appendChild(adm);
+          const spec = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(r.username, { compact: true });
+          if (spec) top.appendChild(spec);
           const fnd = window.ArcadaAuth.createFounderBadge && window.ArcadaAuth.createFounderBadge(r.user_id);
           if (fnd) top.appendChild(fnd);
 
@@ -1457,7 +1466,8 @@
         tr.className = `arcade-row-${idx % 5}${topCls}` + (myId && r.user_id === myId ? ' is-me' : '');
 
         const tdR = document.createElement('td');
-        tdR.appendChild(makeRankPosition(Number(r.rank)));
+        const isVoidExAequo = Boolean(g && g.id === 'horror-terminal' && Number(r.best_score) >= 25 && Number(r.tie_first_count || 0) >= 2);
+        tdR.appendChild(makeRankPosition(Number(r.rank), isVoidExAequo));
 
         const tdP = document.createElement('td');
         tdP.appendChild(makePlayerCell(r));
