@@ -226,8 +226,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=39"></script>
-  <script src="../../js/arcada-online.js?v=2"></script>
+  <script src="../common.js?v=40"></script>
+  <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
     const canvas = document.getElementById('pongCanvas');
@@ -446,6 +446,7 @@
     let onlineSession = null;
     let onlineReady = false;
     let onlineSoloAi = false;
+    let onlineSoloNoBot = false;
     let onlineMySlot = -1; // 0 = gauche (host physique), 1 = droite (guest), autre = spectateur
     let onlineIsPhysHost = false;
     let onlineLastStateSent = 0;
@@ -453,9 +454,19 @@
     let remoteP2TargetY = H / 2 - PADDLE_H / 2;
     let remoteP2TargetVy = 0;
     let onlineRoundIdx = 0;
+    const remoteP2SnapBuf = (window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer)
+      ? window.ArcadaOnline.createSnapshotBuffer(95, 4)
+      : null;
+    const remoteBallSnapBuf = (window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer)
+      ? window.ArcadaOnline.createSnapshotBuffer(95, 4)
+      : null;
+    const remoteP1SnapBuf = (window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer)
+      ? window.ArcadaOnline.createSnapshotBuffer(95, 4)
+      : null;
 
     function getOnlinePlayerName(idx) {
-      if (onlineSoloAi && idx === 1) return 'IA';
+      if (onlineSoloAi && idx === 1) return 'BOT TEST';
+      if (onlineSoloNoBot && idx === 1) return 'MUR ENTRAINEMENT';
       if (!onlineSession) return idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2';
       const pls = onlineSession.getContext().players || [];
       return pls[idx] ? pls[idx].username : (idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2');
@@ -464,12 +475,17 @@
     function sendOnlinePongState(force = false) {
       if (!isOnlineMatch || !onlineIsPhysHost || !onlineSession) return;
       const now = performance.now();
-      if (!force && now - onlineLastStateSent < 36) return;
+      const tickMs = (window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs)
+        ? window.ArcadaOnline.getAdaptiveTickMs(2)
+        : 40;
+      if (!force && now - onlineLastStateSent < tickMs) return;
       onlineLastStateSent = now;
       onlineSession.send('state', {
         p1y: Math.round(p1.y * 10) / 10,
+        p1vy: Math.round(p1.vy),
         p1h: Math.round(p1.h * 10) / 10,
         p2y: Math.round(p2.y * 10) / 10,
+        p2vy: Math.round(p2.vy),
         p2h: Math.round(p2.h * 10) / 10,
         bx: Math.round(ball.x * 10) / 10,
         by: Math.round(ball.y * 10) / 10,
@@ -498,14 +514,33 @@
         variant = st.variant;
         syncVariantUI();
       }
-      p1.y += (Number(st.p1y) - p1.y) * 0.65;
+      if (remoteP1SnapBuf) {
+        remoteP1SnapBuf.push({ x: 0, y: Number(st.p1y || p1.y), vx: 0, vy: Number(st.p1vy || 0), angle: 0, state: { h: Number(st.p1h || PADDLE_H) } });
+      } else {
+        p1.y += (Number(st.p1y) - p1.y) * 0.65;
+      }
       p1.h = Number(st.p1h || PADDLE_H);
       if (onlineMySlot !== 1) {
-        p2.y += (Number(st.p2y) - p2.y) * 0.65;
+        if (remoteP2SnapBuf) {
+          remoteP2SnapBuf.push({ x: 0, y: Number(st.p2y || p2.y), vx: 0, vy: Number(st.p2vy || 0), angle: 0, state: { h: Number(st.p2h || PADDLE_H) } });
+        } else {
+          p2.y += (Number(st.p2y) - p2.y) * 0.65;
+        }
       }
       p2.h = Number(st.p2h || PADDLE_H);
-      ball.x = Number(st.bx);
-      ball.y = Number(st.by);
+      if (remoteBallSnapBuf) {
+        remoteBallSnapBuf.push({
+          x: Number(st.bx),
+          y: Number(st.by),
+          vx: Number(st.bvx || 0),
+          vy: Number(st.bvy || 0),
+          angle: 0,
+          state: { turbo: Boolean(st.turbo), lastHitBy: st.lastHitBy || null }
+        });
+      } else {
+        ball.x = Number(st.bx);
+        ball.y = Number(st.by);
+      }
       ball.vx = Number(st.bvx || 0);
       ball.vy = Number(st.bvy || 0);
       ball.speed = Number(st.bspd || DIFFS.medium.ballBase);
@@ -1133,8 +1168,10 @@
 
       if (!running || paused || gameOver) return;
 
-      // Mode Match Online — Client (Slot 1 / Spectateur) : contrôle local réactif de P2 + extrapolation fluide de la balle
+      // Mode Match Online — Client (Slot 1 / Spectateur) : Snapshot Interpolation Buffer 60 FPS (renderTime = now - 95 ms)
       if (isOnlineMatch && !onlineIsPhysHost) {
+        const now = performance.now();
+        const renderTime = now - 95;
         if (onlineMySlot === 1) {
           const myUp = Boolean(keys['KeyW'] || keys['KeyZ'] || keys['ArrowUp']);
           const myDown = Boolean(keys['KeyS'] || keys['ArrowDown']);
@@ -1142,22 +1179,36 @@
           p2.vy = myDir * p2.speed;
           p2.y += p2.vy * dt;
           updatePaddleHeight(p2, dt);
-          const now = performance.now();
-          if (onlineSession && now - onlineLastPaddleSent >= 28) {
+          const tickMs = (window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs) ? window.ArcadaOnline.getAdaptiveTickMs(2) : 40;
+          if (onlineSession && now - onlineLastPaddleSent >= tickMs) {
             onlineLastPaddleSent = now;
             onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: Math.round(p2.vy) });
           }
+        } else if (remoteP2SnapBuf && remoteP2SnapBuf.size > 0) {
+          const s2 = remoteP2SnapBuf.sample(renderTime);
+          if (s2) p2.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, s2.y));
         }
-        if (serveTimer <= 0) {
+        if (remoteP1SnapBuf && remoteP1SnapBuf.size > 0) {
+          const s1 = remoteP1SnapBuf.sample(renderTime);
+          if (s1) p1.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p1.h, s1.y));
+        }
+        if (remoteBallSnapBuf && remoteBallSnapBuf.size > 0) {
+          const sb = remoteBallSnapBuf.sample(renderTime);
+          if (sb) {
+            ball.x = sb.x;
+            ball.y = Math.max(WALL_T, Math.min(H - WALL_T - BALL_SIZE, sb.y));
+            if (serveTimer <= 0) {
+              ball.trail.push({ x: ball.x, y: ball.y, turbo: ball.turbo });
+              while (ball.trail.length > (ball.turbo ? 16 : 10)) ball.trail.shift();
+            }
+          }
+        } else if (serveTimer <= 0) {
           ball.x += ball.vx * dt;
           ball.y += ball.vy * dt;
           if (ball.y <= WALL_T) { ball.y = WALL_T; ball.vy = Math.abs(ball.vy); }
           if (ball.y + BALL_SIZE >= H - WALL_T) { ball.y = H - WALL_T - BALL_SIZE; ball.vy = -Math.abs(ball.vy); }
-          ball.trail.push({ x: ball.x, y: ball.y, turbo: ball.turbo });
-          while (ball.trail.length > (ball.turbo ? 16 : 10)) ball.trail.shift();
-        } else {
-          serveTimer = Math.max(0, serveTimer - dt);
         }
+        if (serveTimer > 0) serveTimer = Math.max(0, serveTimer - dt);
         return;
       }
 
@@ -1222,6 +1273,15 @@
         p1.y += p1.vy * dt;
         if (onlineSoloAi) {
           updateAI(dt);
+        } else if (onlineSoloNoBot) {
+          // 1 joueur online sans bot : raquette droite immobile (mur d'entrainement, zero bot auto)
+          p2.vy = 0;
+        } else if (remoteP2SnapBuf && remoteP2SnapBuf.size > 0) {
+          const s2 = remoteP2SnapBuf.sample(performance.now() - 95);
+          if (s2) {
+            p2.y = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, s2.y));
+            p2.vy = s2.vy || 0;
+          }
         } else {
           p2.y += (remoteP2TargetY - p2.y) * Math.min(1, dt * 24);
           p2.vy = remoteP2TargetVy;
@@ -1307,6 +1367,14 @@
           ball.y <= p1.y + p1.h
         ) {
           handlePaddleHit(p1, 'p1');
+        }
+
+        // En 1J Online sans bot, rebond propre sur le bord droit (mode entrainement sans bot)
+        if (isOnlineMatch && onlineSoloNoBot && ball.vx > 0 && ball.x + BALL_SIZE >= W - 14) {
+          ball.x = W - 14 - BALL_SIZE;
+          ball.vx = -Math.abs(ball.vx);
+          ball.lastHitBy = 'p2';
+          spawnSparks(W - 14, ball.y + BALL_SIZE / 2, palette[1].light, 10, 0.9);
         }
 
         // Collision raquette droite (J2 / IA)
@@ -1958,8 +2026,10 @@
         roleLabels: ['GAUCHE', 'DROITE'],
         events: ['state', 'paddle'],
         onReady(ctx) {
-          onlineSoloAi = Boolean(ctx.isSoloTrial || (ctx.players && ctx.players.length < 2));
-          onlineMySlot = onlineSoloAi ? 0 : ctx.mySlot;
+          const singlePlayer = Boolean(ctx.isSoloTrial || (ctx.players && ctx.players.length < 2));
+          onlineSoloAi = Boolean(singlePlayer && ctx.adminBotsEnabled);
+          onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
+          onlineMySlot = singlePlayer ? 0 : ctx.mySlot;
           onlineIsPhysHost = (onlineMySlot === 0);
           if (ctx.options && ctx.options.variant === 'super') {
             variant = 'super';
@@ -1970,25 +2040,48 @@
           if (!onlineReady) {
             onlineReady = true;
             onlineSession.setEndActionsVisible(false);
+            if (remoteP1SnapBuf) remoteP1SnapBuf.reset();
+            if (remoteP2SnapBuf) remoteP2SnapBuf.reset();
+            if (remoteBallSnapBuf) remoteBallSnapBuf.reset();
             resetMatch(true);
-            if (onlineIsPhysHost && !onlineSoloAi) sendOnlinePongState(true);
+            if (onlineIsPhysHost && !singlePlayer) sendOnlinePongState(true);
           }
         },
         onMessage(evName, payload) {
           if (evName === 'paddle' && onlineIsPhysHost && payload) {
-            if (typeof payload.y === 'number') {
-              remoteP2TargetY = Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, payload.y));
-            }
-            if (typeof payload.vy === 'number') remoteP2TargetVy = payload.vy;
+            const py = typeof payload.y === 'number'
+              ? Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, payload.y))
+              : remoteP2TargetY;
+            const pvy = typeof payload.vy === 'number' ? payload.vy : 0;
+            remoteP2TargetY = py;
+            remoteP2TargetVy = pvy;
+            if (remoteP2SnapBuf) remoteP2SnapBuf.push({ x: 0, y: py, vx: 0, vy: pvy, angle: 0, state: null });
           } else if (evName === 'state' && !onlineIsPhysHost && payload) {
             applyOnlinePongState(payload);
           }
         },
-        onRematch() {
+        onRematch(_, ctx) {
           onlineRoundIdx++;
+          const singlePlayer = Boolean(ctx && (ctx.isSoloTrial || (ctx.players && ctx.players.length < 2)));
+          onlineSoloAi = Boolean(singlePlayer && ctx && ctx.adminBotsEnabled);
+          onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
+          labelP1El.textContent = getOnlinePlayerName(0);
+          labelP2El.textContent = getOnlinePlayerName(1);
+          if (remoteP1SnapBuf) remoteP1SnapBuf.reset();
+          if (remoteP2SnapBuf) remoteP2SnapBuf.reset();
+          if (remoteBallSnapBuf) remoteBallSnapBuf.reset();
           onlineSession.setEndActionsVisible(false);
           resetMatch(true);
-          if (onlineIsPhysHost) sendOnlinePongState(true);
+          if (onlineIsPhysHost && !singlePlayer) sendOnlinePongState(true);
+        },
+        onToggleBots(_, ctx) {
+          const singlePlayer = Boolean(ctx && (ctx.isSoloTrial || (ctx.players && ctx.players.length < 2)));
+          onlineSoloAi = Boolean(singlePlayer && ctx && ctx.adminBotsEnabled);
+          onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
+          labelP1El.textContent = getOnlinePlayerName(0);
+          labelP2El.textContent = getOnlinePlayerName(1);
+          onlineSession.setEndActionsVisible(false);
+          resetMatch(true);
         },
         onOpponentDisconnect(missing) {
           running = false;

@@ -235,8 +235,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=39"></script>
-  <script src="../../js/arcada-online.js?v=2"></script>
+  <script src="../common.js?v=40"></script>
+  <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -384,6 +384,20 @@
       { name: 'APEX',       main: '#cbd5e1', light: '#ffffff', dark: '#475569', stripe: '#ef4444' },
       { name: 'LAGON',      main: '#2dd4bf', light: '#99f6e4', dark: '#0f766e', stripe: '#fef08a' },
       { name: 'FUCHSIA',    main: '#e879f9', light: '#f5d0fe', dark: '#86198f', stripe: '#ffffff' }
+    ];
+
+    // 10 couleurs distinctes de carrosserie en Mode Online (Rouge, Cyan, Jaune, Vert Neon, Violet, Orange, Blanc, Rose, Bleu, Lime)
+    const ONLINE_CAR_COLORS = [
+      { name: 'ROUGE',     main: '#ef4444', light: '#fca5a5', dark: '#991b1b', stripe: '#facc15' },
+      { name: 'CYAN',      main: '#06b6d4', light: '#67e8f9', dark: '#0e7490', stripe: '#ffffff' },
+      { name: 'JAUNE',     main: '#facc15', light: '#fef9c3', dark: '#a16207', stripe: '#090b1c' },
+      { name: 'VERT NEON', main: '#39ff14', light: '#bbf7d0', dark: '#15803d', stripe: '#090b1c' },
+      { name: 'VIOLET',    main: '#a855f7', light: '#e9d5ff', dark: '#581c87', stripe: '#38bdf8' },
+      { name: 'ORANGE',    main: '#f97316', light: '#fed7aa', dark: '#9a3412', stripe: '#ffffff' },
+      { name: 'BLANC',     main: '#f8fafc', light: '#ffffff', dark: '#64748b', stripe: '#ef4444' },
+      { name: 'ROSE',      main: '#ff1b7c', light: '#fbcfe8', dark: '#831843', stripe: '#fef08a' },
+      { name: 'BLEU',      main: '#3b82f6', light: '#93c5fd', dark: '#1d4ed8', stripe: '#ffffff' },
+      { name: 'LIME',      main: '#a3e635', light: '#ecfccb', dark: '#4d7c0f', stripe: '#090b1c' }
     ];
 
     const DIFFS = {
@@ -897,29 +911,52 @@
       }
     }
 
-    function drawOnlineCars() {
+    function computeOnlineLiveRanksMap() {
+      const rankMap = new Map();
+      if (!isRealtimeMatch || rtSoloWithAi) return rankMap;
+      const ctxInfo = rtSession ? rtSession.getContext() : null;
+      const myKey = ctxInfo && ctxInfo.self ? ctxInfo.self.key : 'self';
+      const finMap = new Map(rtFinishes.map((f, i) => [f.key, i + 1]));
+      const list = [];
+      const seen = new Set();
+      if (cars[0]) {
+        list.push({ key: myKey, finished: finMap.has(myKey), finRank: finMap.get(myKey) || 999, prog: getProgress(cars[0]) });
+        seen.add(myKey);
+      }
+      rtPeerMap.forEach((peer, k) => {
+        if (seen.has(k)) return;
+        seen.add(k);
+        list.push({ key: k, finished: finMap.has(k), finRank: finMap.get(k) || 999, prog: Number(peer.progress || 0) });
+      });
+      list.sort((a, b) => {
+        if (a.finished && b.finished) return a.finRank - b.finRank;
+        if (a.finished) return -1;
+        if (b.finished) return 1;
+        return b.prog - a.prog;
+      });
+      list.forEach((item, idx) => rankMap.set(item.key, idx + 1));
+      return rankMap;
+    }
+
+    function drawOnlineCars(vehicleType, rankMap) {
+      const vType = vehicleType || (TRACKS[trackIdx] && TRACKS[trackIdx].vehicle) || 'f1';
       for (const peer of onlinePeers) {
-        const col = (typeof peer.slot === 'number' && CAR_COLORS[peer.slot % CAR_COLORS.length])
-          ? CAR_COLORS[peer.slot % CAR_COLORS.length].main
-          : '#fb7185';
-        ctx.save();
-        ctx.translate(Math.round(peer.displayX), Math.round(peer.displayY));
-        ctx.rotate(peer.displayAngle);
-        ctx.globalAlpha = 0.88;
-        ctx.fillStyle = '#090c20';
-        ctx.fillRect(-18, -10, 36, 20);
-        ctx.fillStyle = col;
-        ctx.fillRect(-16, -8, 32, 16);
-        ctx.fillStyle = '#fde68a';
-        ctx.fillRect(6, -7, 7, 14);
-        ctx.restore();
-        ctx.font = 'bold 10px Silkscreen, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#070b18';
-        ctx.fillText(peer.username, Math.round(peer.displayX) + 1, Math.round(peer.displayY) - 19);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(peer.username, Math.round(peer.displayX), Math.round(peer.displayY) - 20);
-        ctx.textAlign = 'left';
+        const pal = ONLINE_CAR_COLORS[Math.max(0, Number(peer.slot || 0)) % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0];
+        const rk = rankMap && peer.key ? rankMap.get(peer.key) : null;
+        const rkTag = rk ? `#${rk} ` : '';
+        const ghostCar = {
+          id: 100 + Number(peer.slot || 0),
+          human: null,
+          driverName: `${rkTag}${String(peer.username || 'PILOTE').slice(0, 10)}`,
+          pal,
+          x: peer.displayX,
+          y: peer.displayY,
+          angle: peer.displayAngle,
+          boostTimer: peer.boostTimer || 0,
+          isOnlinePeer: true,
+          liveRank: rk
+        };
+        drawDetailedCar(ghostCar, vType);
       }
     }
 
@@ -959,9 +996,11 @@
         const isHuman = i === 0 || (mode === '2P' && i === 1);
         const baseLane = ((i % 4) - 1.5) * 30;
         const tierBoost = i <= 2 ? 0.965 : (i <= 5 ? 0.935 : 0.90);
-        const palIdx = (onlineMode && !rtSoloWithAi) ? (onlineSlot % CAR_COLORS.length) : (i % CAR_COLORS.length);
+        const palIdx = (onlineMode && !rtSoloWithAi) ? (onlineSlot % ONLINE_CAR_COLORS.length) : (i % CAR_COLORS.length);
         const driverName = i === 0 ? p1Label : (mode === '2P' && i === 1 ? activePvpPair.p2.name : CAR_COLORS[palIdx].name);
-        const carPal = (mode === '2P' && i === 0) ? activePvpPair.p1 : ((mode === '2P' && i === 1) ? activePvpPair.p2 : CAR_COLORS[palIdx]);
+        const carPal = (onlineMode && !rtSoloWithAi)
+          ? ONLINE_CAR_COLORS[palIdx]
+          : ((mode === '2P' && i === 0) ? activePvpPair.p1 : ((mode === '2P' && i === 1) ? activePvpPair.p2 : CAR_COLORS[palIdx]));
 
         cars.push({
           id: i,
@@ -1301,12 +1340,24 @@
 
     function update(dt) {
       animTime += dt;
-      const blend = 1 - Math.exp(-12 * dt);
+      // Snapshot Interpolation Buffer 60 FPS (renderTime = performance.now() - 95 ms)
+      const renderTime = performance.now() - 95;
+      const fallbackBlend = 1 - Math.exp(-12 * dt);
       for (const peer of onlinePeers) {
-        peer.displayX += (peer.x - peer.displayX) * blend;
-        peer.displayY += (peer.y - peer.displayY) * blend;
+        if (peer.snapBuf && peer.snapBuf.size > 0) {
+          const s = peer.snapBuf.sample(renderTime);
+          if (s) {
+            peer.displayX = s.x;
+            peer.displayY = s.y;
+            peer.displayAngle = s.angle;
+            peer.boostTimer = (s.state && s.state.boost) ? 0.5 : 0;
+            continue;
+          }
+        }
+        peer.displayX += (peer.x - peer.displayX) * fallbackBlend;
+        peer.displayY += (peer.y - peer.displayY) * fallbackBlend;
         const delta = peer.angle - peer.displayAngle;
-        peer.displayAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * blend;
+        peer.displayAngle += Math.atan2(Math.sin(delta), Math.cos(delta)) * fallbackBlend;
       }
       for (let i = particles.length - 1; i >= 0; i--) {
         particles[i].x += particles[i].vx * dt; particles[i].y += particles[i].vy * dt; particles[i].life -= dt;
@@ -1342,17 +1393,23 @@
 
       if (!paused && running && isRealtimeMatch && rtSession && cars[0]) {
         const nowMs = performance.now();
-        if (nowMs - rtLastSendAt >= 48) {
+        const adaptiveTickMs = window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs
+          ? window.ArcadaOnline.getAdaptiveTickMs(rtTotalHumans)
+          : (rtTotalHumans <= 3 ? 40 : 80);
+        if (nowMs - rtLastSendAt >= adaptiveTickMs) {
           rtLastSendAt = nowMs;
           rtSession.send('race_pos', {
             username: onlineName,
             slot: onlineSlot,
             x: Math.round(cars[0].x * 10) / 10,
             y: Math.round(cars[0].y * 10) / 10,
+            vx: Math.round(cars[0].vx * 10) / 10,
+            vy: Math.round(cars[0].vy * 10) / 10,
             angle: Math.round(cars[0].angle * 1000) / 1000,
             lap: cars[0].lap,
             progress: Math.round(getProgress(cars[0]) * 10) / 10,
-            finished: Boolean(cars[0].finished)
+            finished: Boolean(cars[0].finished),
+            boost: cars[0].boostTimer > 0
           });
         }
       }
@@ -1532,8 +1589,12 @@
       ctx.restore();
 
       ctx.font = '700 9px Silkscreen, monospace'; ctx.textAlign = 'center';
-      ctx.fillStyle = c.human === 'p1' ? '#67e8f9' : (c.human === 'p2' ? '#fca5a5' : 'rgba(248,250,252,0.75)');
-      ctx.fillText(c.driverName, Math.round(c.x), Math.round(c.y) - 21);
+      const lblX = Math.round(c.x);
+      const lblY = Math.round(c.y) - 21;
+      ctx.fillStyle = '#070b18';
+      ctx.fillText(c.driverName, lblX + 1, lblY + 1);
+      ctx.fillStyle = c.human === 'p1' ? '#67e8f9' : (c.human === 'p2' ? '#fca5a5' : (c.isOnlinePeer ? (c.liveRank === 1 ? '#facc15' : '#ffffff') : 'rgba(248,250,252,0.82)'));
+      ctx.fillText(c.driverName, lblX, lblY);
       ctx.textAlign = 'left';
     }
 
@@ -2062,8 +2123,20 @@
         }
       }
 
-      if (onlineMode) drawOnlineCars();
-      for (const c of cars) drawDetailedCar(c, tr.vehicle);
+      const onlineRankMap = (onlineMode && isRealtimeMatch && !rtSoloWithAi) ? computeOnlineLiveRanksMap() : null;
+      if (onlineMode) drawOnlineCars(tr.vehicle, onlineRankMap);
+      const myKeyForLabel = (isRealtimeMatch && rtSession && rtSession.getContext().self) ? rtSession.getContext().self.key : 'self';
+      for (const c of cars) {
+        if (onlineRankMap && c.id === 0) {
+          const myRk = onlineRankMap.get(myKeyForLabel);
+          const prevNm = c.driverName;
+          c.driverName = myRk ? `#${myRk} ${String(onlineName || 'TOI').slice(0, 10)}` : prevNm;
+          drawDetailedCar(c, tr.vehicle);
+          c.driverName = prevNm;
+        } else {
+          drawDetailedCar(c, tr.vehicle);
+        }
+      }
       ctx.restore();
 
       // UI embarquée : Classement live (haut gauche), Compteur à aiguille + Prochain virage (bas gauche), Minimap (bas droite)
@@ -2110,6 +2183,12 @@
       ctx.fillStyle = '#090b1c'; ctx.fillRect(fx + 6, fy - 14, 4, 3); ctx.fillRect(fx + 2, fy - 11, 4, 3);
       ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1; ctx.strokeRect(fx + 2, fy - 14, 8, 6);
 
+      for (const peer of onlinePeers) {
+        const pCol = (ONLINE_CAR_COLORS[Math.max(0, Number(peer.slot || 0)) % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0]).main;
+        const pcx = mx + (peer.displayX / WORLD_W) * mw, pcy = my + (peer.displayY / WORLD_H) * mh;
+        ctx.fillStyle = pCol;
+        ctx.fillRect(pcx - 2, pcy - 2, 5, 5);
+      }
       for (const c of cars) {
         const cx = mx + (c.x / WORLD_W) * mw, cy = my + (c.y / WORLD_H) * mh;
         ctx.fillStyle = c.pal.main;
@@ -2218,7 +2297,7 @@
 
       rows.forEach((r, idx) => {
         const ry = py + 22 + idx * rowH;
-        const pal = CAR_COLORS[r.slot % CAR_COLORS.length] || CAR_COLORS[0];
+        const pal = ONLINE_CAR_COLORS[r.slot % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0];
         if (r.key === myKey) {
           ctx.fillStyle = 'rgba(6, 182, 212, 0.25)';
           ctx.fillRect(px + 3, ry - 2, pw - 6, rowH - 2);
@@ -2389,7 +2468,8 @@
         rtSelfFinished = false;
         rtFinishCountdownEndAt = 0;
         rtTotalHumans = Math.max(1, (ctx.players && ctx.players.length) || 1);
-        rtSoloWithAi = Boolean(ctx.isSoloTrial || rtTotalHumans <= 1);
+        // Zero bot par defaut en Online (uniquement si bouton BOTS TEST (ADMIN) actif a 1 joueur)
+        rtSoloWithAi = Boolean(ctx.adminBotsEnabled && rtTotalHumans <= 1);
         onlineSlot = Math.max(0, ctx.mySlot);
         onlineName = ctx.self ? ctx.self.username : 'PILOTE';
         if (ctx.options && ctx.options.track) {
@@ -2417,20 +2497,36 @@
         onMessage(evName, payload) {
           if (!payload) return;
           if (evName === 'race_pos' && payload._from) {
-            const prev = rtPeerMap.get(payload._from);
-            const entry = {
-              key: payload._from,
-              username: String(payload.username || 'PILOTE'),
-              slot: Number(payload.slot || 0),
-              x: Number(payload.x || 0),
-              y: Number(payload.y || 0),
-              angle: Number(payload.angle || 0),
-              progress: Number(payload.progress || 0),
-              displayX: prev ? prev.displayX : Number(payload.x || 0),
-              displayY: prev ? prev.displayY : Number(payload.y || 0),
-              displayAngle: prev ? prev.displayAngle : Number(payload.angle || 0)
-            };
-            rtPeerMap.set(payload._from, entry);
+            let entry = rtPeerMap.get(payload._from);
+            const px = Number(payload.x || 0);
+            const py = Number(payload.y || 0);
+            const pvx = Number(payload.vx || 0);
+            const pvy = Number(payload.vy || 0);
+            const pang = Number(payload.angle || 0);
+            if (!entry) {
+              entry = {
+                key: payload._from,
+                username: String(payload.username || 'PILOTE'),
+                slot: Number(payload.slot || 0),
+                x: px,
+                y: py,
+                angle: pang,
+                progress: Number(payload.progress || 0),
+                displayX: px,
+                displayY: py,
+                displayAngle: pang,
+                boostTimer: payload.boost ? 0.5 : 0,
+                snapBuf: window.ArcadaOnline.createSnapshotBuffer(95, 4)
+              };
+              rtPeerMap.set(payload._from, entry);
+            }
+            entry.username = String(payload.username || entry.username);
+            entry.slot = Number(payload.slot ?? entry.slot);
+            entry.x = px;
+            entry.y = py;
+            entry.angle = pang;
+            entry.progress = Number(payload.progress || entry.progress);
+            entry.snapBuf.push({ x: px, y: py, vx: pvx, vy: pvy, angle: pang, state: { boost: Boolean(payload.boost), finished: Boolean(payload.finished) } });
             onlinePeers = Array.from(rtPeerMap.values());
           } else if (evName === 'race_finish' && payload.username) {
             registerRtFinish(payload.key || payload._from || payload.username, payload.username, payload.time, false);
@@ -2441,6 +2537,9 @@
           }
         },
         onRematch(_, ctx) {
+          startRtRaceRound(ctx);
+        },
+        onToggleBots(_, ctx) {
           startRtRaceRound(ctx);
         },
         onOpponentDisconnect(missing, ctx) {

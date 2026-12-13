@@ -682,10 +682,11 @@
   let lobbyMembers = []; // [{ key, userId, username, joinedAt, inMatch, matchGameName }]
   let lobbyPrevMemberKeys = new Set();
   let lobbySelectedGameId = null;
-  let lobbySelectedOptions = { variant: 'classic', track: 'stade8', cluckMode: 'battle_royale' };
+  let lobbySelectedOptions = { variant: 'classic', track: 'stade8', cluckMode: 'battle_royale', botsTest: false };
   let lobbySelectedParticipants = []; // sous-ensemble de joueurs choisis si salon > maxPlayers
   let lobbyEmptyCheckTimer = null;
   let lobbyLaunchInProgress = false;
+  let lobbyAdminBotsBtnEl = null;
 
   // Éléments DOM du HUD Salon Privé
   let hudPublicEl, hudLobbyEl, lobbyCodeValEl, lobbyCopyBtnEl;
@@ -4121,11 +4122,13 @@
     cam.x += (targetCamX - cam.x) * camAlpha;
     cam.y += (targetCamY - cam.y) * camAlpha;
 
-    // 3. Broadcast temps réel UNIQUEMENT si status === 'SUBSCRIBED' (supprime le warning REST fallback !)
+    // 3. Broadcast temps réel adaptatif (40 ms pour 2-3J, 80 ms pour 4-10J) UNIQUEMENT si status === 'SUBSCRIBED'
     const now = performance.now();
-    const posChanged = Math.hypot(me.x - lastSentX, me.y - lastSentY) > 1.2;
+    const totalConnected = 1 + remotePlayers.size;
+    const adaptiveTickMs = totalConnected <= 3 ? 40 : 80;
+    const posChanged = Math.hypot(me.x - lastSentX, me.y - lastSentY) > 0.8;
     const stateChanged = me.dir !== lastSentDir || me.isWalking !== lastSentWalk || me.activityState !== lastSentAct;
-    if (villageChannel && villageChannelSubscribed && ((posChanged && now - lastBroadcastPosAt >= 65) || (stateChanged && now - lastBroadcastPosAt >= 50) || now - lastBroadcastPosAt >= 2800)) {
+    if (villageChannel && villageChannelSubscribed && (((posChanged || stateChanged) && now - lastBroadcastPosAt >= adaptiveTickMs) || now - lastBroadcastPosAt >= 2800)) {
       lastBroadcastPosAt = now;
       lastSentX = me.x;
       lastSentY = me.y;
@@ -4135,33 +4138,33 @@
       broadcastMyPosition();
     }
 
-    // 4. Interpolation 60 FPS des joueurs distants
-    const lerpAlpha = 1 - Math.exp(-12.5 * dt);
+    // 4. Snapshot Interpolation Buffer 60 FPS (renderTime = performance.now() - 95 ms, 4 derniers snapshots)
+    const renderTime = now - 95;
     remotePlayers.forEach((rp) => {
-      const ddx = rp.tx - rp.x;
-      const ddy = rp.ty - rp.y;
-      const dist = Math.hypot(ddx, ddy);
-      if (dist > 180) {
-        rp.x = rp.tx;
-        rp.y = rp.ty;
-        rp.isWalking = false;
-      } else if (dist > 0.6) {
-        const nextX = rp.x + ddx * lerpAlpha;
-        const nextY = rp.y + ddy * lerpAlpha;
-        if (canStandAt(nextX, nextY, 4)) {
-          rp.x = nextX;
-          rp.y = nextY;
-        } else {
-          trySlideMove(rp, nextX - rp.x, nextY - rp.y);
+      const sample = sampleVillageSnapshot(rp, renderTime);
+      if (sample) {
+        const ddx = sample.x - rp.x;
+        const ddy = sample.y - rp.y;
+        const dist = Math.hypot(ddx, ddy);
+        if (dist > 180) {
+          rp.x = sample.x;
+          rp.y = sample.y;
+        } else if (dist > 0.05) {
+          if (canStandAt(sample.x, sample.y, 4)) {
+            rp.x = sample.x;
+            rp.y = sample.y;
+          } else {
+            trySlideMove(rp, ddx, ddy);
+          }
         }
-        rp.isWalking = true;
-        rp.walkFrame += dt * 10.5;
-        if (Math.abs(ddx) > Math.abs(ddy)) rp.dir = ddx < 0 ? 'left' : 'right';
-        else rp.dir = ddy < 0 ? 'up' : 'down';
-      } else {
-        rp.x = rp.tx;
-        rp.y = rp.ty;
-        rp.isWalking = Boolean(rp.remoteWalking && (now - (rp.lastSyncAt || 0) < 220));
+        const st = sample.state || {};
+        if (st.dir) rp.dir = st.dir;
+        else if (dist > 0.25) {
+          if (Math.abs(ddx) > Math.abs(ddy)) rp.dir = ddx < 0 ? 'left' : 'right';
+          else rp.dir = ddy < 0 ? 'up' : 'down';
+        }
+        const speedMag = Math.hypot(sample.vx || 0, sample.vy || 0);
+        rp.isWalking = Boolean((dist > 0.25 || speedMag > 8 || st.isWalking) && (now - (rp.lastSyncAt || 0) < 420));
         if (rp.isWalking) rp.walkFrame += dt * 10.5;
         else rp.walkFrame = 0;
       }
@@ -6054,8 +6057,31 @@
       ? window.ArcadaOnline.getGameDef(lobbySelectedGameId)
       : null;
 
+    const showAdminBots = count === 1 && Boolean(window.ArcadaOnline && window.ArcadaOnline.isBotTestAdmin && window.ArcadaOnline.isBotTestAdmin());
+    if (!showAdminBots) {
+      lobbySelectedOptions.botsTest = false;
+    }
     if (lobbyHostControlsEl) {
       lobbyHostControlsEl.classList.toggle('hidden', !amIHost);
+      if (!lobbyAdminBotsBtnEl) {
+        lobbyAdminBotsBtnEl = document.createElement('button');
+        lobbyAdminBotsBtnEl.type = 'button';
+        lobbyAdminBotsBtnEl.className = 'village-btn';
+        lobbyAdminBotsBtnEl.style.fontSize = '0.52rem';
+        lobbyAdminBotsBtnEl.style.padding = '5px 8px';
+        lobbyAdminBotsBtnEl.style.borderColor = '#a855f7';
+        lobbyAdminBotsBtnEl.style.background = '#2b124c';
+        lobbyAdminBotsBtnEl.style.color = '#e9d5ff';
+        lobbyAdminBotsBtnEl.addEventListener('click', () => {
+          lobbySelectedOptions.botsTest = !lobbySelectedOptions.botsTest;
+          renderLobbyHud();
+        });
+        lobbyHostControlsEl.appendChild(lobbyAdminBotsBtnEl);
+      }
+      lobbyAdminBotsBtnEl.style.display = showAdminBots ? '' : 'none';
+      lobbyAdminBotsBtnEl.textContent = lobbySelectedOptions.botsTest ? 'BOTS TEST : ON (ADMIN)' : 'BOTS TEST (ADMIN)';
+      lobbyAdminBotsBtnEl.style.borderColor = lobbySelectedOptions.botsTest ? '#4ade80' : '#a855f7';
+      lobbyAdminBotsBtnEl.style.background = lobbySelectedOptions.botsTest ? '#14532d' : '#2b124c';
     }
     if (lobbyChooseGameBtnEl) {
       lobbyChooseGameBtnEl.textContent = gDef ? `JEU : ${gDef.name}` : 'CHOISIR UN JEU';
@@ -6240,14 +6266,12 @@
   function syncPresenceTrack() {
     if (!villageChannel || !villageChannelSubscribed) return;
     try {
+      // Presence strictement limitee a la liste des connectes/deconnectes & profil (jamais les coordonnees)
       const trackPayload = {
         key: me.id,
         userId: me.userId,
         username: me.username,
         avatarUrl: me.avatarUrl,
-        x: Math.round(me.x),
-        y: Math.round(me.y),
-        dir: me.dir,
         activityState: me.activityState,
         cfg: me.cfg
       };
@@ -6267,6 +6291,7 @@
   function broadcastMyPosition() {
     if (!villageChannel || !villageChannelSubscribed) return;
     try {
+      const ang = me.dir === 'right' ? 0 : (me.dir === 'down' ? Math.PI / 2 : (me.dir === 'left' ? Math.PI : -Math.PI / 2));
       villageChannel.send({
         type: 'broadcast',
         event: 'village_pos',
@@ -6277,6 +6302,9 @@
           avatarUrl: me.avatarUrl,
           x: Math.round(me.x * 10) / 10,
           y: Math.round(me.y * 10) / 10,
+          vx: Math.round(me.vx * 10) / 10,
+          vy: Math.round(me.vy * 10) / 10,
+          angle: Math.round(ang * 100) / 100,
           dir: me.dir,
           isWalking: me.isWalking,
           activityState: me.activityState,
@@ -6284,6 +6312,61 @@
         }
       });
     } catch (_) {}
+  }
+
+  function pushVillageSnapshot(rp, snap) {
+    if (!rp.snapshots) rp.snapshots = [];
+    const now = performance.now();
+    const prev = rp.snapshots.length > 0 ? rp.snapshots[rp.snapshots.length - 1] : null;
+    const t = prev && now <= prev.t ? prev.t + 1 : now;
+    rp.snapshots.push({
+      t,
+      x: snap.x,
+      y: snap.y,
+      vx: Number(snap.vx || 0),
+      vy: Number(snap.vy || 0),
+      angle: Number(snap.angle || 0),
+      state: { dir: snap.dir || rp.dir, isWalking: Boolean(snap.isWalking) }
+    });
+    while (rp.snapshots.length > 4) rp.snapshots.shift();
+  }
+
+  function sampleVillageSnapshot(rp, renderTime) {
+    const buf = rp.snapshots;
+    if (!buf || buf.length === 0) return null;
+    if (buf.length === 1) return buf[0];
+    if (renderTime <= buf[0].t) return buf[0];
+    const last = buf[buf.length - 1];
+    if (renderTime >= last.t) {
+      const extraSec = Math.min(0.08, Math.max(0, (renderTime - last.t) / 1000));
+      return {
+        t: renderTime,
+        x: last.x + last.vx * extraSec,
+        y: last.y + last.vy * extraSec,
+        vx: last.vx,
+        vy: last.vy,
+        angle: last.angle,
+        state: last.state
+      };
+    }
+    for (let i = 0; i < buf.length - 1; i++) {
+      const s0 = buf[i];
+      const s1 = buf[i + 1];
+      if (renderTime >= s0.t && renderTime <= s1.t) {
+        const span = Math.max(1, s1.t - s0.t);
+        const alpha = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
+        return {
+          t: renderTime,
+          x: s0.x + (s1.x - s0.x) * alpha,
+          y: s0.y + (s1.y - s0.y) * alpha,
+          vx: s0.vx + (s1.vx - s0.vx) * alpha,
+          vy: s0.vy + (s1.vy - s0.vy) * alpha,
+          angle: s0.angle + Math.atan2(Math.sin(s1.angle - s0.angle), Math.cos(s1.angle - s0.angle)) * alpha,
+          state: alpha >= 0.5 ? s1.state : s0.state
+        };
+      }
+    }
+    return last;
   }
 
   function createRemotePlayer(key, info) {
@@ -6300,7 +6383,7 @@
 
     if (info.userId && !info.cfg) hydrateAvatarConfigs([info.userId]);
 
-    return {
+    const rp = {
       id: key,
       userId: info.userId || null,
       username: uname,
@@ -6315,10 +6398,13 @@
       remoteWalking: Boolean(info.isWalking),
       activityState: info.activityState || 'village',
       cfg,
+      snapshots: [],
       bubbleText: '',
       bubbleTimer: 0,
       lastSyncAt: performance.now()
     };
+    pushVillageSnapshot(rp, { x: sx, y: sy, vx: 0, vy: 0, angle: 0, dir: rp.dir, isWalking: false });
+    return rp;
   }
 
   function syncSiteActivityAvatars() {
@@ -6386,7 +6472,7 @@
 
     const channelName = isPrivateLobby ? `lobby:${lobbyCode}` : 'arcada-village-v2';
     const ch = window.ArcadaAuth.createRealtimeChannel(channelName, {
-      config: { presence: { key: me.id }, broadcast: { self: false } }
+      config: { presence: { key: me.id }, broadcast: { ack: false, self: false } }
     });
     if (!ch) return;
     villageChannel = ch;
@@ -6395,6 +6481,7 @@
       if (villageChannel !== ch) return;
       const state = ch.presenceState() || {};
       const activeKeys = new Set();
+      let newPeerDetected = false;
       Object.keys(state).forEach((k) => {
         if (k === me.id || k.startsWith('probe_')) return;
         const arr = state[k];
@@ -6407,20 +6494,18 @@
           existing.username = sanitizeText(info.username || existing.username, 24);
           if (info.avatarUrl) existing.avatarUrl = info.avatarUrl;
           if (info.cfg) existing.cfg = normalizeAvatarCfg(info.cfg, existing.username);
-          if (typeof info.x === 'number' && typeof info.y === 'number' && canStandAt(info.x, info.y, 4)) {
-            existing.tx = info.x;
-            existing.ty = info.y;
-          }
-          if (info.dir) existing.dir = info.dir;
           if (info.activityState) existing.activityState = info.activityState;
-          existing.lastSyncAt = performance.now();
         } else {
+          newPeerDetected = true;
           remotePlayers.set(k, createRemotePlayer(k, info));
         }
       });
       Array.from(remotePlayers.keys()).forEach((k) => {
         if (!activeKeys.has(k)) remotePlayers.delete(k);
       });
+      if (newPeerDetected && villageChannelSubscribed) {
+        broadcastMyPosition();
+      }
       if (isPrivateLobby) {
         recomputeLobbyHostFromPresence(state);
       } else {
@@ -6441,6 +6526,15 @@
           if (canStandAt(cx, cy, 4)) {
             existing.tx = cx;
             existing.ty = cy;
+            pushVillageSnapshot(existing, {
+              x: cx,
+              y: cy,
+              vx: Number(p.vx || 0),
+              vy: Number(p.vy || 0),
+              angle: Number(p.angle || 0),
+              dir: p.dir || existing.dir,
+              isWalking: Boolean(p.isWalking)
+            });
           }
         }
         if (p.dir) existing.dir = p.dir;
@@ -6451,7 +6545,8 @@
         if (p.avatarUrl) existing.avatarUrl = p.avatarUrl;
         existing.lastSyncAt = performance.now();
       } else {
-        remotePlayers.set(p.key, createRemotePlayer(p.key, p));
+        const created = createRemotePlayer(p.key, p);
+        remotePlayers.set(p.key, created);
         syncSiteActivityAvatars();
         updateOnlineCounter();
       }
@@ -6517,6 +6612,7 @@
       if (status === 'SUBSCRIBED') {
         villageChannelSubscribed = true;
         syncPresenceTrack();
+        broadcastMyPosition();
         if (isPrivateLobby) {
           recomputeLobbyHostFromPresence(ch.presenceState() || {});
           if (!lobbyCreatorPrivilege && !lobbyReturningPrivilege) {

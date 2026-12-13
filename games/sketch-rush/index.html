@@ -34,6 +34,45 @@
       gap: 8px;
       min-width: 0;
     }
+    .sr-board-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #10193f;
+      border: 3px solid #38bdf8;
+      box-shadow: 0 3px 0 #050814;
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #e0f2fe;
+      letter-spacing: 0.04em;
+      flex-wrap: wrap;
+    }
+    .sr-board-banner.is-drawer {
+      background: #2b1d07;
+      border-color: #facc15;
+      color: #fef08a;
+    }
+    .sr-board-banner.is-guesser {
+      background: #0d2240;
+      border-color: #38bdf8;
+      color: #bae6fd;
+    }
+    .sr-board-banner.is-reveal {
+      background: #143624;
+      border-color: #4ade80;
+      color: #dcfce7;
+    }
+    .sr-board-round-pill {
+      padding: 3px 8px;
+      background: #060a18;
+      border: 2px solid #2b3c78;
+      color: #facc15;
+      font-size: 0.62rem;
+      white-space: nowrap;
+    }
     .sr-canvas-wrap {
       position: relative;
       background: #060a18;
@@ -260,6 +299,10 @@
 
     <div class="game-stage sr-stage">
       <div class="sr-left">
+        <div class="sr-board-banner" id="srBoardBanner">
+          <span id="srBoardBannerText">EN ATTENTE DE LA PARTIE...</span>
+          <span class="sr-board-round-pill" id="srBoardRoundPill">MANCHE 1 / 1</span>
+        </div>
         <div class="sr-canvas-wrap">
           <canvas id="sketchCanvas" width="640" height="416"></canvas>
         </div>
@@ -312,8 +355,8 @@
     &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
   </a>
 
-  <script src="../common.js?v=39"></script>
-  <script src="../../js/arcada-online.js?v=2"></script>
+  <script src="../common.js?v=40"></script>
+  <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
       const GRID_W = 80;
@@ -353,6 +396,9 @@
       const hudWord = document.getElementById('hudWord');
       const hudTimer = document.getElementById('hudTimer');
       const hudDrawer = document.getElementById('hudDrawer');
+      const boardBannerEl = document.getElementById('srBoardBanner');
+      const boardBannerTextEl = document.getElementById('srBoardBannerText');
+      const boardRoundPillEl = document.getElementById('srBoardRoundPill');
       const toolsBar = document.getElementById('srToolsBar');
       const swatchesEl = document.getElementById('srSwatches');
       const btnToolBrush = document.getElementById('btnToolBrush');
@@ -385,11 +431,13 @@
       let session = null;
       let isHost = true;
       let isSoloTrial = false;
+      let adminBotsActive = false;
       let selfKey = 'self';
       let selfName = 'TOI';
       let players = []; // [{ key, username, score, isBot }]
       let phase = 'waiting'; // 'waiting' | 'choosing' | 'drawing' | 'reveal' | 'gameover'
       let turnQueue = [];
+      let totalTurnsKnown = 1;
       let turnIndex = 0;
       let currentDrawerKey = null;
       let currentWordNorm = '';
@@ -558,14 +606,29 @@
 
       function renderWordHud() {
         const drawerObj = players.find((p) => p.key === currentDrawerKey);
-        hudDrawer.textContent = drawerObj ? drawerObj.username : '---';
-        hudRound.textContent = `${Math.min(turnIndex + 1, Math.max(1, turnQueue.length))} / ${Math.max(1, turnQueue.length)}`;
+        const drawerName = drawerObj ? drawerObj.username : '---';
+        const totalM = Math.max(1, turnQueue.length || totalTurnsKnown || 1);
+        const curM = Math.min(turnIndex + 1, totalM);
+        hudDrawer.textContent = drawerName;
+        hudRound.textContent = `MANCHE ${curM} / ${totalM}`;
+        if (boardRoundPillEl) boardRoundPillEl.textContent = `MANCHE ${curM} / ${totalM}`;
         hudTimer.textContent = `${Math.max(0, Math.ceil(phaseTimer))}s`;
 
         if (phase === 'drawing' && currentWordDisplay) {
-          if (currentDrawerKey === selfKey || foundOrder.includes(selfKey)) {
-            hudWordLabel.textContent = currentDrawerKey === selfKey ? 'À DESSINER' : 'MOT TROUVÉ';
+          if (currentDrawerKey === selfKey) {
+            hudWordLabel.textContent = 'A DESSINER';
             hudWord.textContent = currentWordDisplay;
+            if (boardBannerEl && boardBannerTextEl) {
+              boardBannerEl.className = 'sr-board-banner is-drawer';
+              boardBannerTextEl.textContent = `A TOI DE DESSINER : ${currentWordDisplay}`;
+            }
+          } else if (foundOrder.includes(selfKey)) {
+            hudWordLabel.textContent = 'MOT TROUVE';
+            hudWord.textContent = currentWordDisplay;
+            if (boardBannerEl && boardBannerTextEl) {
+              boardBannerEl.className = 'sr-board-banner is-reveal';
+              boardBannerTextEl.textContent = `BRAVO ! MOT TROUVE : ${currentWordDisplay}`;
+            }
           } else {
             hudWordLabel.textContent = 'DEVINE LE MOT';
             let masked = '';
@@ -575,20 +638,41 @@
               else masked += '_ ';
             }
             hudWord.textContent = masked.trim();
+            if (boardBannerEl && boardBannerTextEl) {
+              boardBannerEl.className = 'sr-board-banner is-guesser';
+              boardBannerTextEl.textContent = `TOUR DE ${drawerName} : DEVINE LE MOT !`;
+            }
+          }
+        } else if (phase === 'choosing') {
+          hudWordLabel.textContent = 'CHOIX DU MOT';
+          hudWord.textContent = '---';
+          if (boardBannerEl && boardBannerTextEl) {
+            boardBannerEl.className = 'sr-board-banner ' + (currentDrawerKey === selfKey ? 'is-drawer' : 'is-guesser');
+            boardBannerTextEl.textContent = currentDrawerKey === selfKey
+              ? 'A TOI DE DESSINER : CHOISIS UN MOT !'
+              : `TOUR DE ${drawerName} : CHOIX DU MOT...`;
           }
         } else if (phase === 'reveal') {
-          hudWordLabel.textContent = 'LE MOT ÉTAIT';
+          hudWordLabel.textContent = 'LE MOT ETAIT';
           hudWord.textContent = currentWordDisplay || '---';
+          if (boardBannerEl && boardBannerTextEl) {
+            boardBannerEl.className = 'sr-board-banner is-reveal';
+            boardBannerTextEl.textContent = `FIN DE MANCHE — LE MOT ETAIT : ${currentWordDisplay || '---'}`;
+          }
         } else {
           hudWordLabel.textContent = 'MOT SECRET';
           hudWord.textContent = '---';
+          if (boardBannerEl && boardBannerTextEl) {
+            boardBannerEl.className = 'sr-board-banner';
+            boardBannerTextEl.textContent = 'SKETCH RUSH — PRET A JOUER';
+          }
         }
 
         toolsBar.classList.toggle('is-locked', !canIDraw());
         chatInput.disabled = (phase !== 'drawing' || currentDrawerKey === selfKey || foundOrder.includes(selfKey));
         chatInput.placeholder = currentDrawerKey === selfKey
           ? 'Tu dessines cette manche !'
-          : (foundOrder.includes(selfKey) ? 'Tu as déjà trouvé !' : 'Tape ta réponse...');
+          : (foundOrder.includes(selfKey) ? 'Tu as deja trouve !' : 'Tape ta reponse...');
       }
 
       function pickThreeWords() {
@@ -601,12 +685,14 @@
       }
 
       function buildTurnQueue() {
+        // Regle stricte : 2 a 4 joueurs = 2 tours complets par joueur ; 5 a 10 joueurs = 1 tour complet par joueur
         const humans = players.filter((p) => !p.isBot);
-        const roundsPerPlayer = humans.length <= 3 ? 2 : 1;
+        const roundsPerPlayer = humans.length <= 4 ? 2 : 1;
         const q = [];
         for (let r = 0; r < roundsPerPlayer; r++) {
           humans.forEach((p) => q.push(p.key));
         }
+        totalTurnsKnown = Math.max(1, q.length);
         return q;
       }
 
@@ -638,6 +724,7 @@
 
       function applyTurnChoose(p) {
         turnIndex = Number(p.turnIndex || 0);
+        if (Number(p.totalTurns) > 0) totalTurnsKnown = Number(p.totalTurns);
         currentDrawerKey = p.drawerKey;
         currentChoices = Array.isArray(p.choices) ? p.choices : pickThreeWords();
         if (Array.isArray(p.scores)) {
@@ -849,6 +936,7 @@
       function startFreshMatch(ctxInfo) {
         isHost = Boolean(ctxInfo.isHost || ctxInfo.isSoloTrial);
         isSoloTrial = Boolean(ctxInfo.isSoloTrial || (ctxInfo.players && ctxInfo.players.length <= 1));
+        adminBotsActive = Boolean(isSoloTrial && ctxInfo.adminBotsEnabled);
         selfKey = ctxInfo.self ? ctxInfo.self.key : 'self';
         selfName = ctxInfo.self ? ctxInfo.self.username : 'TOI';
 
@@ -856,7 +944,8 @@
           ? ctxInfo.players.map((p) => ({ key: p.key, username: p.username, score: 0, isBot: false }))
           : [{ key: selfKey, username: selfName, score: 0, isBot: false }];
 
-        if (isSoloTrial) {
+        // Zero bot par defaut : uniquement si Admin (Enzo) active BOTS TEST (ADMIN) a 1 joueur
+        if (adminBotsActive) {
           basePlayers.push(
             { key: 'bot_1', username: 'BOT_PIXEL', score: 0, isBot: true },
             { key: 'bot_2', username: 'BOT_RETRO', score: 0, isBot: true }
@@ -866,7 +955,7 @@
         turnQueue = buildTurnQueue();
         turnIndex = 0;
         chatLogEl.textContent = '';
-        addChatLine(isSoloTrial ? 'Mode Essai Solo : dessine pour faire deviner les 2 bots !' : 'Partie Sketch Rush démarrée !', 'sys');
+        addChatLine(adminBotsActive ? 'Mode Test Bots (Admin) : 2 bots devineurs ajoutes.' : (isSoloTrial ? 'Mode dessin libre (1 joueur).' : `Partie Sketch Rush (${players.length} joueurs — ${turnQueue.length} manches) !`), 'sys');
         renderScores();
         if (isHost) hostStartTurn();
       }
@@ -1030,8 +1119,8 @@
               }
             }
           }
-          // Bots en mode Essai Solo
-          if (isHost && isSoloTrial && drawnPixelCount >= 35) {
+          // Bots uniquement si BOTS TEST (ADMIN) est actif
+          if (isHost && adminBotsActive && drawnPixelCount >= 35) {
             botGuessTimer -= dt;
             if (botGuessTimer <= 0) {
               const pendingBot = players.find((p) => p.isBot && !foundOrder.includes(p.key));
@@ -1100,6 +1189,23 @@
           },
           onRematch(_, ctxInfo) {
             startFreshMatch(ctxInfo);
+          },
+          onToggleBots(_, ctxInfo) {
+            startFreshMatch(ctxInfo);
+          },
+          onHostChange(_, ctxInfo) {
+            isHost = Boolean(ctxInfo && ctxInfo.isHost);
+          },
+          onOpponentDisconnect(missing) {
+            if (!missing || !missing.key) return;
+            players = players.filter((p) => p.key !== missing.key);
+            turnQueue = turnQueue.filter((k, idx) => idx <= turnIndex || k !== missing.key);
+            totalTurnsKnown = Math.max(1, turnQueue.length);
+            renderScores();
+            renderWordHud();
+            if (isHost && currentDrawerKey === missing.key && (phase === 'choosing' || phase === 'drawing')) {
+              hostRevealTurn('LE DESSINATEUR A QUITTE !');
+            }
           }
         });
       } else {

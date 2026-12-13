@@ -244,6 +244,111 @@
     }
   }
 
+  function isBotTestAdmin() {
+    try {
+      const self = getSelfIdentity();
+      const uname = String((self && self.username) || '').trim().toLowerCase();
+      if (uname === 'enzo') return true;
+      if (window.ArcadaAuth && typeof window.ArcadaAuth.isAdmin === 'function' && window.ArcadaAuth.isAdmin(uname)) {
+        return true;
+      }
+      if (window.ArcadaAuth && typeof window.ArcadaAuth.getState === 'function') {
+        const st = window.ArcadaAuth.getState();
+        const pName = String((st && st.profile && st.profile.username) || '').trim().toLowerCase();
+        if (pName === 'enzo' || (typeof window.ArcadaAuth.isAdmin === 'function' && window.ArcadaAuth.isAdmin(pName))) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function getAdaptiveTickMs(playerCount) {
+    const n = Number(playerCount) || 1;
+    return n <= 3 ? 40 : 80;
+  }
+
+  function lerpAngle(a0, a1, alpha) {
+    const d = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+    return a0 + d * alpha;
+  }
+
+  function createSnapshotBuffer(delayMs = 95, maxSnapshots = 4) {
+    const buf = [];
+    const maxLen = Math.max(2, Number(maxSnapshots) || 4);
+    const delay = Math.max(20, Number(delayMs) || 95);
+
+    function push(snap) {
+      if (!snap || typeof snap !== 'object') return;
+      const now = performance.now();
+      const prev = buf.length > 0 ? buf[buf.length - 1] : null;
+      const t = prev && now <= prev.t ? prev.t + 1 : now;
+      buf.push({
+        t,
+        x: Number(snap.x || 0),
+        y: Number(snap.y || 0),
+        vx: Number(snap.vx || 0),
+        vy: Number(snap.vy || 0),
+        angle: Number(snap.angle || 0),
+        state: snap.state !== undefined ? snap.state : null
+      });
+      while (buf.length > maxLen) buf.shift();
+    }
+
+    function sample(customRenderTime) {
+      if (buf.length === 0) return null;
+      if (buf.length === 1) return buf[0];
+      const renderTime = typeof customRenderTime === 'number'
+        ? customRenderTime
+        : (performance.now() - delay);
+
+      if (renderTime <= buf[0].t) {
+        return buf[0];
+      }
+      const last = buf[buf.length - 1];
+      if (renderTime >= last.t) {
+        const extraSec = Math.min(0.08, Math.max(0, (renderTime - last.t) / 1000));
+        return {
+          t: renderTime,
+          x: last.x + last.vx * extraSec,
+          y: last.y + last.vy * extraSec,
+          vx: last.vx,
+          vy: last.vy,
+          angle: last.angle,
+          state: last.state
+        };
+      }
+      for (let i = 0; i < buf.length - 1; i++) {
+        const s0 = buf[i];
+        const s1 = buf[i + 1];
+        if (renderTime >= s0.t && renderTime <= s1.t) {
+          const span = Math.max(1, s1.t - s0.t);
+          const alpha = Math.max(0, Math.min(1, (renderTime - s0.t) / span));
+          return {
+            t: renderTime,
+            x: s0.x + (s1.x - s0.x) * alpha,
+            y: s0.y + (s1.y - s0.y) * alpha,
+            vx: s0.vx + (s1.vx - s0.vx) * alpha,
+            vy: s0.vy + (s1.vy - s0.vy) * alpha,
+            angle: lerpAngle(s0.angle, s1.angle, alpha),
+            state: alpha >= 0.5 ? s1.state : s0.state
+          };
+        }
+      }
+      return last;
+    }
+
+    function latest() {
+      return buf.length > 0 ? buf[buf.length - 1] : null;
+    }
+
+    function reset() {
+      buf.length = 0;
+    }
+
+    return { push, sample, latest, reset, get size() { return buf.length; } };
+  }
+
   function hashString(str) {
     let h = 2166136261;
     const s = String(str || 'arc');
@@ -570,7 +675,7 @@
 
     const probeKey = 'probe_' + Math.random().toString(36).slice(2, 10);
     const ch = window.ArcadaAuth.createRealtimeChannel(`lobby:${code}`, {
-      config: { presence: { key: probeKey }, broadcast: { self: false } }
+      config: { presence: { key: probeKey }, broadcast: { ack: false, self: false } }
     });
     if (!ch) {
       return { exists: false, count: 0, full: false, error: 'Impossible d\'ouvrir le canal Realtime.' };
@@ -774,6 +879,45 @@
         background: #14432a;
         color: #dcfce7;
       }
+      .arc-online-btn.is-danger {
+        border-color: #f43f5e;
+        background: #4c0d24;
+        color: #ffe4e6;
+      }
+      .arc-online-btn.is-admin {
+        border-color: #a855f7;
+        background: #2b124c;
+        color: #e9d5ff;
+        font-size: 0.48rem;
+        padding: 4px 8px;
+      }
+      .arc-online-btn.is-admin.is-active {
+        border-color: #4ade80;
+        background: #14532d;
+        color: #bbf7d0;
+      }
+      .arc-stage-quit-btn {
+        position: absolute;
+        top: 10px;
+        right: 52px;
+        z-index: 45;
+        font-family: 'Silkscreen', monospace;
+        font-size: 0.52rem;
+        font-weight: 700;
+        padding: 5px 9px;
+        background: rgba(12, 16, 40, 0.88);
+        border: 2px solid #f43f5e;
+        color: #fecdd3;
+        box-shadow: 2px 2px 0 #050814;
+        cursor: pointer;
+        opacity: 0.86;
+      }
+      .arc-stage-quit-btn:hover {
+        opacity: 1;
+        background: #7f1d1d;
+        border-color: #ffffff;
+        color: #ffffff;
+      }
       .arc-online-end-actions {
         display: flex;
         flex-wrap: wrap;
@@ -844,6 +988,7 @@
     let matchStartedOnce = false;
     let opponentDisconnected = false;
     let redirecting = false;
+    let adminBotsEnabled = Boolean(matchOptions.botsTest);
 
     // Suivi durée pour crédit Arcoins Online (>= 15 s, zéro classement)
     let roundStartedAtMs = 0;
@@ -856,9 +1001,14 @@
     let statusEl = null;
     let arcoinToastEl = null;
     let rosterEl = null;
+    let actionsEl = null;
+    let hostControlsWrapEl = null;
+    let adminBotsBtnEl = null;
+    let stageQuitBtnEl = null;
     let endWrapEl = null;
     let endReturnBtn = null;
     let endRematchBtn = null;
+    let endQuitBtn = null;
 
     function resolveMySlot() {
       const idx = roster.findIndex((p) => p.key === self.key);
@@ -887,6 +1037,8 @@
 
     function getContext() {
       const active = getActivePlayers();
+      const canUseBots = active.length <= 1 && isBotTestAdmin();
+      const botsEnabled = Boolean(canUseBots && adminBotsEnabled);
       return {
         matchId: urlInfo.matchId,
         lobbyCode,
@@ -897,6 +1049,10 @@
         mySlot: resolveMySlot(),
         isSpectator: isSpectator(),
         isSoloTrial: active.length <= 1,
+        adminBotsEnabled: botsEnabled,
+        canUseAdminBots: canUseBots,
+        playerCount: Math.max(1, active.filter((p) => presentKeys.has(p.key) || p.key === self.key).length),
+        adaptiveTickMs: getAdaptiveTickMs(Math.max(1, active.filter((p) => presentKeys.has(p.key) || p.key === self.key).length)),
         players: active,
         allPlayers: roster,
         presentKeys: new Set(presentKeys),
@@ -904,6 +1060,69 @@
         opponentDisconnected,
         seed: hashString(urlInfo.matchId)
       };
+    }
+
+    function pickNextHostKey(excludeKey = null) {
+      const active = getActivePlayers();
+      const candidates = active.filter((p) => p.key !== excludeKey && (presentKeys.has(p.key) || p.key === self.key));
+      if (candidates.length > 0) return candidates[0].key;
+      const fallback = roster.filter((p) => p.key !== excludeKey && presentKeys.has(p.key));
+      return fallback.length > 0 ? fallback[0].key : null;
+    }
+
+    function leaveMatchIndividually() {
+      if (redirecting) return;
+      awardParticipationArcoins({}).catch(() => {});
+      const wasHost = isHost();
+      const nextHost = wasHost ? pickNextHostKey(self.key) : hostId;
+      if (channel && subscribed) {
+        try {
+          channel.send({
+            type: 'broadcast',
+            event: 'PLAYER_QUIT',
+            payload: {
+              key: self.key,
+              username: self.username,
+              wasHost,
+              newHostId: nextHost
+            }
+          });
+        } catch (_) {}
+      }
+      setTimeout(() => {
+        destroy();
+        navigateBackToLobby();
+      }, 90);
+    }
+
+    function stopMatchForAll() {
+      if (!isHost()) return;
+      awardParticipationArcoins({}).catch(() => {});
+      if (channel && subscribed) {
+        try {
+          channel.send({
+            type: 'broadcast',
+            event: 'MATCH_STOP',
+            payload: { lobbyCode, by: self.username, key: self.key }
+          });
+        } catch (_) {}
+      }
+      setStatus('PARTIE ARRETEE PAR LE CHEF — RETOUR AU VILLAGE...', 'warn');
+      setTimeout(navigateBackToLobby, 140);
+    }
+
+    function toggleAdminTestBots() {
+      const active = getActivePlayers();
+      if (active.length > 1 || !isBotTestAdmin()) return false;
+      adminBotsEnabled = !adminBotsEnabled;
+      matchOptions.botsTest = adminBotsEnabled;
+      syncRoleButtonsVisibility();
+      if (typeof options.onToggleBots === 'function') {
+        options.onToggleBots(adminBotsEnabled, getContext());
+      } else if (typeof options.onRematch === 'function') {
+        options.onRematch({ by: self.username, key: self.key, local: true, botsTest: adminBotsEnabled }, getContext());
+      }
+      return adminBotsEnabled;
     }
 
     function markRoundStarted() {
@@ -963,6 +1182,10 @@
     }
 
     function returnAllToLobby() {
+      if (!isHost()) {
+        leaveMatchIndividually();
+        return;
+      }
       awardParticipationArcoins({}).catch(() => {});
       if (channel && subscribed) {
         try {
@@ -977,6 +1200,7 @@
     }
 
     function requestRematch(extra = {}) {
+      if (!isHost()) return;
       awardParticipationArcoins({}).catch(() => {});
       roundCounter++;
       roundStartedAtMs = Date.now();
@@ -993,6 +1217,30 @@
       if (typeof options.onRematch === 'function') {
         options.onRematch({ by: self.username, key: self.key, local: true, ...extra }, getContext());
       }
+    }
+
+    function syncRoleButtonsVisibility() {
+      const amHost = isHost();
+      const active = getActivePlayers();
+      const showAdminBots = active.length <= 1 && isBotTestAdmin();
+      if (hostControlsWrapEl) {
+        hostControlsWrapEl.style.display = amHost ? 'inline-flex' : 'none';
+      }
+      if (adminBotsBtnEl) {
+        adminBotsBtnEl.style.display = showAdminBots ? 'inline-flex' : 'none';
+        adminBotsBtnEl.classList.toggle('is-active', adminBotsEnabled);
+        adminBotsBtnEl.textContent = adminBotsEnabled ? 'BOTS TEST : ON (ADMIN)' : 'BOTS TEST (ADMIN)';
+      }
+      if (endRematchBtn) {
+        endRematchBtn.style.display = (amHost && !opponentDisconnected && !isSpectator()) ? '' : 'none';
+      }
+      if (endReturnBtn) {
+        endReturnBtn.style.display = amHost ? '' : 'none';
+      }
+      if (endQuitBtn) {
+        endQuitBtn.style.display = !amHost ? '' : 'none';
+      }
+      window.dispatchEvent(new CustomEvent('arcada-online-role-sync', { detail: { isHost: amHost } }));
     }
 
     function send(eventName, payload) {
@@ -1069,19 +1317,61 @@
         rosterEl = document.createElement('div');
         rosterEl.className = 'arc-online-roster';
 
-        const actions = document.createElement('div');
-        actions.className = 'arc-online-actions';
+        actionsEl = document.createElement('div');
+        actionsEl.className = 'arc-online-actions';
 
-        const backBtn = document.createElement('button');
-        backBtn.type = 'button';
-        backBtn.className = 'arc-online-btn is-gold';
-        backBtn.textContent = lobbyCode ? `SALON ${lobbyCode}` : 'QUITTER';
-        backBtn.title = 'Ramener les joueurs de ce match dans le salon Village';
-        backBtn.addEventListener('click', () => returnAllToLobby());
-        actions.appendChild(backBtn);
+        // Bouton discret BOTS TEST (ADMIN) uniquement si 1 joueur ET admin (Enzo)
+        adminBotsBtnEl = document.createElement('button');
+        adminBotsBtnEl.type = 'button';
+        adminBotsBtnEl.className = 'arc-online-btn is-admin';
+        adminBotsBtnEl.textContent = 'BOTS TEST (ADMIN)';
+        adminBotsBtnEl.title = 'Ajouter ou retirer des bots de test (Admin uniquement, 1 joueur)';
+        adminBotsBtnEl.style.display = 'none';
+        adminBotsBtnEl.addEventListener('click', () => toggleAdminTestBots());
+        actionsEl.appendChild(adminBotsBtnEl);
 
-        barEl.append(left, rosterEl, actions);
+        // 3 boutons réservés au Chef de groupe uniquement
+        hostControlsWrapEl = document.createElement('div');
+        hostControlsWrapEl.className = 'arc-online-actions';
+        hostControlsWrapEl.style.display = 'none';
+
+        const hostRestartBtn = document.createElement('button');
+        hostRestartBtn.type = 'button';
+        hostRestartBtn.className = 'arc-online-btn is-green';
+        hostRestartBtn.textContent = 'RELANCER LA PARTIE';
+        hostRestartBtn.title = 'Redémarrer la partie pour tout le groupe';
+        hostRestartBtn.addEventListener('click', () => requestRematch());
+
+        const hostStopBtn = document.createElement('button');
+        hostStopBtn.type = 'button';
+        hostStopBtn.className = 'arc-online-btn is-danger';
+        hostStopBtn.textContent = 'ARRETER LA PARTIE';
+        hostStopBtn.title = 'Arrêter la partie et ramener tout le groupe au Village';
+        hostStopBtn.addEventListener('click', () => stopMatchForAll());
+
+        const hostVillageBtn = document.createElement('button');
+        hostVillageBtn.type = 'button';
+        hostVillageBtn.className = 'arc-online-btn is-gold';
+        hostVillageBtn.textContent = 'RETOURNER AU VILLAGE';
+        hostVillageBtn.title = 'Ramener tout le groupe ensemble dans le salon Village';
+        hostVillageBtn.addEventListener('click', () => returnAllToLobby());
+
+        hostControlsWrapEl.append(hostRestartBtn, hostStopBtn, hostVillageBtn);
+        actionsEl.appendChild(hostControlsWrapEl);
+
+        barEl.append(left, rosterEl, actionsEl);
         stage.insertAdjacentElement('beforebegin', barEl);
+      }
+
+      // Petit bouton discret QUITTER dans un coin de l'écran de jeu pour chaque joueur (individuel)
+      if (stage && !stageQuitBtnEl) {
+        stageQuitBtnEl = document.createElement('button');
+        stageQuitBtnEl.type = 'button';
+        stageQuitBtnEl.className = 'arc-stage-quit-btn';
+        stageQuitBtnEl.textContent = 'QUITTER';
+        stageQuitBtnEl.title = 'Revenir seul au Village sans interrompre la partie des autres';
+        stageQuitBtnEl.addEventListener('click', () => leaveMatchIndividually());
+        stage.appendChild(stageQuitBtnEl);
       }
 
       const ov = document.getElementById('overlay');
@@ -1094,22 +1384,27 @@
         endRematchBtn = document.createElement('button');
         endRematchBtn.type = 'button';
         endRematchBtn.className = 'arc-online-end-btn is-rematch';
-        endRematchBtn.textContent = 'REVANCHE';
+        endRematchBtn.textContent = 'RELANCER LA PARTIE';
         endRematchBtn.addEventListener('click', () => requestRematch());
 
         endReturnBtn = document.createElement('button');
         endReturnBtn.type = 'button';
         endReturnBtn.className = 'arc-online-end-btn';
-        endReturnBtn.textContent = lobbyCode
-          ? `RETOUR AU SALON (${lobbyCode})`
-          : 'RETOUR AU MODE ONLINE';
+        endReturnBtn.textContent = 'RETOURNER AU VILLAGE';
         endReturnBtn.addEventListener('click', () => returnAllToLobby());
 
-        endWrapEl.append(endRematchBtn, endReturnBtn);
+        endQuitBtn = document.createElement('button');
+        endQuitBtn.type = 'button';
+        endQuitBtn.className = 'arc-online-end-btn';
+        endQuitBtn.textContent = 'QUITTER';
+        endQuitBtn.addEventListener('click', () => leaveMatchIndividually());
+
+        endWrapEl.append(endRematchBtn, endReturnBtn, endQuitBtn);
         ovTarget.appendChild(endWrapEl);
       }
 
       renderRosterChips();
+      syncRoleButtonsVisibility();
     }
 
     function setEndActionsVisible(visible, allowRematch = true, awardMeta = null) {
@@ -1118,8 +1413,9 @@
       }
       if (!endWrapEl) return;
       endWrapEl.classList.toggle('hidden', !visible);
-      if (endRematchBtn) {
-        endRematchBtn.style.display = (allowRematch && !opponentDisconnected && !isSpectator()) ? '' : 'none';
+      syncRoleButtonsVisibility();
+      if (endRematchBtn && !allowRematch) {
+        endRematchBtn.style.display = 'none';
       }
     }
 
@@ -1155,7 +1451,20 @@
       }
 
       presentKeys = nextPresent;
+
+      // Transfert automatique du rôle de Chef si l'ancien Chef a quitté le match
+      if (matchStartedOnce && hostId && hostId !== self.key && everSeenKeys.has(hostId) && !presentKeys.has(hostId)) {
+        const nextHost = pickNextHostKey(hostId);
+        if (nextHost && nextHost !== hostId) {
+          hostId = nextHost;
+          if (typeof options.onHostChange === 'function') {
+            try { options.onHostChange(hostId, getContext()); } catch (_) {}
+          }
+        }
+      }
+
       renderRosterChips();
+      syncRoleButtonsVisibility();
 
       const active = getActivePlayers();
       const onlineActiveCount = active.filter((p) => presentKeys.has(p.key)).length;
@@ -1172,7 +1481,9 @@
         setStatus(
           isSpectator()
             ? 'SPECTATEUR EN DIRECT'
-            : (active.length <= 1 ? 'ESSAI SOLO / IA (ARCOINS ACTIFS)' : 'MATCH EN COURS (SYNCHRONISÉ)'),
+            : (active.length <= 1
+              ? (adminBotsEnabled ? 'MODE TEST BOTS (ADMIN)' : 'SALON SOLO (1 JOUEUR)')
+              : `MATCH EN COURS (${onlineActiveCount}J)`),
           'ok'
         );
         if (wasDisc && typeof options.onOpponentReconnect === 'function') {
@@ -1184,9 +1495,9 @@
       } else if (matchStartedOnce && missingActive.length > 0) {
         const hadJoined = missingActive.some((p) => everSeenKeys.has(p.key));
         if (hadJoined) {
-          opponentDisconnected = true;
+          opponentDisconnected = active.length <= 2;
           const names = missingActive.map((p) => p.username).join(', ');
-          setStatus(`${names} S'EST DÉCONNECTÉ`, 'err');
+          setStatus(`${names} A QUITTE`, 'warn');
           if (typeof options.onOpponentDisconnect === 'function') {
             options.onOpponentDisconnect(missingActive[0], getContext());
           }
@@ -1203,7 +1514,7 @@
     function connectLobbyInMatchPresence() {
       if (!lobbyCode || !window.ArcadaAuth || !window.ArcadaAuth.createRealtimeChannel) return;
       const lCh = window.ArcadaAuth.createRealtimeChannel(`lobby:${lobbyCode}`, {
-        config: { presence: { key: self.key }, broadcast: { self: false } }
+        config: { presence: { key: self.key }, broadcast: { ack: false, self: false } }
       });
       if (!lCh) return;
       lobbyStatusChannel = lCh;
@@ -1247,7 +1558,7 @@
       connectLobbyInMatchPresence();
 
       const ch = window.ArcadaAuth.createRealtimeChannel(`match:${urlInfo.matchId}`, {
-        config: { presence: { key: self.key }, broadcast: { self: false } }
+        config: { presence: { key: self.key }, broadcast: { ack: false, self: false } }
       });
       if (!ch) {
         setStatus('Connexion Realtime impossible.', 'err');
@@ -1281,11 +1592,48 @@
       ch.on('broadcast', { event: 'RETURN_LOBBY' }, (msg) => {
         if (channel !== ch || destroyed) return;
         const p = msg && msg.payload;
-        setStatus(`${(p && p.by) || 'Le groupe'} ramène ce match au salon...`, 'ok');
+        setStatus(`${(p && p.by) || 'Le Chef'} ramene le groupe au Village...`, 'ok');
         if (typeof options.onReturnLobby === 'function') {
           try { options.onReturnLobby(p || {}, getContext()); } catch (_) {}
         }
         setTimeout(navigateBackToLobby, 120);
+      });
+
+      ch.on('broadcast', { event: 'MATCH_STOP' }, (msg) => {
+        if (channel !== ch || destroyed) return;
+        const p = msg && msg.payload;
+        setStatus(`${(p && p.by) || 'Le Chef'} a arrete la partie — retour au Village...`, 'warn');
+        if (typeof options.onReturnLobby === 'function') {
+          try { options.onReturnLobby(p || {}, getContext()); } catch (_) {}
+        }
+        setTimeout(navigateBackToLobby, 140);
+      });
+
+      ch.on('broadcast', { event: 'PLAYER_QUIT' }, (msg) => {
+        if (channel !== ch || destroyed) return;
+        const p = msg && msg.payload;
+        if (!p || !p.key || p.key === self.key) return;
+        presentKeys.delete(p.key);
+        if (p.wasHost && p.newHostId) {
+          hostId = String(p.newHostId);
+          if (typeof options.onHostChange === 'function') {
+            try { options.onHostChange(hostId, getContext()); } catch (_) {}
+          }
+        } else if (hostId === p.key) {
+          const nextHost = pickNextHostKey(p.key);
+          if (nextHost) {
+            hostId = nextHost;
+            if (typeof options.onHostChange === 'function') {
+              try { options.onHostChange(hostId, getContext()); } catch (_) {}
+            }
+          }
+        }
+        renderRosterChips();
+        syncRoleButtonsVisibility();
+        setStatus(`${p.username || 'Un joueur'} a quitte la partie`, 'warn');
+        if (typeof options.onOpponentDisconnect === 'function') {
+          try { options.onOpponentDisconnect({ key: p.key, username: p.username || 'JOUEUR' }, getContext()); } catch (_) {}
+        }
       });
 
       ch.on('broadcast', { event: 'MATCH_REMATCH' }, (msg) => {
@@ -1377,11 +1725,15 @@
       markRoundStarted,
       awardParticipationArcoins,
       requestRematch,
+      stopMatchForAll,
       returnAllToLobby,
+      leaveMatchIndividually,
+      toggleAdminTestBots,
       navigateBackToLobby,
       destroy,
       isSubscribed: () => subscribed
     };
+    window.__arcActiveOnlineSession = api;
 
     if (window.ArcadaAuth) {
       connect();
@@ -1412,6 +1764,9 @@
     saveMatchPayload,
     loadMatchPayload,
     hashString,
+    isBotTestAdmin,
+    getAdaptiveTickMs,
+    createSnapshotBuffer,
     createCrownSvg,
     renderGameThumb,
     probeLobbyExists,

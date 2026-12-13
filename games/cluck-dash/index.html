@@ -11,6 +11,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    #gameCanvas {
+      image-rendering: -moz-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
 </head>
 <body data-no-duo="true">
   <header class="topbar">
@@ -23,7 +30,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>CLUCK DASH</h1>
-      <p id="cdSubtitle">EXCLUSIF ONLINE (1 À 10 JOUEURS) — Poulet Road Multijoueur</p>
+      <p id="cdSubtitle">EXCLUSIF ONLINE (1 A 10 JOUEURS) — Poulet Road Multijoueur</p>
     </div>
 
     <div class="hud-bar" style="max-width: 960px;">
@@ -49,17 +56,16 @@
       <canvas id="gameCanvas" width="960" height="540"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">CLUCK DASH</h2>
-        <p class="overlay-sub" id="overlaySub">Connexion au salon privé...</p>
+        <p class="overlay-sub" id="overlaySub">Connexion au salon prive...</p>
         <button type="button" class="btn-start" id="btnStart" style="display:none;">LANCER</button>
       </div>
     </div>
 
     <div class="keys-help" style="max-width: 960px;">
-      <span><strong>BOUGER :</strong> Z Q S D ou Flèches</span>
-      <span><strong>SAUT AVANT :</strong> Espace</span>
-      <span><strong>TURBO SAUT :</strong> Clic gauche / E / Shift</span>
-      <span><strong>PLEIN ÉCRAN :</strong> F</span>
-      <span><strong>PAUSE :</strong> Entrée / Échap</span>
+      <span><strong>BOUGER :</strong> Z Q S D ou Fleches</span>
+      <span><strong>AVANCER :</strong> Espace ou Clic gauche</span>
+      <span><strong>PLEIN ECRAN :</strong> F</span>
+      <span><strong>PAUSE :</strong> Entree / Echap</span>
     </div>
   </main>
 
@@ -67,21 +73,26 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=39"></script>
-  <script src="../../js/arcada-online.js?v=2"></script>
+  <script src="../common.js?v=40"></script>
+  <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
       const canvas = document.getElementById('gameCanvas');
       const ctx = canvas.getContext('2d');
       ctx.imageSmoothingEnabled = false;
 
-      const W = canvas.width;   // 960
-      const H = canvas.height;  // 540
-      const TILE = 48;          // 20 colonnes x 11.25 rangées visibles
-      const COLS = 20;
+      // Exactement les memes proportions et tuiles 60px que Poulet Road local, elargi a 16 colonnes (960px) pour jusqu'a 10 poulets
+      const W = canvas.width;        // 960
+      const H = canvas.height;       // 540
+      const TILE = 60;
+      const COLS = W / TILE;         // 16 colonnes
+      const VISIBLE_ROWS = H / TILE; // 9 rangees visibles
+      const HOP_DURATION = 0.11;
       const FINISH_ROW = 100;
       const CHECKPOINT_STEP = 20;
+      const BIOME_STEP = 50;
       const FIXED_DT = 1 / 60;
+      const PX = 2;
 
       const hudMode = document.getElementById('hudMode');
       const hudProgLabel = document.getElementById('hudProgLabel');
@@ -94,19 +105,50 @@
       const overlayTitle = document.getElementById('overlayTitle');
       const overlaySub = document.getElementById('overlaySub');
 
+      // ==================== PALETTE & BIOMES IDENTIQUES A POULET ROAD LOCAL ====================
+      const BIOME_IDS = ['nature', 'snow', 'desert', 'space'];
+      const BIOMES = {
+        nature: {
+          id: 'nature', label: 'NATURE', accent: '#4ade80',
+          groundA: '#1d6b38', groundB: '#237c42', groundAltA: '#196132', groundAltB: '#1f703b',
+          roadBg: '#1e2438', roadCheck: 'rgba(255, 255, 255, 0.032)', roadCurb: '#3b4568', roadDash: 'rgba(250, 204, 21, 0.58)',
+          waterBg: '#0369a1', waterDeep: '#0284c7', waterWave: 'rgba(186, 230, 253, 0.35)', dustColor: '#86efac'
+        },
+        snow: {
+          id: 'snow', label: 'NEIGE', accent: '#7dd3fc',
+          groundA: '#dbeafe', groundB: '#c6defc', groundAltA: '#cfe4fe', groundAltB: '#bdd8fa',
+          roadBg: '#36465f', roadCheck: 'rgba(255, 255, 255, 0.045)', roadCurb: '#e2e8f0', roadDash: 'rgba(186, 230, 253, 0.65)',
+          waterBg: '#0c4a6e', waterDeep: '#075985', waterWave: 'rgba(224, 242, 254, 0.38)', dustColor: '#f8fafc'
+        },
+        desert: {
+          id: 'desert', label: 'DESERT', accent: '#fbbf24',
+          groundA: '#dca144', groundB: '#ce9034', groundAltA: '#d4983c', groundAltB: '#c5872c',
+          roadBg: '#6c371c', roadCheck: 'rgba(255, 235, 180, 0.045)', roadCurb: '#eab968', roadDash: 'rgba(254, 243, 199, 0.52)',
+          waterBg: '#0e7490', waterDeep: '#0891b2', waterWave: 'rgba(165, 243, 252, 0.38)', dustColor: '#fde68a'
+        },
+        space: {
+          id: 'space', label: 'ESPACE', accent: '#c084fc',
+          groundA: '#171c38', groundB: '#1f264a', groundAltA: '#141932', groundAltB: '#1b2243',
+          roadBg: '#060817', roadCheck: 'rgba(168, 85, 247, 0.06)', roadCurb: '#6d28d9', roadDash: 'rgba(56, 189, 248, 0.45)',
+          waterBg: '#04020f', waterDeep: '#0b0522', waterWave: 'rgba(192, 132, 252, 0.35)', dustColor: '#a855f7'
+        }
+      };
+
+      // 10 variantes de palettes Poulet 16-bit (base identique a Poulet Road local, teinte distincte par joueur)
       const CHICKEN_PALS = [
-        { body: '#ffffff', wing: '#e2e8f0', comb: '#ef4444', beak: '#f97316' },
-        { body: '#fef08a', wing: '#facc15', comb: '#ff1b7c', beak: '#ea580c' },
-        { body: '#67e8f9', wing: '#06b6d4', comb: '#f97316', beak: '#facc15' },
-        { body: '#fbcfe8', wing: '#f472b6', comb: '#ef4444', beak: '#facc15' },
-        { body: '#bbf7d0', wing: '#4ade80', comb: '#ec4899', beak: '#f97316' },
-        { body: '#fed7aa', wing: '#fb923c', comb: '#ef4444', beak: '#fde047' },
-        { body: '#ddd6fe', wing: '#a855f7', comb: '#facc15', beak: '#f97316' },
-        { body: '#fecdd3', wing: '#fb7185', comb: '#38bdf8', beak: '#facc15' },
-        { body: '#bae6fd', wing: '#38bdf8', comb: '#ef4444', beak: '#f97316' },
-        { body: '#99f6e4', wing: '#2dd4bf', comb: '#ff1b7c', beak: '#facc15' }
+        { O: '#11162b', W: '#ffffff', L: '#f1f5f9', s: '#cbd5e1', d: '#94a3b8', r: '#ef4444', R: '#fca5a5', k: '#b91c1c', b: '#f59e0b', B: '#fde047', p: '#c2410c', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#fef08a', L: '#fde047', s: '#eab308', d: '#ca8a04', r: '#ff1b7c', R: '#fbcfe8', k: '#9d174d', b: '#f97316', B: '#fed7aa', p: '#9a3412', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#cffafe', L: '#67e8f9', s: '#22d3ee', d: '#0891b2', r: '#f97316', R: '#fdba74', k: '#c2410c', b: '#facc15', B: '#fef9c3', p: '#a16207', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#fce7f3', L: '#fbcfe8', s: '#f472b6', d: '#db2777', r: '#ef4444', R: '#fca5a5', k: '#991b1b', b: '#facc15', B: '#fef9c3', p: '#a16207', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#dcfce7', L: '#86efac', s: '#4ade80', d: '#16a34a', r: '#ec4899', R: '#f9a8d4', k: '#9d174d', b: '#f97316', B: '#fde047', p: '#c2410c', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#ffedd5', L: '#fed7aa', s: '#fb923c', d: '#ea580c', r: '#dc2626', R: '#fca5a5', k: '#991b1b', b: '#facc15', B: '#fef08a', p: '#a16207', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#f3e8ff', L: '#d8b4fe', s: '#a855f7', d: '#7e22ce', r: '#facc15', R: '#fef9c3', k: '#a16207', b: '#f97316', B: '#fed7aa', p: '#c2410c', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#fee2e2', L: '#fca5a5', s: '#f87171', d: '#dc2626', r: '#38bdf8', R: '#bae6fd', k: '#0369a1', b: '#facc15', B: '#fef9c3', p: '#a16207', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#dbeafe', L: '#93c5fd', s: '#3b82f6', d: '#1d4ed8', r: '#ef4444', R: '#fca5a5', k: '#991b1b', b: '#f59e0b', B: '#fde047', p: '#c2410c', E: '#090b1c', g: '#ffffff' },
+        { O: '#11162b', W: '#ecfccb', L: '#bef264', s: '#a3e635', d: '#65a30d', r: '#ff1b7c', R: '#fbcfe8', k: '#9d174d', b: '#f97316', B: '#fde047', p: '#c2410c', E: '#090b1c', g: '#ffffff' }
       ];
 
+      // ==================== PRIMITIVES PIXEL ART 16-BIT (POULET ROAD LOCAL) ====================
       function mulberry32(a) {
         return function () {
           let t = a += 0x6D2B79F5;
@@ -116,10 +158,205 @@
         };
       }
 
+      function tileHash(r, c, salt = 0) {
+        let n = (r * 374761393 + c * 668265263 + salt * 1442695041) | 0;
+        n = (n ^ (n >>> 13)) * 1274126177;
+        return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+      }
+
+      function px(ox, oy, x, y, w, h, col, scale = PX) {
+        if (!col || w <= 0 || h <= 0) return;
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(ox + x * scale), Math.round(oy + y * scale), Math.round(w * scale), Math.round(h * scale));
+      }
+
+      function pxBevel(x, y, w, h, col, cut = 2) {
+        const ix = Math.round(x), iy = Math.round(y), iw = Math.round(w), ih = Math.round(h);
+        const c = Math.max(0, Math.min(Math.round(cut), Math.floor(iw / 3), Math.floor(ih / 3)));
+        ctx.fillStyle = col;
+        if (c <= 0) { ctx.fillRect(ix, iy, iw, ih); return; }
+        ctx.fillRect(ix + c, iy, iw - c * 2, ih);
+        ctx.fillRect(ix, iy + c, iw, ih - c * 2);
+      }
+
+      function pxDither(x, y, w, h, col, step = 2, phase = 0) {
+        const ix = Math.round(x), iy = Math.round(y), iw = Math.round(w), ih = Math.round(h);
+        ctx.fillStyle = col;
+        for (let dy = 0; dy < ih; dy += step) {
+          const rowShift = (((Math.floor(dy / step) + phase) & 1) * step);
+          for (let dx = rowShift; dx < iw; dx += step * 2) {
+            ctx.fillRect(ix + dx, iy + dy, Math.min(step, iw - dx), Math.min(step, ih - dy));
+          }
+        }
+      }
+
+      function pxOvalShadow(cx, cy, rx, ry, col = 'rgba(0,0,0,0.34)', step = 2) {
+        const icx = Math.round(cx), icy = Math.round(cy);
+        const irx = Math.max(step, Math.round(rx / step) * step);
+        const iry = Math.max(step, Math.round(ry / step) * step);
+        ctx.fillStyle = col;
+        for (let dy = -iry; dy < iry; dy += step) {
+          const ny = (dy + step * 0.5) / iry;
+          const frac = Math.sqrt(Math.max(0, 1 - ny * ny));
+          const halfW = Math.max(step, Math.round((irx * frac) / step) * step);
+          ctx.fillRect(icx - halfW, icy + dy, halfW * 2, step);
+        }
+      }
+
+      function drawSprite(ox, oy, grid, pal, scale = PX, flipX = false) {
+        const rows = grid.length, baseX = Math.round(ox), baseY = Math.round(oy);
+        for (let r = 0; r < rows; r++) {
+          const line = grid[r], cols = line.length;
+          let runChar = null, runStart = 0;
+          for (let c = 0; c <= cols; c++) {
+            const ch = c < cols ? line[flipX ? (cols - 1 - c) : c] : '.';
+            if (ch !== runChar) {
+              if (runChar && runChar !== '.' && runChar !== ' ') {
+                const col = pal[runChar];
+                if (col) {
+                  ctx.fillStyle = col;
+                  ctx.fillRect(baseX + runStart * scale, baseY + r * scale, (c - runStart) * scale, scale);
+                }
+              }
+              runChar = ch;
+              runStart = c;
+            }
+          }
+        }
+      }
+
+      const RAMP_CACHE = new Map();
+      function getRamp(hex) {
+        if (RAMP_CACHE.has(hex)) return RAMP_CACHE.get(hex);
+        const num = parseInt(hex.replace('#', ''), 16);
+        const r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+        const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+        const toHex = (rr, gg, bb) => '#' + ((1 << 24) + (clamp(rr) << 16) + (clamp(gg) << 8) + clamp(bb)).toString(16).slice(1);
+        const ramp = {
+          out: toHex(r * 0.24, g * 0.22, b * 0.30),
+          dark: toHex(r * 0.62, g * 0.58, b * 0.68),
+          mid: hex,
+          light: toHex(r + (255 - r) * 0.34, g + (255 - g) * 0.34, b + (255 - b) * 0.30),
+          spec: toHex(r + (255 - r) * 0.72, g + (255 - g) * 0.72, b + (255 - b) * 0.68)
+        };
+        RAMP_CACHE.set(hex, ramp);
+        return ramp;
+      }
+
+      // ==================== SPRITES PIXEL ART 16-BIT EXACTS DE POULET ROAD LOCAL ====================
+      const SPR_ROCK_NATURE = [
+        '.......OOOOOOO........','.....OOggGggggOO......','....OgGgggggGggmO.....','...OggmmsssssLmmgO....',
+        '..OOssLLLLLLsssmmmO...','..OsLLWWLLsssssddmOO..','.OsLLWLLssssssddddsO..','.OsLLLssssssddddddsO..',
+        'OOsLsssssssdddddDdsOO.','OsLsssssssddddDDddssO.','OssssssssddddDDddddsO.','OssssddssdddDDdddddsO.',
+        'OsssddddddddDddddddOO.','.OsddddddddddDDDDddO..','.OOddddDDDDDDDDDDdOO..','..OOdDDDDDDDDDDDDdO...',
+        '...OOOOOOOOOOOOOOOO...','......................'
+      ];
+      const SPR_ROCK_SNOW = [
+        '........OOOOOO........','......OOWWWWWWO.......','....OOWWWWWWWWWO......','...OWWWWWWiiiiWWOO....',
+        '..OWWWWWiiiiiiWWWWO...','..OiiiiWWiiiicciiiO...','.OscciiiiiiccccsscOO..','.OssccccccssssssddsO..',
+        'OOsLLssssssddddddddOO.','OsLLssssssddddDDdddsO.','OssssssccddddDDddddsO.','OsssscicddddDDdddddsO.',
+        'OsssddccdddDDddddddOO.','.OsddddddddddDDDDddO..','.OOddddDDDDDDDDDDdOO..','..OOdDDDDDDDDDDDDdO...',
+        '...OOOOOOOOOOOOOOOO...','......................'
+      ];
+      const SPR_ROCK_DESERT = [
+        '......OOOOOOOOO.......','....OOLLLLLLLLLOO.....','...OLLWWLLLLLLsssO....','..OLLWLLLLsssssssdO...',
+        '..OLLLLsssssssddddOO..','.OssssssssddddddddsO..','.OODDDDDDDDDDDDDDDOO..','OOLLLLsssssssssddddOO.',
+        'OsssLLLLssssdddddddsO.','OssssssssdddddddDddsO.','OODDDDDDDDDDDDDDDDDOO.','OsssddddddddddDDDDdsO.',
+        'OsssddddddddDDDDdddOO.','.OsddddddddDDDDDDddO..','.OOddddDDDDDDDDDDdOO..','..OOdDDDDDDDDDDDDdO...',
+        '...OOOOOOOOOOOOOOOO...','......................'
+      ];
+      const SPR_ROCK_SPACE = [
+        '...........OO.........','..........OckO........','.........OcWkO........','......OOOcWWcOOO......',
+        '....OOssscckssssOO....','...OsLLssccsssssddO...','..OsLLssssDDssssdddO..','..OsLssssDddDsssdddOO.',
+        '.OsssssssDddDssddddsO.','OOsssssssDDsssddddsOO.','OsssssssssssssDDdddsO.','OssssddssssssDddDddsO.',
+        'OsssddddddsssDddDddOO.','.OsddddddddddDDddDOO..','.OOddddDDDDDDDDDDdO...','..OOdDDDDDDDDDDDDdO...',
+        '...OOOOOOOOOOOOOOOO...','......................'
+      ];
+      const SPR_HIKER = [
+        '.....OOOOOO.....','....OggggggO....','...OgGGgggggO...','..ObbbbbbbbbbO..','.OggggggggggggO.','..OOppppppppOO..',
+        '...OppWpppppO...','...OppppppEpO...','...OpppppEEpO..O','...OOpddpppOO..T','.OO.OjjjjjjO...T','OBBOOjJJjjjOO..T',
+        'OBbOOjJJjjjjO..T','OBbOOjjjjjjjO..T','OBbOOjjjjjjjO..T','OBBOOjddddjjO..T','.OO.OjjjjjjjO..T','....OOppppOO...T',
+        '....OllOOllO...T','....OllOOllO...T','....OllOOllO...T','...ObbbOObbbO..T','...OOOO..OOOO..O','................'
+      ];
+      const SPR_SKIER = [
+        '......OOOO......','.....OWWWWO.....','....OrrrrrrO....','...OrRRrrrrrO...','...OrrrrrrrrO...','...ObbbbbbbbO...',
+        '...OppppppppO...','..OOyWWyyyyyOO..','..OOyyyyyyyyOO..','...OOpddpppOO...','...OjjjjjjjjO...','..OjJJjjjjjjjO..',
+        '..OjJJjWWjjjjO..','..OjjjjWWjjjjO..','..OjjjjjjjjjjO..','..OjjddddddddO..','...OjjjjjjjjO...','....OllOOllO....',
+        '....OllOOllO....','....OllOOllO....','...ObbbOObbbO...','.OSSSSSSSSSSSSO.','.OOOOOOOOOOOOOO.','................'
+      ];
+      const SPR_EXPLORER = [
+        '.....OOOOOO.....','....OhhhhhhO....','...OhHHhhhhhO...','..OhhhhhhhhhhO..','.OhHHhhhhhhhhhO.','..OOppppppppOO..',
+        '...OppWpppppO...','...OppEppEppO...','...OppppppppO...','...OrrrrrrrrO...','..OrrRRrrrrrrO..','..OjjjjjjjjjjO..',
+        '..OjJJjbbjjjjO..','..OjJJjbbjjjjO..','..OjjjjjjjjjjO..','..ObbbbbbbbbbO..','...OjjjjjjjjO...','....OllOOllO....',
+        '....OllOOllO....','....OllOOllO....','...ObbbOObbbO...','...OOOO..OOOO...','................','................'
+      ];
+      const SPR_ASTRONAUT = [
+        '...........O....','.....OOOOO.a....','....OWWWWWOa....','...OWWWWWWWO....','..OWWOggggOWO...','..OWOgWWgggWO...',
+        '..OWOgWggggWO...','..OWOggggggWO...','..OWWOggggOWO...','..OiiOOOOOOiO...','.OiiOWWWWWWOiiO.','.OiOOWWWWWWOiO..',
+        '.OiOWmmmmmmWOiO.','.OiOWWWWWWWOiO..','.OiOWWiiiWWOiO..','.OiiOiiiiiOOiiO.','..OOOWWWWWWO.O..','....OiiOOiiO....',
+        '....OWWOOiWO....','....OiiOOiiO....','...OddDOOddDO...','...OOOO..OOOO...','................','................'
+      ];
+
+      const SPR_CHICKEN_UP_IDLE = [
+        '.......OO..OO.......','......OrROOrRO......','......OrrOOrrO......','......OOBBBBOO......',
+        '.....OOWWWWWWO......','....OWWWbBBbWWWO....','....OWEgWWWWgEWO....','....OWEEWWWWEEWO....',
+        '....OWWWWWWWWWWO....','...OOWWWWWWWWWWO....','..OsOWWWWWWWWWWOdO..','..OsOWWWWWWWWWWOdO..',
+        '..OsOWWWWWWWWWWOdO..','..OsOWWWWWLLWWWOdO..','..OdOWWWWLLLLWWOsO..','...OOsWWLLLLWWsOO...',
+        '....OOsWWWWWWsOO....','.....OOssssssOO.....','......OObOObOO......','.....ObBO..ObBO.....',
+        '.....OOO....OOO.....','....................'
+      ];
+      const SPR_CHICKEN_UP_HOP = [
+        '.......OO..OO.......','......OrROOrRO......','......OrrOOrrO......','......OOBBBBOO......',
+        '.....OOWWWWWWO......','....OWWWbBBbWWWO....','....OWEgWWWWgEWO....','....OWEEWWWWEEWO....',
+        '.OOOOWWWWWWWWWWOOOO.','OWWWOWWWWWWWWWWOWWWO','OWssOWWWWWWWWWWOssWO','.OddOWWWWWWWWWWOddO.',
+        '..OOOWWWWWWWWWWOOO..','....OWWWWLLWWWWWO...','....OsWWWLLWWWWsO...','....OOsWWWWWWWsOO...',
+        '.....OOsssssssOO....','......OObOObOO......','......OOO..OOO......','....................',
+        '....................','....................'
+      ];
+      const SPR_CHICKEN_DOWN_IDLE = [
+        '.......OO..OO.......','......OrROOrRO......','......OrrkOrrO......','.....OOWWWWWWO......',
+        '....OWWWWWWWWWWO....','....OWWWWWWWWWWO....','....OWEgWWWWgEWO....','....OWEEWWWWEEWO....',
+        '....OWWWbBBbWWWO....','...OOWWWbbbbWWWO....','..OsOWWWWrrWWWWOdO..','..OsOWWWWWWWWWWOdO..',
+        '..OsOWWWWWWWWWWOdO..','..OsOWWWWLLLLWWOdO..','..OdOWWWLLLLWWWOdO..','...OOsWWLLLLWWsOO...',
+        '....OOsWWWWWWsOO....','.....OOssssssOO.....','......OObOObOO......','.....ObBO..ObBO.....',
+        '.....OOO....OOO.....','....................'
+      ];
+      const SPR_CHICKEN_DOWN_HOP = [
+        '.......OO..OO.......','......OrROOrRO......','......OrrkOrrO......','.....OOWWWWWWO......',
+        '....OWWWWWWWWWWO....','....OWWWWWWWWWWO....','....OWEgWWWWgEWO....','....OWEEWWWWEEWO....',
+        '.OOOOWWWbBBbWWWOOOO.','OWWWOWWWbbbbWWWOWWWO','OWssOWWWWrrWWWWOssWO','.OddOWWWWWWWWWWOddO.',
+        '..OOOWWWWWWWWWWOOO..','....OWWWWLLLLWWWO...','....OsWWWLLLLWWsO...','....OOsWWWWWWWsOO...',
+        '.....OOsssssssOO....','......OObOObOO......','......OOO..OOO......','....................',
+        '....................','....................'
+      ];
+      const SPR_CHICKEN_SIDE_IDLE = [
+        '........OO..OO......','.......OrROOrRO.....','.......OrrkOrrO.....','......OOWWWWWWO.....',
+        '.....OWWWWWWWWWO....','.....OWWWWWWWgEWO...','.....OWWWWWWWEEWOO..','.....OWWWWWWWWOBBBO.',
+        '....OOWWWWWWWWObppO.','..OOOWWWWWWWWWOrO...','.OWWOWWWWWWsssWO....','.OWWOWWWWWsWWsWO....',
+        '..OWOWWWWWsWWsWO....','..OsOWWWWWsddsWO....','...OOWWWWWWssWWO....','....OOsWWWWWWsO.....',
+        '.....OOssssssOO.....','.......OObOObO......','.......OObOObO......','......ObBOObBO......',
+        '......OOO.OOO.......','....................'
+      ];
+      const SPR_CHICKEN_SIDE_HOP = [
+        '........OO..OO......','.......OrROOrRO.....','.......OrrkOrrO.....','......OOWWWWWWO.....',
+        '.....OWWWWWWWWWO....','.....OWWWWWWWgEWO...','.....OWWWWWWWEEWOO..','..OOOOOWWWWWWWOBBBO.',
+        '.OWWWWOWWWWWWWObppO.','.OWWssOWWWWWWWOrO...','..OdddOWWWWWWWWO....','..OOOWWWWWWWWWWO....',
+        '...OWWWWWWWWWWWO....','...OsWWWWWWWWsWO....','....OOsWWWWWWsO.....','.....OOssssssOO.....',
+        '.......OObOObO......','......OOO.OOO.......','....................','....................',
+        '....................','....................'
+      ];
+      const SPR_SPACE_HELMET = [
+        '......OOOOOOOO......','....OOccccccccOO....','...OcWWccccccccOO...','..OcWWc........ccO..',
+        '..OcWc..........cO..','.OcW.............cO.','.Oc...............O.','.Oc...............O.',
+        '.Oc...............O.','.Oc...............O.','.Oc...............O.','.Oc...............O.',
+        '..Oc.............O..','..Occ...........cO..','...OOcccccccccccO...','....OOOOOOOOOOOO....'
+      ];
+
+      // ==================== ETAT DU MATCH ====================
       let session = null;
       let isHost = true;
-      let isSoloTrial = false;
-      let cluckMode = 'battle_royale'; // 'battle_royale' | 'checkpoints'
+      let adminBotsActive = false;
+      let cluckMode = 'battle_royale';
       let matchSeed = 1337;
       let roundNum = 0;
 
@@ -131,21 +368,25 @@
       let gameOver = false;
       let countdown = 2.6;
       let matchTime = 0;
-      let camRow = 0;
+      let animTime = 0;
+      let camRow = -1.2;
       let laserRow = -5.5;
       let lastSendAt = 0;
       let particles = [];
       let toastMsg = '';
       let toastTimer = 0;
+      let screenShake = 0;
 
-      // État joueur local + pairs + bots
       let me = null;
-      const peers = new Map(); // key -> { key, username, slot, x, row, alive, finished, finishTime, elimOrder, tx, trow, dir }
+      const peers = new Map(); // key -> { ..., snapBuf }
       let aiChickens = [];
-      let finishes = []; // [{ key, username, time }]
-      let elimLog = [];  // [{ key, username, row }]
+      let finishes = [];
+      let elimLog = [];
       let finishCountdownEndAt = 0;
       let totalRacers = 1;
+      let queuedMove = null;
+      const heldHopStack = [];
+      let holdHopTimer = 0;
 
       function formatChrono(sec) {
         const m = Math.floor(sec / 60);
@@ -154,70 +395,152 @@
         return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${d}`;
       }
 
+      function getBiomeForRow(r) {
+        if (r < 0) return 'nature';
+        const zone = Math.floor(r / BIOME_STEP);
+        const order = ['nature', 'snow', 'desert', 'space'];
+        return order[zone % order.length];
+      }
+
+      function createVehicleSpec(biomeId, typeRoll, rng) {
+        if (biomeId === 'nature') {
+          if (typeRoll < 0.44) {
+            const colors = ['#ef4444', '#06b6d4', '#facc15', '#ec4899', '#8b5cf6'];
+            return { kind: 'car', w: 74, color: colors[Math.floor(rng() * colors.length)], speedBias: 1.08 };
+          }
+          if (typeRoll < 0.76) {
+            const colors = ['#22c55e', '#f97316', '#3b82f6', '#eab308'];
+            return { kind: 'suv', w: 90, color: colors[Math.floor(rng() * colors.length)], speedBias: 0.96 };
+          }
+          const colors = ['#f8fafc', '#fb923c', '#38bdf8', '#f43f5e'];
+          return { kind: 'truck', w: 124, color: colors[Math.floor(rng() * colors.length)], speedBias: 0.84 };
+        }
+        if (biomeId === 'snow') {
+          if (typeRoll < 0.42) {
+            const colors = ['#ef4444', '#06b6d4', '#facc15', '#a855f7'];
+            return { kind: 'snowmobile', w: 72, color: colors[Math.floor(rng() * colors.length)], speedBias: 1.1 };
+          }
+          if (typeRoll < 0.74) {
+            const colors = ['#f97316', '#0ea5e9', '#ef4444'];
+            return { kind: 'polar4x4', w: 92, color: colors[Math.floor(rng() * colors.length)], speedBias: 0.96 };
+          }
+          return { kind: 'snowplow', w: 122, color: '#f59e0b', speedBias: 0.82 };
+        }
+        if (biomeId === 'desert') {
+          if (typeRoll < 0.44) {
+            const colors = ['#f43f5e', '#eab308', '#14b8a6', '#f97316'];
+            return { kind: 'buggy', w: 74, color: colors[Math.floor(rng() * colors.length)], speedBias: 1.1 };
+          }
+          if (typeRoll < 0.76) {
+            const colors = ['#dc2626', '#2563eb', '#d97706', '#059669'];
+            return { kind: 'pickup', w: 94, color: colors[Math.floor(rng() * colors.length)], speedBias: 0.95 };
+          }
+          return { kind: 'tanker', w: 126, color: '#cbd5e1', speedBias: 0.82 };
+        }
+        if (typeRoll < 0.45) {
+          const colors = ['#38bdf8', '#f43f5e', '#a855f7', '#22d3ee'];
+          return { kind: 'starfighter', w: 80, color: colors[Math.floor(rng() * colors.length)], speedBias: 1.12 };
+        }
+        if (typeRoll < 0.76) {
+          const colors = ['#4ade80', '#c084fc', '#38bdf8', '#facc15'];
+          return { kind: 'ufo', w: 78, color: colors[Math.floor(rng() * colors.length)], speedBias: 1.0 };
+        }
+        const colors = ['#94a3b8', '#818cf8', '#f472b6'];
+        return { kind: 'cruiser', w: 126, color: colors[Math.floor(rng() * colors.length)], speedBias: 0.86 };
+      }
+
+      function getSpeedScale(r) {
+        const rr = Math.max(0, r);
+        if (rr <= 30) return 0.56 + (rr / 30) * 0.24;
+        if (rr <= 120) return 0.80 + ((rr - 30) / 90) * 0.40;
+        return 1.20 + Math.min(0.35, ((rr - 120) / 220) * 0.35);
+      }
+
       function getLane(r) {
         if (lanes.has(r)) return lanes.get(r);
         const rng = mulberry32((matchSeed + roundNum * 9973) ^ (r * 374761393));
-        let type = 'grass';
-        if (r <= 2) {
-          type = 'grass';
+        const biome = getBiomeForRow(r);
+        let type = 'safe';
+        if (r <= 1) {
+          type = 'safe';
         } else if (cluckMode === 'checkpoints' && r === FINISH_ROW) {
           type = 'finish';
         } else if (cluckMode === 'checkpoints' && r > FINISH_ROW) {
-          type = 'grass';
+          type = 'safe';
         } else if (cluckMode === 'checkpoints' && r > 0 && r % CHECKPOINT_STEP === 0) {
           type = 'checkpoint';
+        } else if (r > 0 && r % BIOME_STEP === 0) {
+          type = 'safe';
         } else {
           const roll = rng();
-          const prev = r > 0 ? getLane(r - 1).type : 'grass';
-          if (roll < 0.24) type = 'grass';
-          else if (roll < 0.62) type = 'road';
-          else if (roll < 0.86) type = 'river';
-          else type = prev === 'rail' ? 'road' : 'rail';
+          if (roll < 0.24) type = 'safe';
+          else if (roll < 0.66) type = 'road';
+          else type = 'river';
         }
 
-        const lane = { row: r, type, dir: rng() < 0.5 ? 1 : -1, speed: 0, items: [], trees: new Set(), trainPeriod: 5.5, trainPhase: 0 };
+        let dir = rng() < 0.5 ? 1 : -1;
+        if (type === 'river' && r > 0) {
+          const prev = getLane(r - 1);
+          if (prev && prev.type === 'river') dir = -prev.dir;
+        }
 
-        if (type === 'grass') {
+        const lane = {
+          row: r, biome, type, dir, speed: 0,
+          cycleLen: W + 280,
+          items: [],
+          obsMap: new Map()
+        };
+
+        const speedScale = getSpeedScale(r);
+
+        if (type === 'safe') {
           if (r > 1 && !(cluckMode === 'checkpoints' && r >= FINISH_ROW)) {
             for (let c = 0; c < COLS; c++) {
-              if (c === 0 || c === COLS - 1 || rng() < 0.14) {
-                if (r <= 3 && c >= 4 && c <= 15) continue;
-                lane.trees.add(c);
+              // Garder un large couloir praticable pour 10 poulets
+              if (c >= 3 && c <= 12 && c % 2 === 1) continue;
+              const isEdge = (c === 0 || c === COLS - 1);
+              if (rng() < (isEdge ? 0.34 : 0.17)) {
+                lane.obsMap.set(c, {
+                  kind: rng() < 0.62 ? 'rock' : 'person',
+                  variant: Math.floor(rng() * 3),
+                  facing: rng() < 0.5 ? 1 : -1
+                });
               }
             }
-            // Toujours au moins 6 passages ouverts
-            for (let c = 6; c <= 13; c += 2) lane.trees.delete(c);
           }
         } else if (type === 'road') {
-          lane.speed = (2.1 + rng() * 2.5 + Math.min(1.6, r * 0.012)) * TILE;
-          const count = 2 + Math.floor(rng() * 3);
-          const span = (COLS * TILE + 260) / count;
-          const cols = ['#ef4444', '#38bdf8', '#facc15', '#a855f7', '#fb923c', '#ff1b7c'];
+          const typeRoll = rng();
+          const sampleSpec = createVehicleSpec(biome, typeRoll, rng);
+          lane.speed = (102 + rng() * 68) * sampleSpec.speedBias * speedScale;
+          const count = sampleSpec.w > 110 ? 2 : (rng() < 0.5 ? 3 : 2);
+          lane.cycleLen = W + 280;
+          const slot = lane.cycleLen / count;
+          const startOff = rng() * slot;
           for (let i = 0; i < count; i++) {
-            const isTruck = rng() < 0.3;
+            const v = createVehicleSpec(biome, typeRoll, rng);
+            const jitter = rng() * Math.max(20, slot - v.w - 110);
             lane.items.push({
-              baseX: i * span + rng() * 40,
-              w: isTruck ? 94 : 58,
-              col: cols[Math.floor(rng() * cols.length)],
-              isTruck
+              baseX: (startOff + i * slot + jitter) % lane.cycleLen,
+              w: v.w,
+              kind: v.kind,
+              color: v.color
             });
           }
         } else if (type === 'river') {
-          const prev = r > 0 ? getLane(r - 1) : null;
-          if (prev && prev.type === 'river') lane.dir = -prev.dir;
-          lane.speed = (1.5 + rng() * 1.9) * TILE;
-          const count = 3 + Math.floor(rng() * 2);
-          const span = (COLS * TILE + 240) / count;
+          lane.speed = (84 + rng() * 52) * speedScale;
+          const count = 3;
+          lane.cycleLen = W + 240;
+          const slot = lane.cycleLen / count;
+          const startOff = rng() * slot;
           for (let i = 0; i < count; i++) {
+            const w = 150 + Math.floor(rng() * 32);
+            const jitter = rng() * Math.max(12, slot - w - 70);
             lane.items.push({
-              baseX: i * span + rng() * 30,
-              w: 112 + Math.floor(rng() * 54)
+              baseX: (startOff + i * slot + jitter) % lane.cycleLen,
+              w,
+              variant: i % 3
             });
           }
-        } else if (type === 'rail') {
-          lane.speed = 1150;
-          lane.trainPeriod = 4.6 + rng() * 3.0;
-          lane.trainPhase = rng() * lane.trainPeriod;
         }
 
         lanes.set(r, lane);
@@ -225,39 +548,253 @@
       }
 
       function getDynamicItemsAt(lane, t) {
-        const wrapW = COLS * TILE + 260;
         const out = [];
-        if (lane.type === 'road' || lane.type === 'river') {
-          for (let i = 0; i < lane.items.length; i++) {
-            const it = lane.items[i];
-            let x = (it.baseX + lane.dir * lane.speed * t) % wrapW;
-            if (x < 0) x += wrapW;
-            x -= 130;
-            out.push({ x, w: it.w, col: it.col, isTruck: it.isTruck });
-          }
-        } else if (lane.type === 'rail') {
-          const cycle = (t + lane.trainPhase) % lane.trainPeriod;
-          const warning = cycle >= lane.trainPeriod - 1.15 || cycle <= 0.95;
-          let trainX = null;
-          if (cycle <= 0.95) {
-            const prog = cycle / 0.95;
-            trainX = lane.dir > 0 ? (-420 + prog * (W + 840)) : (W + 420 - prog * (W + 840));
-          }
-          return { warning, trainX, trainW: 360 };
+        for (let i = 0; i < lane.items.length; i++) {
+          const it = lane.items[i];
+          let x = (it.baseX + lane.dir * lane.speed * t) % lane.cycleLen;
+          if (x < 0) x += lane.cycleLen;
+          x -= 140;
+          out.push({ x, w: it.w, kind: it.kind, color: it.color, variant: it.variant });
         }
         return out;
       }
 
-      function spawnFeathers(px, py, pal, count = 16) {
-        for (let i = 0; i < count; i++) {
-          const a = Math.random() * Math.PI * 2;
-          const spd = 60 + Math.random() * 180;
-          particles.push({
-            x: px, y: py,
-            vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-            life: 0.45 + Math.random() * 0.25, maxLife: 0.7,
-            col: i % 3 === 0 ? pal.comb : pal.body, size: 5
+      // ==================== RENDU DES OBSTACLES, VEHICULES, PLATEFORMES (EXACT POULET ROAD LOCAL) ====================
+      function drawRockObstacle(biome, x, y, variant) {
+        const cx = Math.round(x + TILE / 2), cy = Math.round(y + TILE / 2), flip = variant === 1;
+        pxOvalShadow(cx, cy + 16, 20, 6, 'rgba(0,0,0,0.34)', 2);
+        const ox = cx - 22, oy = cy - 18;
+        if (biome === 'nature') {
+          drawSprite(ox, oy, SPR_ROCK_NATURE, { O: '#0f172a', D: '#334155', d: '#475569', s: '#64748b', L: '#94a3b8', W: '#cbd5e1', m: '#15803d', g: '#22c55e', G: '#86efac' }, PX, flip);
+        } else if (biome === 'snow') {
+          drawSprite(ox, oy, SPR_ROCK_SNOW, { O: '#0f172a', D: '#334155', d: '#475569', s: '#64748b', L: '#94a3b8', c: '#38bdf8', i: '#bae6fd', W: '#f8fafc' }, PX, flip);
+        } else if (biome === 'desert') {
+          drawSprite(ox, oy, SPR_ROCK_DESERT, { O: '#431407', D: '#7c2d12', d: '#9a3412', s: '#c2410c', L: '#ea580c', W: '#fdba74' }, PX, flip);
+        } else {
+          const isViolet = variant % 2 === 0;
+          drawSprite(ox, oy, SPR_ROCK_SPACE, { O: '#0b0c1e', D: '#1e1e38', d: '#2c2d50', s: '#444675', L: '#63669e', c: isViolet ? '#c084fc' : '#38bdf8', k: isViolet ? '#9333ea' : '#0284c7', W: isViolet ? '#f5d0fe' : '#e0f2fe' }, PX, flip);
+        }
+      }
+
+      function drawPersonObstacle(biome, x, y, obs) {
+        const cx = Math.round(x + TILE / 2);
+        const bobPx = Math.round(Math.sin(animTime * 3.2 + obs.variant * 2 + x * 0.05) * 1.5);
+        const cy = Math.round(y + TILE / 2 + bobPx);
+        const flip = (obs.facing || 1) < 0;
+        pxOvalShadow(cx, Math.round(y + TILE / 2 + 18), 14, 5, 'rgba(0,0,0,0.34)', 2);
+        const ox = cx - 16, oy = cy - 26;
+        if (biome === 'nature') {
+          const jackets = [{ j: '#ef4444', J: '#fca5a5', d: '#991b1b' }, { j: '#0ea5e9', J: '#7dd3fc', d: '#0369a1' }, { j: '#f59e0b', J: '#fde047', d: '#b45309' }][obs.variant % 3];
+          drawSprite(ox, oy, SPR_HIKER, { O: '#0f172a', g: '#3f6212', G: '#65a30d', b: '#78350f', B: '#b45309', p: '#fed7aa', W: '#fff7ed', d: jackets.d, E: '#0f172a', j: jackets.j, J: jackets.J, l: '#1e293b', T: '#92400e' }, PX, flip);
+        } else if (biome === 'snow') {
+          const parkas = [{ j: '#ec4899', J: '#f9a8d4', d: '#9d174d' }, { j: '#06b6d4', J: '#67e8f9', d: '#0e7490' }][obs.variant % 2];
+          drawSprite(ox, oy, SPR_SKIER, { O: '#0f172a', W: '#ffffff', r: '#ef4444', R: '#fca5a5', b: '#334155', p: '#fed7aa', y: '#facc15', d: parkas.d, j: parkas.j, J: parkas.J, l: '#1e293b', S: '#2563eb' }, PX, flip);
+        } else if (biome === 'desert') {
+          const tunics = [{ j: '#fef3c7', J: '#ffffff', d: '#d97706' }, { j: '#d6b47c', J: '#fef08a', d: '#92400e' }][obs.variant % 2];
+          drawSprite(ox, oy, SPR_EXPLORER, { O: '#271408', h: '#eab308', H: '#fef08a', p: '#fdba74', W: '#ffedd5', E: '#0f172a', r: '#ea580c', R: '#fdba74', j: tunics.j, J: tunics.J, b: '#78350f', l: '#57534e' }, PX, flip);
+        } else {
+          const blinkOn = Math.floor(animTime * 4 + obs.variant) % 2 === 0;
+          drawSprite(ox, oy, SPR_ASTRONAUT, { O: '#0f172a', W: '#f8fafc', i: '#94a3b8', d: '#475569', D: '#64748b', g: '#f59e0b', m: obs.variant === 0 ? '#38bdf8' : '#f43f5e', a: blinkOn ? '#38bdf8' : '#f43f5e' }, PX, flip);
+        }
+      }
+
+      function drawHeadlightBeam(frontX, midY, dir, color) {
+        const ix = Math.round(frontX), iy = Math.round(midY);
+        ctx.fillStyle = color;
+        for (let s = 0; s < 8; s++) {
+          const halfH = 10 + s * 2;
+          const bx = dir > 0 ? ix + s * 4 : ix - (s + 1) * 4;
+          const stride = s < 3 ? 2 : (s < 6 ? 4 : 6);
+          for (let dy = -halfH; dy < halfH; dy += 2) {
+            const rowIdx = Math.floor((dy + halfH) / 2);
+            if (s < 2 || ((rowIdx + s) % Math.max(2, stride / 2)) === 0) ctx.fillRect(bx, iy + dy, 2, 2);
+            if (s < 4 && ((rowIdx + s + 1) % 2) === 0) ctx.fillRect(bx + 2, iy + dy, 2, 2);
+          }
+        }
+      }
+
+      function drawPixelWheel(vpx, gx, gy, gw, topSide) {
+        vpx(gx + 1, gy, gw - 2, 3, '#0b0f1d');
+        vpx(gx, gy + 1, gw, 1, '#0b0f1d');
+        for (let i = 1; i < gw - 1; i += 2) vpx(gx + i, topSide ? gy : gy + 2, 1, 1, '#334155');
+        vpx(gx + 2, gy + 1, gw - 4, 1, '#cbd5e1');
+        if (gw >= 7) vpx(gx + Math.floor(gw / 2), gy + 1, 1, 1, '#f8fafc');
+      }
+
+      function drawPixelWindshield(vpx, gx, gy, gw, gh) {
+        vpx(gx, gy, gw, gh, '#0f172a');
+        vpx(gx + 1, gy + 1, gw - 2, gh - 2, '#0284c7');
+        vpx(gx + 1, gy + 1, Math.max(1, gw - 3), gh - 2, '#38bdf8');
+        const glintH = Math.min(gh - 3, 6);
+        for (let i = 0; i < glintH; i++) {
+          const rx = gx + 1 + Math.min(gw - 3, Math.floor(i / 2));
+          vpx(rx, gy + 1 + i, 1, 1, '#e0f2fe');
+          if (i < 3 && rx + 1 < gx + gw - 1) vpx(rx + 1, gy + 1 + i, 1, 1, '#ffffff');
+        }
+      }
+
+      function drawPixelThruster(vpx, gx, gy, len, cOuter, cMid, cCore) {
+        const l = Math.max(3, Math.round(len));
+        vpx(gx - l, gy, l, 1, cOuter);
+        vpx(gx - l + 1, gy - 1, l - 1, 3, cOuter);
+        vpx(gx - Math.max(2, l - 2), gy - 1, Math.max(2, l - 2), 3, cMid);
+        vpx(gx - Math.max(1, Math.floor(l * 0.5)), gy, Math.max(1, Math.floor(l * 0.5)), 1, cCore);
+      }
+
+      function drawVehicle(v, y, dir) {
+        const vx = Math.round(v.x), w = v.w, midY = Math.round(y + TILE / 2);
+        const frontX = dir > 0 ? vx + w : vx;
+        const isSpaceShip = v.kind === 'ufo' || v.kind === 'starfighter' || v.kind === 'cruiser';
+        drawHeadlightBeam(frontX, midY, dir, isSpaceShip ? 'rgba(56, 189, 248, 0.24)' : 'rgba(254, 240, 138, 0.24)');
+        pxBevel(vx + 2, y + 14, w, 36, 'rgba(0, 0, 0, 0.36)', 6);
+
+        const gw = Math.round(w / PX), oyBase = midY - 22, r = getRamp(v.color), flip = dir < 0;
+        const vpx = (gx, gy, pw, ph, col) => {
+          if (!col || pw <= 0 || ph <= 0) return;
+          const fx = flip ? (gw - gx - pw) : gx;
+          ctx.fillStyle = col;
+          ctx.fillRect(vx + fx * PX, oyBase + gy * PX, pw * PX, ph * PX);
+        };
+
+        if (v.kind === 'car') {
+          drawPixelWheel(vpx, 5, 2, 7, true); drawPixelWheel(vpx, gw - 12, 2, 7, true);
+          drawPixelWheel(vpx, 5, 17, 7, false); drawPixelWheel(vpx, gw - 12, 17, 7, false);
+          vpx(2, 4, gw - 5, 14, r.out); vpx(1, 5, gw - 2, 12, r.out); vpx(0, 7, gw, 8, r.out);
+          vpx(2, 5, gw - 5, 12, r.dark); vpx(1, 6, gw - 3, 10, r.mid); vpx(2, 6, gw - 6, 3, r.light);
+          vpx(4, 6, gw - 11, 1, r.spec); vpx(2, 15, gw - 5, 2, r.dark);
+          vpx(gw - 11, 10, 9, 2, '#f8fafc'); vpx(2, 10, 4, 2, '#f8fafc');
+          vpx(1, 5, 3, 12, '#0f172a'); vpx(2, 6, 1, 10, r.light);
+          vpx(7, 6, 4, 10, '#0f172a'); vpx(8, 7, 2, 8, '#0284c7');
+          drawPixelWindshield(vpx, gw - 17, 5, 6, 12);
+          vpx(11, 5, gw - 28, 2, '#0284c7'); vpx(11, 15, gw - 28, 2, '#0284c7');
+          vpx(11, 7, gw - 28, 8, r.dark); vpx(12, 7, gw - 30, 7, r.mid); vpx(13, 7, gw - 32, 2, r.light);
+          vpx(gw - 2, 6, 2, 3, '#facc15'); vpx(gw - 2, 13, 2, 3, '#facc15');
+          vpx(0, 6, 1, 3, '#ef4444'); vpx(0, 13, 1, 3, '#ef4444');
+        } else if (v.kind === 'suv' || v.kind === 'polar4x4' || v.kind === 'pickup') {
+          drawPixelWheel(vpx, 6, 1, 8, true); drawPixelWheel(vpx, gw - 14, 1, 8, true);
+          drawPixelWheel(vpx, 6, 18, 8, false); drawPixelWheel(vpx, gw - 14, 18, 8, false);
+          vpx(2, 3, gw - 4, 16, r.out); vpx(3, 4, gw - 6, 14, r.dark); vpx(4, 5, gw - 8, 12, r.mid);
+          vpx(4, 4, gw - 9, 3, r.light);
+          if (v.kind === 'pickup') {
+            vpx(3, 5, 16, 12, '#0f172a'); vpx(4, 6, 14, 10, '#1e293b');
+            vpx(5, 7, 4, 5, '#dc2626'); vpx(11, 9, 5, 5, '#92400e');
+            vpx(19, 5, 2, 12, '#cbd5e1');
+            drawPixelWindshield(vpx, 29, 5, 6, 12);
+          } else {
+            vpx(0, 7, 3, 8, '#0f172a'); vpx(gw - 2, 5, 2, 12, '#475569');
+            drawPixelWindshield(vpx, gw - 19, 4, 6, 14);
+            vpx(11, 7, gw - 31, 1, '#334155'); vpx(11, 14, gw - 31, 1, '#334155');
+          }
+          vpx(gw - 3, 5, 2, 3, '#facc15'); vpx(gw - 3, 14, 2, 3, '#facc15');
+          vpx(2, 5, 1, 3, '#ef4444'); vpx(2, 14, 1, 3, '#ef4444');
+        } else if (v.kind === 'truck' || v.kind === 'snowplow' || v.kind === 'tanker') {
+          const isPlow = v.kind === 'snowplow', isTanker = v.kind === 'tanker';
+          const cabW = 16, gap = 3, bladeReserve = isPlow ? 5 : 0;
+          const cabX = gw - cabW - bladeReserve, trW = cabX - gap;
+          drawPixelWheel(vpx, 5, 1, 7, true); drawPixelWheel(vpx, 14, 1, 7, true); drawPixelWheel(vpx, cabX + 5, 1, 7, true);
+          drawPixelWheel(vpx, 5, 18, 7, false); drawPixelWheel(vpx, 14, 18, 7, false); drawPixelWheel(vpx, cabX + 5, 18, 7, false);
+          vpx(trW - 1, 8, gap + 3, 6, '#1e293b');
+          if (isTanker) {
+            vpx(1, 3, trW - 2, 16, '#1e293b'); vpx(2, 4, trW - 4, 14, '#64748b');
+            vpx(1, 6, trW - 2, 10, '#94a3b8'); vpx(5, 6, trW - 10, 2, '#f8fafc');
+            vpx(8, 4, 3, 14, '#dc2626'); vpx(trW - 11, 4, 3, 14, '#dc2626');
+          } else {
+            const trRamp = isPlow ? getRamp('#d97706') : r;
+            vpx(0, 2, trW, 18, trRamp.out); vpx(1, 3, trW - 2, 16, trRamp.dark); vpx(1, 3, trW - 2, 14, trRamp.mid);
+            vpx(2, 3, trW - 4, 3, trRamp.light);
+            for (let rx = 5; rx < trW - 4; rx += 6) { vpx(rx, 5, 1, 12, trRamp.dark); vpx(rx + 1, 5, 1, 12, trRamp.light); }
+          }
+          const cabRamp = isTanker ? getRamp('#dc2626') : (isPlow ? getRamp('#f59e0b') : getRamp('#334155'));
+          vpx(cabX, 3, cabW, 16, cabRamp.out); vpx(cabX + 1, 4, cabW - 2, 14, cabRamp.dark); vpx(cabX + 1, 4, cabW - 3, 12, cabRamp.mid);
+          drawPixelWindshield(vpx, cabX + cabW - 7, 4, 6, 14);
+          if (isPlow) {
+            vpx(cabX + cabW + 1, 1, 4, 20, '#0f172a'); vpx(cabX + cabW + 2, 2, 2, 18, '#facc15');
+          }
+          vpx(cabX + cabW - 2, 4, 2, 3, '#fef08a'); vpx(cabX + cabW - 2, 15, 2, 3, '#fef08a');
+          vpx(0, 4, 1, 3, '#ef4444'); vpx(0, 15, 1, 3, '#ef4444');
+        } else if (v.kind === 'snowmobile' || v.kind === 'buggy') {
+          drawPixelWheel(vpx, 3, 1, 8, true); drawPixelWheel(vpx, gw - 11, 1, 8, true);
+          drawPixelWheel(vpx, 3, 18, 8, false); drawPixelWheel(vpx, gw - 11, 18, 8, false);
+          vpx(2, 5, gw - 5, 12, r.out); vpx(3, 6, gw - 7, 10, r.dark); vpx(4, 6, gw - 9, 8, r.mid);
+          vpx(6, 6, gw - 14, 2, r.light);
+          drawPixelWindshield(vpx, gw - 14, 6, 5, 10);
+          vpx(14, 8, 6, 6, '#0f172a'); vpx(15, 9, 4, 4, '#facc15');
+          vpx(gw - 3, 7, 2, 3, '#fef08a'); vpx(gw - 3, 12, 2, 3, '#fef08a');
+        } else if (v.kind === 'starfighter') {
+          const pulse = Math.floor(animTime * 22 + vx * 0.1) % 3;
+          drawPixelThruster(vpx, 2, 7, 6 + pulse, '#0284c7', '#38bdf8', '#ffffff');
+          drawPixelThruster(vpx, 2, 14, 6 + ((pulse + 1) % 3), '#0284c7', '#38bdf8', '#ffffff');
+          vpx(3, 1, 6, 20, r.out); vpx(9, 2, 5, 18, r.out); vpx(14, 4, 6, 14, r.out); vpx(20, 6, 7, 10, r.out); vpx(27, 8, 8, 6, r.out);
+          vpx(4, 2, 5, 18, r.dark); vpx(9, 3, 5, 16, r.mid); vpx(14, 5, 6, 12, r.light); vpx(20, 7, 7, 8, r.mid);
+          vpx(8, 8, 24, 5, '#cbd5e1'); vpx(19, 9, 9, 4, '#38bdf8');
+        } else if (v.kind === 'ufo') {
+          const cxUfo = Math.floor(gw / 2);
+          pxDither(vx - 4, midY - 18, w + 8, 36, 'rgba(192, 132, 252, 0.20)', 2, Math.floor(animTime * 6) & 1);
+          vpx(4, 3, gw - 8, 16, '#0f172a'); vpx(2, 5, gw - 4, 12, '#0f172a');
+          vpx(5, 4, gw - 10, 14, '#475569'); vpx(6, 5, gw - 12, 10, '#94a3b8');
+          vpx(cxUfo - 6, 7, 12, 8, r.mid); vpx(cxUfo - 5, 7, 10, 4, r.light);
+          vpx(cxUfo - 2, 9, 4, 4, '#22c55e');
+        } else {
+          const pulse = Math.floor(animTime * 20 + vx * 0.1) % 3;
+          drawPixelThruster(vpx, 2, 5, 7 + pulse, '#dc2626', '#f97316', '#fef08a');
+          drawPixelThruster(vpx, 2, 11, 9 + ((pulse + 1) % 3), '#dc2626', '#facc15', '#ffffff');
+          drawPixelThruster(vpx, 2, 17, 7 + ((pulse + 2) % 3), '#dc2626', '#f97316', '#fef08a');
+          vpx(3, 1, gw - 18, 20, r.out); vpx(4, 2, gw - 20, 18, r.dark); vpx(5, 3, gw - 22, 14, r.mid);
+          vpx(11, 7, gw - 26, 8, '#334155');
+          drawPixelWindshield(vpx, gw - 24, 7, 10, 8);
+        }
+      }
+
+      function drawPlatform(biome, plat, y) {
+        const lx = Math.round(plat.x), iy = Math.round(y), w = Math.round(plat.w);
+        const gw = Math.round(w / PX), oy = iy + 10;
+        if (biome === 'nature') {
+          pxBevel(lx + 2, iy + 14, w, 38, 'rgba(0,0,0,0.28)', 6);
+          pxDither(lx + 4, iy + 48, w - 8, 4, 'rgba(186, 230, 253, 0.35)', 2, Math.floor(animTime * 4) & 1);
+          px(lx, oy, 2, 0, gw - 4, 19, '#3b1806'); px(lx, oy, 1, 1, gw - 2, 17, '#3b1806'); px(lx, oy, 0, 3, gw, 13, '#3b1806');
+          px(lx, oy, 2, 1, gw - 4, 17, '#78350f'); px(lx, oy, 2, 2, gw - 4, 13, '#92400e');
+          px(lx, oy, 3, 2, gw - 6, 6, '#b45309'); px(lx, oy, 5, 3, gw - 10, 2, '#d97706');
+          px(lx, oy, 3, 15, gw - 6, 3, '#5c2409');
+          px(lx, oy, 1, 3, 3, 13, '#b45309'); px(lx, oy, 1, 5, 2, 9, '#eab308');
+          px(lx, oy, gw - 4, 3, 3, 13, '#b45309'); px(lx, oy, gw - 3, 5, 2, 9, '#eab308');
+          px(lx, oy, 10, 7, 12, 1, '#5c2409'); px(lx, oy, gw - 26, 11, 14, 1, '#5c2409');
+        } else if (biome === 'snow') {
+          pxBevel(lx + 2, iy + 16, w, 36, 'rgba(7, 89, 133, 0.5)', 4);
+          px(lx, oy, 2, 0, gw - 4, 19, '#0369a1'); px(lx, oy, 2, 1, gw - 4, 17, '#0ea5e9');
+          px(lx, oy, 3, 1, gw - 6, 13, '#bae6fd'); px(lx, oy, 2, 3, gw - 4, 10, '#e0f2fe');
+          px(lx, oy, 4, 2, gw - 8, 7, '#f8fafc'); px(lx, oy, 6, 2, gw - 14, 3, '#ffffff');
+        } else if (biome === 'desert') {
+          pxBevel(lx + 2, iy + 14, w, 38, 'rgba(0,0,0,0.30)', 4);
+          for (let p = 0; p < 3; p++) {
+            const ly = oy + p * 13;
+            px(lx, ly, 1, 0, gw - 2, 6, '#3b1806'); px(lx, ly, 1, 1, gw - 2, 4, p % 2 === 0 ? '#92400e' : '#a16207');
+            px(lx, ly, 2, 1, gw - 4, 2, '#d97706');
+          }
+          [9, gw - 12].forEach((rx) => {
+            px(lx, oy - 1, rx, 0, 3, 20, '#78350f'); px(lx, oy - 1, rx + 1, 0, 1, 20, '#fef08a');
           });
+        } else {
+          const pulseStep = Math.floor(animTime * 6 + (plat.variant || 0)) % 4;
+          pxDither(lx - 4, iy + 8, w + 8, 44, 'rgba(56, 189, 248, 0.28)', 2, pulseStep & 1);
+          px(lx, oy, 2, 0, gw - 4, 19, '#090d1f'); px(lx, oy, 2, 1, gw - 4, 17, '#1e293b');
+          px(lx, oy, 3, 1, gw - 6, 1, '#38bdf8'); px(lx, oy, 3, 17, gw - 6, 1, '#38bdf8');
+          px(lx, oy, 8, 7, gw - 16, 5, pulseStep === 2 ? '#e879f9' : '#a855f7');
+          px(lx, oy, 10, 8, gw - 20, 3, '#f0abfc');
+        }
+      }
+
+      // ==================== LOGIQUE ENTITES POULETS ====================
+      function spawnDust(sx, sy, color, count = 6) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2, s = 25 + Math.random() * 65;
+          particles.push({ x: sx + (Math.random() - 0.5) * 14, y: sy + 10, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 15, size: 4, life: 0.35, maxLife: 0.4, color });
+        }
+      }
+
+      function spawnFeathers(pxPos, pyPos, pal, count = 18) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2, spd = 60 + Math.random() * 190;
+          particles.push({ x: pxPos, y: pyPos, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.5, maxLife: 0.65, color: i % 3 === 0 ? pal.r : pal.W, size: 6 });
         }
       }
 
@@ -266,76 +803,74 @@
         toastTimer = 2.0;
       }
 
+      function rowToScreenY(r) {
+        return H - (r - camRow) * TILE - TILE / 2;
+      }
+
       function createChickenEntity(key, username, slot, isBot = false) {
-        const startCol = Math.max(2, Math.min(COLS - 3, 3 + ((slot * 2) % 14)));
+        const startCol = Math.max(1, Math.min(COLS - 2, 3 + ((slot * 1) % 10)));
+        const sx = startCol * TILE + TILE / 2;
         return {
           key, username, slot, isBot,
-          col: startCol,
-          x: startCol * TILE + TILE / 2,
-          row: 0,
-          fromX: startCol * TILE + TILE / 2,
-          fromRow: 0,
-          toX: startCol * TILE + TILE / 2,
-          toRow: 0,
-          hopT: 1,
-          dir: 'up',
-          alive: true,
-          finished: false,
-          finishTime: 0,
-          checkpointRow: 0,
-          respawnTimer: 0,
-          dashCd: 0,
-          aiTimer: 0.25 + Math.random() * 0.35
+          col: startCol, toCol: startCol, rowInt: 0,
+          x: sx, row: 0, fromX: sx, fromRow: 0, toX: sx, toRow: 0,
+          vx: 0, vy: 0,
+          hopT: 1, squash: 0, bumpTimer: 0, bumpDx: 0, bumpDy: 0,
+          dir: 'up', alive: true, finished: false, finishTime: 0,
+          checkpointRow: 0, respawnTimer: 0,
+          aiTimer: 0.25 + Math.random() * 0.35,
+          snapBuf: window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer ? window.ArcadaOnline.createSnapshotBuffer(95, 4) : null
         };
       }
 
-      function tryHopEntity(ch, dCol, dRow, turbo = false) {
-        if (!ch || !ch.alive || ch.finished || ch.respawnTimer > 0 || ch.hopT < 0.72) return false;
-        const step = turbo ? 2 : 1;
-        let targetCol = Math.round((ch.x - TILE / 2) / TILE) + dCol * step;
-        let targetRow = Math.round(ch.row) + dRow * step;
-        targetCol = Math.max(0, Math.min(COLS - 1, targetCol));
-        targetRow = Math.max(0, targetRow);
-        if (cluckMode === 'checkpoints' && targetRow > FINISH_ROW) targetRow = FINISH_ROW;
+      function executeHop(ch, dc, dr) {
+        if (!ch || !ch.alive || ch.finished || ch.respawnTimer > 0) return false;
+        if (dc < 0) ch.dir = 'left';
+        else if (dc > 0) ch.dir = 'right';
+        else if (dr > 0) ch.dir = 'up';
+        else if (dr < 0) ch.dir = 'down';
 
-        // Empêche de foncer dans un arbre
-        const destLane = getLane(targetRow);
-        if (destLane.type === 'grass' && destLane.trees.has(targetCol)) {
-          if (turbo) {
-            // Essaie un pas simple de 1 case si le turbo de 2 cases tape un arbre
-            const midCol = Math.max(0, Math.min(COLS - 1, Math.round((ch.x - TILE / 2) / TILE) + dCol));
-            const midRow = Math.max(0, Math.round(ch.row) + dRow);
-            const midLane = getLane(midRow);
-            if (!(midLane.type === 'grass' && midLane.trees.has(midCol))) {
-              targetCol = midCol;
-              targetRow = midRow;
-            } else {
-              return false;
-            }
-          } else {
-            return false;
-          }
+        const curLane = getLane(Math.round(ch.row));
+        const curCol = curLane.type === 'river'
+          ? Math.max(0, Math.min(COLS - 1, Math.round((ch.x - TILE / 2) / TILE)))
+          : ch.col;
+
+        const nextCol = Math.max(0, Math.min(COLS - 1, curCol + dc));
+        const minRow = Math.max(0, Math.floor(camRow));
+        let nextRow = Math.max(minRow, Math.round(ch.row) + dr);
+        if (cluckMode === 'checkpoints' && nextRow > FINISH_ROW) nextRow = FINISH_ROW;
+
+        if (nextCol === curCol && nextRow === Math.round(ch.row)) {
+          ch.bumpTimer = 0.12; ch.bumpDx = dc; ch.bumpDy = dr;
+          return false;
+        }
+        const targetLane = getLane(nextRow);
+        if (targetLane.type === 'safe' && targetLane.obsMap.has(nextCol)) {
+          ch.bumpTimer = 0.12; ch.bumpDx = dc; ch.bumpDy = dr;
+          return false;
         }
 
-        ch.fromX = ch.x;
-        ch.fromRow = ch.row;
-        ch.toX = targetCol * TILE + TILE / 2;
-        ch.toRow = targetRow;
-        ch.col = targetCol;
+        ch.fromX = ch.x; ch.fromRow = ch.row;
+        ch.toCol = nextCol; ch.toX = nextCol * TILE + TILE / 2; ch.toRow = nextRow;
         ch.hopT = 0;
-        if (dRow > 0) ch.dir = 'up';
-        else if (dRow < 0) ch.dir = 'down';
-        else if (dCol < 0) ch.dir = 'left';
-        else if (dCol > 0) ch.dir = 'right';
-        if (turbo) ch.dashCd = 1.6;
+        if (window.ArcadaAudio && ch === me) window.ArcadaAudio.playSfx('hop');
         return true;
+      }
+
+      function requestMyHop(dc, dr) {
+        if (!running || gameOver || countdown > 0 || !me || !me.alive || me.finished || me.respawnTimer > 0) return;
+        if (me.hopT < 1) { queuedMove = { dc, dr }; return; }
+        executeHop(me, dc, dr);
       }
 
       function killChicken(ch, reason) {
         if (!ch || !ch.alive || ch.finished) return;
         const pal = CHICKEN_PALS[ch.slot % CHICKEN_PALS.length];
         spawnFeathers(ch.x, rowToScreenY(ch.row), pal, 18);
-        if (window.ArcadaAudio && ch === me) window.ArcadaAudio.playSfx('hit');
+        if (ch === me) {
+          screenShake = 0.25;
+          if (window.ArcadaAudio) window.ArcadaAudio.playSfx('hit');
+        }
 
         if (cluckMode === 'checkpoints') {
           ch.respawnTimer = 0.85;
@@ -347,8 +882,8 @@
             elimLog.push({ key: ch.key, username: ch.username, row: Math.floor(ch.row) });
           }
           if (ch === me) {
-            showMiniToast(`ÉLIMINÉ (${reason}) ! MODE SPECTATEUR`);
-            if (session && !isSoloTrial) {
+            showMiniToast(`ELIMINE (${reason}) !`);
+            if (session && peers.size > 0) {
               session.send('cluck_elim', { key: selfKey, username: selfName, row: Math.floor(ch.row) });
             }
           }
@@ -361,17 +896,16 @@
           finishes.push({ key: String(key), username: String(username || 'POULET'), time: Number(timeSec || matchTime) });
           finishes.sort((a, b) => a.time - b.time);
         }
-        if (broadcastIt && session && !isSoloTrial) {
+        if (broadcastIt && session && peers.size > 0) {
           session.send('race_finish', { key: String(key), username: String(username || 'POULET'), time: Number(timeSec || matchTime) });
         }
         if (finishes.length >= totalRacers) {
           finalizeCourse();
           return;
         }
-        // Règle podium anti-attente : dès que les 3 premiers ont franchi la ligne, chrono de 15 s !
         if (finishes.length >= 3 && finishCountdownEndAt === 0) {
           finishCountdownEndAt = Date.now() + 15000;
-          if (session && !isSoloTrial) session.send('race_countdown', { endsAt: finishCountdownEndAt });
+          if (session && peers.size > 0) session.send('race_countdown', { endsAt: finishCountdownEndAt });
         }
       }
 
@@ -383,9 +917,7 @@
         const rest = [];
         const allList = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
         allList.forEach((p) => {
-          if (!finKeys.has(p.key)) {
-            rest.push({ key: p.key, username: p.username, row: Math.floor(p.row || 0), dnf: true });
-          }
+          if (!finKeys.has(p.key)) rest.push({ key: p.key, username: p.username, row: Math.floor(p.row || 0), dnf: true });
         });
         rest.sort((a, b) => b.row - a.row);
         const board = [...finishes, ...rest];
@@ -400,7 +932,9 @@
         if (cluckMode !== 'battle_royale' || gameOver) return;
         const allList = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
         const alive = allList.filter((p) => p.alive);
-        if (alive.length <= 1) {
+        // En mode 1 joueur sans bots : fin uniquement quand le joueur est elimine
+        const shouldEnd = allList.length <= 1 ? (alive.length === 0) : (alive.length <= 1);
+        if (shouldEnd) {
           gameOver = true;
           running = false;
           const winner = alive[0] || allList.sort((a, b) => (b.row || 0) - (a.row || 0))[0];
@@ -410,7 +944,9 @@
             ...elimLog.slice().reverse()
           ];
           const myRank = Math.max(1, rankOrder.findIndex((x) => x.key === selfKey) + 1);
-          overlayTitle.textContent = winner ? `DERNIER POULET : ${winner.username} !` : 'FIN DU BATTLE ROYALE';
+          overlayTitle.textContent = allList.length <= 1
+            ? `FIN DE PARCOURS : ${Math.floor(me ? me.row : 0)} M`
+            : (winner ? `DERNIER POULET : ${winner.username} !` : 'FIN DU BATTLE ROYALE');
           overlaySub.textContent = rankOrder.slice(0, 6).map((x, i) => `${i === 0 ? '1ER' : (i + 1) + 'E'} ${x.username} (${x.row}m)`).join(' • ');
           overlay.classList.remove('hidden');
           if (session) session.setEndActionsVisible(true, true, { won: Boolean(myAlive), rank: myRank });
@@ -419,14 +955,17 @@
 
       function updateChickenPhysics(ch, dt) {
         if (!ch || !ch.alive || ch.finished) return;
-        if (ch.dashCd > 0) ch.dashCd = Math.max(0, ch.dashCd - dt);
+        if (ch.squash > 0) ch.squash = Math.max(0, ch.squash - dt * 6);
+        if (ch.bumpTimer > 0) ch.bumpTimer = Math.max(0, ch.bumpTimer - dt);
+
         if (ch.respawnTimer > 0) {
           ch.respawnTimer -= dt;
           if (ch.respawnTimer <= 0) {
             ch.respawnTimer = 0;
             ch.row = ch.checkpointRow;
-            const spawnCol = Math.max(2, Math.min(COLS - 3, 3 + ((ch.slot * 2) % 14)));
-            ch.col = spawnCol;
+            ch.rowInt = ch.checkpointRow;
+            const spawnCol = Math.max(1, Math.min(COLS - 2, 3 + (ch.slot % 10)));
+            ch.col = spawnCol; ch.toCol = spawnCol;
             ch.x = spawnCol * TILE + TILE / 2;
             ch.fromX = ch.x; ch.toX = ch.x;
             ch.fromRow = ch.row; ch.toRow = ch.row;
@@ -435,20 +974,24 @@
           return;
         }
 
+        const prevX = ch.x, prevRow = ch.row;
         if (ch.hopT < 1) {
-          ch.hopT = Math.min(1, ch.hopT + dt * 7.8);
-          ch.x = ch.fromX + (ch.toX - ch.fromX) * ch.hopT;
-          ch.row = ch.fromRow + (ch.toRow - ch.fromRow) * ch.hopT;
+          ch.hopT = Math.min(1, ch.hopT + dt / HOP_DURATION);
+          const ease = 1 - Math.pow(1 - ch.hopT, 2);
+          ch.x = ch.fromX + (ch.toX - ch.fromX) * ease;
+          ch.row = ch.fromRow + (ch.toRow - ch.fromRow) * ease;
           if (ch.hopT >= 1) {
-            ch.x = ch.toX;
-            ch.row = ch.toRow;
+            ch.x = ch.toX; ch.col = ch.toCol; ch.row = ch.toRow; ch.rowInt = ch.toRow; ch.squash = 1;
+            const landedLane = getLane(ch.rowInt);
+            spawnDust(ch.x, rowToScreenY(ch.row), BIOMES[landedLane.biome].dustColor, 5);
           }
         }
+        ch.vx = (ch.x - prevX) / dt;
+        ch.vy = (ch.row - prevRow) / dt;
 
         const rInt = Math.round(ch.row);
         const lane = getLane(rInt);
 
-        // Checkpoints & Ligne d'arrivée (Mode Course)
         if (cluckMode === 'checkpoints') {
           if (rInt >= ch.checkpointRow + CHECKPOINT_STEP && rInt < FINISH_ROW) {
             const newCp = Math.floor(rInt / CHECKPOINT_STEP) * CHECKPOINT_STEP;
@@ -466,55 +1009,57 @@
             registerCourseFinish(ch.key, ch.username, matchTime, ch === me);
             if (ch === me && !gameOver) {
               const pos = finishes.findIndex((f) => f.key === selfKey) + 1;
-              showMiniToast(`ARRIVÉE VERROUILLÉE : ${pos === 1 ? '1ER' : pos + 'E'} !`);
+              showMiniToast(`ARRIVEE VERROUILLEE : ${pos === 1 ? '1ER' : pos + 'E'} !`);
             }
             return;
           }
         }
 
-        // Zone Laser Rouge (Mode Battle Royale)
         if (cluckMode === 'battle_royale' && ch.row <= laserRow + 0.25) {
           killChicken(ch, 'LASER ROUGE');
           return;
         }
 
-        // Collisions voie courante (uniquement quand au sol ou en fin de saut)
-        if (ch.hopT >= 0.78) {
-          if (lane.type === 'road') {
-            const items = getDynamicItemsAt(lane, matchTime);
-            for (let i = 0; i < items.length; i++) {
-              const car = items[i];
-              if (ch.x + 12 > car.x && ch.x - 12 < car.x + car.w) {
-                killChicken(ch, 'VOITURE');
-                return;
-              }
-            }
-          } else if (lane.type === 'river') {
-            const logs = getDynamicItemsAt(lane, matchTime);
-            let onLog = false;
-            for (let i = 0; i < logs.length; i++) {
-              const lg = logs[i];
-              if (ch.x + 10 > lg.x && ch.x - 10 < lg.x + lg.w) {
-                onLog = true;
-                break;
-              }
-            }
-            if (onLog) {
-              ch.x += lane.dir * lane.speed * dt;
-              if (ch.hopT >= 1) { ch.fromX = ch.x; ch.toX = ch.x; }
-              if (ch.x < 12 || ch.x > W - 12) {
-                killChicken(ch, 'HORS RIVIÈRE');
-                return;
-              }
-            } else {
-              killChicken(ch, 'RIVIÈRE');
+        if (lane.type === 'road' && ch.hopT >= 0.78) {
+          const cars = getDynamicItemsAt(lane, matchTime);
+          for (let i = 0; i < cars.length; i++) {
+            const car = cars[i];
+            if (ch.x + 13 > car.x + 4 && ch.x - 13 < car.x + car.w - 4) {
+              killChicken(ch, 'VEHICULE');
               return;
             }
-          } else if (lane.type === 'rail') {
-            const tr = getDynamicItemsAt(lane, matchTime);
-            if (tr.trainX !== null && ch.x + 14 > tr.trainX && ch.x - 14 < tr.trainX + tr.trainW) {
-              killChicken(ch, 'TRAIN');
-              return;
+          }
+        } else if (lane.type === 'river' && ch.hopT >= 0.92) {
+          const logs = getDynamicItemsAt(lane, matchTime);
+          let onLog = false;
+          for (let i = 0; i < logs.length; i++) {
+            const lg = logs[i];
+            if (ch.x + 13 > lg.x - 6 && ch.x - 13 < lg.x + lg.w + 6) {
+              onLog = true;
+              if (ch.hopT >= 1) {
+                ch.x += lane.dir * lane.speed * dt;
+                ch.fromX = ch.x; ch.toX = ch.x;
+                ch.col = Math.max(0, Math.min(COLS - 1, Math.round((ch.x - TILE / 2) / TILE)));
+              }
+              break;
+            }
+          }
+          if (!onLog) { killChicken(ch, 'RIVIERE'); return; }
+          if (ch.x < 12 || ch.x > W - 12) { killChicken(ch, 'COURANT'); return; }
+        }
+
+        // Buffer de touche comme Poulet Road local
+        if (ch === me && ch.hopT >= 1) {
+          if (queuedMove) {
+            const nxt = queuedMove; queuedMove = null;
+            executeHop(me, nxt.dc, nxt.dr);
+            holdHopTimer = 0.08;
+          } else if (heldHopStack.length > 0) {
+            holdHopTimer -= dt;
+            if (holdHopTimer <= 0) {
+              const h = heldHopStack[heldHopStack.length - 1];
+              executeHop(me, h.dc, h.dr);
+              holdHopTimer = 0.06;
             }
           }
         }
@@ -525,296 +1070,258 @@
         bot.aiTimer -= dt;
         if (bot.aiTimer > 0) return;
         bot.aiTimer = 0.24 + Math.random() * 0.22;
-
         const nextR = Math.round(bot.row) + 1;
         const lane = getLane(nextR);
         const curCol = Math.max(0, Math.min(COLS - 1, Math.round((bot.x - TILE / 2) / TILE)));
-
         let safeForward = true;
-        if (lane.type === 'grass' && lane.trees.has(curCol)) safeForward = false;
+        if (lane.type === 'safe' && lane.obsMap.has(curCol)) safeForward = false;
         if (lane.type === 'road') {
           const cars = getDynamicItemsAt(lane, matchTime + 0.14);
           if (cars.some((c) => bot.x + 28 > c.x && bot.x - 28 < c.x + c.w)) safeForward = false;
         } else if (lane.type === 'river') {
           const logs = getDynamicItemsAt(lane, matchTime + 0.12);
-          if (!logs.some((lg) => bot.x > lg.x + 8 && bot.x < lg.x + lg.w - 8)) safeForward = false;
-        } else if (lane.type === 'rail') {
-          const tr = getDynamicItemsAt(lane, matchTime);
-          if (tr.warning || tr.trainX !== null) safeForward = false;
+          if (!logs.some((lg) => bot.x > lg.x + 10 && bot.x < lg.x + lg.w - 10)) safeForward = false;
         }
+        if (safeForward) executeHop(bot, 0, 1);
+        else if (Math.random() < 0.48) executeHop(bot, Math.random() < 0.5 ? -1 : 1, 0);
+      }
 
-        if (safeForward) {
-          tryHopEntity(bot, 0, 1, false);
-        } else if (Math.random() < 0.48) {
-          const side = Math.random() < 0.5 ? -1 : 1;
-          tryHopEntity(bot, side, 0, false);
+      // ==================== RENDU DES RANGEES & DES POULETS (IDENTIQUE A POULET ROAD LOCAL) ====================
+      function drawLane(lane, y) {
+        const b = BIOMES[lane.biome];
+        const r = lane.row;
+        const iy = Math.round(y);
+
+        if (lane.type === 'safe' || lane.type === 'checkpoint' || lane.type === 'finish') {
+          const isEvenRow = ((r % 2) + 2) % 2 === 0;
+          for (let c = 0; c < COLS; c++) {
+            const tx = c * TILE;
+            const isCheckerLight = (((r + c) % 2) + 2) % 2 === 0;
+            ctx.fillStyle = isEvenRow ? (isCheckerLight ? b.groundA : b.groundB) : (isCheckerLight ? b.groundAltA : b.groundAltB);
+            ctx.fillRect(tx, iy, TILE, TILE);
+
+            const h = tileHash(r, c, 1), h2 = tileHash(r, c, 2);
+            if (lane.biome === 'nature') {
+              if (h < 0.42) {
+                const gx = tx + 8 + Math.floor(h2 * 30), gy = iy + 12 + Math.floor(h * 28);
+                ctx.fillStyle = '#14532d'; ctx.fillRect(gx, gy + 4, 8, 2);
+                ctx.fillStyle = '#4ade80'; ctx.fillRect(gx, gy + 2, 2, 2); ctx.fillRect(gx + 3, gy, 2, 4); ctx.fillRect(gx + 6, gy + 2, 2, 2);
+              } else if (h > 0.84 && !lane.obsMap.has(c)) {
+                const fx = tx + 36, fy = iy + 38;
+                ctx.fillStyle = h > 0.92 ? '#f472b6' : '#facc15';
+                ctx.fillRect(fx, fy - 2, 2, 6); ctx.fillRect(fx - 2, fy, 6, 2);
+                ctx.fillStyle = '#ffffff'; ctx.fillRect(fx, fy, 2, 2);
+              }
+            } else if (lane.biome === 'snow' && h < 0.36) {
+              const sx = tx + 10 + Math.floor(h2 * 34), sy = iy + 10 + Math.floor(h * 34);
+              ctx.fillStyle = '#ffffff'; ctx.fillRect(sx, sy - 2, 2, 6); ctx.fillRect(sx - 2, sy, 6, 2);
+              ctx.fillStyle = '#bae6fd'; ctx.fillRect(sx, sy, 2, 2);
+            } else if (lane.biome === 'desert' && h < 0.38) {
+              const dx = tx + 8 + Math.floor(h2 * 24), dy = iy + 26 + Math.floor(h * 22);
+              ctx.fillStyle = 'rgba(120, 53, 15, 0.18)'; ctx.fillRect(dx, dy, 18, 2);
+              ctx.fillStyle = 'rgba(254, 243, 199, 0.22)'; ctx.fillRect(dx + 2, dy - 2, 14, 2);
+            } else if (lane.biome === 'space') {
+              ctx.fillStyle = 'rgba(129, 140, 248, 0.14)'; ctx.fillRect(tx, iy, TILE, 2); ctx.fillRect(tx, iy, 2, TILE);
+              ctx.fillStyle = 'rgba(148, 163, 184, 0.26)';
+              ctx.fillRect(tx + 4, iy + 4, 2, 2); ctx.fillRect(tx + TILE - 6, iy + 4, 2, 2);
+            }
+          }
+
+          if (lane.type === 'checkpoint') {
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.24)'; ctx.fillRect(0, iy, W, TILE);
+            ctx.fillStyle = '#facc15'; ctx.fillRect(0, iy, W, 4); ctx.fillRect(0, iy + TILE - 4, W, 4);
+            ctx.font = '700 13px Silkscreen, monospace'; ctx.textAlign = 'center';
+            ctx.fillStyle = '#090b1c'; ctx.fillText(`CHECKPOINT ${r} M`, W / 2 + 2, iy + 36);
+            ctx.fillStyle = '#fef08a'; ctx.fillText(`CHECKPOINT ${r} M`, W / 2, iy + 34);
+            ctx.textAlign = 'left';
+          } else if (lane.type === 'finish') {
+            for (let c = 0; c < COLS * 2; c++) {
+              ctx.fillStyle = c % 2 === 0 ? '#ffffff' : '#090b1c';
+              ctx.fillRect(c * 30, iy, 30, 30);
+              ctx.fillStyle = c % 2 === 0 ? '#090b1c' : '#ffffff';
+              ctx.fillRect(c * 30, iy + 30, 30, 30);
+            }
+            ctx.fillStyle = 'rgba(9, 11, 28, 0.84)'; ctx.fillRect(W / 2 - 120, iy + 14, 240, 32);
+            ctx.font = '700 14px Silkscreen, monospace'; ctx.textAlign = 'center';
+            ctx.fillStyle = '#facc15'; ctx.fillText("LIGNE D'ARRIVEE", W / 2, iy + 35);
+            ctx.textAlign = 'left';
+          }
+
+          for (const [col, obs] of lane.obsMap.entries()) {
+            if (obs.kind === 'rock') drawRockObstacle(lane.biome, col * TILE, iy, obs.variant);
+            else drawPersonObstacle(lane.biome, col * TILE, iy, obs);
+          }
+        } else if (lane.type === 'road') {
+          ctx.fillStyle = b.roadBg; ctx.fillRect(0, iy, W, TILE);
+          ctx.fillStyle = b.roadCheck;
+          for (let c = 0; c < COLS; c++) {
+            if (((r + c) % 2 + 2) % 2 === 0) ctx.fillRect(c * TILE, iy, TILE, TILE);
+          }
+          ctx.fillStyle = b.roadCurb; ctx.fillRect(0, iy, W, 4); ctx.fillRect(0, iy + TILE - 4, W, 4);
+          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          for (let bx = 0; bx < W; bx += 20) { ctx.fillRect(bx, iy, 2, 4); ctx.fillRect(bx, iy + TILE - 4, 2, 4); }
+          for (let sx = 14; sx < W; sx += 60) {
+            ctx.fillStyle = b.roadDash; ctx.fillRect(sx, iy + TILE / 2 - 2, 28, 4);
+            ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(sx + 2, iy + TILE / 2 - 2, 24, 2);
+          }
+          const cars = getDynamicItemsAt(lane, matchTime);
+          for (let i = 0; i < cars.length; i++) drawVehicle(cars[i], iy, lane.dir);
+        } else if (lane.type === 'river') {
+          ctx.fillStyle = b.waterBg; ctx.fillRect(0, iy, W, TILE);
+          if (lane.biome === 'space') {
+            pxDither(0, iy + 8, W, 16, 'rgba(139, 92, 246, 0.16)', 2, 0);
+            pxDither(0, iy + 34, W, 16, 'rgba(56, 189, 248, 0.12)', 2, 1);
+          } else {
+            ctx.fillStyle = b.waterDeep; ctx.fillRect(0, iy + 6, W, 10); ctx.fillRect(0, iy + 38, W, 10);
+            const waveShift = Math.round((animTime * lane.dir * 26) % 80);
+            for (let wx = -80; wx < W + 80; wx += 80) {
+              const x1 = wx + waveShift;
+              ctx.fillStyle = b.waterWave;
+              ctx.fillRect(x1, iy + 18, 12, 2); ctx.fillRect(x1 + 10, iy + 16, 10, 2);
+              ctx.fillRect(x1 + 36, iy + 46, 10, 2); ctx.fillRect(x1 + 44, iy + 44, 10, 2);
+            }
+          }
+          const logs = getDynamicItemsAt(lane, matchTime);
+          for (let i = 0; i < logs.length; i++) drawPlatform(lane.biome, logs[i], iy);
         }
       }
 
-      function rowToScreenY(r) {
-        return H - 115 - (r - camRow) * TILE;
-      }
+      function drawChickenSprite(ch, isSelf) {
+        const pal = CHICKEN_PALS[ch.slot % CHICKEN_PALS.length];
+        const hopArc = ch.hopT < 1 ? Math.sin(ch.hopT * Math.PI) * 20 : 0;
+        let bumpX = 0, bumpY = 0;
+        if (ch.bumpTimer > 0) {
+          const amt = Math.sin((ch.bumpTimer / 0.12) * Math.PI) * 5;
+          bumpX = ch.bumpDx * amt; bumpY = -ch.bumpDy * amt;
+        }
+        const cx = Math.round(ch.x + bumpX);
+        const cy = Math.round(rowToScreenY(ch.row) + bumpY);
 
-      function drawChickenSprite(ch, x, row, hopT, pal, label, isSelf) {
-        const jumpArc = hopT < 1 ? Math.sin(hopT * Math.PI) * 16 : 0;
-        const sy = Math.round(rowToScreenY(row));
-        const sx = Math.round(x);
+        if (isSelf) {
+          const activeCol = Math.max(0, Math.min(COLS - 1, Math.round((ch.x - TILE / 2) / TILE)));
+          const cellX = activeCol * TILE;
+          const cellY = Math.round(H - (Math.round(ch.row) - camRow + 1) * TILE);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.42)';
+          ctx.fillRect(cellX + 4, cellY + 4, 10, 2); ctx.fillRect(cellX + 4, cellY + 4, 2, 10);
+          ctx.fillRect(cellX + TILE - 14, cellY + 4, 10, 2); ctx.fillRect(cellX + TILE - 6, cellY + 4, 2, 10);
+          ctx.fillRect(cellX + 4, cellY + TILE - 6, 10, 2); ctx.fillRect(cellX + 4, cellY + TILE - 14, 2, 10);
+          ctx.fillRect(cellX + TILE - 14, cellY + TILE - 6, 10, 2); ctx.fillRect(cellX + TILE - 6, cellY + TILE - 14, 2, 10);
+        }
 
-        // Ombre au sol
-        ctx.fillStyle = 'rgba(0,0,0,0.42)';
-        ctx.fillRect(sx - 12, sy - 6, 24, 10);
+        const shadowScale = 1 - hopArc / 60;
+        pxOvalShadow(cx, cy + 16, Math.max(8, 16 * shadowScale), Math.max(4, 6 * shadowScale), 'rgba(0, 0, 0, 0.38)', 2);
 
-        const by = Math.round(sy - 14 - jumpArc);
-        // Contour noir pixel art
-        ctx.fillStyle = '#070a18';
-        ctx.fillRect(sx - 13, by - 13, 26, 26);
-        // Corps
-        ctx.fillStyle = pal.body;
-        ctx.fillRect(sx - 11, by - 11, 22, 22);
-        // Ailes latérales
-        ctx.fillStyle = pal.wing;
-        ctx.fillRect(sx - 13, by - 3, 4, 10);
-        ctx.fillRect(sx + 9, by - 3, 4, 10);
-        // Crête rouge/rose sur la tête
-        ctx.fillStyle = pal.comb;
-        ctx.fillRect(sx - 4, by - 16, 8, 5);
-        ctx.fillRect(sx - 2, by - 18, 4, 3);
-        // Yeux & bec
-        ctx.fillStyle = '#090d22';
-        ctx.fillRect(sx - 6, by - 6, 3, 3);
-        ctx.fillRect(sx + 3, by - 6, 3, 3);
-        ctx.fillStyle = pal.beak;
-        ctx.fillRect(sx - 3, by - 2, 6, 4);
+        const squashDrop = ch.squash > 0.35 ? 2 : 0;
+        const py = Math.round(cy - hopArc) + squashDrop;
+        const isHopping = ch.hopT < 1;
 
-        // Pseudo
+        let sprite = SPR_CHICKEN_UP_IDLE, flipX = false;
+        if (ch.dir === 'up') sprite = isHopping ? SPR_CHICKEN_UP_HOP : SPR_CHICKEN_UP_IDLE;
+        else if (ch.dir === 'down') sprite = isHopping ? SPR_CHICKEN_DOWN_HOP : SPR_CHICKEN_DOWN_IDLE;
+        else if (ch.dir === 'right') sprite = isHopping ? SPR_CHICKEN_SIDE_HOP : SPR_CHICKEN_SIDE_IDLE;
+        else { sprite = isHopping ? SPR_CHICKEN_SIDE_HOP : SPR_CHICKEN_SIDE_IDLE; flipX = true; }
+
+        drawSprite(cx - 20, py - 24, sprite, pal, PX, flipX);
+
+        if (getBiomeForRow(Math.round(ch.row)) === 'space') {
+          pxDither(cx - 16, py - 24, 32, 26, 'rgba(56, 189, 248, 0.16)', 2, 0);
+          drawSprite(cx - 20, py - 28, SPR_SPACE_HELMET, { O: 'rgba(125, 211, 252, 0.90)', c: 'rgba(56, 189, 248, 0.35)', W: 'rgba(255, 255, 255, 0.78)' }, PX, false);
+        }
+
+        // Pseudo lisible au-dessus de chaque poulet
+        const label = String(ch.username || 'POULET').slice(0, 10);
         ctx.font = '700 9px Silkscreen, monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#050814';
-        ctx.fillText(label, sx + 1, by - 21);
-        ctx.fillStyle = isSelf ? '#4ade80' : '#f8fafc';
-        ctx.fillText(label, sx, by - 22);
+        ctx.fillStyle = '#070917';
+        ctx.fillText(label, cx + 1, py - 29);
+        ctx.fillStyle = isSelf ? '#4ade80' : '#ffffff';
+        ctx.fillText(label, cx, py - 30);
         ctx.textAlign = 'left';
       }
 
       function draw() {
-        ctx.fillStyle = '#070b18';
-        ctx.fillRect(0, 0, W, H);
-
-        const minRow = Math.floor(camRow) - 4;
-        const maxRow = Math.ceil(camRow) + 13;
-
-        for (let r = minRow; r <= maxRow; r++) {
-          if (r < -2) continue;
-          const lane = getLane(r);
-          const yTop = Math.round(rowToScreenY(r) - TILE / 2);
-
-          if (lane.type === 'grass' || lane.type === 'checkpoint' || lane.type === 'finish') {
-            ctx.fillStyle = r % 2 === 0 ? '#166534' : '#15803d';
-            ctx.fillRect(0, yTop, W, TILE);
-            if (lane.type === 'checkpoint') {
-              ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
-              ctx.fillRect(0, yTop, W, TILE);
-              ctx.fillStyle = '#facc15';
-              ctx.fillRect(0, yTop, W, 4);
-              ctx.fillRect(0, yTop + TILE - 4, W, 4);
-              ctx.font = '700 12px Silkscreen, monospace';
-              ctx.textAlign = 'center';
-              ctx.fillStyle = '#fef08a';
-              ctx.fillText(`CHECKPOINT ${r}m`, W / 2, yTop + 29);
-              ctx.textAlign = 'left';
-            } else if (lane.type === 'finish') {
-              for (let c = 0; c < COLS * 2; c++) {
-                ctx.fillStyle = c % 2 === 0 ? '#ffffff' : '#090d22';
-                ctx.fillRect(c * (TILE / 2), yTop, TILE / 2, TILE / 2);
-                ctx.fillStyle = c % 2 === 0 ? '#090d22' : '#ffffff';
-                ctx.fillRect(c * (TILE / 2), yTop + TILE / 2, TILE / 2, TILE / 2);
-              }
-              ctx.fillStyle = 'rgba(9, 13, 34, 0.78)';
-              ctx.fillRect(W / 2 - 110, yTop + 10, 220, 28);
-              ctx.font = '700 13px Silkscreen, monospace';
-              ctx.textAlign = 'center';
-              ctx.fillStyle = '#facc15';
-              ctx.fillText("LIGNE D'ARRIVÉE", W / 2, yTop + 29);
-              ctx.textAlign = 'left';
-            }
-            // Arbres pixel art
-            lane.trees.forEach((c) => {
-              const tx = c * TILE;
-              ctx.fillStyle = '#78350f';
-              ctx.fillRect(tx + 18, yTop + 28, 12, 16);
-              ctx.fillStyle = '#0f3d21';
-              ctx.fillRect(tx + 6, yTop + 6, 36, 26);
-              ctx.fillStyle = '#22c55e';
-              ctx.fillRect(tx + 10, yTop + 10, 28, 18);
-              ctx.fillStyle = '#4ade80';
-              ctx.fillRect(tx + 14, yTop + 12, 12, 8);
-            });
-          } else if (lane.type === 'road') {
-            ctx.fillStyle = '#1e2438';
-            ctx.fillRect(0, yTop, W, TILE);
-            ctx.fillStyle = '#334155';
-            ctx.fillRect(0, yTop, W, 2);
-            ctx.fillRect(0, yTop + TILE - 2, W, 2);
-            ctx.fillStyle = '#64748b';
-            for (let x = 12; x < W; x += 48) ctx.fillRect(x, yTop + TILE / 2 - 2, 22, 4);
-
-            const cars = getDynamicItemsAt(lane, matchTime);
-            cars.forEach((car) => {
-              const cx = Math.round(car.x);
-              ctx.fillStyle = '#070a18';
-              ctx.fillRect(cx - 2, yTop + 6, car.w + 4, 36);
-              ctx.fillStyle = car.col;
-              ctx.fillRect(cx, yTop + 8, car.w, 32);
-              ctx.fillStyle = '#bae6fd';
-              const winX = lane.dir > 0 ? cx + car.w - 22 : cx + 8;
-              ctx.fillRect(winX, yTop + 13, 14, 22);
-              ctx.fillStyle = '#fef08a';
-              const headX = lane.dir > 0 ? cx + car.w - 4 : cx;
-              ctx.fillRect(headX, yTop + 11, 4, 6);
-              ctx.fillRect(headX, yTop + 31, 4, 6);
-            });
-          } else if (lane.type === 'river') {
-            ctx.fillStyle = '#0284c7';
-            ctx.fillRect(0, yTop, W, TILE);
-            ctx.fillStyle = '#38bdf8';
-            const waveOff = Math.floor(matchTime * 28 * lane.dir) % 64;
-            for (let x = -64; x < W + 64; x += 64) {
-              ctx.fillRect(x + waveOff, yTop + 10, 22, 3);
-              ctx.fillRect(x + waveOff + 24, yTop + 32, 18, 3);
-            }
-            const logs = getDynamicItemsAt(lane, matchTime);
-            logs.forEach((lg) => {
-              const lx = Math.round(lg.x);
-              ctx.fillStyle = '#451a03';
-              ctx.fillRect(lx - 2, yTop + 6, lg.w + 4, 36);
-              ctx.fillStyle = '#92400e';
-              ctx.fillRect(lx, yTop + 8, lg.w, 32);
-              ctx.fillStyle = '#b45309';
-              ctx.fillRect(lx + 4, yTop + 12, lg.w - 8, 22);
-              ctx.fillStyle = '#d97706';
-              ctx.fillRect(lx + 8, yTop + 16, lg.w - 16, 6);
-            });
-          } else if (lane.type === 'rail') {
-            ctx.fillStyle = '#27272a';
-            ctx.fillRect(0, yTop, W, TILE);
-            ctx.fillStyle = '#78350f';
-            for (let x = 8; x < W; x += 24) ctx.fillRect(x, yTop + 4, 8, TILE - 8);
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(0, yTop + 10, W, 5);
-            ctx.fillRect(0, yTop + TILE - 15, W, 5);
-
-            const tr = getDynamicItemsAt(lane, matchTime);
-            if (tr.warning) {
-              const blink = Math.floor(matchTime * 12) % 2 === 0;
-              ctx.fillStyle = blink ? '#ef4444' : '#7f1d1d';
-              ctx.fillRect(10, yTop + 14, 18, 18);
-              ctx.fillRect(W - 28, yTop + 14, 18, 18);
-              ctx.fillStyle = '#fef08a';
-              ctx.fillRect(15, yTop + 19, 8, 8);
-              ctx.fillRect(W - 23, yTop + 19, 8, 8);
-            }
-            if (tr.trainX !== null) {
-              const tx = Math.round(tr.trainX);
-              ctx.fillStyle = '#090d22';
-              ctx.fillRect(tx - 2, yTop + 2, tr.trainW + 4, TILE - 4);
-              ctx.fillStyle = '#dc2626';
-              ctx.fillRect(tx, yTop + 4, tr.trainW, TILE - 8);
-              ctx.fillStyle = '#facc15';
-              ctx.fillRect(tx, yTop + 18, tr.trainW, 8);
-              ctx.fillStyle = '#e0f2fe';
-              for (let wx = tx + 18; wx < tx + tr.trainW - 24; wx += 44) {
-                ctx.fillRect(wx, yTop + 9, 24, 10);
-              }
-            }
-          }
+        ctx.save();
+        if (screenShake > 0) {
+          const mag = (screenShake / 0.25) * 6;
+          ctx.translate(Math.round((Math.random() - 0.5) * mag * 2), Math.round((Math.random() - 0.5) * mag * 2));
         }
 
-        // Zone Laser Rouge qui avance derrière en Battle Royale
+        ctx.fillStyle = '#070917';
+        ctx.fillRect(0, 0, W, H);
+
+        const minR = Math.floor(camRow) - 2;
+        const maxR = Math.ceil(camRow + VISIBLE_ROWS) + 2;
+        for (let r = minR; r <= maxR; r++) {
+          const lane = getLane(r);
+          const y = Math.round(H - (r - camRow + 1) * TILE);
+          drawLane(lane, y);
+        }
+
+        // Zone Laser Rouge pixel art en Battle Royale
         if (cluckMode === 'battle_royale') {
           const ly = Math.round(rowToScreenY(laserRow));
           if (ly < H + 80) {
-            ctx.fillStyle = 'rgba(220, 38, 38, 0.52)';
+            ctx.fillStyle = 'rgba(220, 38, 38, 0.50)';
             ctx.fillRect(0, ly, W, Math.max(0, H - ly));
-            ctx.fillStyle = '#ff1b7c';
-            ctx.fillRect(0, ly - 5, W, 10);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, ly - 2, W, 4);
-            ctx.font = '700 10px Silkscreen, monospace';
-            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ff1b7c'; ctx.fillRect(0, ly - 6, W, 10);
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, ly - 2, W, 4);
+            ctx.font = '700 10px Silkscreen, monospace'; ctx.textAlign = 'center';
             ctx.fillStyle = '#fef08a';
             ctx.fillText('ZONE LASER — AVANCE !', W / 2, Math.min(H - 12, ly + 22));
             ctx.textAlign = 'left';
           }
         }
 
-        // Poulets (peers, bots, joueur local)
-        peers.forEach((p) => {
-          if (!p.alive) return;
-          const pal = CHICKEN_PALS[p.slot % CHICKEN_PALS.length];
-          drawChickenSprite(p, p.x, p.row, 1, pal, p.username.slice(0, 10), false);
-        });
-        aiChickens.forEach((b) => {
-          if (!b.alive || b.respawnTimer > 0) return;
-          const pal = CHICKEN_PALS[b.slot % CHICKEN_PALS.length];
-          drawChickenSprite(b, b.x, b.row, b.hopT, pal, b.username.slice(0, 10), false);
-        });
-        if (me && me.alive && me.respawnTimer <= 0) {
-          const pal = CHICKEN_PALS[me.slot % CHICKEN_PALS.length];
-          drawChickenSprite(me, me.x, me.row, me.hopT, pal, me.username.slice(0, 10), true);
-        }
+        // Poulets tries du haut vers le bas (Y-sort propre)
+        const drawList = [];
+        peers.forEach((p) => { if (p.alive) drawList.push({ ch: p, isSelf: false }); });
+        aiChickens.forEach((b) => { if (b.alive && b.respawnTimer <= 0) drawList.push({ ch: b, isSelf: false }); });
+        if (me && me.alive && me.respawnTimer <= 0) drawList.push({ ch: me, isSelf: true });
+        drawList.sort((a, b) => b.ch.row - a.ch.row);
+        drawList.forEach((item) => drawChickenSprite(item.ch, item.isSelf));
 
-        // Particules plumes
+        // Particules pixel art
         for (let i = 0; i < particles.length; i++) {
           const pt = particles[i];
           ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-          ctx.fillStyle = pt.col;
+          ctx.fillStyle = pt.color;
           ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
         }
         ctx.globalAlpha = 1;
 
-        // Compte à rebours départ
         if (running && countdown > 0) {
-          ctx.fillStyle = 'rgba(7, 9, 23, 0.5)';
+          ctx.fillStyle = 'rgba(7, 9, 23, 0.45)';
           ctx.fillRect(0, 0, W, H);
-          ctx.font = '700 56px Silkscreen, monospace';
-          ctx.textAlign = 'center';
+          ctx.font = '700 56px Silkscreen, monospace'; ctx.textAlign = 'center';
           const lbl = countdown > 1.7 ? '3' : (countdown > 0.9 ? '2' : (countdown > 0.2 ? '1' : 'GO !'));
           ctx.fillStyle = lbl === 'GO !' ? '#4ade80' : '#facc15';
           ctx.fillText(lbl, W / 2, H / 2 + 18);
           ctx.textAlign = 'left';
         }
 
-        // Chrono 15 s fin de course (Podium anti-attente)
         if (cluckMode === 'checkpoints' && finishCountdownEndAt > 0 && !gameOver) {
           const rem = Math.max(0, Math.ceil((finishCountdownEndAt - Date.now()) / 1000));
-          ctx.fillStyle = 'rgba(127, 29, 29, 0.92)';
-          ctx.fillRect(W / 2 - 195, 12, 390, 36);
-          ctx.strokeStyle = '#facc15';
-          ctx.lineWidth = 3;
-          ctx.strokeRect(W / 2 - 195, 12, 390, 36);
-          ctx.font = '700 12px Silkscreen, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#fef08a';
-          ctx.fillText(`TOP 3 ARRIVÉ — FIN DANS ${rem}s`, W / 2, 35);
+          ctx.fillStyle = 'rgba(127, 29, 29, 0.92)'; ctx.fillRect(W / 2 - 195, 12, 390, 36);
+          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; ctx.strokeRect(W / 2 - 195, 12, 390, 36);
+          ctx.font = '700 12px Silkscreen, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#fef08a';
+          ctx.fillText(`TOP 3 ARRIVE — FIN DANS ${rem}s`, W / 2, 35);
           ctx.textAlign = 'left';
         }
 
         if (toastTimer > 0 && toastMsg) {
-          ctx.fillStyle = 'rgba(11, 16, 38, 0.92)';
-          ctx.fillRect(W / 2 - 200, H - 52, 400, 32);
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(W / 2 - 200, H - 52, 400, 32);
-          ctx.font = '700 11px Silkscreen, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#facc15';
+          ctx.fillStyle = 'rgba(11, 16, 38, 0.92)'; ctx.fillRect(W / 2 - 200, H - 52, 400, 32);
+          ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.strokeRect(W / 2 - 200, H - 52, 400, 32);
+          ctx.font = '700 11px Silkscreen, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#facc15';
           ctx.fillText(toastMsg, W / 2, H - 32);
           ctx.textAlign = 'left';
         }
+        ctx.restore();
       }
 
       function stepFixed(dt) {
+        animTime += dt;
         if (toastTimer > 0) toastTimer = Math.max(0, toastTimer - dt);
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt);
         for (let i = particles.length - 1; i >= 0; i--) {
           particles[i].x += particles[i].vx * dt;
           particles[i].y += particles[i].vy * dt;
@@ -822,10 +1329,23 @@
           if (particles[i].life <= 0) particles.splice(i, 1);
         }
 
-        // Lissage pairs distants
+        // Snapshot Interpolation Buffer 60 FPS (renderTime = performance.now() - 95 ms)
+        const now = performance.now();
+        const renderTime = now - 95;
         peers.forEach((p) => {
-          p.x += (p.tx - p.x) * Math.min(1, dt * 14);
-          p.row += (p.trow - p.row) * Math.min(1, dt * 14);
+          if (p.snapBuf && p.snapBuf.size > 0) {
+            const s = p.snapBuf.sample(renderTime);
+            if (s) {
+              p.x = s.x;
+              p.row = s.y;
+              if (s.state) {
+                if (s.state.dir) p.dir = s.state.dir;
+                p.hopT = typeof s.state.hopT === 'number' ? s.state.hopT : 1;
+                p.alive = Boolean(s.state.alive);
+                p.finished = Boolean(s.state.finished);
+              }
+            }
+          }
         });
 
         if (!running || gameOver) return;
@@ -838,7 +1358,7 @@
         hudTime.textContent = formatChrono(matchTime);
 
         if (cluckMode === 'battle_royale') {
-          const laserSpeed = 1.05 + Math.min(1.65, matchTime * 0.028);
+          const laserSpeed = 1.0 + Math.min(1.6, matchTime * 0.025);
           laserRow += laserSpeed * dt;
         }
 
@@ -848,15 +1368,13 @@
           updateChickenPhysics(b, dt);
         });
 
-        // Caméra : suit le joueur local, ou le leader vivant si éliminé
         let targetRow = me && me.alive ? me.row : 0;
         if (!me || !me.alive) {
           const allAlive = [...Array.from(peers.values()), ...aiChickens].filter((p) => p.alive);
           if (allAlive.length) targetRow = Math.max(...allAlive.map((p) => p.row));
         }
-        camRow += (Math.max(0, targetRow - 2.2) - camRow) * Math.min(1, dt * 7);
+        camRow += (Math.max(-1.2, targetRow - 2.6) - camRow) * Math.min(1, dt * 7.5);
 
-        // HUD
         const myDist = Math.max(0, Math.floor(me ? me.row : 0));
         hudProg.textContent = cluckMode === 'checkpoints' ? `${Math.min(FINISH_ROW, myDist)} / ${FINISH_ROW}m` : `${myDist} m`;
         const allEnts = [me, ...Array.from(peers.values()), ...aiChickens].filter(Boolean);
@@ -865,21 +1383,26 @@
           hudStat.textContent = `${aliveCnt} / ${allEnts.length}`;
         } else {
           hudStat.textContent = `${finishes.length} / ${totalRacers}`;
-          if (finishCountdownEndAt > 0 && Date.now() >= finishCountdownEndAt) {
-            finalizeCourse();
-          }
+          if (finishCountdownEndAt > 0 && Date.now() >= finishCountdownEndAt) finalizeCourse();
         }
 
-        // Diffusion position 20 Hz
-        const now = performance.now();
-        if (session && !isSoloTrial && me && now - lastSendAt >= 50) {
+        // Diffusion Broadcast adaptative : 40 ms (2-3J), 80 ms (4-10J)
+        const connectedCount = 1 + peers.size;
+        const adaptiveTickMs = window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs
+          ? window.ArcadaOnline.getAdaptiveTickMs(connectedCount)
+          : (connectedCount <= 3 ? 40 : 80);
+        if (session && peers.size > 0 && me && now - lastSendAt >= adaptiveTickMs) {
           lastSendAt = now;
           session.send('cluck_pos', {
             key: selfKey,
             username: selfName,
             slot: selfSlot,
-            x: Math.round(me.x),
+            x: Math.round(me.x * 10) / 10,
             row: Math.round(me.row * 100) / 100,
+            vx: Math.round(me.vx * 10) / 10,
+            vy: Math.round(me.vy * 100) / 100,
+            dir: me.dir,
+            hopT: Math.round(me.hopT * 100) / 100,
             alive: me.alive,
             finished: me.finished
           });
@@ -887,22 +1410,22 @@
       }
 
       function startRound(ctxInfo) {
-        isHost = Boolean(ctxInfo.isHost || ctxInfo.isSoloTrial);
-        isSoloTrial = Boolean(ctxInfo.isSoloTrial || (ctxInfo.players && ctxInfo.players.length <= 1));
+        isHost = Boolean(ctxInfo.isHost);
         selfKey = ctxInfo.self ? ctxInfo.self.key : 'self';
         selfName = ctxInfo.self ? ctxInfo.self.username : 'TOI';
         selfSlot = Math.max(0, Number(ctxInfo.mySlot || 0));
         matchSeed = Number(ctxInfo.seed || 1337);
+        adminBotsActive = Boolean(ctxInfo.adminBotsEnabled && (!ctxInfo.players || ctxInfo.players.length <= 1));
 
         const optMode = (ctxInfo.options && ctxInfo.options.cluckMode) || new URLSearchParams(location.search).get('mode') || 'battle_royale';
         cluckMode = optMode === 'checkpoints' ? 'checkpoints' : 'battle_royale';
 
         hudMode.textContent = cluckMode === 'checkpoints' ? 'COURSE CHECKPOINTS' : 'BATTLE ROYALE';
         hudProgLabel.textContent = cluckMode === 'checkpoints' ? 'PARCOURS' : 'DISTANCE';
-        hudStatLabel.textContent = cluckMode === 'checkpoints' ? 'ARRIVÉS' : 'SURVIVANTS';
+        hudStatLabel.textContent = cluckMode === 'checkpoints' ? 'ARRIVES' : 'SURVIVANTS';
         cdSubtitle.textContent = cluckMode === 'checkpoints'
-          ? 'MODE COURSE AUX CHECKPOINTS — Atteins 100 m ! Chrono 15 s dès le Top 3.'
-          : 'MODE BATTLE ROYALE — Fuis le laser rouge derrière toi : le dernier poulet gagne !';
+          ? 'MODE COURSE AUX CHECKPOINTS — Atteins 100 m ! Chrono 15 s des le Top 3.'
+          : 'MODE BATTLE ROYALE — Fuis le laser rouge derriere toi : le dernier poulet gagne !';
 
         lanes.clear();
         peers.clear();
@@ -913,8 +1436,10 @@
         finishCountdownEndAt = 0;
         matchTime = 0;
         countdown = 2.6;
-        camRow = 0;
+        camRow = -1.2;
         laserRow = -5.5;
+        queuedMove = null;
+        heldHopStack.length = 0;
         gameOver = false;
         running = true;
 
@@ -923,46 +1448,61 @@
           ctxInfo.players.forEach((p) => {
             if (p.key === selfKey) return;
             const c = createChickenEntity(p.key, p.username, p.slot, false);
-            c.tx = c.x;
-            c.trow = c.row;
+            if (c.snapBuf) c.snapBuf.push({ x: c.x, y: c.row, vx: 0, vy: 0, angle: 0, state: { dir: 'up', hopT: 1, alive: true, finished: false } });
             peers.set(p.key, c);
           });
           totalRacers = ctxInfo.players.length;
-        } else {
-          // Essai Solo : 5 poulets IA rivaux !
+        } else if (adminBotsActive) {
+          // Bots uniquement si Admin (Enzo) a clique sur BOTS TEST (ADMIN)
           const botNames = ['COT_BOT', 'NUGGET', 'POULAILLER', 'PLUME_X', 'TURBO_COQ'];
           botNames.forEach((bn, idx) => {
             aiChickens.push(createChickenEntity(`bot_${idx}`, bn, idx + 1, true));
           });
           totalRacers = 1 + aiChickens.length;
+        } else {
+          // Zero bot par defaut
+          totalRacers = 1;
         }
 
         overlay.classList.add('hidden');
         if (session) session.setEndActionsVisible(false);
       }
 
-      // Contrôles unifiés : ZQSD/Flèches + Espace (saut avant) + Clic gauche/E/Shift (turbo saut 2 cases)
+      function codeToHopDir(code) {
+        if (code === 'ArrowUp' || code === 'KeyW' || code === 'KeyZ' || code === 'Space') return { dc: 0, dr: 1 };
+        if (code === 'ArrowDown' || code === 'KeyS') return { dc: 0, dr: -1 };
+        if (code === 'ArrowLeft' || code === 'KeyA' || code === 'KeyQ') return { dc: -1, dr: 0 };
+        if (code === 'ArrowRight' || code === 'KeyD') return { dc: 1, dr: 0 };
+        return null;
+      }
+
       window.addEventListener('keydown', (e) => {
-        if (!running || gameOver || countdown > 0 || !me || !me.alive || me.finished) return;
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
         if (e.repeat) return;
-        if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') { e.preventDefault(); tryHopEntity(me, 0, 1, false); }
-        else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); tryHopEntity(me, 0, -1, false); }
-        else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') { e.preventDefault(); tryHopEntity(me, -1, 0, false); }
-        else if (e.code === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); tryHopEntity(me, 1, 0, false); }
-        else if (e.code === 'Space') { e.preventDefault(); tryHopEntity(me, 0, 1, false); }
-        else if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-          if (me.dashCd <= 0) tryHopEntity(me, 0, 1, true);
+        const hd = codeToHopDir(e.code);
+        if (hd) {
+          for (let i = heldHopStack.length - 1; i >= 0; i--) {
+            if (heldHopStack[i].dc === hd.dc && heldHopStack[i].dr === hd.dr) heldHopStack.splice(i, 1);
+          }
+          heldHopStack.push(hd);
+          holdHopTimer = 0.14;
+          requestMyHop(hd.dc, hd.dr);
         }
       });
+      window.addEventListener('keyup', (e) => {
+        const hd = codeToHopDir(e.code);
+        if (!hd) return;
+        for (let i = heldHopStack.length - 1; i >= 0; i--) {
+          if (heldHopStack[i].dc === hd.dc && heldHopStack[i].dr === hd.dr) heldHopStack.splice(i, 1);
+        }
+      });
+      window.addEventListener('blur', () => { heldHopStack.length = 0; holdHopTimer = 0; });
 
       canvas.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || !running || gameOver || countdown > 0 || !me || !me.alive || me.finished) return;
-        if (me.dashCd <= 0) tryHopEntity(me, 0, 1, true);
-        else tryHopEntity(me, 0, 1, false);
+        if (e.button === 0) requestMyHop(0, 1);
       });
 
-      let acc = 0;
-      let lastTs = 0;
+      let acc = 0, lastTs = 0;
       function loop(ts) {
         if (!lastTs) lastTs = ts;
         acc += Math.min(0.1, (ts - lastTs) / 1000);
@@ -990,14 +1530,20 @@
               let peer = peers.get(p.key);
               if (!peer) {
                 peer = createChickenEntity(p.key, p.username || 'POULET', Number(p.slot || 1), false);
-                peer.tx = Number(p.x || peer.x);
-                peer.trow = Number(p.row || 0);
                 peers.set(p.key, peer);
               }
-              peer.tx = Number(p.x || peer.tx);
-              peer.trow = Number(p.row || peer.trow);
-              peer.alive = Boolean(p.alive);
-              peer.finished = Boolean(p.finished);
+              peer.username = String(p.username || peer.username);
+              peer.slot = Number(p.slot ?? peer.slot);
+              if (peer.snapBuf) {
+                peer.snapBuf.push({
+                  x: Number(p.x || peer.x),
+                  y: Number(p.row || peer.row),
+                  vx: Number(p.vx || 0),
+                  vy: Number(p.vy || 0),
+                  angle: 0,
+                  state: { dir: p.dir || 'up', hopT: Number(p.hopT ?? 1), alive: Boolean(p.alive), finished: Boolean(p.finished) }
+                });
+              }
             } else if (evName === 'cluck_elim' && p.key) {
               const peer = peers.get(p.key);
               if (peer) peer.alive = false;
@@ -1008,20 +1554,28 @@
             } else if (evName === 'race_finish' && p.key) {
               registerCourseFinish(p.key, p.username, p.time, false);
             } else if (evName === 'race_countdown' && Number(p.endsAt) > 0) {
-              if (finishCountdownEndAt === 0 || Number(p.endsAt) < finishCountdownEndAt) {
-                finishCountdownEndAt = Number(p.endsAt);
-              }
+              if (finishCountdownEndAt === 0 || Number(p.endsAt) < finishCountdownEndAt) finishCountdownEndAt = Number(p.endsAt);
             }
           },
           onRematch(_, ctxInfo) {
             roundNum++;
             startRound(ctxInfo);
+          },
+          onToggleBots(_, ctxInfo) {
+            roundNum++;
+            startRound(ctxInfo);
+          },
+          onOpponentDisconnect(missing, ctxInfo) {
+            if (missing && missing.key) peers.delete(missing.key);
+            totalRacers = Math.max(1, 1 + peers.size + aiChickens.length);
+            if (cluckMode === 'battle_royale') checkBattleRoyaleEnd();
+            else if (!gameOver && finishes.length >= totalRacers && finishes.length > 0) finalizeCourse();
           }
         });
       } else {
         startRound({
           isHost: true,
-          isSoloTrial: true,
+          adminBotsEnabled: false,
           seed: Date.now() & 0xffff,
           self: { key: 'local', username: 'TOI' },
           mySlot: 0,

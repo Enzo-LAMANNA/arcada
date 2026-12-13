@@ -1364,7 +1364,7 @@
     const btnRes = document.createElement('button');
     btnRes.type = 'button';
     btnRes.className = 'arc-pause-btn arc-pause-btn-resume';
-    btnRes.textContent = `▶ REPRENDRE [${keyLabel}]`;
+    btnRes.textContent = isOnlineMatch ? `REPRENDRE [${keyLabel}]` : `▶ REPRENDRE [${keyLabel}]`;
     btnRes.addEventListener('click', () => closeSmartPause(true));
 
     const btnRej = document.createElement('button');
@@ -1382,22 +1382,69 @@
       if (rBtn) rBtn.click();
     });
 
+    // Controles exclusifs Chef de groupe en partie Online
+    let btnHostRestart = null;
+    let btnHostStop = null;
+    let btnHostVillage = null;
+    if (isOnlineMatch) {
+      btnHostRestart = document.createElement('button');
+      btnHostRestart.type = 'button';
+      btnHostRestart.className = 'arc-pause-btn arc-pause-btn-resume';
+      btnHostRestart.textContent = 'RELANCER LA PARTIE';
+      btnHostRestart.style.display = 'none';
+      btnHostRestart.addEventListener('click', () => {
+        closeSmartPause(false);
+        const sess = window.__arcActiveOnlineSession;
+        if (sess && typeof sess.requestRematch === 'function') sess.requestRematch();
+      });
+
+      btnHostStop = document.createElement('button');
+      btnHostStop.type = 'button';
+      btnHostStop.className = 'arc-pause-btn arc-pause-btn-quit';
+      btnHostStop.textContent = 'ARRETER LA PARTIE';
+      btnHostStop.style.display = 'none';
+      btnHostStop.addEventListener('click', () => {
+        closeSmartPause(false);
+        const sess = window.__arcActiveOnlineSession;
+        if (sess && typeof sess.stopMatchForAll === 'function') sess.stopMatchForAll();
+      });
+
+      btnHostVillage = document.createElement('button');
+      btnHostVillage.type = 'button';
+      btnHostVillage.className = 'arc-pause-btn arc-pause-btn-restart';
+      btnHostVillage.textContent = 'RETOURNER AU VILLAGE';
+      btnHostVillage.style.display = 'none';
+      btnHostVillage.addEventListener('click', () => {
+        closeSmartPause(false);
+        const sess = window.__arcActiveOnlineSession;
+        if (sess && typeof sess.returnAllToLobby === 'function') sess.returnAllToLobby();
+      });
+    }
+
     const btnQuit = document.createElement('button');
     btnQuit.type = 'button';
     btnQuit.className = 'arc-pause-btn arc-pause-btn-quit';
-    btnQuit.textContent = (isOnlineMatch && onlineLobbyCode)
-      ? `✕ RETOUR AU SALON (${onlineLobbyCode})`
+    btnQuit.textContent = isOnlineMatch
+      ? 'QUITTER'
       : '✕ QUITTER LA PARTIE';
     btnQuit.addEventListener('click', async () => {
       if (isDuoChild) {
         window.parent.postMessage({ type: 'arcada-duo-quit' }, DUO_PARENT_ORIGIN);
         return;
       }
-      if (isOnlineMatch && onlineLobbyCode) {
-        if (window.ArcadaOnline && window.ArcadaOnline.markLobbyReturning) {
-          window.ArcadaOnline.markLobbyReturning(onlineLobbyCode);
+      if (isOnlineMatch) {
+        closeSmartPause(false);
+        const sess = window.__arcActiveOnlineSession;
+        if (sess && typeof sess.leaveMatchIndividually === 'function') {
+          sess.leaveMatchIndividually();
+          return;
         }
-        window.location.href = `../../village.html?lobby=${encodeURIComponent(onlineLobbyCode)}&return=1`;
+        if (onlineLobbyCode && window.ArcadaOnline && window.ArcadaOnline.markLobbyReturning) {
+          window.ArcadaOnline.markLobbyReturning(onlineLobbyCode);
+          window.location.href = `../../village.html?lobby=${encodeURIComponent(onlineLobbyCode)}&return=1`;
+          return;
+        }
+        window.location.href = '../../online.html';
         return;
       }
       btnQuit.disabled = true;
@@ -1411,7 +1458,25 @@
       window.location.href = homeUrl;
     });
 
-    actions.append(btnRes, btnRej, btnQuit);
+    function syncPauseHostControls() {
+      if (!isOnlineMatch) return;
+      const sess = window.__arcActiveOnlineSession;
+      const amHost = Boolean(sess && typeof sess.getContext === 'function' && sess.getContext().isHost);
+      if (btnHostRestart) btnHostRestart.style.display = amHost ? '' : 'none';
+      if (btnHostStop) btnHostStop.style.display = amHost ? '' : 'none';
+      if (btnHostVillage) btnHostVillage.style.display = amHost ? '' : 'none';
+    }
+    wrap._syncHostControls = syncPauseHostControls;
+    if (isOnlineMatch) {
+      window.addEventListener('arcada-online-role-sync', syncPauseHostControls);
+    }
+
+    if (isOnlineMatch) {
+      actions.append(btnRes, btnHostRestart, btnHostStop, btnHostVillage, btnQuit);
+    } else {
+      actions.append(btnRes, btnRej, btnQuit);
+    }
+    syncPauseHostControls();
     card.append(title, sub, actions);
     wrap.appendChild(card);
     host.appendChild(wrap);
@@ -1429,6 +1494,7 @@
       try { bp.click(); } finally { smartPauseGuard = false; }
     }
     const ui = ensureSmartPauseUI();
+    if (typeof ui._syncHostControls === 'function') ui._syncHostControls();
     ui.classList.remove('hidden');
     smartPauseOpen = true;
   }
@@ -2730,6 +2796,11 @@
       }
       if (isFullscreenActive()) {
         exitFullscreen();
+        return;
+      }
+      if (isOnlineMatch && !isGameOverlayVisible()) {
+        e.preventDefault();
+        openSmartPause();
         return;
       }
     }

@@ -125,8 +125,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=39"></script>
-  <script src="../../js/arcada-online.js?v=2"></script>
+  <script src="../common.js?v=40"></script>
+  <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -255,6 +255,7 @@
     let onlineMySlot = -1; // 0 = J1 (host autoritaire), 1 = J2 (guest), autre = spectateur
     let onlineIsHost = false;
     let onlineSoloAi = false;
+    let onlineAllowAiBot = false;
     let onlineRoundNum = 0;
 
     function getOnlinePlayerName(idx) {
@@ -898,6 +899,9 @@
         if (p2 && p2.alive) {
           if (rivalEl.textContent !== 'ACTIF') rivalEl.textContent = 'ACTIF';
           rivalEl.style.color = skinP2.head;
+        } else if (isOnlineMatch && onlineSoloAi && !onlineAllowAiBot) {
+          if (rivalEl.textContent !== 'AUCUN') rivalEl.textContent = 'AUCUN';
+          rivalEl.style.color = '#94a3c4';
         } else if (p2) {
           const secs = Math.max(1, Math.ceil(p2.respawnTimer));
           const rStr = `${secs}s`;
@@ -925,6 +929,12 @@
       pickRandomColorPair();
       p1 = createSnake(6, 11, 1, 0, false);
       p2 = createSnake(COLS - 7, 11, -1, 0, mode === '1p');
+      if (isOnlineMatch && onlineSoloAi && !onlineAllowAiBot) {
+        p2.alive = false;
+        p2.body = [];
+        p2.prev = [];
+        p2.respawnTimer = 999999;
+      }
 
       generateRocks();
       fruits = [];
@@ -1283,8 +1293,8 @@
 
       roundTime += dt;
 
-      // Compte à rebours de réapparition du rival IA (5 secondes)
-      if (mode === '1p' && p2 && !p2.alive) {
+      // Compte à rebours de réapparition du rival IA (5 secondes) — désactivé en Online 1J sans BOTS TEST (ADMIN)
+      if (mode === '1p' && p2 && !p2.alive && !(isOnlineMatch && onlineSoloAi && !onlineAllowAiBot)) {
         p2.respawnTimer -= dt;
         if (p2.respawnTimer <= 1.2 && !p2.spawnPreview) {
           p2.spawnPreview = findSafeAISpawn();
@@ -2235,6 +2245,7 @@
         onReady(ctx) {
           onlineMySlot = ctx.mySlot;
           onlineSoloAi = Boolean(ctx.isSoloTrial || (ctx.players && ctx.players.length <= 1));
+          onlineAllowAiBot = Boolean(onlineSoloAi && ctx.adminBotsEnabled);
           onlineIsHost = onlineSoloAi || (onlineMySlot === 0);
           if (onlineSoloAi) {
             mode = '1p';
@@ -2267,8 +2278,9 @@
             applyOnlineSnakeTick(payload);
           }
         },
-        onRematch() {
+        onRematch(_, ctx) {
           onlineRoundNum++;
+          onlineAllowAiBot = Boolean(onlineSoloAi && ctx && ctx.adminBotsEnabled);
           onlineSession.setEndActionsVisible(false);
           if (onlineIsHost) {
             resetGame(true);
@@ -2278,6 +2290,11 @@
             running = true;
             overlay.classList.add('hidden');
           }
+        },
+        onToggleBots(_, ctx) {
+          onlineAllowAiBot = Boolean(onlineSoloAi && ctx && ctx.adminBotsEnabled);
+          onlineSession.setEndActionsVisible(false);
+          resetGame(true);
         },
         onOpponentDisconnect(missing) {
           running = false;

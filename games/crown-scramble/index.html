@@ -11,6 +11,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    #gameCanvas {
+      image-rendering: -moz-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
 </head>
 <body data-no-duo="true">
   <header class="topbar">
@@ -23,25 +30,25 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>CROWN SCRAMBLE</h1>
-      <p>EXCLUSIF ONLINE (1 À 10 JOUEURS) — Chasse à la Couronne (+10 pts/s) sur carte évolutive toutes les 15 s</p>
+      <p>EXCLUSIF ONLINE (1 A 10 JOUEURS) — 3 manches de 01:00, score cumule &amp; chasse aux couronnes (+10 pts/s)</p>
     </div>
 
     <div class="hud-bar" style="max-width: 960px;">
       <div class="hud-item">
-        <span class="hud-label">OBJECTIF</span>
-        <span class="hud-value" style="color: var(--yellow); font-size: 0.9rem;">500 PTS / 2:00</span>
+        <span class="hud-label">MANCHE</span>
+        <span class="hud-value" style="color: var(--yellow); font-size: 0.94rem;" id="hudRound">1 / 3</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">CHRONO</span>
-        <span class="hud-value" style="color: var(--pink); font-size: 0.96rem;" id="hudTime">02:00</span>
+        <span class="hud-value" style="color: var(--pink); font-size: 0.98rem;" id="hudTime">01:00</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">PORTEUR</span>
-        <span class="hud-value" style="color: var(--green); font-size: 0.88rem;" id="hudHolder">LIBRE</span>
+        <span class="hud-label">COURONNES</span>
+        <span class="hud-value" style="color: var(--green); font-size: 0.92rem;" id="hudCrowns">1 EN JEU</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">PROCHAINE CARTE</span>
-        <span class="hud-value" style="color: var(--cyan); font-size: 0.92rem;" id="hudPhase">15s</span>
+        <span class="hud-label">ARENE</span>
+        <span class="hud-value" style="color: var(--cyan); font-size: 0.78rem;" id="hudArena">SANCTUAIRE</span>
       </div>
     </div>
 
@@ -49,17 +56,17 @@
       <canvas id="gameCanvas" width="960" height="544"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">CROWN SCRAMBLE</h2>
-        <p class="overlay-sub" id="overlaySub">Connexion au salon privé...</p>
+        <p class="overlay-sub" id="overlaySub">Connexion au salon prive...</p>
         <button type="button" class="btn-start" id="btnStart" style="display:none;">LANCER</button>
       </div>
     </div>
 
     <div class="keys-help" style="max-width: 960px;">
-      <span><strong>BOUGER :</strong> Z Q S D ou Flèches</span>
-      <span><strong>SAUT / ÉCRASER :</strong> Espace</span>
+      <span><strong>BOUGER :</strong> Z Q S D ou Fleches</span>
+      <span><strong>SAUT / ECRASER :</strong> Espace</span>
       <span><strong>DASH / FRAPPE :</strong> Clic gauche / E / Shift</span>
-      <span><strong>PLEIN ÉCRAN :</strong> F</span>
-      <span><strong>PAUSE :</strong> Entrée / Échap</span>
+      <span><strong>PLEIN ECRAN :</strong> F</span>
+      <span><strong>PAUSE :</strong> Entree / Echap</span>
     </div>
   </main>
 
@@ -67,8 +74,8 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=39"></script>
-  <script src="../../js/arcada-online.js?v=2"></script>
+  <script src="../common.js?v=40"></script>
+  <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
       const canvas = document.getElementById('gameCanvas');
@@ -81,88 +88,241 @@
       const COLS = 30;
       const ROWS = 17;
       const FIXED_DT = 1 / 60;
-      const TARGET_PTS = 500;
-      const MATCH_DURATION = 120;
-      const PHASE_INTERVAL = 15;
+      const TOTAL_ROUNDS = 3;
+      const ROUND_DURATION = 60; // 3 manches de 1 minute (01:00)
 
+      const hudRound = document.getElementById('hudRound');
       const hudTime = document.getElementById('hudTime');
-      const hudHolder = document.getElementById('hudHolder');
-      const hudPhase = document.getElementById('hudPhase');
+      const hudCrowns = document.getElementById('hudCrowns');
+      const hudArena = document.getElementById('hudArena');
       const overlay = document.getElementById('overlay');
       const overlayTitle = document.getElementById('overlayTitle');
       const overlaySub = document.getElementById('overlaySub');
 
+      // 10 palettes 16-bit de personnages expressifs (armure, reflet, ombre, cape/bandeau)
       const FIGHTER_PALS = [
-        { main: '#38bdf8', hi: '#bae6fd', dark: '#0369a1' },
-        { main: '#ff1b7c', hi: '#fbcfe8', dark: '#9d174d' },
-        { main: '#4ade80', hi: '#dcfce7', dark: '#15803d' },
-        { main: '#facc15', hi: '#fef9c3', dark: '#a16207' },
-        { main: '#a855f7', hi: '#e9d5ff', dark: '#6b21a8' },
-        { main: '#f97316', hi: '#fed7aa', dark: '#c2410c' },
-        { main: '#2dd4bf', hi: '#ccfbf1', dark: '#0f766e' },
-        { main: '#fb7185', hi: '#ffe4e6', dark: '#be123c' },
-        { main: '#a3e635', hi: '#ecfccb', dark: '#4d7c0f' },
-        { main: '#e879f9', hi: '#fae8ff', dark: '#86198f' }
+        { main: '#38bdf8', hi: '#bae6fd', dark: '#0369a1', cape: '#0284c7', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#ff1b7c', hi: '#fbcfe8', dark: '#9d174d', cape: '#be185d', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#4ade80', hi: '#dcfce7', dark: '#15803d', cape: '#16a34a', skin: '#fde68a', visor: '#0f172a' },
+        { main: '#facc15', hi: '#fef9c3', dark: '#a16207', cape: '#ca8a04', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#a855f7', hi: '#e9d5ff', dark: '#6b21a8', cape: '#7e22ce', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#f97316', hi: '#fed7aa', dark: '#c2410c', cape: '#ea580c', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#f8fafc', hi: '#ffffff', dark: '#64748b', cape: '#38bdf8', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#fb7185', hi: '#ffe4e6', dark: '#be123c', cape: '#e11d48', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#3b82f6', hi: '#bfdbfe', dark: '#1d4ed8', cape: '#2563eb', skin: '#fed7aa', visor: '#0f172a' },
+        { main: '#a3e635', hi: '#ecfccb', dark: '#4d7c0f', cape: '#65a30d', skin: '#fde68a', visor: '#0f172a' }
       ];
 
-      // 4 configurations de topographie 16-bit (ponts, tapis roulants, portails, murs coulissants)
-      // Codes tuiles : '.' sol, '#' mur, '~' gouffre/lave, '=' pont, '>'/'<'/'^'/'v' tapis roulants, '1'/'2' portails cyan, '3'/'4' portails rose
-      const MAP_PHASES = [
+      // 3 configurations d'arenes 16-bit (changement entre chaque manche)
+      const ARENA_MAPS = [
         {
-          name: 'ARÈNE DES PORTAILS',
-          walls: [[6,3,2,5],[22,3,2,5],[6,9,2,5],[22,9,2,5],[13,4,4,1],[13,12,4,1]],
+          name: 'SANCTUAIRE PORTAILS',
+          theme: { floorA: '#182242', floorB: '#141c38', mortar: '#0c1126', accent: '#38bdf8', wallTop: '#4c5f9e', wallMid: '#2d3a6b', wallDark: '#161e3d' },
+          walls: [[6,3,2,4],[22,3,2,4],[6,10,2,4],[22,10,2,4],[13,4,4,1],[13,12,4,1]],
           pits: [[10,7,2,3],[18,7,2,3]],
           bridges: [[10,8,2,1],[18,8,2,1]],
           conveyors: [[3,2,24,1,1,0],[3,14,24,1,-1,0]],
-          portals: [{ x: 3, y: 8, toX: 26, toY: 8, col: '#06b6d4' }, { x: 26, y: 8, toX: 3, toY: 8, col: '#06b6d4' }, { x: 15, y: 2, toX: 15, toY: 14, col: '#ec4899' }, { x: 15, y: 14, toX: 15, toY: 2, col: '#ec4899' }]
+          portals: [
+            { x: 3, y: 8, toX: 26, toY: 8, col: '#06b6d4', hi: '#cffafe' },
+            { x: 26, y: 8, toX: 3, toY: 8, col: '#06b6d4', hi: '#cffafe' },
+            { x: 15, y: 2, toX: 15, toY: 14, col: '#ec4899', hi: '#fce7f3' },
+            { x: 15, y: 14, toX: 15, toY: 2, col: '#ec4899', hi: '#fce7f3' }
+          ],
+          crownSpawns: [[15, 8], [15, 6], [15, 10]]
         },
         {
-          name: 'PONTS SUR LA LAVE',
-          walls: [[8,5,2,2],[20,5,2,2],[8,10,2,2],[20,10,2,2]],
+          name: 'FORTERESSE DE LAVE',
+          theme: { floorA: '#261b33', floorB: '#1e1529', mortar: '#110b19', accent: '#f97316', wallTop: '#6b496e', wallMid: '#442c4a', wallDark: '#211426' },
+          walls: [[7,4,2,2],[21,4,2,2],[7,11,2,2],[21,11,2,2]],
           pits: [[12,1,6,15]],
           bridges: [[12,3,6,2],[12,7,6,3],[12,12,6,2]],
-          conveyors: [[4,4,2,9,0,1],[24,4,2,9,0,-1]],
-          portals: [{ x: 3, y: 2, toX: 26, toY: 14, col: '#06b6d4' }, { x: 26, y: 14, toX: 3, toY: 2, col: '#06b6d4' }]
+          conveyors: [[4,4,1,9,0,1],[25,4,1,9,0,-1]],
+          portals: [
+            { x: 3, y: 2, toX: 26, toY: 14, col: '#facc15', hi: '#fef9c3' },
+            { x: 26, y: 14, toX: 3, toY: 2, col: '#facc15', hi: '#fef9c3' },
+            { x: 3, y: 14, toX: 26, toY: 2, col: '#38bdf8', hi: '#cffafe' },
+            { x: 26, y: 2, toX: 3, toY: 14, col: '#38bdf8', hi: '#cffafe' }
+          ],
+          crownSpawns: [[15, 8], [15, 3.5], [15, 12.5]]
         },
         {
-          name: 'USINE TURBO',
-          walls: [[10,3,2,4],[18,10,2,4],[10,11,2,3],[18,3,2,3]],
+          name: 'CITADELLE TURBO',
+          theme: { floorA: '#142636', floorB: '#0f1e2c', mortar: '#08121c', accent: '#4ade80', wallTop: '#3e6e78', wallMid: '#234652', wallDark: '#10242c' },
+          walls: [[10,3,2,4],[18,10,2,4],[10,10,2,4],[18,3,2,4]],
           pits: [[2,7,3,3],[25,7,3,3]],
           bridges: [[2,8,3,1],[25,8,3,1]],
           conveyors: [[6,6,18,1,1,0],[6,10,18,1,-1,0],[14,2,2,13,0,1]],
-          portals: [{ x: 4, y: 3, toX: 25, toY: 3, col: '#ec4899' }, { x: 25, y: 3, toX: 4, toY: 3, col: '#ec4899' }, { x: 4, y: 13, toX: 25, toY: 13, col: '#06b6d4' }, { x: 25, y: 13, toX: 4, toY: 13, col: '#06b6d4' }]
-        },
-        {
-          name: 'LABYRINTHE COULISSANT',
-          walls: [[5,4,6,1],[19,4,6,1],[5,12,6,1],[19,12,6,1],[11,6,1,5],[18,6,1,5]],
-          pits: [[13,2,4,2],[13,13,4,2]],
-          bridges: [[14,2,2,2],[14,13,2,2]],
-          conveyors: [[2,8,8,1,1,0],[20,8,8,1,-1,0]],
-          portals: [{ x: 15, y: 8, toX: 3, toY: 3, col: '#facc15' }, { x: 3, y: 3, toX: 26, toY: 13, col: '#facc15' }, { x: 26, y: 13, toX: 3, toY: 13, col: '#facc15' }]
+          portals: [
+            { x: 4, y: 3, toX: 25, toY: 3, col: '#ec4899', hi: '#fce7f3' },
+            { x: 25, y: 3, toX: 4, toY: 3, col: '#ec4899', hi: '#fce7f3' },
+            { x: 4, y: 13, toX: 25, toY: 13, col: '#06b6d4', hi: '#cffafe' },
+            { x: 25, y: 13, toX: 4, toY: 13, col: '#06b6d4', hi: '#cffafe' }
+          ],
+          crownSpawns: [[15, 8], [7, 8], [22, 8]]
         }
       ];
 
+      // ==================== SPRITES PIXEL ART 16-BIT (PERSONNAGES & COURONNE) ====================
+      const SPR_HERO_IDLE = [
+        '....OOOOOOOO....',
+        '...OHHHHHHHHO...',
+        '..OHHMMMMMMHHO..',
+        '..OMMCCCCCCMMO..',
+        '..OSSSSSSSSSSO..',
+        '..OSSEESSEESSO..',
+        '..OSSEESSEESSO..',
+        '...OSSSSSSSSO...',
+        '..OOMMMMMMMMOO..',
+        '.OCOHHMMMMHHOCO.',
+        '.OCOMMMMMMMMOCO.',
+        '.OCODDDDDDDDOCO.',
+        '..OOMMGGGGMMOO..',
+        '...OMMOOOOΜΜO...',
+        '...ODDO..ODDO...',
+        '...ODDO..ODDO...',
+        '..OOOOO..OOOOO..',
+        '................'
+      ].map((row) => row.replace(/Μ/g, 'M'));
+
+      const SPR_HERO_WALK1 = [
+        '....OOOOOOOO....',
+        '...OHHHHHHHHO...',
+        '..OHHMMMMMMHHO..',
+        '..OMMCCCCCCMMO..',
+        '..OSSSSSSSSSSO..',
+        '..OSSEESSEESSO..',
+        '..OSSEESSEESSO..',
+        '...OSSSSSSSSO...',
+        '..OOMMMMMMMMOO..',
+        '.OCOHHMMMMHHOCO.',
+        '.OCOMMMMMMMMOCO.',
+        '.OCODDDDDDDDOCO.',
+        '..OOMMGGGGMMOO..',
+        '..ODDO....OMMO..',
+        '..ODDO.....ODDO.',
+        '..OOOO.....OOOO.',
+        '................',
+        '................'
+      ];
+
+      const SPR_HERO_WALK2 = [
+        '....OOOOOOOO....',
+        '...OHHHHHHHHO...',
+        '..OHHMMMMMMHHO..',
+        '..OMMCCCCCCMMO..',
+        '..OSSSSSSSSSSO..',
+        '..OSSEESSEESSO..',
+        '..OSSEESSEESSO..',
+        '...OSSSSSSSSO...',
+        '..OOMMMMMMMMOO..',
+        '.OCOHHMMMMHHOCO.',
+        '.OCOMMMMMMMMOCO.',
+        '.OCODDDDDDDDOCO.',
+        '..OOMMGGGGMMOO..',
+        '..OMMO....ODDO..',
+        '.ODDO.....ODDO..',
+        '.OOOO.....OOOO..',
+        '................',
+        '................'
+      ];
+
+      const SPR_CROWN_A = [
+        '......OO......',
+        '.OO..OYYO..OO.',
+        'OYYO.OYWO.OYYO',
+        'OYWO.OYYO.OYWO',
+        'OYYOOYYYYOOYYO',
+        'OYYYYRRYRYYYYO',
+        'OYBYYRRRRYYBYO',
+        'OYYYYYYYYYYYYO',
+        'ODDDDDDDDDDDDO',
+        '.OOOOOOOOOOOO.'
+      ];
+
+      const SPR_CROWN_B = [
+        '......OO......',
+        '.OO..OWWO..OO.',
+        'OWWO.OYYO.OYYO',
+        'OYYO.OYWO.OYWO',
+        'OYYOOYYYYOOYYO',
+        'OYYYYRRRRYYYYO',
+        'OYBYYRWRRYYBYO',
+        'OYYWWYYYYYYYYO',
+        'ODDDDDDDDDDDDO',
+        '.OOOOOOOOOOOO.'
+      ];
+
+      function drawSprite(ox, oy, grid, pal, scale = 2, flipX = false) {
+        const bx = Math.round(ox), by = Math.round(oy);
+        for (let r = 0; r < grid.length; r++) {
+          const line = grid[r];
+          for (let c = 0; c < line.length; c++) {
+            const ch = line[flipX ? (line.length - 1 - c) : c];
+            if (ch === '.' || ch === ' ') continue;
+            const col = pal[ch];
+            if (!col) continue;
+            ctx.fillStyle = col;
+            ctx.fillRect(bx + c * scale, by + r * scale, scale, scale);
+          }
+        }
+      }
+
+      function pxOvalShadow(cx, cy, rx, ry, col = 'rgba(0,0,0,0.42)') {
+        const icx = Math.round(cx), icy = Math.round(cy);
+        ctx.fillStyle = col;
+        for (let dy = -ry; dy < ry; dy += 2) {
+          const ny = (dy + 1) / ry;
+          const hw = Math.max(2, Math.round((rx * Math.sqrt(Math.max(0, 1 - ny * ny))) / 2) * 2);
+          ctx.fillRect(icx - hw, icy + dy, hw * 2, 2);
+        }
+      }
+
+      function drawPixelRing(cx, cy, r, col) {
+        const icx = Math.round(cx), icy = Math.round(cy), ir = Math.max(4, Math.round(r));
+        const steps = Math.max(12, Math.round(ir * 1.4));
+        ctx.fillStyle = col;
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const px = Math.round((icx + Math.cos(a) * ir) / 2) * 2;
+          const py = Math.round((icy + Math.sin(a) * ir) / 2) * 2;
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
+      }
+
+      // ==================== ETAT DU MATCH ====================
       let session = null;
       let isHost = true;
-      let isSoloTrial = false;
+      let adminBotsActive = false;
       let selfKey = 'self';
       let selfName = 'TOI';
       let selfSlot = 0;
 
       let running = false;
       let gameOver = false;
-      let timeLeft = MATCH_DURATION;
-      let phaseIdx = 0;
-      let phaseTimer = PHASE_INTERVAL;
+      let roundNum = 1;           // 1..3
+      let intermissionTimer = 0;  // pause entre manches
+      let timeLeft = ROUND_DURATION;
       let animClock = 0;
       let lastSendAt = 0;
       let lastHostSyncAt = 0;
 
       const keys = {};
       const fighters = new Map(); // key -> fighter
-      let crown = { x: W / 2, y: H / 2, holderKey: null, immuneTimer: 0 };
+      let crowns = [];            // [{ id, x, y, holderKey, immuneTimer, spawnX, spawnY }]
       let particles = [];
       let shockwaves = [];
+      let slashArcs = [];
+
+      function getTargetCrownCount(playerCount) {
+        const n = Math.max(1, Number(playerCount) || 1);
+        if (n <= 3) return 1;
+        if (n <= 6) return 2;
+        return 3;
+      }
+
+      function getCurrentArena() {
+        return ARENA_MAPS[(roundNum - 1) % ARENA_MAPS.length];
+      }
 
       function getSpawnPos(slot) {
         const spots = [
@@ -179,16 +339,35 @@
         return {
           key, username, slot, isBot,
           x: sp.x, y: sp.y,
-          tx: sp.x, ty: sp.y,
           vx: 0, vy: 0,
           z: 0, vz: 0,
           facingX: 1, facingY: 0,
+          walkClock: 0,
           dashTimer: 0,
           dashCd: 0,
+          dashTrail: [],
           stunTimer: 0,
+          hitFlash: 0,
           portalCd: 0,
-          score: 0
+          score: 0,
+          snapBuf: window.ArcadaOnline && window.ArcadaOnline.createSnapshotBuffer ? window.ArcadaOnline.createSnapshotBuffer(95, 4) : null
         };
+      }
+
+      function getHeldCrown(fighterKey) {
+        return crowns.find((c) => c.holderKey === fighterKey) || null;
+      }
+
+      function setupCrownsForRound() {
+        const mp = getCurrentArena();
+        const count = getTargetCrownCount(fighters.size);
+        crowns = [];
+        for (let i = 0; i < count; i++) {
+          const sp = mp.crownSpawns[i % mp.crownSpawns.length];
+          const sx = sp[0] * T + T / 2;
+          const sy = sp[1] * T + T / 2;
+          crowns.push({ id: i, x: sx, y: sy, spawnX: sx, spawnY: sy, holderKey: null, immuneTimer: 0 });
+        }
       }
 
       function inRectList(px, py, rad, list) {
@@ -203,7 +382,7 @@
       }
 
       function getConveyorForce(px, py) {
-        const mp = MAP_PHASES[phaseIdx % MAP_PHASES.length];
+        const mp = getCurrentArena();
         for (let i = 0; i < mp.conveyors.length; i++) {
           const [gx, gy, gw, gh, dx, dy] = mp.conveyors[i];
           if (px >= gx * T && px <= (gx + gw) * T && py >= gy * T && py <= (gy + gh) * T) {
@@ -214,178 +393,189 @@
       }
 
       function isInPit(px, py) {
-        const mp = MAP_PHASES[phaseIdx % MAP_PHASES.length];
-        const hitPit = inRectList(px, py, 4, mp.pits);
-        if (!hitPit) return false;
-        const onBridge = inRectList(px, py, 8, mp.bridges);
-        return !onBridge;
+        const mp = getCurrentArena();
+        if (!inRectList(px, py, 4, mp.pits)) return false;
+        return !inRectList(px, py, 8, mp.bridges);
       }
 
-      function spawnBurst(x, y, col, count = 14) {
+      function spawnBurst(x, y, col, count = 16) {
         for (let i = 0; i < count; i++) {
           const a = Math.random() * Math.PI * 2;
           const spd = 70 + Math.random() * 190;
-          particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.35 + Math.random() * 0.2, maxLife: 0.55, col, size: 5 });
+          particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 0.36 + Math.random() * 0.22, maxLife: 0.58, col, size: i % 2 === 0 ? 4 : 6 });
         }
       }
 
       function triggerDash(f) {
         if (!f || f.stunTimer > 0 || f.dashCd > 0) return;
         f.dashTimer = 0.22;
-        f.dashCd = 1.35;
-        shockwaves.push({ x: f.x, y: f.y, r: 8, maxR: 44, life: 0.26, maxLife: 0.26, col: FIGHTER_PALS[f.slot % FIGHTER_PALS.length].hi });
+        f.dashCd = 1.25;
+        const pal = FIGHTER_PALS[f.slot % FIGHTER_PALS.length];
+        shockwaves.push({ x: f.x, y: f.y, r: 8, maxR: 46, life: 0.28, maxLife: 0.28, col: pal.hi });
+        slashArcs.push({
+          x: f.x, y: f.y,
+          angle: Math.atan2(f.facingY, f.facingX),
+          life: 0.22, maxLife: 0.22,
+          col: pal.hi
+        });
         if (window.ArcadaAudio && f.key === selfKey) window.ArcadaAudio.playSfx('dash');
       }
 
       function triggerJump(f) {
         if (!f || f.stunTimer > 0 || f.z > 0.5) return;
-        f.vz = 315;
+        f.vz = 320;
         if (window.ArcadaAudio && f.key === selfKey) window.ArcadaAudio.playSfx('jump');
       }
 
       function attemptSteal(attacker, target, method) {
         if (!attacker || !target || attacker.key === target.key) return;
-        if (crown.holderKey !== target.key || crown.immuneTimer > 0) return;
+        if (getHeldCrown(attacker.key)) return; // 1 couronne max par joueur
+        const targetCrown = getHeldCrown(target.key);
+        if (!targetCrown || targetCrown.immuneTimer > 0) return;
+
         if (isHost) {
-          crown.holderKey = attacker.key;
-          crown.immuneTimer = 0.65;
+          targetCrown.holderKey = attacker.key;
+          targetCrown.immuneTimer = 0.65;
           target.stunTimer = 1.0;
-          const dx = target.x - attacker.x;
-          const dy = target.y - attacker.y;
+          target.hitFlash = 0.45;
+          const dx = target.x - attacker.x, dy = target.y - attacker.y;
           const d = Math.hypot(dx, dy) || 1;
           target.vx = (dx / d) * 260;
           target.vy = (dy / d) * 260;
           spawnBurst(target.x, target.y, '#facc15', 22);
-          shockwaves.push({ x: target.x, y: target.y, r: 10, maxR: 60, life: 0.32, maxLife: 0.32, col: '#facc15' });
-          if (session && !isSoloTrial) {
-            session.send('crown_steal', { attackerKey: attacker.key, victimKey: target.key });
+          shockwaves.push({ x: target.x, y: target.y, r: 10, maxR: 62, life: 0.34, maxLife: 0.34, col: '#facc15' });
+          if (session && fighters.size > 1) {
+            session.send('crown_steal', { crownId: targetCrown.id, attackerKey: attacker.key, victimKey: target.key });
           }
           if (window.ArcadaAudio) window.ArcadaAudio.playSfx('hit');
         } else if (session && attacker.key === selfKey) {
-          session.send('steal_req', { attackerKey: selfKey, victimKey: target.key, method });
+          session.send('steal_req', { crownId: targetCrown.id, attackerKey: selfKey, victimKey: target.key, method });
         }
       }
 
       function moveFighter(f, dt, ax, ay) {
-        const mp = MAP_PHASES[phaseIdx % MAP_PHASES.length];
+        const mp = getCurrentArena();
         if (f.dashCd > 0) f.dashCd = Math.max(0, f.dashCd - dt);
         if (f.portalCd > 0) f.portalCd = Math.max(0, f.portalCd - dt);
         if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
+        if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - dt);
 
-        // Saut vertical (arc Z)
+        for (let i = f.dashTrail.length - 1; i >= 0; i--) {
+          f.dashTrail[i].life -= dt;
+          if (f.dashTrail[i].life <= 0) f.dashTrail.splice(i, 1);
+        }
+
         const wasInAir = f.z > 0;
         if (f.z > 0 || f.vz !== 0) {
           f.z += f.vz * dt;
           f.vz -= 980 * dt;
           if (f.z <= 0) {
-            f.z = 0;
-            f.vz = 0;
+            f.z = 0; f.vz = 0;
             if (wasInAir) {
-              // Atterrissage : écrase le porteur de couronne si tout proche !
-              shockwaves.push({ x: f.x, y: f.y, r: 6, maxR: 38, life: 0.22, maxLife: 0.22, col: '#38bdf8' });
-              if (crown.holderKey && crown.holderKey !== f.key) {
-                const holder = fighters.get(crown.holderKey);
-                if (holder && Math.hypot(holder.x - f.x, holder.y - f.y) < 46) {
-                  attemptSteal(f, holder, 'stomp');
+              shockwaves.push({ x: f.x, y: f.y, r: 6, maxR: 42, life: 0.24, maxLife: 0.24, col: '#38bdf8' });
+              crowns.forEach((cr) => {
+                if (cr.holderKey && cr.holderKey !== f.key) {
+                  const holder = fighters.get(cr.holderKey);
+                  if (holder && Math.hypot(holder.x - f.x, holder.y - f.y) < 48) {
+                    attemptSteal(f, holder, 'stomp');
+                  }
                 }
-              }
+              });
             }
           }
         }
 
+        const hasCrown = Boolean(getHeldCrown(f.key));
         if (f.stunTimer > 0) {
           f.vx *= Math.pow(0.06, dt);
           f.vy *= Math.pow(0.06, dt);
         } else if (f.dashTimer > 0) {
           f.dashTimer = Math.max(0, f.dashTimer - dt);
-          f.vx = f.facingX * 485;
-          f.vy = f.facingY * 485;
-          // Hitbox frappe/dash contre le porteur
-          if (crown.holderKey && crown.holderKey !== f.key) {
-            const holder = fighters.get(crown.holderKey);
-            if (holder && Math.hypot(holder.x - f.x, holder.y - f.y) < 42) {
-              attemptSteal(f, holder, 'dash');
-            }
+          f.vx = f.facingX * 490;
+          f.vy = f.facingY * 490;
+          if (Math.random() < 0.7) {
+            f.dashTrail.push({ x: f.x, y: f.y - f.z, life: 0.16, maxLife: 0.16 });
           }
+          crowns.forEach((cr) => {
+            if (cr.holderKey && cr.holderKey !== f.key) {
+              const holder = fighters.get(cr.holderKey);
+              if (holder && Math.hypot(holder.x - f.x, holder.y - f.y) < 44) {
+                attemptSteal(f, holder, 'dash');
+              }
+            }
+          });
         } else {
           const mag = Math.hypot(ax, ay);
-          const baseSpd = crown.holderKey === f.key ? 205 : 238; // Léger équilibrage : poursuivants légèrement plus rapides
+          const baseSpd = hasCrown ? 206 : 240;
           if (mag > 0.01) {
-            f.facingX = ax / mag;
-            f.facingY = ay / mag;
-            f.vx = f.facingX * baseSpd;
-            f.vy = f.facingY * baseSpd;
+            f.facingX = ax / mag; f.facingY = ay / mag;
+            f.vx = f.facingX * baseSpd; f.vy = f.facingY * baseSpd;
+            f.walkClock += dt * 11;
           } else {
-            f.vx = 0;
-            f.vy = 0;
+            f.vx = 0; f.vy = 0;
           }
         }
 
         const conv = f.z < 4 ? getConveyorForce(f.x, f.y) : { fx: 0, fy: 0 };
         const rad = 13;
+        const nx = Math.max(T + rad, Math.min(W - T - rad, f.x + (f.vx + conv.fx) * dt));
+        if (!inRectList(nx, f.y, rad, mp.walls)) f.x = nx;
+        const ny = Math.max(T + rad, Math.min(H - T - rad, f.y + (f.vy + conv.fy) * dt));
+        if (!inRectList(f.x, ny, rad, mp.walls)) f.y = ny;
 
-        // Axe X + murs
-        let nx = Math.max(T + rad, Math.min(W - T - rad, f.x + (f.vx + conv.fx) * dt));
-        if (!inRectList(nx, f.y, rad, mp.walls)) {
-          f.x = nx;
-        }
-        // Axe Y + murs
-        let ny = Math.max(T + rad, Math.min(H - T - rad, f.y + (f.vy + conv.fy) * dt));
-        if (!inRectList(f.x, ny, rad, mp.walls)) {
-          f.y = ny;
-        }
-
-        // Déblocage si un mur coulissant apparaît sur le joueur
         if (inRectList(f.x, f.y, rad - 2, mp.walls)) {
           const sp = getSpawnPos(f.slot);
-          f.x = sp.x;
-          f.y = sp.y;
+          f.x = sp.x; f.y = sp.y;
         }
 
-        // Portails néon
         if (f.portalCd <= 0) {
           for (let i = 0; i < mp.portals.length; i++) {
             const pr = mp.portals[i];
             const px = pr.x * T + T / 2, py = pr.y * T + T / 2;
             if (Math.hypot(f.x - px, f.y - py) < 20) {
-              f.x = pr.toX * T + T / 2;
-              f.y = pr.toY * T + T / 2;
+              f.x = pr.toX * T + T / 2; f.y = pr.toY * T + T / 2;
               f.portalCd = 1.4;
-              spawnBurst(f.x, f.y, pr.col, 14);
+              spawnBurst(f.x, f.y, pr.col, 16);
               break;
             }
           }
         }
 
-        // Gouffre / Lave (sauf si en saut !)
         if (f.z < 4 && isInPit(f.x, f.y)) {
-          spawnBurst(f.x, f.y, '#f97316', 16);
+          spawnBurst(f.x, f.y, '#f97316', 18);
           const sp = getSpawnPos(f.slot);
-          f.x = sp.x;
-          f.y = sp.y;
-          if (isHost && crown.holderKey === f.key) {
-            crown.holderKey = null;
-            crown.x = W / 2;
-            crown.y = H / 2;
+          f.x = sp.x; f.y = sp.y;
+          const held = getHeldCrown(f.key);
+          if (isHost && held) {
+            held.holderKey = null;
+            held.x = held.spawnX;
+            held.y = held.spawnY;
           }
         }
 
-        // Ramassage de la couronne libre
-        if (!crown.holderKey && Math.hypot(f.x - crown.x, f.y - crown.y) < 30) {
-          if (isHost) {
-            crown.holderKey = f.key;
-            crown.immuneTimer = 0.45;
-            spawnBurst(f.x, f.y, '#facc15', 18);
-          } else if (session && f.key === selfKey) {
-            session.send('crown_pickup', { key: selfKey });
+        // Ramassage d'une couronne libre (max 1 couronne par joueur)
+        if (!getHeldCrown(f.key)) {
+          for (let i = 0; i < crowns.length; i++) {
+            const cr = crowns[i];
+            if (!cr.holderKey && Math.hypot(f.x - cr.x, f.y - cr.y) < 30) {
+              if (isHost) {
+                cr.holderKey = f.key;
+                cr.immuneTimer = 0.45;
+                spawnBurst(f.x, f.y, '#facc15', 18);
+                if (window.ArcadaAudio) window.ArcadaAudio.playSfx('coin');
+              } else if (session && f.key === selfKey) {
+                session.send('crown_pickup', { crownId: cr.id, key: selfKey });
+              }
+              break;
+            }
           }
         }
       }
 
       function updateBotFighter(bot, dt) {
-        let tx = crown.x, ty = crown.y;
-        if (crown.holderKey === bot.key) {
-          // Fuit le poursuivant le plus proche
+        const held = getHeldCrown(bot.key);
+        let tx = W / 2, ty = H / 2;
+        if (held) {
           let near = null, nearD = Infinity;
           fighters.forEach((other) => {
             if (other.key === bot.key) return;
@@ -393,22 +583,40 @@
             if (d < nearD) { nearD = d; near = other; }
           });
           if (near) {
-            tx = bot.x + (bot.x - near.x);
-            ty = bot.y + (bot.y - near.y);
+            tx = bot.x + (bot.x - near.x); ty = bot.y + (bot.y - near.y);
             if (nearD < 75 && bot.dashCd <= 0 && Math.random() < 0.08) triggerDash(bot);
           }
         } else {
-          const holder = crown.holderKey ? fighters.get(crown.holderKey) : null;
-          if (holder) {
-            tx = holder.x;
-            ty = holder.y;
-            const d = Math.hypot(tx - bot.x, ty - bot.y);
-            if (d < 95 && bot.dashCd <= 0 && Math.random() < 0.06) triggerDash(bot);
-            else if (d < 65 && bot.z === 0 && Math.random() < 0.04) triggerJump(bot);
+          // Cherche la couronne la plus proche
+          let bestC = null, bestD = Infinity;
+          crowns.forEach((cr) => {
+            const d = Math.hypot(cr.x - bot.x, cr.y - bot.y);
+            if (d < bestD) { bestD = d; bestC = cr; }
+          });
+          if (bestC) {
+            tx = bestC.x; ty = bestC.y;
+            if (bestC.holderKey && bestD < 95 && bot.dashCd <= 0 && Math.random() < 0.06) triggerDash(bot);
+            else if (bestC.holderKey && bestD < 65 && bot.z === 0 && Math.random() < 0.04) triggerJump(bot);
           }
         }
-        const dx = tx - bot.x, dy = ty - bot.y;
-        moveFighter(bot, dt, dx, dy);
+        moveFighter(bot, dt, tx - bot.x, ty - bot.y);
+      }
+
+      function startNextRoundOnBoard(nextRoundNum) {
+        roundNum = nextRoundNum;
+        timeLeft = ROUND_DURATION;
+        intermissionTimer = 0;
+        particles = [];
+        shockwaves = [];
+        slashArcs = [];
+        fighters.forEach((f) => {
+          const sp = getSpawnPos(f.slot);
+          f.x = sp.x; f.y = sp.y; f.vx = 0; f.vy = 0; f.z = 0; f.vz = 0;
+          f.stunTimer = 0; f.hitFlash = 0; f.dashTimer = 0; f.dashTrail = [];
+          if (f.snapBuf) { f.snapBuf.reset(); f.snapBuf.push({ x: sp.x, y: sp.y, vx: 0, vy: 0, angle: 0, state: { z: 0, stun: 0, fx: 1 } }); }
+        });
+        setupCrownsForRound();
+        overlay.classList.add('hidden');
       }
 
       function finalizeMatch(standingsOverride = null) {
@@ -420,7 +628,7 @@
           .sort((a, b) => b.score - a.score);
         const winner = list[0];
         const myRank = Math.max(1, list.findIndex((x) => x.key === selfKey) + 1);
-        overlayTitle.textContent = winner ? `ROI DE L'ARÈNE : ${winner.username} (${winner.score} PTS)` : 'FIN DU MATCH';
+        overlayTitle.textContent = winner ? `ROI DES 3 MANCHES : ${winner.username} (${winner.score} PTS)` : 'FIN DU MATCH';
         overlaySub.textContent = list.slice(0, 6).map((x, i) => `${i === 0 ? '1ER' : (i + 1) + 'E'} ${x.username} (${x.score} pts)`).join(' • ');
         overlay.classList.remove('hidden');
         if (session) session.setEndActionsVisible(true, true, { won: myRank === 1, rank: myRank });
@@ -429,8 +637,7 @@
       function stepFixed(dt) {
         animClock += dt;
         for (let i = particles.length - 1; i >= 0; i--) {
-          particles[i].x += particles[i].vx * dt;
-          particles[i].y += particles[i].vy * dt;
+          particles[i].x += particles[i].vx * dt; particles[i].y += particles[i].vy * dt;
           particles[i].life -= dt;
           if (particles[i].life <= 0) particles.splice(i, 1);
         }
@@ -439,20 +646,29 @@
           shockwaves[i].r = shockwaves[i].maxR * (1 - shockwaves[i].life / shockwaves[i].maxLife);
           if (shockwaves[i].life <= 0) shockwaves.splice(i, 1);
         }
+        for (let i = slashArcs.length - 1; i >= 0; i--) {
+          slashArcs[i].life -= dt;
+          if (slashArcs[i].life <= 0) slashArcs.splice(i, 1);
+        }
 
         if (!running || gameOver) return;
 
-        timeLeft = Math.max(0, timeLeft - dt);
-        phaseTimer -= dt;
-        if (phaseTimer <= 0) {
-          phaseTimer = PHASE_INTERVAL;
-          phaseIdx = (phaseIdx + 1) % MAP_PHASES.length;
-          spawnBurst(W / 2, H / 2, '#38bdf8', 24);
+        // Intermission entre manches
+        if (intermissionTimer > 0) {
+          intermissionTimer = Math.max(0, intermissionTimer - dt);
+          if (isHost && intermissionTimer <= 0) {
+            const nxt = roundNum + 1;
+            if (session && fighters.size > 1) session.send('cs_round', { roundNum: nxt });
+            startNextRoundOnBoard(nxt);
+          }
+          return;
         }
 
-        if (crown.immuneTimer > 0) crown.immuneTimer = Math.max(0, crown.immuneTimer - dt);
+        timeLeft = Math.max(0, timeLeft - dt);
+        crowns.forEach((cr) => {
+          if (cr.immuneTimer > 0) cr.immuneTimer = Math.max(0, cr.immuneTimer - dt);
+        });
 
-        // Joueur local
         const meF = fighters.get(selfKey);
         if (meF) {
           let ax = 0, ay = 0;
@@ -463,237 +679,345 @@
           moveFighter(meF, dt, ax, ay);
         }
 
-        // Bots (Essai Solo) + interpolation joueurs distants
+        // Snapshot Interpolation Buffer 60 FPS (renderTime = now - 95 ms) pour tous les joueurs distants
+        const now = performance.now();
+        const renderTime = now - 95;
         fighters.forEach((f) => {
           if (f.key === selfKey) return;
           if (f.isBot) {
             updateBotFighter(f, dt);
-          } else {
-            f.x += (f.tx - f.x) * Math.min(1, dt * 15);
-            f.y += (f.ty - f.y) * Math.min(1, dt * 15);
+          } else if (f.snapBuf && f.snapBuf.size > 0) {
+            const s = f.snapBuf.sample(renderTime);
+            if (s) {
+              const moved = Math.hypot(s.x - f.x, s.y - f.y);
+              f.x = s.x; f.y = s.y;
+              if (moved > 0.3) f.walkClock += dt * 11;
+              if (s.state) {
+                f.z = Number(s.state.z || 0);
+                f.facingX = Number(s.state.fx ?? f.facingX);
+                if (s.state.dash && Math.random() < 0.6) {
+                  f.dashTrail.push({ x: f.x, y: f.y - f.z, life: 0.14, maxLife: 0.14 });
+                }
+              }
+            }
             if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
+            if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - dt);
+            for (let i = f.dashTrail.length - 1; i >= 0; i--) {
+              f.dashTrail[i].life -= dt;
+              if (f.dashTrail[i].life <= 0) f.dashTrail.splice(i, 1);
+            }
           }
         });
 
-        // Couronne suit le porteur + +10 pts/sec !
-        if (crown.holderKey) {
-          const h = fighters.get(crown.holderKey);
-          if (h) {
-            crown.x = h.x;
-            crown.y = h.y - 26 - h.z;
-            if (isHost) {
-              h.score += 10 * dt;
-              if (h.score >= TARGET_PTS) {
-                const st = Array.from(fighters.values()).map((x) => ({ key: x.key, username: x.username, score: Math.floor(x.score) })).sort((a, b) => b.score - a.score);
-                if (session && !isSoloTrial) session.send('match_end', { standings: st });
-                finalizeMatch(st);
-                return;
-              }
+        // Couronnes suivent leurs porteurs + +10 pts/s cumules
+        crowns.forEach((cr) => {
+          if (cr.holderKey) {
+            const h = fighters.get(cr.holderKey);
+            if (h) {
+              cr.x = h.x;
+              cr.y = h.y - 30 - h.z;
+              if (isHost) h.score += 10 * dt;
+            } else {
+              cr.holderKey = null;
+              cr.x = cr.spawnX; cr.y = cr.spawnY;
             }
+          }
+        });
+
+        // Fin de manche (01:00) -> Manche suivante ou Fin du match (3 manches)
+        if (isHost && timeLeft <= 0) {
+          if (roundNum < TOTAL_ROUNDS) {
+            intermissionTimer = 3.5;
+            const st = Array.from(fighters.values()).map((x) => ({ key: x.key, username: x.username, score: Math.floor(x.score) })).sort((a, b) => b.score - a.score);
+            if (session && fighters.size > 1) session.send('cs_intermission', { nextRound: roundNum + 1, standings: st });
+            showIntermissionOverlay(roundNum + 1, st);
           } else {
-            crown.holderKey = null;
+            const st = Array.from(fighters.values()).map((x) => ({ key: x.key, username: x.username, score: Math.floor(x.score) })).sort((a, b) => b.score - a.score);
+            if (session && fighters.size > 1) session.send('match_end', { standings: st });
+            finalizeMatch(st);
+            return;
           }
         }
 
-        if (isHost && timeLeft <= 0) {
-          const st = Array.from(fighters.values()).map((x) => ({ key: x.key, username: x.username, score: Math.floor(x.score) })).sort((a, b) => b.score - a.score);
-          if (session && !isSoloTrial) session.send('match_end', { standings: st });
-          finalizeMatch(st);
-          return;
-        }
-
         // HUD
-        const mins = Math.floor(timeLeft / 60);
-        const secs = Math.floor(timeLeft % 60);
+        const mins = Math.floor(timeLeft / 60), secs = Math.floor(timeLeft % 60);
+        hudRound.textContent = `${roundNum} / ${TOTAL_ROUNDS}`;
         hudTime.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-        hudPhase.textContent = `${Math.ceil(phaseTimer)}s`;
-        const hObj = crown.holderKey ? fighters.get(crown.holderKey) : null;
-        hudHolder.textContent = hObj ? hObj.username : 'AU CENTRE !';
+        hudCrowns.textContent = `${crowns.length} COURONNE${crowns.length > 1 ? 'S' : ''}`;
+        hudArena.textContent = getCurrentArena().name;
 
-        // Sync réseau 20 Hz
-        const now = performance.now();
-        if (session && !isSoloTrial && meF && now - lastSendAt >= 48) {
+        // Broadcast adaptatif (40 ms pour 2-3J, 80 ms pour 4-10J)
+        const humanCount = Math.max(1, Array.from(fighters.values()).filter((f) => !f.isBot).length);
+        const tickMs = window.ArcadaOnline && window.ArcadaOnline.getAdaptiveTickMs
+          ? window.ArcadaOnline.getAdaptiveTickMs(humanCount)
+          : (humanCount <= 3 ? 40 : 80);
+
+        if (session && humanCount > 1 && meF && now - lastSendAt >= tickMs) {
           lastSendAt = now;
           session.send('cs_pos', {
             key: selfKey, username: selfName, slot: selfSlot,
-            x: Math.round(meF.x), y: Math.round(meF.y), z: Math.round(meF.z),
+            x: Math.round(meF.x * 10) / 10, y: Math.round(meF.y * 10) / 10,
+            vx: Math.round(meF.vx), vy: Math.round(meF.vy),
+            z: Math.round(meF.z), fx: meF.facingX < 0 ? -1 : 1,
             dash: meF.dashTimer > 0
           });
         }
-        if (session && !isSoloTrial && isHost && now - lastHostSyncAt >= 120) {
+        if (session && humanCount > 1 && isHost && now - lastHostSyncAt >= 120) {
           lastHostSyncAt = now;
           session.send('cs_host', {
+            roundNum,
             timeLeft: Math.round(timeLeft * 10) / 10,
-            phaseIdx,
-            phaseTimer: Math.round(phaseTimer * 10) / 10,
-            holderKey: crown.holderKey,
-            cx: Math.round(crown.x),
-            cy: Math.round(crown.y),
+            crowns: crowns.map((cr) => ({ id: cr.id, hk: cr.holderKey, x: Math.round(cr.x), y: Math.round(cr.y) })),
             scores: Array.from(fighters.values()).map((f) => ({ key: f.key, s: Math.floor(f.score) }))
           });
         }
       }
 
-      function drawCrown(cx, cy) {
-        const x = Math.round(cx - 12);
-        const y = Math.round(cy - 10 + Math.sin(animClock * 7) * 2);
-        ctx.fillStyle = '#070a18';
-        ctx.fillRect(x - 2, y - 2, 28, 22);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(x, y + 6, 24, 10);
-        ctx.fillRect(x, y, 6, 6);
-        ctx.fillRect(x + 9, y - 3, 6, 9);
-        ctx.fillRect(x + 18, y, 6, 6);
-        ctx.fillStyle = '#ca8a04';
-        ctx.fillRect(x, y + 14, 24, 4);
-        ctx.fillStyle = '#ff1b7c';
-        ctx.fillRect(x + 10, y + 8, 4, 4);
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(x + 3, y + 9, 3, 3);
-        ctx.fillRect(x + 18, y + 9, 3, 3);
+      function showIntermissionOverlay(nextRound, standings) {
+        const nextArena = ARENA_MAPS[(nextRound - 1) % ARENA_MAPS.length];
+        overlayTitle.textContent = `FIN MANCHE ${nextRound - 1} / ${TOTAL_ROUNDS} — PROCHAINE ARENE : ${nextArena.name}`;
+        overlaySub.textContent = 'Score cumule : ' + standings.slice(0, 5).map((x, i) => `${i === 0 ? '1ER' : (i + 1) + 'E'} ${x.username} (${x.score} pts)`).join(' • ');
+        overlay.classList.remove('hidden');
+        if (session) session.setEndActionsVisible(false);
+      }
+
+      // ==================== RENDU PIXEL ART 16-BIT SOIGNE ====================
+      function drawCrownSprite(cx, cy) {
+        const bob = Math.round(Math.sin(animClock * 7 + cx * 0.02) * 2);
+        const spr = Math.floor(animClock * 6) % 2 === 0 ? SPR_CROWN_A : SPR_CROWN_B;
+        drawSprite(cx - 14, cy - 10 + bob, spr, {
+          O: '#11162b', Y: '#facc15', W: '#fef9c3', D: '#b45309', R: '#ff1b7c', B: '#38bdf8'
+        }, 2, false);
+        // Petite etincelle pixelisee
+        if (Math.floor(animClock * 8) % 3 === 0) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(cx + 12), Math.round(cy - 12 + bob), 2, 2);
+        }
       }
 
       function draw() {
-        const mp = MAP_PHASES[phaseIdx % MAP_PHASES.length];
-        // Sol damier nocturne 16-bit
+        const mp = getCurrentArena();
+        const th = mp.theme;
+
+        // 1. Dalles en pierre 16-bit & enceinte sculptee
         for (let r = 0; r < ROWS; r++) {
           for (let c = 0; c < COLS; c++) {
-            const border = r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1;
-            ctx.fillStyle = border ? '#1d2757' : ((r + c) % 2 === 0 ? '#11193b' : '#0d1430');
-            ctx.fillRect(c * T, r * T, T, T);
-            if (border) {
-              ctx.fillStyle = '#33417a';
-              ctx.fillRect(c * T + 2, r * T + 2, T - 4, 4);
+            const x = c * T, y = r * T;
+            const isBorder = r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1;
+            if (isBorder) {
+              ctx.fillStyle = th.wallDark; ctx.fillRect(x, y, T, T);
+              ctx.fillStyle = th.wallMid; ctx.fillRect(x + 2, y + 2, T - 4, T - 4);
+              ctx.fillStyle = th.wallTop; ctx.fillRect(x + 2, y + 2, T - 4, 6);
+              ctx.fillStyle = '#090d20'; ctx.fillRect(x + 14, y + 10, 2, T - 12);
+              // Liseres neon sur le bord interieur de l'arene
+              ctx.fillStyle = th.accent;
+              if (r === 0) ctx.fillRect(x, y + T - 3, T, 3);
+              if (r === ROWS - 1) ctx.fillRect(x, y, T, 3);
+              if (c === 0) ctx.fillRect(x + T - 3, y, 3, T);
+              if (c === COLS - 1) ctx.fillRect(x, y, 3, T);
+              // Torches / balises lumineuses dans les 4 coins
+              if ((r === 0 || r === ROWS - 1) && (c === 0 || c === COLS - 1)) {
+                const flick = Math.floor(animClock * 8) % 2 === 0;
+                ctx.fillStyle = flick ? '#fef08a' : '#f97316';
+                ctx.fillRect(x + 10, y + 10, 12, 12);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(x + 14, y + 14, 4, 4);
+              }
+            } else {
+              ctx.fillStyle = (r + c) % 2 === 0 ? th.floorA : th.floorB;
+              ctx.fillRect(x, y, T, T);
+              ctx.fillStyle = th.mortar;
+              ctx.fillRect(x, y, T, 2); ctx.fillRect(x, y, 2, T);
+              ctx.fillStyle = 'rgba(255,255,255,0.04)';
+              ctx.fillRect(x + 2, y + 2, T - 4, 2);
+              if ((r * 7 + c * 13) % 11 === 0) {
+                ctx.fillStyle = 'rgba(255,255,255,0.06)';
+                ctx.fillRect(x + 6, y + 6, 4, 4);
+              }
             }
           }
         }
 
-        // Gouffres / Lave
+        // 2. Fosses de lave pixel art animees
         mp.pits.forEach(([gx, gy, gw, gh]) => {
-          ctx.fillStyle = '#7f1d1d';
-          ctx.fillRect(gx * T, gy * T, gw * T, gh * T);
-          const pulse = Math.sin(animClock * 6) > 0 ? '#f97316' : '#ef4444';
-          ctx.fillStyle = pulse;
+          const px = gx * T, py = gy * T, pw = gw * T, ph = gh * T;
+          ctx.fillStyle = '#290d0d'; ctx.fillRect(px, py, pw, ph);
+          ctx.fillStyle = '#991b1b'; ctx.fillRect(px + 4, py + 4, pw - 8, ph - 8);
           for (let y = gy; y < gy + gh; y++) {
             for (let x = gx; x < gx + gw; x++) {
+              const phase = Math.floor(animClock * 4 + x * 3 + y * 5) % 4;
+              ctx.fillStyle = phase < 2 ? '#dc2626' : '#ea580c';
               ctx.fillRect(x * T + 6, y * T + 6, T - 12, T - 12);
+              ctx.fillStyle = phase === 1 ? '#fef08a' : '#f97316';
+              ctx.fillRect(x * T + 10 + (phase * 2), y * T + 12, 6, 6);
             }
           }
         });
 
-        // Ponts en bois
+        // 3. Ponts en bois 16-bit cloues
         mp.bridges.forEach(([gx, gy, gw, gh]) => {
-          ctx.fillStyle = '#78350f';
-          ctx.fillRect(gx * T, gy * T, gw * T, gh * T);
-          ctx.fillStyle = '#b45309';
-          for (let x = gx * T + 2; x < (gx + gw) * T; x += 10) {
-            ctx.fillRect(x, gy * T + 2, 7, gh * T - 4);
+          const px = gx * T, py = gy * T, pw = gw * T, ph = gh * T;
+          ctx.fillStyle = '#3b1806'; ctx.fillRect(px, py, pw, ph);
+          for (let x = px + 2; x < px + pw - 2; x += 10) {
+            ctx.fillStyle = '#92400e'; ctx.fillRect(x, py + 4, 8, ph - 8);
+            ctx.fillStyle = '#b45309'; ctx.fillRect(x + 1, py + 4, 6, 4);
+            ctx.fillStyle = '#fde68a'; ctx.fillRect(x + 3, py + 6, 2, 2); ctx.fillRect(x + 3, py + ph - 8, 2, 2);
           }
-          ctx.fillStyle = '#facc15';
-          ctx.fillRect(gx * T, gy * T, gw * T, 3);
-          ctx.fillRect(gx * T, (gy + gh) * T - 3, gw * T, 3);
+          ctx.fillStyle = '#78350f'; ctx.fillRect(px, py, pw, 4); ctx.fillRect(px, py + ph - 4, pw, 4);
+          ctx.fillStyle = '#facc15'; ctx.fillRect(px, py, pw, 2); ctx.fillRect(px, py + ph - 2, pw, 2);
         });
 
-        // Tapis roulants animés
+        // 4. Tapis roulants mecaniques animes (chevrons pixel art)
         mp.conveyors.forEach(([gx, gy, gw, gh, dx, dy]) => {
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(gx * T, gy * T, gw * T, gh * T);
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(gx * T + 1, gy * T + 1, gw * T - 2, gh * T - 2);
+          const px = gx * T, py = gy * T, pw = gw * T, ph = gh * T;
+          ctx.fillStyle = '#090d1f'; ctx.fillRect(px, py, pw, ph);
+          ctx.fillStyle = '#1e293b'; ctx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+          ctx.fillStyle = '#334155'; ctx.fillRect(px + 2, py + 2, pw - 4, 3); ctx.fillRect(px + 2, py + ph - 5, pw - 4, 3);
+          const shift = Math.floor(animClock * 42) % 16;
           ctx.fillStyle = '#38bdf8';
-          const shift = Math.floor(animClock * 36) % 16;
           if (dx !== 0) {
-            for (let x = gx * T + 4; x < (gx + gw) * T - 8; x += 16) {
-              const ax = x + (dx > 0 ? shift : -shift) * 0.5;
-              ctx.fillRect(Math.round(ax), gy * T + gh * T / 2 - 4, 6, 8);
+            const stepDir = dx > 0 ? 1 : -1;
+            for (let x = px + 8; x < px + pw - 10; x += 16) {
+              const cx = x + (dx > 0 ? shift - 8 : 8 - shift);
+              if (cx < px + 4 || cx > px + pw - 10) continue;
+              const my = py + Math.floor(ph / 2);
+              ctx.fillRect(Math.round(cx), my - 6, 4, 4);
+              ctx.fillRect(Math.round(cx + stepDir * 4), my - 2, 4, 4);
+              ctx.fillRect(Math.round(cx), my + 2, 4, 4);
             }
           } else {
-            for (let y = gy * T + 4; y < (gy + gh) * T - 8; y += 16) {
-              const ay = y + (dy > 0 ? shift : -shift) * 0.5;
-              ctx.fillRect(gx * T + gw * T / 2 - 4, Math.round(ay), 8, 6);
+            const stepDir = dy > 0 ? 1 : -1;
+            for (let y = py + 8; y < py + ph - 10; y += 16) {
+              const cy = y + (dy > 0 ? shift - 8 : 8 - shift);
+              if (cy < py + 4 || cy > py + ph - 10) continue;
+              const mx = px + Math.floor(pw / 2);
+              ctx.fillRect(mx - 6, Math.round(cy), 4, 4);
+              ctx.fillRect(mx - 2, Math.round(cy + stepDir * 4), 4, 4);
+              ctx.fillRect(mx + 2, Math.round(cy), 4, 4);
             }
           }
         });
 
-        // Portails néon
+        // 5. Portails lumineux pixel art (vortex concentrique anime)
         mp.portals.forEach((pr) => {
           const px = pr.x * T, py = pr.y * T;
-          const pPulse = Math.floor(animClock * 8) % 2 === 0;
+          const phase = Math.floor(animClock * 8) % 4;
+          ctx.fillStyle = '#090d20'; ctx.fillRect(px, py, T, T);
           ctx.fillStyle = pr.col;
-          ctx.fillRect(px + 2, py + 2, T - 4, T - 4);
-          ctx.fillStyle = pPulse ? '#ffffff' : '#090d22';
-          ctx.fillRect(px + 8, py + 8, T - 16, T - 16);
+          ctx.fillRect(px + 2, py + 4, T - 4, T - 8);
+          ctx.fillRect(px + 4, py + 2, T - 8, T - 4);
+          ctx.fillStyle = phase % 2 === 0 ? pr.hi : '#090d20';
+          ctx.fillRect(px + 6, py + 6, T - 12, T - 12);
+          ctx.fillStyle = phase % 2 === 0 ? '#090d20' : '#ffffff';
+          ctx.fillRect(px + 10, py + 10, T - 20, T - 20);
+          ctx.fillStyle = '#ffffff';
+          const ox = phase === 0 ? 12 : (phase === 1 ? 16 : (phase === 2 ? 16 : 12));
+          const oy = phase < 2 ? 12 : 16;
+          ctx.fillRect(px + ox, py + oy, 4, 4);
         });
 
-        // Murs coulissants
+        // 6. Murs interieurs 16-bit biseautes
         mp.walls.forEach(([gx, gy, gw, gh]) => {
-          ctx.fillStyle = '#050814';
-          ctx.fillRect(gx * T, gy * T, gw * T, gh * T);
-          ctx.fillStyle = '#3b4a8c';
-          ctx.fillRect(gx * T + 2, gy * T + 2, gw * T - 4, gh * T - 4);
-          ctx.fillStyle = '#60a5fa';
-          ctx.fillRect(gx * T + 2, gy * T + 2, gw * T - 4, 6);
+          const px = gx * T, py = gy * T, pw = gw * T, ph = gh * T;
+          ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(px + 4, py + 6, pw, ph);
+          ctx.fillStyle = '#070a18'; ctx.fillRect(px, py, pw, ph);
+          ctx.fillStyle = th.wallDark; ctx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+          ctx.fillStyle = th.wallMid; ctx.fillRect(px + 4, py + 4, pw - 8, ph - 10);
+          ctx.fillStyle = th.wallTop; ctx.fillRect(px + 4, py + 4, pw - 8, 6);
+          ctx.fillStyle = th.accent; ctx.fillRect(px + 6, py + 6, pw - 12, 2);
         });
 
-        // Ondes de choc
+        // 7. Ondes de choc & arcs d'attaque pixel art
         shockwaves.forEach((sw) => {
           ctx.save();
           ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
-          ctx.strokeStyle = sw.col;
-          ctx.lineWidth = 3;
-          ctx.strokeRect(Math.round(sw.x - sw.r), Math.round(sw.y - sw.r), Math.round(sw.r * 2), Math.round(sw.r * 2));
+          drawPixelRing(sw.x, sw.y, sw.r, sw.col);
+          ctx.restore();
+        });
+        slashArcs.forEach((sl) => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sl.life / sl.maxLife);
+          ctx.fillStyle = sl.col;
+          for (let k = -3; k <= 3; k++) {
+            const a = sl.angle + k * 0.24;
+            const sx = Math.round((sl.x + Math.cos(a) * 26) / 2) * 2;
+            const sy = Math.round((sl.y + Math.sin(a) * 26) / 2) * 2;
+            ctx.fillRect(sx - 3, sy - 3, 6, 6);
+          }
           ctx.restore();
         });
 
-        // Joueurs
-        fighters.forEach((f) => {
+        // 8. Personnages expressifs 16-bit (Y-sortes proprement)
+        const sortedDraw = Array.from(fighters.values()).sort((a, b) => a.y - b.y);
+        sortedDraw.forEach((f) => {
           const pal = FIGHTER_PALS[f.slot % FIGHTER_PALS.length];
-          const isHolder = crown.holderKey === f.key;
-          const sx = Math.round(f.x);
-          const sy = Math.round(f.y);
+          const isHolder = Boolean(getHeldCrown(f.key));
+          const sx = Math.round(f.x), sy = Math.round(f.y);
+          const shakeX = f.stunTimer > 0 ? (Math.floor(animClock * 32) % 2 === 0 ? -2 : 2) : 0;
           const fy = Math.round(sy - f.z);
+          const flipX = f.facingX < -0.1;
 
+          // Trainee fantome pixelisee pendant le dash
+          f.dashTrail.forEach((tr) => {
+            ctx.globalAlpha = (tr.life / tr.maxLife) * 0.45;
+            ctx.fillStyle = pal.hi;
+            ctx.fillRect(Math.round(tr.x) - 10, Math.round(tr.y) - 14, 20, 24);
+          });
+          ctx.globalAlpha = 1;
+
+          // Halo dore anime autour du porteur de couronne
           if (isHolder) {
-            ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
-            ctx.fillRect(sx - 24, fy - 24, 48, 48);
+            const haloR = 22 + Math.round(Math.sin(animClock * 8) * 3);
+            drawPixelRing(sx, fy, haloR, 'rgba(250, 204, 21, 0.55)');
           }
-          // Ombre
-          ctx.fillStyle = 'rgba(0,0,0,0.45)';
-          ctx.fillRect(sx - 12, sy + 8, 24, 7);
-          // Corps 16-bit
-          ctx.fillStyle = '#070a18';
-          ctx.fillRect(sx - 14, fy - 14, 28, 28);
-          ctx.fillStyle = f.stunTimer > 0 ? '#94a3b8' : pal.main;
-          ctx.fillRect(sx - 12, fy - 12, 24, 24);
-          ctx.fillStyle = pal.hi;
-          ctx.fillRect(sx - 10, fy - 10, 20, 6);
-          // Yeux
-          ctx.fillStyle = '#070a18';
-          ctx.fillRect(sx - 6, fy - 4, 4, 4);
-          ctx.fillRect(sx + 2, fy - 4, 4, 4);
-          // Étoiles d'étourdissement 1s
+
+          // Ombre portee pixelisee
+          const shScale = Math.max(0.5, 1 - f.z / 90);
+          pxOvalShadow(sx, sy + 12, Math.round(14 * shScale), Math.round(5 * shScale), 'rgba(0,0,0,0.46)');
+
+          // Choix frame marche/idle + flash blanc/jaune sur etourdissement
+          const isMoving = Math.hypot(f.vx, f.vy) > 15;
+          const walkStep = Math.floor(f.walkClock) % 2;
+          const spr = isMoving ? (walkStep === 0 ? SPR_HERO_WALK1 : SPR_HERO_WALK2) : SPR_HERO_IDLE;
+          const flashOn = f.hitFlash > 0 && Math.floor(animClock * 28) % 2 === 0;
+          const spritePal = flashOn
+            ? { O: '#ffffff', H: '#fef9c3', M: '#fef08a', D: '#facc15', C: '#ffffff', S: '#ffffff', E: '#0f172a', G: '#ffffff' }
+            : {
+              O: '#090d1f',
+              H: f.stunTimer > 0 ? '#cbd5e1' : pal.hi,
+              M: f.stunTimer > 0 ? '#94a3b8' : pal.main,
+              D: f.stunTimer > 0 ? '#475569' : pal.dark,
+              C: f.stunTimer > 0 ? '#64748b' : pal.cape,
+              S: pal.skin,
+              E: pal.visor,
+              G: '#facc15'
+            };
+
+          drawSprite(sx - 16 + shakeX, fy - 22, spr, spritePal, 2, flipX);
+
+          // Etoiles pixel art d'etourdissement 1s
           if (f.stunTimer > 0) {
             for (let k = 0; k < 3; k++) {
-              const a = animClock * 10 + k * (Math.PI * 2 / 3);
-              ctx.fillStyle = '#facc15';
-              ctx.fillRect(Math.round(sx + Math.cos(a) * 14) - 2, Math.round(fy - 22 + Math.sin(a) * 4), 4, 4);
+              const a = animClock * 11 + k * (Math.PI * 2 / 3);
+              const ex = Math.round(sx + Math.cos(a) * 16);
+              const ey = Math.round(fy - 26 + Math.sin(a) * 4);
+              ctx.fillStyle = '#090d1f'; ctx.fillRect(ex - 3, ey - 3, 6, 6);
+              ctx.fillStyle = k % 2 === 0 ? '#facc15' : '#ffffff'; ctx.fillRect(ex - 2, ey - 2, 4, 4);
             }
           }
-          // Pseudo + score
-          ctx.font = '700 9px Silkscreen, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#050814';
-          ctx.fillText(f.username.slice(0, 10), sx + 1, fy + 25);
+
+          // Pseudo
+          ctx.font = '700 9px Silkscreen, monospace'; ctx.textAlign = 'center';
+          ctx.fillStyle = '#050814'; ctx.fillText(f.username.slice(0, 10), sx + 1, fy + 25);
           ctx.fillStyle = f.key === selfKey ? '#4ade80' : '#ffffff';
           ctx.fillText(f.username.slice(0, 10), sx, fy + 24);
           ctx.textAlign = 'left';
         });
 
-        // Couronne
-        drawCrown(crown.x, crown.y);
+        // 9. Couronnes dorees animees en pixel art (1 a 3 selon nb joueurs)
+        crowns.forEach((cr) => drawCrownSprite(cr.x, cr.y));
 
-        // Particules
+        // 10. Particules pixel art
         particles.forEach((pt) => {
           ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
           ctx.fillStyle = pt.col;
@@ -701,77 +1025,68 @@
         });
         ctx.globalAlpha = 1;
 
-        // Mini classement live haut-gauche
+        // 11. Mini classement live cumule en haut-gauche
         const sorted = Array.from(fighters.values()).sort((a, b) => b.score - a.score);
-        const panelH = 22 + Math.min(6, sorted.length) * 17;
-        ctx.fillStyle = 'rgba(7, 10, 24, 0.84)';
-        ctx.fillRect(10, 10, 182, panelH);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(10, 10, 182, panelH);
+        const panelH = 24 + Math.min(6, sorted.length) * 17;
+        ctx.fillStyle = 'rgba(7, 10, 24, 0.86)'; ctx.fillRect(10, 10, 196, panelH);
+        ctx.strokeStyle = th.accent; ctx.lineWidth = 2; ctx.strokeRect(10, 10, 196, panelH);
         ctx.font = '700 9px Silkscreen, monospace';
         ctx.fillStyle = '#facc15';
-        ctx.fillText(mp.name, 18, 24);
+        ctx.fillText(`MANCHE ${roundNum}/${TOTAL_ROUNDS} • ${mp.name.slice(0, 11)}`, 18, 24);
         sorted.slice(0, 6).forEach((f, idx) => {
           const ry = 40 + idx * 17;
+          const fPal = FIGHTER_PALS[f.slot % FIGHTER_PALS.length];
+          ctx.fillStyle = fPal.main; ctx.fillRect(16, ry - 7, 6, 7);
           ctx.fillStyle = f.key === selfKey ? '#4ade80' : '#e2e8f0';
-          ctx.fillText(`${idx + 1}. ${f.username.slice(0, 9)}`, 18, ry);
+          ctx.fillText(`${idx + 1}. ${f.username.slice(0, 9)}`, 26, ry);
           ctx.textAlign = 'right';
           ctx.fillStyle = '#facc15';
-          ctx.fillText(`${Math.floor(f.score)}`, 184, ry);
+          ctx.fillText(`${Math.floor(f.score)}`, 198, ry);
           ctx.textAlign = 'left';
         });
-
-        // Alerte 3 s avant changement de carte
-        if (phaseTimer <= 3 && !gameOver) {
-          ctx.fillStyle = 'rgba(113, 63, 18, 0.92)';
-          ctx.fillRect(W / 2 - 175, 10, 350, 32);
-          ctx.strokeStyle = '#facc15';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(W / 2 - 175, 10, 350, 32);
-          ctx.font = '700 11px Silkscreen, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#fef08a';
-          ctx.fillText(`CHANGEMENT DE CARTE : ${Math.ceil(phaseTimer)}s`, W / 2, 30);
-          ctx.textAlign = 'left';
-        }
       }
 
       function startMatch(ctxInfo) {
-        isHost = Boolean(ctxInfo.isHost || ctxInfo.isSoloTrial);
-        isSoloTrial = Boolean(ctxInfo.isSoloTrial || (ctxInfo.players && ctxInfo.players.length <= 1));
+        isHost = Boolean(ctxInfo.isHost);
         selfKey = ctxInfo.self ? ctxInfo.self.key : 'self';
         selfName = ctxInfo.self ? ctxInfo.self.username : 'TOI';
         selfSlot = Math.max(0, Number(ctxInfo.mySlot || 0));
+        adminBotsActive = Boolean(ctxInfo.adminBotsEnabled && (!ctxInfo.players || ctxInfo.players.length <= 1));
 
         fighters.clear();
         particles = [];
         shockwaves = [];
-        timeLeft = MATCH_DURATION;
-        phaseIdx = 0;
-        phaseTimer = PHASE_INTERVAL;
-        crown = { x: W / 2, y: H / 2, holderKey: null, immuneTimer: 0 };
+        slashArcs = [];
+        roundNum = 1;
+        intermissionTimer = 0;
+        timeLeft = ROUND_DURATION;
         gameOver = false;
         running = true;
 
         if (ctxInfo.players && ctxInfo.players.length > 1) {
           ctxInfo.players.forEach((p) => {
-            fighters.set(p.key, createFighter(p.key, p.username, p.slot, false));
+            const f = createFighter(p.key, p.username, p.slot, false);
+            if (f.snapBuf) f.snapBuf.push({ x: f.x, y: f.y, vx: 0, vy: 0, angle: 0, state: { z: 0, fx: 1, dash: false } });
+            fighters.set(p.key, f);
           });
         } else {
           fighters.set(selfKey, createFighter(selfKey, selfName, 0, false));
-          ['BOT_REX', 'BOT_NOVA', 'BOT_ZAP'].forEach((bn, i) => {
-            fighters.set(`bot_${i}`, createFighter(`bot_${i}`, bn, i + 1, true));
-          });
+          // Zero bot par defaut : bots uniquement si Admin (Enzo) active BOTS TEST (ADMIN)
+          if (adminBotsActive) {
+            ['BOT_REX', 'BOT_NOVA', 'BOT_ZAP'].forEach((bn, i) => {
+              fighters.set(`bot_${i}`, createFighter(`bot_${i}`, bn, i + 1, true));
+            });
+          }
         }
 
+        setupCrownsForRound();
         overlay.classList.add('hidden');
         if (session) session.setEndActionsVisible(false);
       }
 
       window.addEventListener('keydown', (e) => {
         keys[e.code] = true;
-        if (!running || gameOver) return;
+        if (!running || gameOver || intermissionTimer > 0) return;
         const meF = fighters.get(selfKey);
         if (!meF) return;
         if (e.code === 'Space' && !e.repeat) {
@@ -785,7 +1100,7 @@
       window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
       canvas.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || !running || gameOver) return;
+        if (e.button !== 0 || !running || gameOver || intermissionTimer > 0) return;
         const meF = fighters.get(selfKey);
         if (!meF) return;
         const rect = canvas.getBoundingClientRect();
@@ -815,7 +1130,7 @@
           gameId: 'crown-scramble',
           minPlayers: 1,
           maxPlayers: 10,
-          events: ['cs_pos', 'cs_host', 'steal_req', 'crown_steal', 'crown_pickup', 'match_end'],
+          events: ['cs_pos', 'cs_host', 'steal_req', 'crown_steal', 'crown_pickup', 'cs_intermission', 'cs_round', 'match_end'],
           onReady(ctxInfo) {
             if (!running && !gameOver) startMatch(ctxInfo);
           },
@@ -827,15 +1142,30 @@
                 f = createFighter(p.key, p.username || 'JOUEUR', Number(p.slot || 1), false);
                 fighters.set(p.key, f);
               }
-              f.tx = Number(p.x || f.tx);
-              f.ty = Number(p.y || f.ty);
-              f.z = Number(p.z || 0);
+              if (f.snapBuf) {
+                f.snapBuf.push({
+                  x: Number(p.x || f.x),
+                  y: Number(p.y || f.y),
+                  vx: Number(p.vx || 0),
+                  vy: Number(p.vy || 0),
+                  angle: 0,
+                  state: { z: Number(p.z || 0), fx: Number(p.fx ?? 1), dash: Boolean(p.dash) }
+                });
+              }
             } else if (evName === 'cs_host' && !isHost) {
+              if (typeof p.roundNum === 'number' && p.roundNum !== roundNum) {
+                startNextRoundOnBoard(p.roundNum);
+              }
               if (typeof p.timeLeft === 'number') timeLeft = p.timeLeft;
-              if (typeof p.phaseIdx === 'number') phaseIdx = p.phaseIdx;
-              if (typeof p.phaseTimer === 'number') phaseTimer = p.phaseTimer;
-              crown.holderKey = p.holderKey || null;
-              if (!crown.holderKey) { crown.x = Number(p.cx || W / 2); crown.y = Number(p.cy || H / 2); }
+              if (Array.isArray(p.crowns)) {
+                p.crowns.forEach((rc) => {
+                  const cr = crowns.find((c) => c.id === rc.id);
+                  if (cr) {
+                    cr.holderKey = rc.hk || null;
+                    if (!cr.holderKey) { cr.x = Number(rc.x || cr.spawnX); cr.y = Number(rc.y || cr.spawnY); }
+                  }
+                });
+              }
               if (Array.isArray(p.scores)) {
                 p.scores.forEach((sc) => {
                   const f = fighters.get(sc.key);
@@ -845,34 +1175,57 @@
             } else if (evName === 'steal_req' && isHost) {
               const att = fighters.get(p.attackerKey);
               const vic = fighters.get(p.victimKey);
-              if (att && vic && Math.hypot(att.x - vic.x, att.y - vic.y) < 75) {
+              if (att && vic && Math.hypot(att.x - vic.x, att.y - vic.y) < 80) {
                 attemptSteal(att, vic, p.method);
               }
             } else if (evName === 'crown_steal') {
-              crown.holderKey = p.attackerKey;
-              crown.immuneTimer = 0.65;
+              const cr = crowns.find((c) => c.id === p.crownId) || crowns[0];
+              if (cr) { cr.holderKey = p.attackerKey; cr.immuneTimer = 0.65; }
               const vic = fighters.get(p.victimKey);
               if (vic) {
                 vic.stunTimer = 1.0;
-                spawnBurst(vic.x, vic.y, '#facc15', 18);
+                vic.hitFlash = 0.45;
+                spawnBurst(vic.x, vic.y, '#facc15', 20);
+                shockwaves.push({ x: vic.x, y: vic.y, r: 10, maxR: 60, life: 0.34, maxLife: 0.34, col: '#facc15' });
               }
-            } else if (evName === 'crown_pickup' && isHost && !crown.holderKey) {
-              if (fighters.has(p.key)) {
-                crown.holderKey = p.key;
-                crown.immuneTimer = 0.45;
+            } else if (evName === 'crown_pickup' && isHost) {
+              const cr = crowns.find((c) => c.id === p.crownId);
+              if (cr && !cr.holderKey && fighters.has(p.key) && !getHeldCrown(p.key)) {
+                cr.holderKey = p.key;
+                cr.immuneTimer = 0.45;
               }
+            } else if (evName === 'cs_intermission' && !isHost) {
+              intermissionTimer = 3.5;
+              showIntermissionOverlay(Number(p.nextRound || roundNum + 1), Array.isArray(p.standings) ? p.standings : []);
+            } else if (evName === 'cs_round' && !isHost) {
+              startNextRoundOnBoard(Number(p.roundNum || roundNum + 1));
             } else if (evName === 'match_end') {
               finalizeMatch(p.standings);
             }
           },
           onRematch(_, ctxInfo) {
             startMatch(ctxInfo);
+          },
+          onToggleBots(_, ctxInfo) {
+            startMatch(ctxInfo);
+          },
+          onHostChange(_, ctxInfo) {
+            isHost = Boolean(ctxInfo && ctxInfo.isHost);
+          },
+          onOpponentDisconnect(missing) {
+            if (!missing || !missing.key) return;
+            fighters.delete(missing.key);
+            crowns.forEach((cr) => {
+              if (cr.holderKey === missing.key) {
+                cr.holderKey = null; cr.x = cr.spawnX; cr.y = cr.spawnY;
+              }
+            });
           }
         });
       } else {
         startMatch({
           isHost: true,
-          isSoloTrial: true,
+          adminBotsEnabled: false,
           self: { key: 'local', username: 'TOI' },
           mySlot: 0,
           players: [{ key: 'local', username: 'TOI', slot: 0 }]
