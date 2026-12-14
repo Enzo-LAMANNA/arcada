@@ -30,6 +30,75 @@
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=20">
   <link rel="stylesheet" href="css/account.css?v=27">
+  <style>
+    .catalog-card.is-maintenance {
+      position: relative;
+      cursor: not-allowed !important;
+      transform: none !important;
+      transition: none !important;
+      border-color: #475569 !important;
+      box-shadow: 0 4px 0 #050714 !important;
+    }
+    .catalog-card.is-maintenance:hover,
+    .catalog-card.is-maintenance:focus-within {
+      transform: none !important;
+      box-shadow: 0 4px 0 #050714 !important;
+      border-color: #475569 !important;
+    }
+    .catalog-card.is-maintenance .cart-top-bar,
+    .catalog-card.is-maintenance .cart-inner {
+      filter: grayscale(100%);
+      opacity: 0.48;
+      pointer-events: none;
+      user-select: none;
+    }
+    .catalog-card.is-maintenance .catalog-thumb,
+    .catalog-card.is-maintenance .btn-play-game {
+      cursor: not-allowed !important;
+      pointer-events: none;
+    }
+    .maintenance-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      cursor: not-allowed;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(9, 13, 34, 0.22) 0px,
+        rgba(9, 13, 34, 0.22) 8px,
+        rgba(2, 6, 23, 0.36) 8px,
+        rgba(2, 6, 23, 0.36) 16px
+      );
+    }
+    .maintenance-badge {
+      display: inline-block;
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      line-height: 1.35;
+      text-align: center;
+      color: #fef08a;
+      background: #0b0f26;
+      border: 2px solid #facc15;
+      padding: 8px 12px;
+      box-shadow: 0 0 0 2px #050714, 0 4px 0 #050714;
+      text-transform: uppercase;
+      image-rendering: pixelated;
+    }
+    .search-item-maintenance {
+      filter: grayscale(100%);
+      opacity: 0.6;
+      cursor: not-allowed !important;
+    }
+    .search-item-maintenance:hover {
+      background: transparent !important;
+    }
+  </style>
 </head>
 <body class="page-catalog-home">
   <!-- Fond animé exclusif à la page de choix des jeux (formes géométriques mobiles + étoiles blanches scintillantes) -->
@@ -486,13 +555,15 @@
     const FEATURED_WIDE_IDS = new Set([
       'rc-racing', 'jetpack-joyride', 'pacman', 'tetris', 'platformer', 'dino-runner', 'dungeon-rpg', 'pong'
     ]);
+    const MAINTENANCE_GAME_IDS = new Set(['dungeon-rpg', 'dungeon-quest']);
 
     function buildCatalogOnce() {
       const frag = document.createDocumentFragment();
       games.forEach((game, idx) => {
         const isWide = Boolean(game.topRated || FEATURED_WIDE_IDS.has(game.id));
+        const isMaintenance = MAINTENANCE_GAME_IDS.has(game.id);
         const card = document.createElement('article');
-        card.className = `catalog-card accent-${game.accent}${game.topRated ? ' card-top-rated' : ''}${isWide ? ' card-featured-wide' : ''}`;
+        card.className = `catalog-card accent-${game.accent}${game.topRated ? ' card-top-rated' : ''}${isWide ? ' card-featured-wide' : ''}${isMaintenance ? ' is-maintenance' : ''}`;
         card.dataset.genre = game.genre;
         card.dataset.normName = normalizeText(game.name);
         card.innerHTML = `
@@ -522,8 +593,34 @@
         genre.textContent = game.genreLabel;
         const thumb = card.querySelector('.catalog-thumb');
         const play = card.querySelector('.btn-play-game');
-        if (/^games\/[a-z0-9-]+\/index\.html$/.test(game.url)) thumb.href = play.href = game.url;
-        thumb.setAttribute('aria-label', 'Jouer à ' + game.name);
+        if (isMaintenance) {
+          thumb.removeAttribute('href');
+          play.removeAttribute('href');
+          thumb.setAttribute('aria-disabled', 'true');
+          play.setAttribute('aria-disabled', 'true');
+          thumb.setAttribute('tabindex', '-1');
+          play.setAttribute('tabindex', '-1');
+          play.textContent = 'EN MAINTENANCE';
+          card.setAttribute('aria-disabled', 'true');
+          const overlay = document.createElement('div');
+          overlay.className = 'maintenance-overlay';
+          overlay.setAttribute('role', 'status');
+          const badge = document.createElement('span');
+          badge.className = 'maintenance-badge';
+          badge.textContent = 'EN MAINTENANCE POUR REWORK';
+          overlay.appendChild(badge);
+          card.appendChild(overlay);
+          const blockLaunch = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          };
+          card.addEventListener('click', blockLaunch, true);
+          thumb.addEventListener('click', blockLaunch);
+          play.addEventListener('click', blockLaunch);
+        } else if (/^games\/[a-z0-9-]+\/index\.html$/.test(game.url)) {
+          thumb.href = play.href = game.url;
+        }
+        thumb.setAttribute('aria-label', isMaintenance ? (game.name + ' — En maintenance pour rework') : ('Jouer à ' + game.name));
         thumb.querySelector('canvas').dataset.thumb = game.id;
         play.className += ' btn-' + game.accent;
         const title = card.querySelector('.catalog-title');
@@ -705,16 +802,25 @@
         searchDropdown.textContent = '';
         const frag = document.createDocumentFragment();
         matches.forEach((g) => {
-          const a = document.createElement('a');
-          a.href = g.url;
-          a.className = 'search-item';
+          const isMaintenance = MAINTENANCE_GAME_IDS.has(g.id);
+          const a = document.createElement(isMaintenance ? 'div' : 'a');
+          if (!isMaintenance) {
+            a.href = g.url;
+          } else {
+            a.setAttribute('aria-disabled', 'true');
+            a.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+            });
+          }
+          a.className = 'search-item' + (isMaintenance ? ' search-item-maintenance' : '');
           a.setAttribute('role', 'option');
           const nameSpan = document.createElement('span');
           nameSpan.className = 'search-item-name';
           nameSpan.textContent = g.name;
           const tagSpan = document.createElement('span');
-          tagSpan.className = `game-tag tag-${g.accent}`;
-          tagSpan.textContent = g.genreLabel;
+          tagSpan.className = isMaintenance ? 'game-tag tag-yellow' : `game-tag tag-${g.accent}`;
+          tagSpan.textContent = isMaintenance ? 'EN MAINTENANCE POUR REWORK' : g.genreLabel;
           a.append(nameSpan, tagSpan);
           frag.appendChild(a);
         });
