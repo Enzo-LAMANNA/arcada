@@ -569,6 +569,8 @@
     let shakeAmp = 0;
     let zoneClearTimer = 0;
     let zoneTransitioning = false;
+    let pendingZoneComplete = false;
+    let pendingNextZone = false;
     let bannerText = '';
     let bannerCol = '#facc15';
     let bannerTimer = 0;
@@ -856,8 +858,8 @@
       if (newlyPainted > 0 && awardPoints) {
         addScore(newlyPainted * 4);
         const pct = updateCoverageHUD();
-        if (pct >= 96 && !zoneTransitioning && zoneClearTimer <= 0 && running && !gameOver) {
-          completeZone();
+        if (pct >= 96 && !pendingZoneComplete && !zoneTransitioning && !pendingNextZone && zoneClearTimer <= 0 && running && !gameOver) {
+          pendingZoneComplete = true;
         }
       }
       return newlyPainted;
@@ -865,7 +867,7 @@
 
     // Gray enemies erase painted tiles back to monochrome
     function eraseCircle(wx, wy, radius) {
-      if (!gridPainted || !paintCtx || !grayCanvas || zoneTransitioning) return;
+      if (!gridPainted || !paintCtx || !grayCanvas || zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
       const cMin = Math.max(1, Math.floor((wx - radius) / CELL));
       const cMax = Math.min(worldCols - 2, Math.floor((wx + radius) / CELL));
       const rMin = Math.max(1, Math.floor((wy - radius) / CELL));
@@ -934,7 +936,9 @@
       }
       const burstCol = getCurrentPaintColor();
       for (let i = 0; i < enemies.length; i++) {
-        spawnParticles(enemies[i].x, enemies[i].y, burstCol, 14, 220);
+        const e = enemies[i];
+        if (!e) continue;
+        spawnParticles(e.x, e.y, burstCol, 14, 220);
       }
       enemies.length = 0;
       bullets.length = 0;
@@ -1003,6 +1007,8 @@
     function initZone(zNum) {
       zone = Math.max(1, Math.floor(Number(zNum) || 1));
       zoneTransitioning = false;
+      pendingZoneComplete = false;
+      pendingNextZone = false;
       zoneClearTimer = 0;
       zoneEl.textContent = String(zone);
       buildZoneMaps(zone);
@@ -1042,6 +1048,8 @@
       hp = MAX_HP;
       zoneClearTimer = 0;
       zoneTransitioning = false;
+      pendingZoneComplete = false;
+      pendingNextZone = false;
       paintHueIdx = 0;
       particles.length = 0;
       shockwaves.length = 0;
@@ -1064,7 +1072,7 @@
     }
 
     function triggerJump() {
-      if (!running || paused || gameOver || zoneTransitioning || zoneClearTimer > 0) return;
+      if (!running || paused || gameOver || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0) return;
       if (player.z > 0 || player.jumpCd > 0) return;
       player.vz = 335;
       player.jumpCd = 0.25;
@@ -1073,7 +1081,7 @@
     }
 
     function firePaint() {
-      if (!running || paused || gameOver || zoneTransitioning || zoneClearTimer > 0 || player.fireCd > 0) return;
+      if (!running || paused || gameOver || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0 || player.fireCd > 0) return;
       if (usingMouseAim) updateAimFromMouse();
       player.fireCd = 0.14;
       const col = getCurrentPaintColor();
@@ -1106,10 +1114,10 @@
       spawnParticles(bx, by, '#facc15', 14, 210);
       triggerShake(6, 0.22);
       playSfx('coin');
-      if (zoneTransitioning) return;
+      if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
       // Paint and knockback enemies in radius
       for (let i = enemies.length - 1; i >= 0; i--) {
-        if (zoneTransitioning) return;
+        if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
         const e = enemies[i];
         if (!e) continue;
         const d = Math.hypot(e.x - bx, e.y - by);
@@ -1120,7 +1128,7 @@
     }
 
     function damageEnemy(idx, dmg, pushX, pushY, col) {
-      if (zoneTransitioning) return;
+      if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
       const e = enemies[idx];
       if (!e) return;
       e.hp -= dmg;
@@ -1148,7 +1156,7 @@
     }
 
     function hurtPlayer(fromX, fromY) {
-      if (player.invuln > 0 || player.z > 10 || zoneTransitioning || zoneClearTimer > 0) return;
+      if (player.invuln > 0 || player.z > 10 || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0) return;
       hp--;
       renderHearts(hp, MAX_HP);
       player.invuln = 1.4;
@@ -1176,11 +1184,12 @@
     }
 
     function update(dt) {
+      if (pendingZoneComplete || pendingNextZone) return;
       if (zoneTransitioning || zoneClearTimer > 0) {
         zoneClearTimer -= dt;
         if (zoneClearTimer <= 0) {
           zoneClearTimer = 0;
-          initZone(zone + 1);
+          pendingNextZone = true;
         }
         return;
       }
@@ -1239,9 +1248,9 @@
           spawnParticles(player.x, player.y, col, 18, 195);
           triggerShake(4, 0.14);
           playSfx('hit');
-          if (zoneTransitioning) return;
+          if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
           for (let i = enemies.length - 1; i >= 0; i--) {
-            if (zoneTransitioning) return;
+            if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
             const e = enemies[i];
             if (!e) continue;
             const d = Math.hypot(e.x - player.x, e.y - player.y);
@@ -1253,7 +1262,7 @@
       } else if (moving) {
         // Walking paints trail beneath feet
         paintCircle(player.x, player.y + 6, 18, getCurrentPaintColor(), true);
-        if (zoneTransitioning) return;
+        if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
       }
 
       // Continuous firing (mouse left click OR E/X/Shift)
@@ -1263,7 +1272,7 @@
 
       // Update paint bullets
       for (let i = bullets.length - 1; i >= 0; i--) {
-        if (zoneTransitioning) return;
+        if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
         const b = bullets[i];
         if (!b) continue;
         b.x += b.vx * dt;
@@ -1273,17 +1282,18 @@
         if (b.paintTick <= 0) {
           b.paintTick = 0.045;
           paintCircle(b.x, b.y, 14, b.col, true);
-          if (zoneTransitioning) return;
+          if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
         }
         let hit = false;
         // Hit rainbow bomb?
         for (let bi = bombs.length - 1; bi >= 0; bi--) {
+          if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
           const bm = bombs[bi];
           if (!bm) continue;
           if (Math.hypot(b.x - bm.x, b.y - bm.y) < 22) {
             bombs.splice(bi, 1);
             triggerBombExplosion(bm.x, bm.y);
-            if (zoneTransitioning) return;
+            if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
             hit = true;
             break;
           }
@@ -1291,14 +1301,15 @@
         // Hit gray enemy?
         if (!hit) {
           for (let ei = enemies.length - 1; ei >= 0; ei--) {
+            if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
             const e = enemies[ei];
             if (!e) continue;
             if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + 8) {
               paintCircle(b.x, b.y, 24, b.col, true);
-              if (zoneTransitioning) return;
+              if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
               const curEi = enemies.indexOf(e);
               if (curEi !== -1) damageEnemy(curEi, 1, b.vx, b.vy, b.col);
-              if (zoneTransitioning) return;
+              if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
               hit = true;
               break;
             }
@@ -1309,7 +1320,7 @@
           if (!hit) {
             paintCircle(b.x, b.y, 28, b.col, true);
             spawnParticles(b.x, b.y, b.col, 6, 120);
-            if (zoneTransitioning) return;
+            if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
           }
           const bIdx = bullets.indexOf(b);
           if (bIdx !== -1) bullets.splice(bIdx, 1);
@@ -1339,14 +1350,14 @@
         });
       }
       for (let i = bombs.length - 1; i >= 0; i--) {
-        if (zoneTransitioning) return;
+        if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
         const bm = bombs[i];
         if (!bm) continue;
         bm.anim += dt;
         if (player.z < 12 && Math.hypot(player.x - bm.x, player.y - bm.y) < 28) {
           bombs.splice(i, 1);
           triggerBombExplosion(bm.x, bm.y);
-          if (zoneTransitioning) return;
+          if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
         }
       }
 
@@ -1358,7 +1369,7 @@
       }
 
       for (let i = enemies.length - 1; i >= 0; i--) {
-        if (zoneTransitioning || gameOver || !running) return;
+        if (zoneTransitioning || pendingZoneComplete || pendingNextZone || gameOver || !running) return;
         const e = enemies[i];
         if (!e) continue;
         e.anim += dt * (e.type === 'wolf' ? 9 : 5.5);
@@ -1416,6 +1427,7 @@
       if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
+        if (!p) continue;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vy += 260 * dt;
@@ -1424,6 +1436,7 @@
       }
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const w = shockwaves[i];
+        if (!w) continue;
         w.life -= dt;
         w.r = 8 + (1 - w.life / w.maxLife) * (w.maxR - 8);
         if (w.life <= 0) shockwaves.splice(i, 1);
@@ -1714,7 +1727,19 @@
         animClock += dt;
 
         if (running && !paused && !gameOver) {
+          if (pendingNextZone) {
+            pendingNextZone = false;
+            initZone(zone + 1);
+          }
           update(dt);
+          if (pendingZoneComplete && !zoneTransitioning) {
+            pendingZoneComplete = false;
+            completeZone();
+          }
+          if (pendingNextZone) {
+            pendingNextZone = false;
+            initZone(zone + 1);
+          }
           updateFX(dt);
         } else {
           updateFX(dt * 0.4);
