@@ -152,6 +152,27 @@
       background: #070b1d;
       border: 1px solid #3b4b8a;
     }
+    .upg-card.is-rare {
+      border-color: #f59e0b;
+      background: #1b1742;
+    }
+    .upg-card.is-rare:hover {
+      border-color: #fef08a;
+      background: #28205c;
+    }
+    .upg-rarity {
+      font-size: 0.48rem;
+      letter-spacing: 0.08em;
+      padding: 2px 6px;
+      border: 1px solid #3b4b8a;
+      background: #0a1029;
+      color: #94a3c4;
+    }
+    .upg-rarity.rare {
+      border-color: #facc15;
+      background: #2e1d08;
+      color: #fde047;
+    }
     .upg-name {
       font-size: 0.72rem;
       color: #38bdf8;
@@ -733,6 +754,41 @@
       ], GOLEM_PAL)
     ];
 
+    // 5. Ennemi à distance (Mage / Cracheur, dès niveau 6)
+    const SHOOTER_PAL = { K: '#13071d', L: '#f9a8d4', M: '#ec4899', D: '#9d174d', O: '#facc15', W: '#ffffff', P: '#4c1d95' };
+    const SPR_SHOOTER = [
+      compileSprite([
+        '......KKKKKKKK......',
+        '....KKPPPPPPPPKK....',
+        '...KPPPLLLLLPPPDK...',
+        '..KPPPMMMMMMMPPPDK..',
+        '..KPMMKKWWWWKKMMDK..',
+        '..KPMMKWOOKOWKMMDK..',
+        '..KPMMKKWWWWKKMMDK..',
+        '...KPPPMMMMMMPPPK...',
+        '..KLLPPPPPPPPPPDDK..',
+        '..KMMKPPPOOPPPKDDK..',
+        '...KKKPPPPPPPPKKK...',
+        '....KDDK....KDDK....',
+        '....KKKK....KKKK....'
+      ], SHOOTER_PAL),
+      compileSprite([
+        '......KKKKKKKK......',
+        '....KKPPPPPPPPKK....',
+        '...KPPPLLLLLPPPDK...',
+        '..KPPPMMMMMMMPPPDK..',
+        '..KPMMKKWWWWKKMMDK..',
+        '..KPMMKWOOKOWKMMDK..',
+        '..KPMMKKWWWWKKMMDK..',
+        '...KPPPMMMMMMPPPK...',
+        '.KLLPPPPPPPPPPPPDDK.',
+        '.KMMKPPPOOOOPPPKDDK.',
+        '..KKKPPPPPPPPPPKKK..',
+        '....KDDK....KDDK....',
+        '....KKKK....KKKK....'
+      ], SHOOTER_PAL)
+    ];
+
     // XP Gem sprites (10x12)
     function buildGemSprite(light, main, dark) {
       return compileSprite([
@@ -831,55 +887,110 @@
         '..KRRYYYYRRDDK..',
         '...KKRRRRDDKK...',
         '.....KKKKKK.....'
-      ], { K: '#080c1e', W: '#ffffff', Y: '#facc15', R: '#ff1b7c', D: '#9d174d' })
+      ], { K: '#080c1e', W: '#ffffff', Y: '#facc15', R: '#ff1b7c', D: '#9d174d' }),
+      vitality: compileSprite([
+        '....KK....KK....',
+        '..KKLLKKKKLLKK..',
+        '.KLLWWLLLLLLLLK.',
+        '.KLWWMMMMMMMMMK.',
+        '.KLMMMMMMMMMMDK.',
+        '..KMMMMMMMMMDK..',
+        '...KMMMMMMMDK...',
+        '....KMMMMMDK....',
+        '.....KMMMDK.....',
+        '......KMDK......',
+        '.......KK.......'
+      ], { K: '#080c1e', W: '#ffffff', L: '#fda4af', M: '#ff1b7c', D: '#9d174d' })
     };
 
+    const MULTISHOT_DMG_MULT = [1.0, 0.80, 0.68, 0.58];
+    const MULTISHOT_SPREAD = [0, 0.13, 0.14, 0.145];
+
     const UPGRADE_POOL = [
-      { id: 'triple', name: 'TIR TRIPLE',     desc: '+2 projectiles en éventail à chaque tir',        icon: UPG_ICONS.triple },
-      { id: 'rate',   name: 'CADENCE RAPIDE', desc: '+22 % de vitesse de tir cumulable',             icon: UPG_ICONS.rate },
-      { id: 'bounce', name: 'RICOCHET',       desc: 'Tes tirs rebondissent +1 fois sur les murs',    icon: UPG_ICONS.bounce },
-      { id: 'shield', name: 'BOUCLIER',       desc: '+1 bouclier orbital bloquant 1 coup',           icon: UPG_ICONS.shield },
-      { id: 'speed',  name: 'VITESSE +',      desc: '+15 % vitesse et saut d\'esquive plus rapide',  icon: UPG_ICONS.speed },
-      { id: 'power',  name: 'PUISSANCE +',    desc: '+35 % dégâts et impact de recul renforcé',      icon: UPG_ICONS.power }
+      { id: 'triple',   name: 'TIR MULTIPLE',   desc: '+1 projectile en éventail (max 4, dispersion + dégâts ajustés)', icon: UPG_ICONS.triple,   rarity: 'rare',   weight: 0.28, minLevel: 5, maxLevel: 3 },
+      { id: 'rate',     name: 'CADENCE RAPIDE', desc: '+14 % de vitesse de tir (plafonné)',                              icon: UPG_ICONS.rate,     rarity: 'common', weight: 1.0,  minLevel: 1, maxLevel: 5 },
+      { id: 'bounce',   name: 'RICOCHET',       desc: 'Tes tirs rebondissent +1 fois (max 3)',                           icon: UPG_ICONS.bounce,   rarity: 'common', weight: 0.85, minLevel: 1, maxLevel: 3 },
+      { id: 'shield',   name: 'BOUCLIER',       desc: '+1 bouclier orbital bloquant 1 coup (max 3)',                     icon: UPG_ICONS.shield,   rarity: 'common', weight: 0.9,  minLevel: 1, maxLevel: 3 },
+      { id: 'speed',    name: 'VITESSE +',      desc: '+10 % vitesse et saut d\'esquive plus rapide (max 4)',            icon: UPG_ICONS.speed,    rarity: 'common', weight: 0.95, minLevel: 1, maxLevel: 4 },
+      { id: 'power',    name: 'PUISSANCE +',    desc: '+22 % dégâts et impact de recul renforcé (max 6)',                icon: UPG_ICONS.power,    rarity: 'common', weight: 1.0,  minLevel: 1, maxLevel: 6 },
+      { id: 'vitality', name: 'SOIN ARENE',     desc: 'Restaure 1 coeur (ou +250 pts et onde de choc si PV pleins)',     icon: UPG_ICONS.vitality, rarity: 'common', weight: 0.65, minLevel: 1, maxLevel: 99 }
     ];
 
-    // ==================== PRE-RENDERED 16-BIT SANCTUARY ARENA ====================
-    const arenaCache = (function buildArenaCanvas() {
+    // ==================== 4 PRE-RENDERED 16-BIT ARENA THEMES ====================
+    function hexToRgb(hex) {
+      const h = hex.replace('#', '');
+      return [
+        parseInt(h.slice(0, 2), 16),
+        parseInt(h.slice(2, 4), 16),
+        parseInt(h.slice(4, 6), 16)
+      ];
+    }
+
+    function lerpRgbStr(a, b, t) {
+      const r = Math.round(a[0] + (b[0] - a[0]) * t);
+      const g = Math.round(a[1] + (b[1] - a[1]) * t);
+      const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+      return `rgb(${r},${g},${bl})`;
+    }
+
+    function lerpRgbaStr(a, b, t, alpha) {
+      const r = Math.round(a[0] + (b[0] - a[0]) * t);
+      const g = Math.round(a[1] + (b[1] - a[1]) * t);
+      const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+      return `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
+    }
+
+    const ARENA_THEMES = [
+      {
+        id: 'meadow',
+        name: 'CLAIRIERE PIXEL',
+        accent: '#4ade80',
+        baseBg: hexToRgb('#1a3322'),
+        borderBg: hexToRgb('#122218'),
+        flameOuter: hexToRgb('#f97316'),
+        flameInner: hexToRgb('#facc15'),
+        glowCol: hexToRgb('#86efac')
+      },
+      {
+        id: 'desert',
+        name: 'RUINES DU DESERT',
+        accent: '#facc15',
+        baseBg: hexToRgb('#6b4d2b'),
+        borderBg: hexToRgb('#3d2817'),
+        flameOuter: hexToRgb('#fb923c'),
+        flameInner: hexToRgb('#fef08a'),
+        glowCol: hexToRgb('#fde047')
+      },
+      {
+        id: 'volcano',
+        name: 'FORGE VOLCANIQUE',
+        accent: '#f97316',
+        baseBg: hexToRgb('#241921'),
+        borderBg: hexToRgb('#140d13'),
+        flameOuter: hexToRgb('#ef4444'),
+        flameInner: hexToRgb('#fb923c'),
+        glowCol: hexToRgb('#f97316')
+      },
+      {
+        id: 'citadel',
+        name: 'CITADELLE GLACEE',
+        accent: '#38bdf8',
+        baseBg: hexToRgb('#183652'),
+        borderBg: hexToRgb('#0e2036'),
+        flameOuter: hexToRgb('#38bdf8'),
+        flameInner: hexToRgb('#e0f2fe'),
+        glowCol: hexToRgb('#7dd3fc')
+      }
+    ];
+
+    function buildArenaThemeCanvas(themeIdx) {
       const { c, g } = makeCanvas(W, H);
       const px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
-
-      // Deep border frame
-      px(0, 0, W, H, '#080c1e');
-
-      // Stone tiled sanctuary floor
       const T = 24;
-      let seed = 4242;
+      let seed = 4242 + themeIdx * 1337;
       const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-
-      for (let y = ARENA_PAD; y < H - ARENA_PAD; y += T) {
-        for (let x = ARENA_PAD; x < W - ARENA_PAD; x += T) {
-          const r = rnd();
-          const alt = ((x / T) + (y / T)) % 2 === 0;
-          const base = alt ? '#1b2747' : '#17223e';
-          px(x, y, Math.min(T, W - ARENA_PAD - x), Math.min(T, H - ARENA_PAD - y), base);
-          // Stone slab bevel
-          px(x, y, Math.min(T, W - ARENA_PAD - x), 2, '#263661');
-          px(x, y, 2, Math.min(T, H - ARENA_PAD - y), '#24335c');
-          px(x, y + T - 2, T, 2, '#101830');
-          px(x + T - 2, y, 2, T, '#101830');
-          // Subtle moss or crack pixel detail
-          if (r < 0.14) {
-            px(x + 4, y + 6, 4, 2, '#15803d');
-            px(x + 6, y + 8, 3, 2, '#22c55e');
-          } else if (r > 0.85) {
-            px(x + 12, y + 10, 4, 1, '#0d1428');
-            px(x + 15, y + 11, 2, 3, '#0d1428');
-          }
-        }
-      }
-
-      // Carved central arena medallion
       const cx = W / 2, cy = H / 2;
+
       function pxRing(r, thick, col) {
         g.fillStyle = col;
         const ri = Math.ceil(r + thick);
@@ -892,50 +1003,295 @@
           }
         }
       }
-      pxRing(116, 4, '#293a6b');
-      pxRing(110, 2, '#38bdf844');
-      pxRing(46, 3, '#2c3e70');
-      pxEllipse(g, cx, cy, 12, 12, '#131d38');
-      pxEllipse(g, cx, cy, 6, 6, '#38bdf855');
 
-      // Sculpted rampart stone walls around perimeter (3D depth)
-      // Top wall
-      px(0, 0, W, ARENA_PAD, '#151d38');
-      for (let x = 0; x < W; x += 32) {
-        px(x + 2, 4, 28, ARENA_PAD - 10, '#273561');
-        px(x + 2, 4, 28, 3, '#475b96');
-        px(x + 2, ARENA_PAD - 9, 28, 3, '#10162e');
+      if (themeIdx === 0) {
+        // ZONE 1: CLAIRIERE PIXEL (herbe texturée, dalles de pierre, bordures boisées)
+        px(0, 0, W, H, '#122218');
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += T) {
+          for (let x = ARENA_PAD; x < W - ARENA_PAD; x += T) {
+            const r = rnd();
+            const tw = Math.min(T, W - ARENA_PAD - x);
+            const th = Math.min(T, H - ARENA_PAD - y);
+            const dxC = Math.abs(x + T * 0.5 - cx);
+            const dyC = Math.abs(y + T * 0.5 - cy);
+            const isStonePath = dxC < 44 || dyC < 44 || Math.hypot(dxC, dyC) < 126;
+
+            if (isStonePath) {
+              const alt = ((x / T) + (y / T)) % 2 === 0;
+              px(x, y, tw, th, alt ? '#3f4e5c' : '#364452');
+              px(x, y, tw, 2, '#5a6d7d');
+              px(x, y, 2, th, '#526475');
+              px(x, y + th - 2, tw, 2, '#242f3b');
+              px(x + tw - 2, y, 2, th, '#242f3b');
+              if (r < 0.22) {
+                px(x + 3, y + 4, 4, 2, '#22c55e');
+                px(x + 5, y + 6, 3, 2, '#15803d');
+              } else if (r > 0.84) {
+                px(x + 12, y + 10, 5, 1, '#202934');
+                px(x + 15, y + 11, 2, 4, '#202934');
+              }
+            } else {
+              const alt = ((x / T) + (y / T)) % 2 === 0;
+              px(x, y, tw, th, alt ? '#234a2e' : '#1e4028');
+              if (r < 0.45) {
+                px(x + 4, y + 6, 2, 4, '#2e633b');
+                px(x + 6, y + 8, 2, 3, '#3c7a49');
+                px(x + 15, y + 14, 2, 4, '#2e633b');
+              }
+              if (r > 0.86) {
+                // Petites fleurs 16-bit
+                px(x + 10, y + 10, 3, 3, r > 0.93 ? '#fef08a' : '#f9a8d4');
+                px(x + 11, y + 11, 1, 1, '#ffffff');
+              }
+            }
+          }
+        }
+        pxRing(116, 4, '#5a6d7d');
+        pxRing(110, 2, 'rgba(74, 222, 128, 0.35)');
+        pxRing(46, 3, '#4c5f70');
+        pxEllipse(g, cx, cy, 12, 12, '#273442');
+        pxEllipse(g, cx, cy, 6, 6, 'rgba(74, 222, 128, 0.45)');
+
+        // Bordures boisées (troncs & buissons pixel art)
+        px(0, 0, W, ARENA_PAD, '#15291c');
+        px(0, H - ARENA_PAD, W, ARENA_PAD, '#15291c');
+        for (let x = 0; x < W; x += 32) {
+          // Haies haut
+          px(x + 2, 4, 28, ARENA_PAD - 8, '#1e4a2b');
+          px(x + 4, 6, 24, 10, '#2f6e3f');
+          px(x + 8, 6, 12, 4, '#4ade80');
+          px(x + 2, ARENA_PAD - 7, 28, 3, '#0e1f14');
+          // Haies bas
+          px(x + 2, H - ARENA_PAD + 4, 28, ARENA_PAD - 8, '#1c4227');
+          px(x + 4, H - ARENA_PAD + 6, 24, 8, '#2b663a');
+        }
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += 32) {
+          px(4, y + 2, ARENA_PAD - 8, 28, '#1e4a2b');
+          px(6, y + 4, 10, 22, '#2f6e3f');
+          px(W - ARENA_PAD + 4, y + 2, ARENA_PAD - 8, 28, '#1e4a2b');
+          px(W - ARENA_PAD + 6, y + 4, 10, 22, '#2f6e3f');
+        }
+        px(ARENA_PAD, ARENA_PAD, W - ARENA_PAD * 2, 6, 'rgba(6, 14, 9, 0.42)');
+        // 4 souches / totems de pierre dans les coins
+        [[6, 6], [W - 38, 6], [6, H - 38], [W - 38, H - 38]].forEach(([px0, py0]) => {
+          px(px0, py0, 32, 32, '#142117');
+          px(px0 + 2, py0 + 2, 28, 28, '#5c3d28');
+          px(px0 + 4, py0 + 4, 24, 3, '#85583a');
+          px(px0 + 8, py0 + 8, 16, 16, '#2b1b12');
+        });
+      } else if (themeIdx === 1) {
+        // ZONE 2: RUINES DU DESERT (sable texturé, dalles anciennes fissurées, piliers en bordure)
+        px(0, 0, W, H, '#3d2817');
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += T) {
+          for (let x = ARENA_PAD; x < W - ARENA_PAD; x += T) {
+            const r = rnd();
+            const tw = Math.min(T, W - ARENA_PAD - x);
+            const th = Math.min(T, H - ARENA_PAD - y);
+            const distC = Math.hypot(x + T * 0.5 - cx, y + T * 0.5 - cy);
+            const isRuinTile = distC < 150 || ((Math.floor(x / T) + Math.floor(y / T)) % 5 === 0 && r < 0.55);
+
+            if (isRuinTile) {
+              const alt = ((x / T) + (y / T)) % 2 === 0;
+              px(x, y, tw, th, alt ? '#9c7848' : '#8a683c');
+              px(x, y, tw, 2, '#bfa06b');
+              px(x, y, 2, th, '#b3925d');
+              px(x, y + th - 2, tw, 2, '#5c4122');
+              px(x + tw - 2, y, 2, th, '#5c4122');
+              if (r < 0.35) {
+                // Fissures anciennes
+                px(x + 6, y + 7, 6, 1, '#4a3219');
+                px(x + 11, y + 8, 2, 5, '#4a3219');
+                px(x + 13, y + 12, 4, 1, '#4a3219');
+              }
+            } else {
+              const alt = ((x / T) + (y / T)) % 2 === 0;
+              px(x, y, tw, th, alt ? '#876338' : '#7a5831');
+              // Ondulations de sable 16-bit
+              if (r < 0.5) {
+                px(x + 3, y + 8, 10, 2, '#9e7847');
+                px(x + 9, y + 16, 11, 2, '#694926');
+              }
+              if (r > 0.85) {
+                px(x + 14, y + 6, 3, 2, '#bfa06b');
+              }
+            }
+          }
+        }
+        pxRing(116, 4, '#bfa06b');
+        pxRing(110, 2, 'rgba(250, 204, 21, 0.35)');
+        pxRing(46, 3, '#a88450');
+        pxEllipse(g, cx, cy, 12, 12, '#593d20');
+        pxEllipse(g, cx, cy, 6, 6, 'rgba(250, 204, 21, 0.45)');
+
+        // Murs de grès & piliers antiques en bordure
+        px(0, 0, W, ARENA_PAD, '#4a311c');
+        px(0, H - ARENA_PAD, W, ARENA_PAD, '#4a311c');
+        for (let x = 0; x < W; x += 32) {
+          px(x + 2, 4, 28, ARENA_PAD - 9, '#8c693d');
+          px(x + 2, 4, 28, 3, '#c7a770');
+          px(x + 2, ARENA_PAD - 8, 28, 3, '#4f351e');
+          if ((x / 32) % 3 === 1) {
+            // Pilier cannelé en bordure
+            px(x + 6, 6, 20, ARENA_PAD - 12, '#b08e59');
+            px(x + 10, 8, 3, ARENA_PAD - 16, '#70512c');
+            px(x + 18, 8, 3, ARENA_PAD - 16, '#70512c');
+          }
+          px(x + 2, H - ARENA_PAD + 4, 28, ARENA_PAD - 8, '#7d5c34');
+          px(x + 2, H - ARENA_PAD + 4, 28, 3, '#b89762');
+        }
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += 32) {
+          px(4, y + 2, ARENA_PAD - 8, 28, '#856237');
+          px(4, y + 2, 3, 28, '#c7a770');
+          px(W - ARENA_PAD + 4, y + 2, ARENA_PAD - 8, 28, '#856237');
+          px(W - ARENA_PAD + 4, y + 2, 3, 28, '#c7a770');
+        }
+        px(ARENA_PAD, ARENA_PAD, W - ARENA_PAD * 2, 6, 'rgba(30, 18, 8, 0.44)');
+        [[6, 6], [W - 38, 6], [6, H - 38], [W - 38, H - 38]].forEach(([px0, py0]) => {
+          px(px0, py0, 32, 32, '#3d2817');
+          px(px0 + 2, py0 + 2, 28, 28, '#b89660');
+          px(px0 + 4, py0 + 4, 24, 3, '#e3c78f');
+          px(px0 + 8, py0 + 8, 16, 16, '#5e4223');
+        });
+      } else if (themeIdx === 2) {
+        // ZONE 3: FORGE VOLCANIQUE (roche basaltique sombre, fissures de lave, remparts forgés)
+        px(0, 0, W, H, '#140d13');
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += T) {
+          for (let x = ARENA_PAD; x < W - ARENA_PAD; x += T) {
+            const r = rnd();
+            const tw = Math.min(T, W - ARENA_PAD - x);
+            const th = Math.min(T, H - ARENA_PAD - y);
+            const alt = ((x / T) + (y / T)) % 2 === 0;
+            px(x, y, tw, th, alt ? '#2b2029' : '#231921');
+            px(x, y, tw, 2, '#3d2d3a');
+            px(x, y, 2, th, '#362733');
+            px(x, y + th - 2, tw, 2, '#140e14');
+            px(x + tw - 2, y, 2, th, '#140e14');
+            if (r < 0.16) {
+              // Fissures sombres prêtes à luire
+              px(x + 5, y + 9, 8, 2, '#7c2d12');
+              px(x + 11, y + 11, 4, 2, '#ea580c');
+              px(x + 7, y + 10, 4, 1, '#fb923c');
+            } else if (r > 0.82) {
+              px(x + 13, y + 6, 4, 4, '#1a1218');
+              px(x + 14, y + 7, 2, 2, '#3d2d3a');
+            }
+          }
+        }
+        pxRing(116, 4, '#4a323b');
+        pxRing(110, 2, 'rgba(249, 115, 22, 0.42)');
+        pxRing(46, 3, '#5c2c24');
+        pxEllipse(g, cx, cy, 12, 12, '#1a0f14');
+        pxEllipse(g, cx, cy, 6, 6, 'rgba(249, 115, 22, 0.55)');
+
+        // Murs d'obsidienne & métal forgé
+        px(0, 0, W, ARENA_PAD, '#1a1017');
+        px(0, H - ARENA_PAD, W, ARENA_PAD, '#1a1017');
+        for (let x = 0; x < W; x += 32) {
+          px(x + 2, 4, 28, ARENA_PAD - 9, '#382833');
+          px(x + 2, 4, 28, 3, '#5c4150');
+          px(x + 2, ARENA_PAD - 8, 28, 3, '#120a10');
+          px(x + 14, 12, 4, 4, '#ea580c'); // Rivets incandescents
+          px(x + 2, H - ARENA_PAD + 4, 28, ARENA_PAD - 8, '#30222c');
+          px(x + 2, H - ARENA_PAD + 4, 28, 3, '#523947');
+        }
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += 32) {
+          px(4, y + 2, ARENA_PAD - 8, 28, '#33242e');
+          px(4, y + 2, 3, 28, '#5c4150');
+          px(W - ARENA_PAD + 4, y + 2, ARENA_PAD - 8, 28, '#33242e');
+          px(W - ARENA_PAD + 4, y + 2, 3, 28, '#5c4150');
+        }
+        px(ARENA_PAD, ARENA_PAD, W - ARENA_PAD * 2, 6, 'rgba(10, 4, 8, 0.55)');
+        [[6, 6], [W - 38, 6], [6, H - 38], [W - 38, H - 38]].forEach(([px0, py0]) => {
+          px(px0, py0, 32, 32, '#140c12');
+          px(px0 + 2, py0 + 2, 28, 28, '#47313d');
+          px(px0 + 4, py0 + 4, 24, 3, '#735061');
+          px(px0 + 8, py0 + 8, 16, 16, '#24131a');
+        });
+      } else {
+        // ZONE 4: CITADELLE GLACEE (dalles de glace bleutée, cristaux en bordure, reflets doux)
+        px(0, 0, W, H, '#0e2036');
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += T) {
+          for (let x = ARENA_PAD; x < W - ARENA_PAD; x += T) {
+            const r = rnd();
+            const tw = Math.min(T, W - ARENA_PAD - x);
+            const th = Math.min(T, H - ARENA_PAD - y);
+            const alt = ((x / T) + (y / T)) % 2 === 0;
+            px(x, y, tw, th, alt ? '#1f4569' : '#1a3b5c');
+            px(x, y, tw, 2, '#3b73a3');
+            px(x, y, 2, th, '#346896');
+            px(x, y + th - 2, tw, 2, '#112840');
+            px(x + tw - 2, y, 2, th, '#112840');
+            if (r < 0.22) {
+              // Reflet diagonal givré
+              px(x + 5, y + 5, 5, 2, '#7dd3fc');
+              px(x + 7, y + 7, 4, 2, '#38bdf8');
+            } else if (r > 0.85) {
+              px(x + 12, y + 12, 6, 1, '#bae6fd');
+              px(x + 14, y + 10, 2, 5, '#7dd3fc');
+            }
+          }
+        }
+        pxRing(116, 4, '#3b73a3');
+        pxRing(110, 2, 'rgba(125, 211, 252, 0.45)');
+        pxRing(46, 3, '#4c88ba');
+        pxEllipse(g, cx, cy, 12, 12, '#132e4a');
+        pxEllipse(g, cx, cy, 6, 6, 'rgba(186, 230, 253, 0.55)');
+
+        // Murs glacés & cristaux en bordure
+        px(0, 0, W, ARENA_PAD, '#102640');
+        px(0, H - ARENA_PAD, W, ARENA_PAD, '#102640');
+        for (let x = 0; x < W; x += 32) {
+          px(x + 2, 4, 28, ARENA_PAD - 9, '#27537d');
+          px(x + 2, 4, 28, 3, '#7dd3fc');
+          px(x + 2, ARENA_PAD - 8, 28, 3, '#10253d');
+          if ((x / 32) % 3 === 1) {
+            // Cristal de glace pixel art
+            px(x + 12, 6, 8, 16, '#38bdf8');
+            px(x + 14, 8, 3, 10, '#e0f2fe');
+          }
+          px(x + 2, H - ARENA_PAD + 4, 28, ARENA_PAD - 8, '#224a70');
+          px(x + 2, H - ARENA_PAD + 4, 28, 3, '#60a5fa');
+        }
+        for (let y = ARENA_PAD; y < H - ARENA_PAD; y += 32) {
+          px(4, y + 2, ARENA_PAD - 8, 28, '#254f78');
+          px(4, y + 2, 3, 28, '#7dd3fc');
+          px(W - ARENA_PAD + 4, y + 2, ARENA_PAD - 8, 28, '#254f78');
+          px(W - ARENA_PAD + 4, y + 2, 3, 28, '#7dd3fc');
+        }
+        px(ARENA_PAD, ARENA_PAD, W - ARENA_PAD * 2, 6, 'rgba(5, 16, 30, 0.45)');
+        [[6, 6], [W - 38, 6], [6, H - 38], [W - 38, H - 38]].forEach(([px0, py0]) => {
+          px(px0, py0, 32, 32, '#0e2036');
+          px(px0 + 2, py0 + 2, 28, 28, '#386e9e');
+          px(px0 + 4, py0 + 4, 24, 3, '#bae6fd');
+          px(px0 + 8, py0 + 8, 16, 16, '#173759');
+        });
       }
-      px(ARENA_PAD, ARENA_PAD, W - ARENA_PAD * 2, 6, 'rgba(4, 7, 18, 0.45)');
-
-      // Bottom wall
-      px(0, H - ARENA_PAD, W, ARENA_PAD, '#151d38');
-      for (let x = 0; x < W; x += 32) {
-        px(x + 2, H - ARENA_PAD + 4, 28, ARENA_PAD - 8, '#233059');
-        px(x + 2, H - ARENA_PAD + 4, 28, 3, '#3c4e85');
-      }
-
-      // Side walls
-      for (let y = ARENA_PAD; y < H - ARENA_PAD; y += 32) {
-        px(4, y + 2, ARENA_PAD - 8, 28, '#233059');
-        px(4, y + 2, 3, 28, '#475b96');
-        px(W - ARENA_PAD + 4, y + 2, ARENA_PAD - 8, 28, '#233059');
-        px(W - ARENA_PAD + 4, y + 2, 3, 28, '#475b96');
-      }
-
-      // 4 Corner stone pillars
-      const pillars = [
-        [6, 6], [W - 38, 6], [6, H - 38], [W - 38, H - 38]
-      ];
-      pillars.forEach(([px0, py0]) => {
-        px(px0, py0, 32, 32, '#0f162e');
-        px(px0 + 2, py0 + 2, 28, 28, '#334475');
-        px(px0 + 4, py0 + 4, 24, 3, '#64748b');
-        px(px0 + 8, py0 + 8, 16, 16, '#1e294a');
-      });
 
       return c;
-    })();
+    }
+
+    const arenaMaps = [
+      buildArenaThemeCanvas(0),
+      buildArenaThemeCanvas(1),
+      buildArenaThemeCanvas(2),
+      buildArenaThemeCanvas(3)
+    ];
+
+    // Pré-génère les emplacements déterministes des détails animés par zone (fissures lave, reflets glace, lucioles, sable)
+    const LAVA_CRACKS = [
+      [140, 130, 26, 3], [690, 150, 22, 3], [220, 390, 30, 3], [610, 410, 24, 3],
+      [410, 120, 20, 3], [450, 430, 26, 3], [160, 270, 18, 3], [720, 290, 20, 3]
+    ];
+    const ICE_GLINTS = [
+      [120, 110], [280, 160], [640, 130], [740, 260],
+      [190, 400], [520, 420], [700, 410], [380, 120]
+    ];
+    const AMBIENT_MOTES = Array.from({ length: 18 }, (_, i) => ({
+      x: ARENA_PAD + 20 + ((i * 97) % (W - ARENA_PAD * 2 - 40)),
+      y: ARENA_PAD + 20 + ((i * 61) % (H - ARENA_PAD * 2 - 40)),
+      phase: i * 1.13,
+      speed: 12 + (i % 5) * 5
+    }));
 
     // ==================== GAME STATE ====================
     let selectedMascotIdx = 0;
@@ -945,12 +1301,16 @@
     let choosingUpgrade = false;
     let currentOfferings = [];
 
+    function calcXpNeeded(lvl) {
+      return Math.round(95 * (1 + (lvl - 1) * 0.34) * Math.pow(1.08, lvl - 1));
+    }
+
     let score = 0;
     let wave = 1;
     let waveTimer = 0;
     let level = 1;
     let xp = 0;
-    let xpNeeded = 60;
+    let xpNeeded = calcXpNeeded(1);
     let hp = 4;
     const MAX_HP = 4;
     let animClock = 0;
@@ -961,7 +1321,21 @@
     let bannerCol = '#facc15';
     let bannerTimer = 0;
 
-    const upgrades = { triple: 0, rate: 0, bounce: 0, shield: 0, speed: 0, power: 0 };
+    // Zone / Map transition state (smooth RGB lerp + alpha crossfade over 2.8s)
+    const ZONE_TRANS_DUR = 2.8;
+    let prevZoneIdx = 0;
+    let currentZoneIdx = 0;
+    let zoneNumber = 1;
+    let zoneTransProgress = 1;
+    let zoneBannerText = '';
+    let zoneBannerCol = '#4ade80';
+    let zoneBannerTimer = 0;
+    const ZONE_BANNER_DUR = 3.4;
+
+    let multiShotCooldown = 0;
+    let lastMiniBossLevel = 0;
+
+    const upgrades = { triple: 0, rate: 0, bounce: 0, shield: 0, speed: 0, power: 0, vitality: 0 };
 
     const player = {
       x: W / 2, y: H / 2,
@@ -977,6 +1351,7 @@
 
     let enemies = [];
     let bullets = [];
+    let enemyBullets = [];
     let gems = [];
     let particles = [];
     let shockwaves = [];
@@ -1130,21 +1505,52 @@
     }
 
     // ==================== UPGRADE SELECTION MODAL ====================
+    function pickWeightedOfferings(count) {
+      const eligible = UPGRADE_POOL.filter((u) => {
+        if (level < u.minLevel) return false;
+        if (upgrades[u.id] >= u.maxLevel) return false;
+        if (u.id === 'triple' && multiShotCooldown > 0) return false;
+        return true;
+      });
+      const pool = eligible.slice();
+      const picked = [];
+      while (picked.length < count && pool.length > 0) {
+        let totalW = 0;
+        for (let i = 0; i < pool.length; i++) totalW += pool[i].weight;
+        let r = Math.random() * totalW;
+        let chosenIdx = pool.length - 1;
+        for (let i = 0; i < pool.length; i++) {
+          r -= pool[i].weight;
+          if (r <= 0) { chosenIdx = i; break; }
+        }
+        picked.push(pool.splice(chosenIdx, 1)[0]);
+      }
+      return picked;
+    }
+
     function openUpgradeModal() {
       choosingUpgrade = true;
       upgradeTitle.textContent = `NIVEAU ${level} ATTEINT !`;
-      const shuffled = UPGRADE_POOL.slice().sort(() => Math.random() - 0.5);
-      currentOfferings = shuffled.slice(0, 3);
+      currentOfferings = pickWeightedOfferings(3);
+      if (currentOfferings.some((u) => u.id === 'triple')) {
+        multiShotCooldown = Math.max(multiShotCooldown, 1);
+      } else if (multiShotCooldown > 0) {
+        multiShotCooldown--;
+      }
       upgradeCards.innerHTML = '';
 
       currentOfferings.forEach((u, i) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'upg-card';
+        btn.className = 'upg-card' + (u.rarity === 'rare' ? ' is-rare' : '');
 
         const keyTag = document.createElement('span');
         keyTag.className = 'upg-key';
         keyTag.textContent = `TOUCHE ${i + 1}`;
+
+        const rarTag = document.createElement('span');
+        rarTag.className = 'upg-rarity' + (u.rarity === 'rare' ? ' rare' : '');
+        rarTag.textContent = u.rarity === 'rare' ? 'RARE' : 'COMMUN';
 
         const c = document.createElement('canvas');
         c.width = 48; c.height = 48;
@@ -1158,13 +1564,17 @@
 
         const lv = document.createElement('span');
         lv.className = 'upg-lvl';
-        lv.textContent = `NIV ${upgrades[u.id]} -> ${upgrades[u.id] + 1}`;
+        if (u.id === 'vitality') {
+          lv.textContent = hp < MAX_HP ? `PV ${hp} -> ${hp + 1}` : '+250 PTS + ONDE';
+        } else {
+          lv.textContent = `NIV ${upgrades[u.id]}/${u.maxLevel} -> ${upgrades[u.id] + 1}/${u.maxLevel}`;
+        }
 
         const ds = document.createElement('span');
         ds.className = 'upg-desc';
         ds.textContent = u.desc;
 
-        btn.append(keyTag, c, nm, lv, ds);
+        btn.append(keyTag, rarTag, c, nm, lv, ds);
         btn.addEventListener('click', () => pickUpgrade(i));
         upgradeCards.appendChild(btn);
       });
@@ -1176,25 +1586,62 @@
     function pickUpgrade(index) {
       if (!choosingUpgrade || !currentOfferings[index]) return;
       const u = currentOfferings[index];
-      upgrades[u.id]++;
-      if (u.id === 'shield') {
-        player.shieldCharges = Math.min(upgrades.shield, player.shieldCharges + 1);
-        renderHearts();
+      if (u.id === 'vitality') {
+        if (hp < MAX_HP) {
+          hp++;
+          renderHearts();
+          showBanner('SOIN ARENE : +1 COEUR !', '#ff1b7c', 1.25);
+        } else {
+          addScore(250);
+          showBanner('VITALITE MAX : +250 PTS !', '#facc15', 1.25);
+        }
+      } else {
+        upgrades[u.id] = Math.min(u.maxLevel, upgrades[u.id] + 1);
+        if (u.id === 'triple') {
+          multiShotCooldown = 2;
+        }
+        if (u.id === 'shield') {
+          player.shieldCharges = Math.min(upgrades.shield, player.shieldCharges + 1);
+          renderHearts();
+        }
+        showBanner(`${u.name} NIV ${upgrades[u.id]} !`, u.rarity === 'rare' ? '#facc15' : '#4ade80', 1.2);
       }
       choosingUpgrade = false;
       upgradeModal.classList.add('hidden');
-      showBanner(`${u.name} NIV ${upgrades[u.id]} !`, '#4ade80', 1.2);
       spawnWaveRing(player.x, player.y, '#4ade80', 95);
       // Slight pushback of nearby enemies on level-up
       enemies.forEach((e) => {
         const dx = e.x - player.x, dy = e.y - player.y;
         const d = Math.max(1, Math.hypot(dx, dy));
         if (d < 150) {
-          e.kbX = (dx / d) * 260;
-          e.kbY = (dy / d) * 260;
+          e.kbX = (dx / d) * 240;
+          e.kbY = (dy / d) * 240;
         }
       });
       playSfx('coin');
+    }
+
+    function checkLevelMilestones() {
+      // Mini-Boss / Elite every 10 levels (right before map change at 11, 21, 31...)
+      if (level % 10 === 0 && level > lastMiniBossLevel) {
+        lastMiniBossLevel = level;
+        spawnEnemy(true, true);
+        showBanner(`MINI-BOSS ELITE — NIV ${level} !`, '#ff1b7c', 2.0);
+        playSfx('start');
+      }
+      // Smooth arena theme change every 10 levels (11, 21, 31, 41...)
+      const targetZoneNum = Math.floor((level - 1) / 10) + 1;
+      const targetZoneIdx = (targetZoneNum - 1) % ARENA_THEMES.length;
+      if (targetZoneNum !== zoneNumber) {
+        prevZoneIdx = currentZoneIdx;
+        currentZoneIdx = targetZoneIdx;
+        zoneNumber = targetZoneNum;
+        zoneTransProgress = 0;
+        const theme = ARENA_THEMES[currentZoneIdx];
+        zoneBannerText = `ZONE ${zoneNumber} : ${theme.name}`;
+        zoneBannerCol = theme.accent;
+        zoneBannerTimer = ZONE_BANNER_DUR;
+      }
     }
 
     // ==================== GAME FLOW ====================
@@ -1207,11 +1654,19 @@
 
       score = 0;
       wave = 1;
-      waveTimer = 18;
+      waveTimer = 20;
       level = 1;
       xp = 0;
-      xpNeeded = 60;
+      xpNeeded = calcXpNeeded(1);
       hp = MAX_HP;
+      multiShotCooldown = 0;
+      lastMiniBossLevel = 0;
+      prevZoneIdx = 0;
+      currentZoneIdx = 0;
+      zoneNumber = 1;
+      zoneTransProgress = 1;
+      zoneBannerText = '';
+      zoneBannerTimer = 0;
       Object.keys(upgrades).forEach((k) => { upgrades[k] = 0; });
 
       player.x = W / 2;
@@ -1226,6 +1681,7 @@
 
       enemies.length = 0;
       bullets.length = 0;
+      enemyBullets.length = 0;
       gems.length = 0;
       particles.length = 0;
       shockwaves.length = 0;
@@ -1247,12 +1703,15 @@
         overlay.classList.remove('hidden');
       } else {
         overlay.classList.add('hidden');
+        zoneBannerText = `ZONE 1 : ${ARENA_THEMES[0].name}`;
+        zoneBannerCol = ARENA_THEMES[0].accent;
+        zoneBannerTimer = 2.6;
         showBanner(`VAGUE 1 — ${MASCOTS[selectedMascotIdx].name}`, '#38bdf8', 1.3);
         playSfx('start');
       }
     }
 
-    function spawnEnemy(isBoss = false) {
+    function spawnEnemy(isBoss = false, isMiniBoss = false) {
       const side = Math.floor(Math.random() * 4);
       let sx, sy;
       if (side === 0) { sx = ARENA_PAD + 20 + Math.random() * (W - ARENA_PAD * 2 - 40); sy = ARENA_PAD + 14; }
@@ -1260,29 +1719,46 @@
       else if (side === 2) { sx = ARENA_PAD + 14; sy = ARENA_PAD + 20 + Math.random() * (H - ARENA_PAD * 2 - 40); }
       else { sx = W - ARENA_PAD - 14; sy = ARENA_PAD + 20 + Math.random() * (H - ARENA_PAD * 2 - 40); }
 
-      const spdMult = 1 + Math.min(1.15, (wave - 1) * 0.085);
-      const hpMult = 1 + (wave - 1) * 0.24;
+      const spdMult = 1 + Math.min(1.15, (level - 1) * 0.045 + (wave - 1) * 0.02);
+      const hpMult = 1 + (level - 1) * 0.24 + (wave - 1) * 0.08 + Math.max(0, level - 12) * 0.08;
 
       let type = 'goblin';
-      if (isBoss) {
+      if (isBoss || isMiniBoss) {
         type = 'golem';
       } else {
         const r = Math.random();
-        if (wave >= 3 && r < 0.16) type = 'golem';
-        else if (wave >= 2 && r < 0.44) type = 'bat';
-        else if (r < 0.72) type = 'goblin';
-        else type = 'beetle';
+        const canShoot = level >= 6;
+        const canTank = level >= 4 || wave >= 3;
+        const canBeetle = level >= 3 || wave >= 2;
+        const canBat = level >= 2 || wave >= 2;
+
+        if (canShoot && r < 0.18) type = 'shooter';
+        else if (canTank && r < (canShoot ? 0.34 : 0.20)) type = 'golem';
+        else if (canBat && r < 0.60) type = 'bat';
+        else if (canBeetle && r < 0.80) type = 'beetle';
+        else type = 'goblin';
       }
 
+      const bossHpBase = isMiniBoss ? 22 : (isBoss ? 15 : 6.8);
       const defs = {
-        goblin: { hp: Math.round(2 * hpMult), speed: 98 * spdMult,  r: 15, xp: 14, score: 45,  w: 34, h: 28, spr: SPR_GOBLIN },
-        beetle: { hp: Math.round(3.4 * hpMult), speed: 78 * spdMult, r: 17, xp: 20, score: 70,  w: 36, h: 28, spr: SPR_BEETLE },
-        bat:    { hp: Math.round(1.8 * hpMult), speed: 124 * spdMult, r: 14, xp: 18, score: 65, w: 36, h: 22, spr: SPR_BAT },
-        golem:  { hp: Math.round((isBoss ? 14 : 6) * hpMult), speed: (isBoss ? 72 : 62) * spdMult, r: isBoss ? 28 : 21, xp: isBoss ? 70 : 35, score: isBoss ? 450 : 150, w: isBoss ? 56 : 42, h: isBoss ? 50 : 38, spr: SPR_GOLEM }
+        goblin:  { hp: Math.max(2, Math.round(2.1 * hpMult)),   speed: 96 * spdMult,   r: 15, xp: 12, score: 45,  w: 34, h: 28, spr: SPR_GOBLIN },
+        beetle:  { hp: Math.max(3, Math.round(3.8 * hpMult)),   speed: 78 * spdMult,   r: 17, xp: 18, score: 75,  w: 36, h: 28, spr: SPR_BEETLE },
+        bat:     { hp: Math.max(2, Math.round(1.9 * hpMult)),   speed: 132 * spdMult,  r: 14, xp: 16, score: 65,  w: 36, h: 22, spr: SPR_BAT },
+        shooter: { hp: Math.max(3, Math.round(3.0 * hpMult)),   speed: 82 * spdMult,   r: 16, xp: 24, score: 110, w: 36, h: 32, spr: SPR_SHOOTER },
+        golem:   {
+          hp: Math.max(6, Math.round(bossHpBase * hpMult)),
+          speed: (isMiniBoss ? 76 : (isBoss ? 70 : 60)) * spdMult,
+          r: isMiniBoss ? 31 : (isBoss ? 27 : 21),
+          xp: isMiniBoss ? 95 : (isBoss ? 65 : 32),
+          score: isMiniBoss ? 750 : (isBoss ? 450 : 155),
+          w: isMiniBoss ? 62 : (isBoss ? 54 : 42),
+          h: isMiniBoss ? 56 : (isBoss ? 48 : 38),
+          spr: SPR_GOLEM
+        }
       };
       const d = defs[type];
       enemies.push({
-        type, isBoss,
+        type, isBoss: isBoss || isMiniBoss, isMiniBoss,
         x: sx, y: sy,
         kbX: 0, kbY: 0,
         hp: d.hp, maxHp: d.hp,
@@ -1290,7 +1766,9 @@
         xp: d.xp, score: d.score,
         w: d.w, h: d.h, spr: d.spr,
         flash: 0,
-        anim: Math.random() * 6
+        anim: Math.random() * 6,
+        fireCd: type === 'shooter' ? (1.4 + Math.random() * 0.9) : (isMiniBoss ? 2.4 : 0),
+        chargeTimer: 0
       });
     }
 
@@ -1298,7 +1776,7 @@
       if (!running || paused || gameOver || choosingUpgrade) return;
       if (player.z > 0 || player.jumpCd > 0) return;
       player.vz = 360;
-      player.jumpCd = Math.max(0.22, 0.45 - upgrades.speed * 0.05);
+      player.jumpCd = Math.max(0.24, 0.45 - upgrades.speed * 0.04);
       spawnParticles(player.x, player.y + 10, '#cbd5e1', 6, 95);
       playSfx('jump');
     }
@@ -1307,16 +1785,17 @@
       if (!running || paused || gameOver || choosingUpgrade || player.fireCd > 0) return;
       if (usingMouseAim) updateAimFromMouse();
       const mascot = MASCOTS[selectedMascotIdx];
-      const baseCd = 0.24 / (mascot.fireBonus * (1 + upgrades.rate * 0.24));
-      player.fireCd = Math.max(0.065, baseCd);
+      const baseCd = 0.25 / (mascot.fireBonus * (1 + upgrades.rate * 0.14));
+      player.fireCd = Math.max(0.115, baseCd);
       reticlePulse = 1.0;
 
       const origin = getShootOrigin();
       const baseAng = Math.atan2(player.aimY, player.aimX);
-      const count = 1 + upgrades.triple * 2;
-      const spreadStep = Math.min(0.22, 0.16);
-      const dmg = 1.15 * mascot.dmgBonus * (1 + upgrades.power * 0.35);
-      const bounces = upgrades.bounce;
+      const count = Math.min(4, 1 + upgrades.triple);
+      const spreadStep = MULTISHOT_SPREAD[count - 1];
+      const dmgMult = MULTISHOT_DMG_MULT[count - 1];
+      const dmg = 1.15 * mascot.dmgBonus * (1 + upgrades.power * 0.22) * dmgMult;
+      const bounces = Math.min(3, upgrades.bounce);
       const bSpeed = 540;
       const spawnDist = 16;
 
@@ -1330,7 +1809,7 @@
           vy: Math.sin(a) * bSpeed,
           dmg,
           bouncesLeft: bounces,
-          radius: 5 + Math.min(4, upgrades.power),
+          radius: 5 + Math.min(3, Math.floor(upgrades.power * 0.6)),
           col: mascot.bulletCol,
           core: mascot.bulletCore,
           life: 1.5
@@ -1376,7 +1855,7 @@
         gameOver = true;
         saveBest(score);
         window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
-        overlayBadge.textContent = `VAGUE ${wave} • NIVEAU ${level} • ${MASCOTS[selectedMascotIdx].name}`;
+        overlayBadge.textContent = `ZONE ${zoneNumber} • VAGUE ${wave} • NIVEAU ${level} • ${MASCOTS[selectedMascotIdx].name}`;
         overlayTitle.textContent = 'GAME OVER';
         overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Change de mascotte ou relance une partie !`;
         btnStart.textContent = 'REJOUER';
@@ -1417,7 +1896,7 @@
       if (moving) {
         const l = Math.hypot(mx, my);
         mx /= l; my /= l;
-        const spd = 215 * mascot.speedBonus * (1 + upgrades.speed * 0.15) * (player.z > 0 ? 1.18 : 1.0);
+        const spd = 215 * mascot.speedBonus * (1 + upgrades.speed * 0.10) * (player.z > 0 ? 1.18 : 1.0);
         player.x += mx * spd * dt;
         player.y += my * spd * dt;
         player.walkAnim += dt * 10;
@@ -1463,13 +1942,15 @@
         playSfx('start');
       }
 
-      // Enemy spawning
+      // Enemy spawning (scales with both level and wave)
       spawnTimer -= dt;
-      const maxEnemies = Math.min(34, 8 + wave * 3);
+      const maxEnemies = Math.min(36, 8 + Math.floor(level * 1.45 + wave * 1.15));
       if (spawnTimer <= 0 && enemies.length < maxEnemies) {
         spawnEnemy(false);
-        if (wave >= 4 && Math.random() < 0.35) spawnEnemy(false);
-        spawnTimer = Math.max(0.32, 1.45 - wave * 0.09);
+        if ((level >= 4 || wave >= 4) && Math.random() < Math.min(0.65, 0.25 + level * 0.02)) {
+          spawnEnemy(false);
+        }
+        spawnTimer = Math.max(0.36, 1.48 - (level - 1) * 0.055 - (wave - 1) * 0.035);
       }
 
       // Update bullets
@@ -1579,10 +2060,74 @@
           e.kbY *= Math.pow(0.84, dt * 60);
         } else {
           const dx = player.x - e.x, dy = player.y - e.y;
+          const dist = Math.max(1, Math.hypot(dx, dy));
           const baseA = Math.atan2(dy, dx);
-          const sway = e.type === 'bat' ? Math.sin(e.anim * 1.4 + i) * 0.65 : 0;
-          e.x += Math.cos(baseA + sway) * e.speed * dt;
-          e.y += Math.sin(baseA + sway) * e.speed * dt;
+          if (e.type === 'shooter') {
+            // Garde une distance tactique et tire des projectiles lisibles à esquiver
+            const desiredDist = 215;
+            if (e.chargeTimer > 0) {
+              e.chargeTimer -= dt;
+              if (e.chargeTimer <= 0) {
+                const shotSpd = Math.min(280, 215 + level * 3.2);
+                enemyBullets.push({
+                  x: e.x + Math.cos(baseA) * 16,
+                  y: e.y + Math.sin(baseA) * 16,
+                  vx: Math.cos(baseA) * shotSpd,
+                  vy: Math.sin(baseA) * shotSpd,
+                  radius: 6,
+                  col: '#ff1b7c',
+                  core: '#fef08a',
+                  life: 2.8
+                });
+                e.fireCd = Math.max(1.35, 2.35 - level * 0.035);
+                spawnParticles(e.x + Math.cos(baseA) * 14, e.y + Math.sin(baseA) * 14, '#f472b6', 4, 80);
+              }
+            } else {
+              if (dist > desiredDist + 26) {
+                e.x += Math.cos(baseA) * e.speed * dt;
+                e.y += Math.sin(baseA) * e.speed * dt;
+              } else if (dist < desiredDist - 45) {
+                e.x -= Math.cos(baseA) * e.speed * 0.72 * dt;
+                e.y -= Math.sin(baseA) * e.speed * 0.72 * dt;
+              } else {
+                const strafe = (i % 2 === 0 ? 1 : -1) * Math.PI * 0.5;
+                e.x += Math.cos(baseA + strafe) * e.speed * 0.45 * dt;
+                e.y += Math.sin(baseA + strafe) * e.speed * 0.45 * dt;
+              }
+              e.fireCd -= dt;
+              if (e.fireCd <= 0 && dist < 390) {
+                e.chargeTimer = 0.45;
+              }
+            }
+          } else {
+            const sway = e.type === 'bat' ? Math.sin(e.anim * 1.4 + i) * 0.65 : 0;
+            e.x += Math.cos(baseA + sway) * e.speed * dt;
+            e.y += Math.sin(baseA + sway) * e.speed * dt;
+
+            // Mini-Boss radial volley from level 20+
+            if (e.isMiniBoss && level >= 20) {
+              e.fireCd -= dt;
+              if (e.fireCd <= 0) {
+                e.fireCd = 2.6;
+                const bolts = Math.min(8, 4 + Math.floor(level / 15));
+                const shotSpd = 190;
+                for (let k = 0; k < bolts; k++) {
+                  const a = baseA + (k * Math.PI * 2) / bolts;
+                  enemyBullets.push({
+                    x: e.x + Math.cos(a) * 24,
+                    y: e.y + Math.sin(a) * 24,
+                    vx: Math.cos(a) * shotSpd,
+                    vy: Math.sin(a) * shotSpd,
+                    radius: 6,
+                    col: '#f97316',
+                    core: '#fef08a',
+                    life: 3.0
+                  });
+                }
+                spawnWaveRing(e.x, e.y, '#f97316', 75);
+              }
+            }
+          }
         }
 
         // Gentle enemy separation so hordes stay readable
@@ -1607,6 +2152,24 @@
         }
       }
 
+      // Update enemy projectiles (readable & dodgeable by movement or jump)
+      for (let i = enemyBullets.length - 1; i >= 0; i--) {
+        const eb = enemyBullets[i];
+        eb.x += eb.vx * dt;
+        eb.y += eb.vy * dt;
+        eb.life -= dt;
+        if (eb.x < ARENA_PAD + 4 || eb.x > W - ARENA_PAD - 4 || eb.y < ARENA_PAD + 4 || eb.y > H - ARENA_PAD - 4) {
+          spawnParticles(eb.x, eb.y, eb.col, 3, 70);
+          eb.life = 0;
+        } else if (Math.hypot(eb.x - player.x, eb.y - player.y) < eb.radius + 11) {
+          if (player.z <= 10) {
+            hurtPlayer(eb.x, eb.y);
+            eb.life = 0;
+          }
+        }
+        if (eb.life <= 0) enemyBullets.splice(i, 1);
+      }
+
       // Update & magnetize XP gems
       for (let i = gems.length - 1; i >= 0; i--) {
         const g = gems[i];
@@ -1626,8 +2189,9 @@
           if (xp >= xpNeeded) {
             xp -= xpNeeded;
             level++;
-            xpNeeded = Math.round(xpNeeded * 1.32 + 25);
+            xpNeeded = calcXpNeeded(level);
             updateXpUI();
+            checkLevelMilestones();
             openUpgradeModal();
             return;
           }
@@ -1642,6 +2206,10 @@
         if (shakeTime === 0) shakeAmp = 0;
       }
       if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+      if (zoneBannerTimer > 0) zoneBannerTimer = Math.max(0, zoneBannerTimer - dt);
+      if (zoneTransProgress < 1) {
+        zoneTransProgress = Math.min(1, zoneTransProgress + dt / ZONE_TRANS_DUR);
+      }
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
         p.x += p.vx * dt;
@@ -1659,13 +2227,85 @@
       }
     }
 
-    function drawBrazierFlame(bx, by) {
+    function drawBrazierFlame(bx, by, outerCol, innerCol, haloCol) {
       const f = Math.floor(animClock * 9) % 3;
-      pxEllipse(ctx, bx, by, 10, 8, 'rgba(250, 204, 21, 0.16)');
+      pxEllipse(ctx, bx, by, 10, 8, haloCol);
       ctx.fillStyle = '#090d22'; ctx.fillRect(bx - 6, by - 5, 12, 10);
-      ctx.fillStyle = '#f97316'; ctx.fillRect(bx - 4, by - 3 - f, 8, 7 + f);
-      ctx.fillStyle = '#facc15'; ctx.fillRect(bx - 3, by - 2 - (f % 2), 6, 5);
+      ctx.fillStyle = outerCol; ctx.fillRect(bx - 4, by - 3 - f, 8, 7 + f);
+      ctx.fillStyle = innerCol; ctx.fillRect(bx - 3, by - 2 - (f % 2), 6, 5);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(bx - 1, by, 2, 2);
+    }
+
+    function drawZoneAmbience(themeIdx, weight) {
+      if (weight <= 0.01) return;
+      ctx.save();
+      if (themeIdx === 0) {
+        // Clairière Pixel : lucioles douces
+        for (let i = 0; i < AMBIENT_MOTES.length; i++) {
+          const m = AMBIENT_MOTES[i];
+          const mx = m.x + Math.sin(animClock * 0.9 + m.phase) * 14;
+          const my = m.y + Math.cos(animClock * 0.7 + m.phase) * 10;
+          const pulse = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(animClock * 2.4 + m.phase));
+          ctx.globalAlpha = pulse * weight;
+          ctx.fillStyle = i % 2 === 0 ? '#86efac' : '#fef08a';
+          ctx.fillRect(Math.round(mx), Math.round(my), 3, 3);
+        }
+      } else if (themeIdx === 1) {
+        // Ruines du Désert : poussière dorée qui dérive doucement
+        for (let i = 0; i < AMBIENT_MOTES.length; i++) {
+          const m = AMBIENT_MOTES[i];
+          const span = W - ARENA_PAD * 2 - 20;
+          const mx = ARENA_PAD + 10 + (((m.x - ARENA_PAD) + animClock * m.speed * 1.4) % span);
+          const my = m.y + Math.sin(animClock * 1.1 + m.phase) * 6;
+          ctx.globalAlpha = 0.28 * weight;
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(Math.round(mx), Math.round(my), 4, 2);
+        }
+      } else if (themeIdx === 2) {
+        // Forge Volcanique : fissures de lave animées doucement + braises subtiles
+        const lavaPulse = 0.45 + 0.35 * Math.sin(animClock * 2.2);
+        ctx.globalAlpha = lavaPulse * weight;
+        for (let i = 0; i < LAVA_CRACKS.length; i++) {
+          const [lx, ly, lw, lh] = LAVA_CRACKS[i];
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(lx, ly, lw, lh);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(lx + 4, ly + 1, Math.max(4, lw - 8), 1);
+        }
+        for (let i = 0; i < AMBIENT_MOTES.length; i++) {
+          const m = AMBIENT_MOTES[i];
+          const spanY = H - ARENA_PAD * 2 - 20;
+          const my = H - ARENA_PAD - 10 - (((m.y - ARENA_PAD) + animClock * m.speed) % spanY);
+          const mx = m.x + Math.sin(animClock * 1.6 + m.phase) * 8;
+          ctx.globalAlpha = (0.3 + 0.35 * Math.sin(animClock * 3 + m.phase)) * weight;
+          ctx.fillStyle = i % 3 === 0 ? '#facc15' : '#f97316';
+          ctx.fillRect(Math.round(mx), Math.round(my), 3, 3);
+        }
+      } else if (themeIdx === 3) {
+        // Citadelle Glacée : reflets doux et éclats givrés
+        for (let i = 0; i < ICE_GLINTS.length; i++) {
+          const [gx, gy] = ICE_GLINTS[i];
+          const gl = Math.max(0, Math.sin(animClock * 1.8 + i * 1.1));
+          if (gl > 0.2) {
+            ctx.globalAlpha = gl * 0.42 * weight;
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(gx - 4, gy, 9, 1);
+            ctx.fillRect(gx, gy - 4, 1, 9);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(gx, gy, 2, 2);
+          }
+        }
+        for (let i = 0; i < AMBIENT_MOTES.length; i++) {
+          const m = AMBIENT_MOTES[i];
+          const spanY = H - ARENA_PAD * 2 - 20;
+          const my = ARENA_PAD + 10 + (((m.y - ARENA_PAD) + animClock * m.speed * 0.6) % spanY);
+          const mx = m.x + Math.sin(animClock * 0.9 + m.phase) * 10;
+          ctx.globalAlpha = 0.32 * weight;
+          ctx.fillStyle = '#bae6fd';
+          ctx.fillRect(Math.round(mx), Math.round(my), 2, 2);
+        }
+      }
+      ctx.restore();
     }
 
     function drawPxRing(cx, cy, r, col) {
@@ -1683,14 +2323,38 @@
         ctx.translate(Math.round((Math.random() * 2 - 1) * shakeAmp), Math.round((Math.random() * 2 - 1) * shakeAmp));
       }
 
-      // 1. Pre-rendered 16-bit sanctuary arena
-      ctx.drawImage(arenaCache, 0, 0);
+      // 1. Pre-rendered 16-bit arena with smooth RGB lerp & alpha crossfade (zero harsh flash)
+      const rawT = zoneTransProgress;
+      const easeT = rawT * rawT * (3 - 2 * rawT);
+      const prevTheme = ARENA_THEMES[prevZoneIdx];
+      const currTheme = ARENA_THEMES[currentZoneIdx];
 
-      // Animated corner braziers
-      drawBrazierFlame(22, 22);
-      drawBrazierFlame(W - 22, 22);
-      drawBrazierFlame(22, H - 22);
-      drawBrazierFlame(W - 22, H - 22);
+      ctx.fillStyle = lerpRgbStr(prevTheme.borderBg, currTheme.borderBg, easeT);
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = lerpRgbStr(prevTheme.baseBg, currTheme.baseBg, easeT);
+      ctx.fillRect(ARENA_PAD, ARENA_PAD, W - ARENA_PAD * 2, H - ARENA_PAD * 2);
+
+      if (easeT < 0.999 && prevZoneIdx !== currentZoneIdx) {
+        ctx.globalAlpha = 1;
+        ctx.drawImage(arenaMaps[prevZoneIdx], 0, 0);
+        ctx.globalAlpha = easeT;
+        ctx.drawImage(arenaMaps[currentZoneIdx], 0, 0);
+        ctx.globalAlpha = 1;
+        drawZoneAmbience(prevZoneIdx, 1 - easeT);
+        drawZoneAmbience(currentZoneIdx, easeT);
+      } else {
+        ctx.drawImage(arenaMaps[currentZoneIdx], 0, 0);
+        drawZoneAmbience(currentZoneIdx, 1);
+      }
+
+      // Animated corner braziers with RGB-interpolated theme colors
+      const outerFlame = lerpRgbStr(prevTheme.flameOuter, currTheme.flameOuter, easeT);
+      const innerFlame = lerpRgbStr(prevTheme.flameInner, currTheme.flameInner, easeT);
+      const haloFlame = lerpRgbaStr(prevTheme.glowCol, currTheme.glowCol, easeT, 0.16);
+      drawBrazierFlame(22, 22, outerFlame, innerFlame, haloFlame);
+      drawBrazierFlame(W - 22, 22, outerFlame, innerFlame, haloFlame);
+      drawBrazierFlame(22, H - 22, outerFlame, innerFlame, haloFlame);
+      drawBrazierFlame(W - 22, H - 22, outerFlame, innerFlame, haloFlame);
 
       // 2. Shockwaves
       for (let i = 0; i < shockwaves.length; i++) {
@@ -1728,13 +2392,28 @@
             pxEllipse(ctx, Math.round(e.x), Math.round(e.y - 4 + bob), e.r * 0.75, e.r * 0.65, '#ffffff');
             ctx.globalAlpha = 1;
           }
-          // HP bar for damaged tanky enemies / boss
-          if (e.hp < e.maxHp && (e.isBoss || e.type === 'golem' || e.type === 'beetle')) {
-            const bw = e.isBoss ? 48 : 28;
+          // Telegraph ring when ranged enemy is about to fire
+          if (e.type === 'shooter' && e.chargeTimer > 0) {
+            drawPxRing(e.x, e.y - 4, 14 + Math.round(e.chargeTimer * 18), '#facc15');
+          }
+          // Elite pixel-art crown for Mini-Boss
+          if (e.isMiniBoss) {
+            const cxM = Math.round(e.x), cyM = Math.round(e.y - e.h * 0.72 - 10);
+            ctx.fillStyle = '#080c1e';
+            ctx.fillRect(cxM - 10, cyM - 2, 20, 9);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(cxM - 8, cyM, 3, 5);
+            ctx.fillRect(cxM - 2, cyM - 1, 4, 6);
+            ctx.fillRect(cxM + 5, cyM, 3, 5);
+            ctx.fillRect(cxM - 8, cyM + 3, 16, 3);
+          }
+          // HP bar for damaged tanky enemies / boss (always shown for Mini-Boss)
+          if (e.isMiniBoss || (e.hp < e.maxHp && (e.isBoss || e.type === 'golem' || e.type === 'beetle' || e.type === 'shooter'))) {
+            const bw = e.isMiniBoss ? 56 : (e.isBoss ? 48 : 28);
             ctx.fillStyle = '#080c1e';
             ctx.fillRect(Math.round(e.x - bw / 2 - 1), Math.round(e.y - e.h * 0.82 - 1), bw + 2, 6);
             ctx.fillStyle = e.isBoss ? '#facc15' : '#ff1b7c';
-            ctx.fillRect(Math.round(e.x - bw / 2), Math.round(e.y - e.h * 0.82), Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 4);
+            ctx.fillRect(Math.round(e.x - bw / 2), Math.round(e.y - e.h * 0.82), Math.max(2, Math.round(bw * Math.max(0, e.hp / e.maxHp))), 4);
           }
         } else {
           // Player mascot
@@ -1808,6 +2487,14 @@
         ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 2), 3, 3);
       }
 
+      // 5b. Enemy projectiles (high-contrast readable pixel orbs)
+      for (let i = 0; i < enemyBullets.length; i++) {
+        const eb = enemyBullets[i];
+        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.radius + 3, eb.radius + 3, '#050816');
+        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.radius + 1, eb.radius + 1, eb.col);
+        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), Math.max(2, eb.radius - 2), Math.max(2, eb.radius - 2), eb.core);
+      }
+
       // 6. Particles
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
@@ -1819,7 +2506,34 @@
       }
       ctx.globalAlpha = 1;
 
-      // 7. Wave / Level Banner
+      // 7. Discreet Zone Banner at top (smooth fade-in / fade-out, non-intrusive)
+      if (zoneBannerTimer > 0 && zoneBannerText) {
+        const elapsed = ZONE_BANNER_DUR - zoneBannerTimer;
+        let alpha = 1;
+        if (elapsed < 0.45) alpha = elapsed / 0.45;
+        else if (zoneBannerTimer < 0.65) alpha = zoneBannerTimer / 0.65;
+        alpha = Math.max(0, Math.min(1, alpha));
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.font = '700 13px Silkscreen, monospace';
+        const tw = Math.ceil(ctx.measureText(zoneBannerText).width) + 28;
+        const bx = Math.round(W / 2 - tw / 2);
+        const by = 10;
+        ctx.fillStyle = '#070b1d';
+        ctx.fillRect(bx, by, tw, 24);
+        ctx.fillStyle = zoneBannerCol;
+        ctx.fillRect(bx, by, tw, 2);
+        ctx.fillRect(bx, by + 22, tw, 2);
+        ctx.fillRect(bx, by, 2, 24);
+        ctx.fillRect(bx + tw - 2, by, 2, 24);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = zoneBannerCol;
+        ctx.fillText(zoneBannerText, W / 2, by + 13);
+        ctx.restore();
+      }
+
+      // 7b. Wave / Level Banner
       if (bannerTimer > 0 && bannerText) {
         ctx.font = '700 22px Silkscreen, monospace';
         ctx.textAlign = 'center';
