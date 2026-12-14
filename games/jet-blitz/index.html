@@ -56,7 +56,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>JET BLITZ</h1>
-      <p>Catégorie ACTION — Shoot'em up aérien 16-bit : océan animé, littoral, canyons, nuit étoilée et boss célestes</p>
+      <p>Catégorie ACTION — Shoot'em up arcade 16-bit : 4 biomes fluides, 6 escadrilles ennemies et 4 boss uniques</p>
     </div>
 
     <div class="controls-bar">
@@ -75,7 +75,7 @@
       </div>
       <div class="hud-item">
         <span class="hud-label">ARMEMENT</span>
-        <span class="hud-value" id="weaponEl" style="color:#22d3ee;font-size:0.92rem;">CANON</span>
+        <span class="hud-value" id="weaponEl" style="color:#22d3ee;font-size:0.86rem;">CANON N1</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">BOMBE NOVA</span>
@@ -94,9 +94,9 @@
     <div class="game-stage">
       <canvas id="jetCanvas" width="704" height="576"></canvas>
       <div class="overlay" id="overlay">
-        <span class="overlay-badge" id="overlayBadge">SHOOT'EM UP VERTICAL 16-BIT</span>
+        <span class="overlay-badge" id="overlayBadge">SHOOT'EM UP ARCADE 16-BIT</span>
         <h2 class="overlay-title" id="overlayTitle">JET BLITZ</h2>
-        <p class="overlay-sub" id="overlaySub">Survole l'océan, le littoral, les canyons et la nuit étoilée aux commandes de ton chasseur supersonique ! Récupère Double Canon, Laser et Missiles Guidés, et déclenche la Bombe Nova (Espace).</p>
+        <p class="overlay-sub" id="overlaySub">Affronte 6 types d'unités ennemies et 4 boss uniques au-dessus de l'Océan, de l'Archipel, du Canyon Désertique et de la Base Nocturne. Esquive les tirs, gère ton armement et déclenche la Bombe Nova (Espace).</p>
         <button type="button" class="btn-start" id="btnStart">DÉCOLLER</button>
       </div>
     </div>
@@ -105,7 +105,7 @@
       <span><strong>PILOTER :</strong> Z Q S D ou Flèches</span>
       <span><strong>TIRER :</strong> Clic gauche ou E / X / Shift</span>
       <span><strong>BOMBE / ESQUIVE :</strong> Espace</span>
-      <span><strong>PAUSE :</strong> Entrée ou Échap</span>
+      <span><strong>PAUSE :</strong> P ou Échap</span>
       <span><strong>PLEIN ÉCRAN :</strong> F</span>
     </div>
   </main>
@@ -138,15 +138,16 @@
     const btnPause = document.getElementById('btnPause');
     const btnRestart = document.getElementById('btnRestart');
 
-    // ==================== COLOR LERP & SEEDED PRNG ====================
+    // ==================== UTILITIES ====================
     function hexToRgb(hex) {
       const n = parseInt(hex.slice(1), 16);
       return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     }
     function rgbStr(rgb, a = 1) {
-      return a < 1
-        ? `rgba(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])},${a.toFixed(2)})`
-        : `rgb(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])})`;
+      const r = Math.max(0, Math.min(255, Math.round(rgb[0])));
+      const g = Math.max(0, Math.min(255, Math.round(rgb[1])));
+      const b = Math.max(0, Math.min(255, Math.round(rgb[2])));
+      return a < 1 ? `rgba(${r},${g},${b},${a.toFixed(2)})` : `rgb(${r},${g},${b})`;
     }
     function lerpRgb(a, b, t) {
       return [
@@ -155,6 +156,9 @@
         a[2] + (b[2] - a[2]) * t
       ];
     }
+    function clamp(v, lo, hi) {
+      return v < lo ? lo : (v > hi ? hi : v);
+    }
     function hashSeed(n) {
       let x = (n ^ 0x45d9f3b) >>> 0;
       x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
@@ -162,31 +166,74 @@
       return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
     }
 
-    // ==================== PIXEL ART ENGINE ====================
+    // ==================== 16-BIT PIXEL ART OFFSCREEN ENGINE ====================
     function makeCanvas(w, h) {
       const c = document.createElement('canvas');
-      c.width = w; c.height = h;
+      c.width = w;
+      c.height = h;
       const g = c.getContext('2d');
       g.imageSmoothingEnabled = false;
       return { c, g };
     }
 
-    function compileSprite(rows, pal) {
-      const h = rows.length;
-      const w = rows[0].length;
-      const { c, g } = makeCanvas(w, h);
-      for (let y = 0; y < h; y++) {
-        const r = rows[y];
-        for (let x = 0; x < r.length; x++) {
-          const ch = r[x];
-          if (ch === '.' || ch === ' ') continue;
-          const col = pal[ch];
-          if (!col) continue;
-          g.fillStyle = col;
-          g.fillRect(x, y, 1, 1);
+    function px(g, x, y, w, h, col) {
+      g.fillStyle = col;
+      g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function pxSym(g, cx, xOff, y, w, h, col) {
+      g.fillStyle = col;
+      const rx = Math.round(cx + xOff);
+      const lx = Math.round(cx - xOff - w);
+      g.fillRect(rx, Math.round(y), Math.round(w), Math.round(h));
+      g.fillRect(lx, Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function pxLine(g, x0, y0, x1, y1, col) {
+      g.fillStyle = col;
+      let ix0 = Math.round(x0), iy0 = Math.round(y0);
+      const ix1 = Math.round(x1), iy1 = Math.round(y1);
+      const dx = Math.abs(ix1 - ix0), dy = Math.abs(iy1 - iy0);
+      const sx = ix0 < ix1 ? 1 : -1, sy = iy0 < iy1 ? 1 : -1;
+      let err = dx - dy;
+      while (true) {
+        g.fillRect(ix0, iy0, 1, 1);
+        if (ix0 === ix1 && iy0 === iy1) break;
+        const e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; ix0 += sx; }
+        if (e2 < dx) { err += dx; iy0 += sy; }
+      }
+    }
+
+    function pxPoly(g, pts, col) {
+      if (!pts.length) return;
+      g.fillStyle = col;
+      let minY = pts[0][1], maxY = pts[0][1];
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i][1] < minY) minY = pts[i][1];
+        if (pts[i][1] > maxY) maxY = pts[i][1];
+      }
+      minY = Math.floor(minY);
+      maxY = Math.ceil(maxY);
+      for (let y = minY; y <= maxY; y++) {
+        const sy = y + 0.5;
+        const nodes = [];
+        let j = pts.length - 1;
+        for (let i = 0; i < pts.length; i++) {
+          const yi = pts[i][1], yj = pts[j][1];
+          const xi = pts[i][0], xj = pts[j][0];
+          if ((yi < sy && yj >= sy) || (yj < sy && yi >= sy)) {
+            nodes.push(xi + ((sy - yi) / (yj - yi)) * (xj - xi));
+          }
+          j = i;
+        }
+        nodes.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < nodes.length; i += 2) {
+          const x0 = Math.round(nodes[i]);
+          const x1 = Math.round(nodes[i + 1]);
+          if (x1 >= x0) g.fillRect(x0, y, x1 - x0 + 1, 1);
         }
       }
-      return c;
     }
 
     function pxEllipse(g, cx, cy, rx, ry, col) {
@@ -200,13 +247,56 @@
       }
     }
 
+    // Adds a crisp 1px dark outline around non-transparent pixels
+    function applyOutline(srcCanvas, outlineHex = '#070a14') {
+      const w = srcCanvas.width, h = srcCanvas.height;
+      const { c, g } = makeCanvas(w, h);
+      const sg = srcCanvas.getContext('2d');
+      const data = sg.getImageData(0, 0, w, h).data;
+      const isOpaque = (x, y) => {
+        if (x < 0 || y < 0 || x >= w || y >= h) return false;
+        return data[(y * w + x) * 4 + 3] > 20;
+      };
+      g.fillStyle = outlineHex;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (isOpaque(x, y)) continue;
+          if (isOpaque(x - 1, y) || isOpaque(x + 1, y) || isOpaque(x, y - 1) || isOpaque(x, y + 1)) {
+            g.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      g.drawImage(srcCanvas, 0, 0);
+      return c;
+    }
+
+    function buildTintSprite(srcCanvas, fillStyle) {
+      const { c, g } = makeCanvas(srcCanvas.width, srcCanvas.height);
+      g.drawImage(srcCanvas, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = fillStyle;
+      g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'source-over';
+      return c;
+    }
+
+    function packSprite(srcCanvas) {
+      return {
+        img: srcCanvas,
+        flash: buildTintSprite(srcCanvas, '#ffffff'),
+        shadow: buildTintSprite(srcCanvas, 'rgba(4, 10, 24, 0.44)')
+      };
+    }
+
     function makeHeartSvg(full) {
       const col = full ? '#38bdf8' : '#283159';
       const hi = full ? '#bae6fd' : '#394478';
       const dark = full ? '#0369a1' : '#161c38';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('width', '16'); svg.setAttribute('height', '15');
-      svg.setAttribute('viewBox', '0 0 11 10'); svg.setAttribute('shape-rendering', 'crispEdges');
+      svg.setAttribute('width', '16');
+      svg.setAttribute('height', '15');
+      svg.setAttribute('viewBox', '0 0 11 10');
+      svg.setAttribute('shape-rendering', 'crispEdges');
       const rects = [
         [2,0,7,1,'#090d22'],[1,1,9,5,'#090d22'],[2,6,7,2,'#090d22'],[3,8,5,1,'#090d22'],[4,9,3,1,'#090d22'],
         [2,1,7,5,col],[3,6,5,2,dark],[4,8,3,1,dark],[3,2,2,2,hi],[3,2,1,1,'#ffffff']
@@ -224,390 +314,603 @@
       for (let i = 0; i < maxHp; i++) heartsEl.appendChild(makeHeartSvg(i < hp));
     }
 
-    // ==================== 16-BIT AIRCRAFT & SCENERY SPRITES ====================
-    // 1. Player Supersonic Fighter Jet (28x28, Center / Bank Left / Bank Right)
-    const JET_PAL = {
-      K: '#060a16', // 1px dark outline
-      W: '#ffffff', // specular glint
-      L: '#f1f5f9', // fuselage bright silver
-      S: '#94a3b8', // fuselage mid steel
-      M: '#64748b', // wing mid-dark
-      D: '#334155', // wing deep shadow
-      C: '#67e8f9', // canopy bright cyan
-      c: '#0284c7', // canopy deep blue
-      B: '#2563eb', // racing cobalt
-      b: '#1e3a8a', // cobalt shadow
-      R: '#ff1b7c', // neon crimson insignia
-      r: '#9d174d', // insignia shade
-      G: '#1e293b'  // exhaust nozzle
-    };
+    // ==================== 16-BIT AIRCRAFT SPRITES (STRIKERS 1945 / RAIDEN) ====================
 
-    const JET_CENTER = [
-      '.............KK.............',
-      '............KWWK............',
-      '...........KWWLLK...........',
-      '...........KLLSSK...........',
-      '..........KLLSSMMK..........',
-      '..........KLCCCSSK..........',
-      '.........KLWWCCcSMK.........',
-      '.........KLWCCccSMK.........',
-      '........KLLcCCccSMMK........',
-      '........KLLBBBBBBSMK........',
-      '.......KKLBBBBBBBBMK........',
-      '.....KKLLSSBBBBBBSMMKK......',
-      '...KKRRLSSBBBBBBBBSMRRKK....',
-      '..KRRRRLLSSBBBBBBSSMRRRRK...',
-      '.KRRLWWLLSSBBBBBBSSMMDrRRK..',
-      'KRRLLLLLSSSBBBBBBSSMMDDDDDK.',
-      'KLLSSSSSMMMBBBBBBSMMDDDDDDK.',
-      'KDDDDDKKKLLBBBBBBSMKKKDDDDK.',
-      '.KKKKK..KKLBBBBBBMKK..KKKK..',
-      '........KLLBBBBBBMMK........',
-      '......KKLLSSBBBBSMMKK.......',
-      '....KKLLSSMMBBBBMMDDRK......',
-      '...KLLSSDDKKBBBBKKDDDMK.....',
-      '...KDDDDKK.KGGGGK.KKDDK.....',
-      '....KKKK...KGKKGK...KK......',
-      '...........KGGGGK...........',
-      '............KKKK............',
-      '............................'
-    ];
-    const JET_LEFT = [
-      '............KK..............',
-      '...........KWWK.............',
-      '..........KWWLLK............',
-      '..........KLLSSK............',
-      '.........KLLSSMMK...........',
-      '.........KLCCCSSK...........',
-      '........KLWWCCcSMK..........',
-      '........KLWCCccSMK..........',
-      '.......KLLcCCccSMK..........',
-      '.......KLLBBBBBBMK..........',
-      '......KKLBBBBBBBBMK.........',
-      '....KKLLSSBBBBBBSMMK........',
-      '..KKRRLSSBBBBBBBBSMRK.......',
-      '.KRRRRLLSSBBBBBBSSMRRK......',
-      'KRRLWWLLSSBBBBBBSSMDDRK.....',
-      'KLLSSSSSMMBBBBBBSSMMDDDK....',
-      'KDDDDKKKLLBBBBBBSMMKKDDK....',
-      '.KKKK..KKLBBBBBBMKK..KK.....',
-      '.......KLLBBBBBBMMK.........',
-      '.....KKLLSSBBBBSMMK.........',
-      '....KLLSSMMBBBBMDDK.........',
-      '....KDDDKK.KGGGGK.KK........',
-      '.....KKK...KGKKGK...........',
-      '...........KGGGGK...........',
-      '............KKKK............',
-      '............................',
-      '............................',
-      '............................'
-    ];
-    const JET_RIGHT = JET_LEFT.map((row) => row.split('').reverse().join(''));
+    // 1. Player Fighter Jet (32x32, 4-shade metallic shading, swept wings, glass canopy, banking L/C/R)
+    function buildPlayerJet(bank) {
+      const { c, g } = makeCanvas(32, 32);
+      const cx = 16;
+      const sxL = bank < 0 ? 0.64 : (bank > 0 ? 1.08 : 1.0);
+      const sxR = bank > 0 ? 0.64 : (bank < 0 ? 1.08 : 1.0);
+      const shift = bank * 1;
+      const mapX = (off) => cx + shift + (off < 0 ? off * sxL : off * sxR);
+
+      // Swept Main Wings (4 metallic shades + racing stripe + weapon pylons)
+      pxPoly(g, [
+        [mapX(-3), 11], [mapX(-14), 19], [mapX(-14), 22], [mapX(-4), 20],
+        [mapX(4), 20], [mapX(14), 22], [mapX(14), 19], [mapX(3), 11]
+      ], '#64748b'); // mid steel
+      pxPoly(g, [
+        [mapX(-3), 12], [mapX(-13), 19], [mapX(-13), 20], [mapX(-4), 18],
+        [mapX(4), 18], [mapX(13), 20], [mapX(13), 19], [mapX(3), 12]
+      ], '#cbd5e1'); // light metallic top edge
+      pxPoly(g, [
+        [mapX(-4), 18], [mapX(-14), 21], [mapX(-14), 22], [mapX(-4), 21],
+        [mapX(4), 21], [mapX(14), 22], [mapX(14), 21], [mapX(4), 18]
+      ], '#334155'); // deep wing trailing shadow
+
+      // Crimson Wing Stripes & Wingtip Pods
+      pxPoly(g, [[mapX(-6), 14], [mapX(-11), 18], [mapX(-11), 21], [mapX(-6), 19]], '#e11d48');
+      pxPoly(g, [[mapX(-6), 14], [mapX(-9), 17], [mapX(-9), 18], [mapX(-6), 16]], '#fb7185');
+      pxPoly(g, [[mapX(6), 14], [mapX(11), 18], [mapX(11), 21], [mapX(6), 19]], '#e11d48');
+      pxPoly(g, [[mapX(6), 14], [mapX(9), 17], [mapX(9), 18], [mapX(6), 16]], '#fb7185');
+
+      // Wingtip missile rails
+      px(g, mapX(-14), 17, 2, 6, '#e2e8f0');
+      px(g, mapX(-14), 16, 2, 2, '#f43f5e');
+      px(g, mapX(13), 17, 2, 6, '#e2e8f0');
+      px(g, mapX(13), 16, 2, 2, '#f43f5e');
+
+      // Tail Stabilizers
+      pxPoly(g, [
+        [mapX(-3), 22], [mapX(-9), 26], [mapX(-9), 28], [mapX(-3), 27],
+        [mapX(3), 27], [mapX(9), 28], [mapX(9), 26], [mapX(3), 22]
+      ], '#475569');
+      pxPoly(g, [
+        [mapX(-3), 23], [mapX(-8), 26], [mapX(-3), 25],
+        [mapX(3), 25], [mapX(8), 26], [mapX(3), 23]
+      ], '#94a3b8');
+
+      // Central Fuselage (4-shade metallic shading: #ffffff / #e2e8f0 / #94a3b8 / #334155)
+      pxPoly(g, [
+        [cx + shift, 2], [mapX(-2), 6], [mapX(-4), 13], [mapX(-4), 26],
+        [mapX(4), 26], [mapX(4), 13], [mapX(2), 6]
+      ], '#94a3b8');
+      // Bright sunward fuselage spine
+      const hiSide = bank > 0 ? 1 : -1;
+      pxPoly(g, [
+        [cx + shift, 3], [cx + shift + hiSide * 2, 8], [cx + shift + hiSide * 2, 24],
+        [cx + shift, 25], [cx + shift - hiSide * 1, 24], [cx + shift - hiSide * 1, 8]
+      ], '#e2e8f0');
+      // Specular white highlight along nose & spine
+      px(g, cx + shift - (bank > 0 ? 0 : 1), 3, 1, 6, '#ffffff');
+      px(g, cx + shift - (bank > 0 ? 0 : 1), 16, 1, 7, '#f8fafc');
+      // Shaded side panel
+      px(g, mapX(bank < 0 ? -3 : 2), 11, 2, 14, '#475569');
+      // Cobalt intake accents
+      px(g, mapX(-4), 12, 2, 8, '#1d4ed8');
+      px(g, mapX(2), 12, 2, 8, '#1e3a8a');
+
+      // Vertical Twin Tail Fins
+      px(g, mapX(-3), 21, 1, 6, '#1e293b');
+      px(g, mapX(2), 21, 1, 6, '#1e293b');
+
+      // Glass Canopy (deep ocean blue -> cyan -> bright sky -> white glint)
+      px(g, cx + shift - 2, 8, 4, 8, '#0369a1');
+      px(g, cx + shift - 1, 7, 2, 10, '#0284c7');
+      px(g, cx + shift - 1, 8, 2, 6, '#38bdf8');
+      px(g, cx + shift - 1, 8, 1, 3, '#bae6fd');
+      px(g, cx + shift - 1, 8, 1, 1, '#ffffff');
+
+      // Twin Afterburner Exhaust Nozzles
+      px(g, mapX(-3), 26, 2, 3, '#334155');
+      px(g, mapX(1), 26, 2, 3, '#334155');
+      px(g, mapX(-3), 28, 2, 1, '#0f172a');
+      px(g, mapX(1), 28, 2, 1, '#0f172a');
+
+      return packSprite(applyOutline(c, '#060913'));
+    }
 
     const SPR_PLAYER = {
-      center: compileSprite(JET_CENTER, JET_PAL),
-      left: compileSprite(JET_LEFT, JET_PAL),
-      right: compileSprite(JET_RIGHT, JET_PAL)
+      center: buildPlayerJet(0),
+      left: buildPlayerJet(-1),
+      right: buildPlayerJet(1)
     };
 
-    // Animated twin thruster flame sprites (14x12, 3 frames)
-    const FLAME_PAL = { W: '#ffffff', C: '#67e8f9', Y: '#fef08a', O: '#f97316', R: '#ef4444' };
-    const SPR_FLAME = [
-      compileSprite([
-        '..WCCW..WCCW..',
-        '.OCWWCOOCWWCO.',
-        '.OYYYYOOYYYYO.',
-        '..ROOR..ROOR..',
-        '...RR....RR...',
-        '..............'
-      ], FLAME_PAL),
-      compileSprite([
-        '..WCCW..WCCW..',
-        '.OCWWCOOCWWCO.',
-        '.OYYYYOOYYYYO.',
-        '.ROYYORROYYOR.',
-        '..ROOR..ROOR..',
-        '...RR....RR...'
-      ], FLAME_PAL),
-      compileSprite([
-        '..CWWC..CWWC..',
-        '.OYYYYOOYYYYO.',
-        '..OYYO..OYYO..',
-        '...RR....RR...',
-        '..............',
-        '..............'
-      ], FLAME_PAL)
-    ];
+    // Animated Twin Thruster Flames (16x10, 3 frames)
+    function buildFlameFrame(f) {
+      const { c, g } = makeCanvas(16, 10);
+      const len = f === 0 ? 7 : (f === 1 ? 9 : 5);
+      [5, 10].forEach((nx) => {
+        px(g, nx - 1, 0, 3, Math.max(2, len - 2), '#f97316');
+        px(g, nx, 0, 1, len, '#ef4444');
+        px(g, nx - 1, 0, 3, Math.max(2, len - 4), '#facc15');
+        px(g, nx, 0, 1, Math.max(2, len - 3), '#67e8f9');
+        px(g, nx, 0, 1, 2, '#ffffff');
+      });
+      return c;
+    }
+    const SPR_FLAME = [buildFlameFrame(0), buildFlameFrame(1), buildFlameFrame(2)];
 
-    // 2. Enemy 1: Crimson Dart Interceptor (24x22, pointing down, 2 frames)
-    const SCOUT_PAL = {
-      K: '#12050a',
-      W: '#ffffff',
-      H: '#fecaca',
-      R: '#ef4444',
-      M: '#dc2626',
-      D: '#7f1d1d',
-      S: '#cbd5e1',
-      C: '#38bdf8',
-      Y: '#facc15',
-      O: '#f97316'
-    };
+    // Enemy 1: Éclaireur rapide (22x22) — Sleek crimson dart scout
     function buildScout(f) {
-      const ex = f === 0 ? 'YY' : 'OO';
-      return compileSprite([
-        `......KK........KK......`,
-        `.....K${ex}K......K${ex}K.....`,
-        `....KDDDDK....KDDDDK....`,
-        `...KRRDDDDKKKKDDDDRRK...`,
-        `..KHRRRRRRRRRRRRRRDDDK..`,
-        `.KHHWWMMRRRRRRRRMMDDDDK.`,
-        `KHHHMMMMMRRSSRRMMMMDDDDK`,
-        `KRRKKMMMMRCCCCRMMMMKKDDK`,
-        `.KK..KMMMRCWCCRMMMDK.KK.`,
-        `.....KMMMRCCCCRMMDK.....`,
-        `......KMMRRRRRRMDK......`,
-        `.......KMRRRRRRDK.......`,
-        `.......KMRRWWMRDK.......`,
-        `........KMRRRRDK........`,
-        `........KMRRRMDK........`,
-        `.........KRRMDK.........`,
-        `.........KRMMDK.........`,
-        `..........KDDK..........`,
-        `..........KDK...........`,
-        `...........K............`
-      ], SCOUT_PAL);
+      const { c, g } = makeCanvas(22, 22);
+      const cx = 11;
+      // Swept forward-attack wings pointing down
+      pxPoly(g, [[cx, 19], [cx - 9, 7], [cx - 8, 4], [cx - 2, 8], [cx + 2, 8], [cx + 8, 4], [cx + 9, 7]], '#dc2626');
+      pxPoly(g, [[cx, 18], [cx - 8, 7], [cx - 7, 5], [cx - 2, 9], [cx + 2, 9], [cx + 7, 5], [cx + 8, 7]], '#f87171');
+      pxPoly(g, [[cx - 9, 7], [cx - 5, 12], [cx - 3, 10], [cx - 7, 6]], '#991b1b');
+      pxPoly(g, [[cx + 9, 7], [cx + 5, 12], [cx + 3, 10], [cx + 7, 6]], '#991b1b');
+      // Fuselage
+      pxPoly(g, [[cx, 20], [cx - 3, 12], [cx - 3, 3], [cx + 3, 3], [cx + 3, 12]], '#b91c1c');
+      px(g, cx - 2, 4, 2, 13, '#ef4444');
+      px(g, cx - 1, 14, 2, 5, '#fca5a5');
+      // Glass cockpit
+      px(g, cx - 1, 10, 2, 4, '#38bdf8');
+      px(g, cx - 1, 10, 1, 2, '#e0f2fe');
+      // Thruster glow at rear (top)
+      const glow = f === 0 ? '#facc15' : '#fb923c';
+      px(g, cx - 2, 2, 4, 2, '#334155');
+      px(g, cx - 1, 1, 2, 2, glow);
+      return packSprite(applyOutline(c, '#12040a'));
     }
     const SPR_SCOUT = [buildScout(0), buildScout(1)];
 
-    // 3. Enemy 2: Twin-Engine Heavy Bomber (32x24, pointing down, 2 frames)
-    const BOMB_PAL = {
-      K: '#080e0a',
-      W: '#f0fdf4',
-      L: '#86efac',
-      G: '#16a34a',
-      M: '#15803d',
-      D: '#14532d',
-      S: '#cbd5e1',
-      s: '#64748b',
-      Y: '#facc15',
-      O: '#f97316',
-      R: '#ef4444'
-    };
+    // Enemy 2: Intercepteur zigzag (24x24) — Twin-tail delta violet interceptor
+    function buildZigzag(f) {
+      const { c, g } = makeCanvas(24, 24);
+      const cx = 12;
+      // Wide crescent delta wings
+      pxPoly(g, [[cx, 21], [cx - 10, 10], [cx - 10, 5], [cx - 4, 8], [cx + 4, 8], [cx + 10, 5], [cx + 10, 10]], '#7e22ce');
+      pxPoly(g, [[cx, 19], [cx - 9, 10], [cx - 9, 7], [cx - 3, 10], [cx + 3, 10], [cx + 9, 7], [cx + 9, 10]], '#a855f7');
+      px(g, cx - 9, 6, 2, 5, '#e9d5ff');
+      px(g, cx + 7, 6, 2, 5, '#581c87');
+      // Central hull
+      pxPoly(g, [[cx, 22], [cx - 4, 14], [cx - 3, 4], [cx + 3, 4], [cx + 4, 14]], '#6b21a8');
+      px(g, cx - 2, 6, 2, 13, '#c084fc');
+      // Neon visor & wingtip lights
+      px(g, cx - 2, 11, 4, 4, '#0284c7');
+      px(g, cx - 1, 12, 2, 2, '#67e8f9');
+      px(g, cx - 1, 12, 1, 1, '#ffffff');
+      const tipCol = f === 0 ? '#f43f5e' : '#facc15';
+      px(g, cx - 10, 9, 2, 2, tipCol);
+      px(g, cx + 8, 9, 2, 2, tipCol);
+      // Twin tail engines
+      px(g, cx - 4, 3, 2, 3, '#1e293b');
+      px(g, cx + 2, 3, 2, 3, '#1e293b');
+      px(g, cx - 4, 2, 2, 1, f === 0 ? '#38bdf8' : '#e0f2fe');
+      px(g, cx + 2, 2, 2, 1, f === 0 ? '#38bdf8' : '#e0f2fe');
+      return packSprite(applyOutline(c, '#0b0416'));
+    }
+    const SPR_ZIGZAG = [buildZigzag(0), buildZigzag(1)];
+
+    // Enemy 3: Chasseur lourd (30x26) — Armored twin-boom steel gunship
+    function buildHeavy(f) {
+      const { c, g } = makeCanvas(30, 26);
+      const cx = 15;
+      // Broad armored wings
+      pxPoly(g, [[cx - 13, 8], [cx + 13, 8], [cx + 12, 15], [cx - 12, 15]], '#334155');
+      px(g, cx - 12, 9, 24, 3, '#64748b');
+      px(g, cx - 11, 9, 10, 2, '#cbd5e1');
+      px(g, cx - 12, 13, 24, 2, '#1e293b');
+      // Twin armored engine booms
+      pxSym(g, cx, 5, 4, 4, 15, '#475569');
+      pxSym(g, cx, 6, 5, 2, 13, '#94a3b8');
+      // Twin forward cannons
+      pxSym(g, cx, 6, 19, 2, 4, '#cbd5e1');
+      pxSym(g, cx, 6, 22, 2, 1, f === 0 ? '#f97316' : '#facc15');
+      // Central armored cockpit pod
+      pxPoly(g, [[cx, 23], [cx - 5, 17], [cx - 5, 5], [cx + 5, 5], [cx + 5, 17]], '#1e3a8a');
+      px(g, cx - 4, 6, 4, 13, '#2563eb');
+      px(g, cx - 3, 7, 2, 10, '#60a5fa');
+      // Orange-gold armored canopy
+      px(g, cx - 2, 12, 4, 5, '#ea580c');
+      px(g, cx - 1, 13, 2, 3, '#facc15');
+      px(g, cx - 1, 13, 1, 1, '#ffffff');
+      // Rear exhausts
+      pxSym(g, cx, 6, 2, 2, 2, f === 0 ? '#fb923c' : '#fef08a');
+      return packSprite(applyOutline(c, '#070b14'));
+    }
+    const SPR_HEAVY = [buildHeavy(0), buildHeavy(1)];
+
+    // Enemy 4: Drone kamikaze (20x20) — Razor yellow-black tactical seeker drone
+    function buildKamikaze(f) {
+      const { c, g } = makeCanvas(20, 20);
+      const cx = 10;
+      // Diamond blade frame
+      pxPoly(g, [[cx, 18], [cx - 8, 9], [cx - 5, 3], [cx, 5], [cx + 5, 3], [cx + 8, 9]], '#ca8a04');
+      pxPoly(g, [[cx, 16], [cx - 6, 9], [cx - 4, 4], [cx, 6], [cx + 4, 4], [cx + 6, 9]], '#facc15');
+      pxPoly(g, [[cx, 15], [cx - 3, 9], [cx, 7], [cx + 3, 9]], '#1e293b');
+      // Hazard stripes
+      px(g, cx - 6, 8, 2, 3, '#1e293b');
+      px(g, cx + 4, 8, 2, 3, '#1e293b');
+      // Blinking crimson lock-on eye
+      px(g, cx - 2, 9, 4, 4, f === 0 ? '#ef4444' : '#ff1b7c');
+      px(g, cx - 1, 10, 2, 2, f === 0 ? '#fef08a' : '#ffffff');
+      // Rear booster
+      px(g, cx - 2, 2, 4, 2, f === 0 ? '#f97316' : '#facc15');
+      return packSprite(applyOutline(c, '#0e0a04'));
+    }
+    const SPR_KAMIKAZE = [buildKamikaze(0), buildKamikaze(1)];
+
+    // Enemy 5: Bombardier blindé (32x28) — Heavy military green twin-prop bomber
     function buildBomber(f) {
-      const prop = f === 0 ? 'WWWW' : 'sWWs';
-      return compileSprite([
-        '............KKKKKKKK............',
-        '...........KLLGGGGDDK...........',
-        '.....KKKKKKLGGGGGGGGDKKKKKK.....',
-        `....K${prop}KKLLGGGGGGDDKK${prop}K....`,
-        '..KKLGGSSGGLLGGGGGGGGGGSSGGDKK..',
-        '.KLLGGGssGGLRRRRRRRRGGssGGGGDDK.',
-        'KLLGGGGGGGLRRYYYYYYRRGGGGGGGGDDK',
-        'KGGSSGGGGGLRYYWWWWYYRGGGGSSGGDDK',
-        'KGGssGGGGGLRYYYYYYYYRGGGGssGGDDK',
-        'KMMssMMMMMLGGMMYYMMGGMMMMssMMDDK',
-        'KDDssDDDDDLGGGGGGGGGGDDDDssDDDDK',
-        '.KKssKKKKKLLGGGGGGGGDKKKKssKKKK.',
-        '...KK.....KLLGGGGGGDK....KK.....',
-        '...........KGGGGGGDK............',
-        '..........KLLGGGGDDK............',
-        '.........KLLGGGGGGDDK...........',
-        '........KGGGGGGGGGGDDK..........',
-        '........KDDKKKKKKKKDDK..........',
-        '.........KK........KK...........'
-      ], BOMB_PAL);
+      const { c, g } = makeCanvas(32, 28);
+      const cx = 16;
+      // Broad bomber wings
+      pxPoly(g, [[cx - 14, 9], [cx + 14, 9], [cx + 13, 17], [cx - 13, 17]], '#15803d');
+      px(g, cx - 13, 10, 26, 3, '#22c55e');
+      px(g, cx - 12, 10, 12, 2, '#86efac');
+      px(g, cx - 13, 15, 26, 2, '#14532d');
+      // Tailplane
+      px(g, cx - 7, 3, 14, 4, '#166534');
+      px(g, cx - 6, 4, 12, 2, '#22c55e');
+      // Heavy fuselage
+      pxPoly(g, [[cx, 26], [cx - 5, 21], [cx - 4, 3], [cx + 4, 3], [cx + 5, 21]], '#166534');
+      px(g, cx - 3, 4, 4, 19, '#22c55e');
+      px(g, cx - 2, 5, 2, 16, '#4ade80');
+      // Twin engine nacelles + spinning props
+      pxSym(g, cx, 7, 8, 4, 10, '#334155');
+      pxSym(g, cx, 8, 9, 2, 8, '#94a3b8');
+      const propW = f === 0 ? 6 : 4;
+      pxSym(g, cx, 9 - Math.floor(propW / 2), 18, propW, 2, '#e2e8f0');
+      // Armored nose greenhouse & red insignia
+      px(g, cx - 3, 18, 6, 5, '#0f172a');
+      px(g, cx - 2, 19, 4, 3, '#facc15');
+      px(g, cx - 1, 19, 2, 2, '#fef08a');
+      pxSym(g, cx, 10, 12, 3, 3, '#ef4444');
+      pxSym(g, cx, 11, 13, 1, 1, '#fef08a');
+      // Bomb bay hatch
+      px(g, cx - 2, 11, 4, 5, '#14532d');
+      px(g, cx - 1, 12, 2, 3, '#052e16');
+      return packSprite(applyOutline(c, '#061108'));
     }
     const SPR_BOMBER = [buildBomber(0), buildBomber(1)];
 
-    // 4. Enemy 3: Stealth Violet Ace (26x24, pointing down, 2 frames)
-    const ACE_PAL = {
-      K: '#090514',
-      W: '#ffffff',
-      L: '#e9d5ff',
-      P: '#9333ea',
-      M: '#7e22ce',
-      D: '#4c1d95',
-      C: '#38bdf8',
-      c: '#0284c7',
-      R: '#ff1b7c',
-      Y: '#facc15'
-    };
-    function buildAce(f) {
-      const tip = f === 0 ? 'C' : 'Y';
-      return compileSprite([
-        '.........KKKKKKKK.........',
-        '........KLLPPPPDDK........',
-        '.......KLLPPPPPPDDK.......',
-        '......KLLPPCCCCPPDDK......',
-        '.....KLLPPCWWWWCPPDDK.....',
-        '....KLLPPPCCccCCPPPDDK....',
-        '...KRRPPPPPPCCPPPPPPDDK...',
-        '..KRRWPPPPPPPPPPPPPPPRRK..',
-        '.KLLPPPPPPPMMMMPPPPPPPDDK.',
-        `K${tip}PPPPPPPMMKKKKMMPPPPPPP${tip}K`,
-        'KPPDDKKK...KK...KKKDDPPK..',
-        'KDDKK.....KLLK.....KKDDK..',
-        '.KK.......KPPK.......KK...',
-        '..........KPPK............',
-        '...........KDK............',
-        '...........KK.............'
-      ], ACE_PAL);
+    // Enemy 6A: Tourelle blindée terrestre (26x26, base + rotating barrel drawn dynamically)
+    function buildGroundTurretBase() {
+      const { c, g } = makeCanvas(26, 26);
+      pxPoly(g, [[7, 2], [19, 2], [24, 7], [24, 19], [19, 24], [7, 24], [2, 19], [2, 7]], '#334155');
+      pxPoly(g, [[8, 4], [18, 4], [22, 8], [22, 18], [18, 22], [8, 22], [4, 18], [4, 8]], '#64748b');
+      pxPoly(g, [[9, 5], [17, 5], [20, 8], [20, 14], [12, 14], [6, 12], [6, 8]], '#94a3b8');
+      // Rivets
+      [[8,6],[17,6],[20,12],[6,12],[8,19],[17,19]].forEach(([x,y]) => px(g, x, y, 2, 2, '#1e293b'));
+      // Central ring
+      pxEllipse(g, 13, 13, 6, 6, '#1e293b');
+      pxEllipse(g, 13, 13, 5, 5, '#475569');
+      pxEllipse(g, 12, 12, 3, 3, '#cbd5e1');
+      px(g, 12, 12, 2, 2, '#ef4444');
+      return packSprite(applyOutline(c, '#080c16'));
     }
-    const SPR_ACE = [buildAce(0), buildAce(1)];
+    const SPR_GROUND_TURRET = buildGroundTurretBase();
 
-    // 5. Boss: Sky Dreadnought Fortress (44x30, pointing down, 2 frames)
-    const BOSS_PAL = {
-      K: '#060812',
-      W: '#ffffff',
-      L: '#e2e8f0',
-      S: '#94a3b8',
-      M: '#64748b',
-      D: '#334155',
-      B: '#1e293b',
-      R: '#ef4444',
-      O: '#f97316',
-      Y: '#facc15',
-      C: '#22d3ee',
-      c: '#0284c7'
-    };
-    function buildBoss(f) {
-      const g1 = f === 0 ? 'W' : 'C';
-      const g2 = f === 0 ? 'C' : 'c';
-      return compileSprite([
-        '................KKKKKKKKKKKK................',
-        '..............KKWWLLLLSSSSSSKK..............',
-        '......KKKKKKKKLLSSSSSSSSSSSSDDKKKKKKKK......',
-        '.....KWWLLLLSSLLSSRRYYYYRRSSDDSSSSSSDDK.....',
-        '...KKLLSSSSSSSSSSSRRYWWYRRSSSSSSSSSSSSDDKK..',
-        '..KLLSSCCSSSSSSSSSSSRRRRSSSSSSSSSSSSCCSSDDK.',
-        '.KLLSSCCCCSSSSSSSLLLLLLLLLLSSSSSSSCCCCSSDDK.',
-        'KLLSSCCWWCCSSSSLLBBBBBBBBBBLLSSSSCCWWCCSSDDK',
-        'KSSSKCCCCCCKSSLLBBCCCCCCCCBBLLSSKCCCCCCKSDDK',
-        `KSSSKKKKKKKKSSLBB${g2}CC${g1}${g1}${g1}${g1}CC${g2}BBLSSKKKKKKKKSDDK`,
-        `KSSSMMMMMMMSSLBC${g1}${g1}WWWWWW${g1}${g1}CBLSSMMMMMMMMMSDDK`,
-        `KDDDRROYYORRDDLB${g2}CC${g1}${g1}${g1}${g1}CC${g2}BBLDDRROYYORRDDDDK`,
-        '.KKKKDDDDDDKKKLLBBCCCCCCCCBBLLKKKDDDDDDKKKK.',
-        '...KLLSSDDDDK..LLBBBBBBBBBBLL..KDDDDSSLLK...',
-        '...KSSDDDDDDK...LLLLLLLLLLLL...KDDDDDDSSK...',
-        '....KSSDDDDK.....KKSSSSSSKK.....KDDDDSSK....',
-        '....KRRDDDDK......KSSSSSSK......KDDDDRRK....',
-        '.....KRRDDK.......KMMMMMMK.......KDDRRK.....',
-        '......KKKK........KDDDDDDK........KKKK......',
-        '...................KDDDDK...................',
-        '....................KKKK....................'
-      ], BOSS_PAL);
+    // Enemy 6B: Navire lance-missiles (26x32, Ocean-only missile gunboat)
+    function buildNavalTurretBoat() {
+      const { c, g } = makeCanvas(26, 32);
+      const cx = 13;
+      // Warship hull pointing down
+      pxPoly(g, [[cx, 30], [cx - 7, 22], [cx - 8, 6], [cx - 5, 2], [cx + 5, 2], [cx + 8, 6], [cx + 7, 22]], '#334155');
+      pxPoly(g, [[cx, 28], [cx - 6, 21], [cx - 6, 5], [cx + 6, 5], [cx + 6, 21]], '#64748b');
+      px(g, cx - 5, 6, 4, 16, '#94a3b8');
+      // Helipad / Bridge deck
+      px(g, cx - 4, 7, 8, 7, '#1e293b');
+      px(g, cx - 3, 8, 6, 5, '#475569');
+      px(g, cx - 2, 9, 4, 2, '#38bdf8');
+      // Missile silo pods
+      px(g, cx - 5, 16, 4, 5, '#991b1b');
+      px(g, cx + 1, 16, 4, 5, '#991b1b');
+      px(g, cx - 4, 17, 2, 3, '#ef4444');
+      px(g, cx + 2, 17, 2, 3, '#ef4444');
+      return packSprite(applyOutline(c, '#071020'));
     }
-    const SPR_BOSS = [buildBoss(0), buildBoss(1)];
+    const SPR_NAVAL_TURRET = buildNavalTurretBoat();
 
-    // 6. Detailed Pre-rendered Aircraft Carrier (72x168)
+    // ==================== 4 UNIQUE 16-BIT BOSS SPRITES (64x48 to 96x64) ====================
+
+    // BOSS 1: CUIRASSE MARITIME (84x56) — Armored Naval Sky-Cruiser with 2 destructible side turrets
+    function buildBoss1(f) {
+      const { c, g } = makeCanvas(84, 56);
+      const cx = 42;
+      // Heavy twin outrigger hulls
+      pxPoly(g, [[6, 14], [78, 14], [74, 34], [62, 42], [22, 42], [10, 34]], '#334155');
+      pxPoly(g, [[8, 16], [76, 16], [72, 32], [60, 40], [24, 40], [12, 32]], '#64748b');
+      px(g, 12, 16, 60, 8, '#94a3b8');
+      px(g, 16, 17, 28, 4, '#cbd5e1');
+      // Forward armored prow
+      pxPoly(g, [[cx, 53], [cx - 16, 40], [cx - 18, 10], [cx + 18, 10], [cx + 16, 40]], '#475569');
+      pxPoly(g, [[cx, 50], [cx - 13, 39], [cx - 14, 12], [cx + 14, 12], [cx + 13, 39]], '#94a3b8');
+      px(g, cx - 10, 14, 9, 26, '#cbd5e1');
+      px(g, cx + 4, 14, 8, 26, '#334155');
+      // Red/Yellow naval hazard stripes on flight deck
+      for (let x = 28; x < 56; x += 6) {
+        px(g, x, 13, 3, 3, '#facc15');
+        px(g, x + 3, 13, 3, 3, '#1e293b');
+      }
+      // Armored bridge & command tower
+      px(g, cx - 10, 19, 20, 12, '#1e293b');
+      px(g, cx - 8, 21, 16, 8, '#475569');
+      px(g, cx - 6, 23, 12, 4, '#0284c7');
+      px(g, cx - 5, 24, 6, 2, '#67e8f9');
+      // Central heavy plasma cannon
+      px(g, cx - 5, 34, 10, 14, '#1e293b');
+      px(g, cx - 3, 35, 6, 12, '#64748b');
+      px(g, cx - 2, 46, 4, 4, f === 0 ? '#ef4444' : '#facc15');
+      // Side turret mount sockets (actual destructible turrets drawn on top)
+      px(g, 14, 21, 12, 12, '#1e293b');
+      px(g, 58, 21, 12, 12, '#1e293b');
+      // Rear exhaust thrusters
+      [18, 34, 48, 64].forEach((tx) => {
+        px(g, tx - 3, 8, 6, 6, '#1e293b');
+        px(g, tx - 2, 4, 4, 4, f === 0 ? '#38bdf8' : '#e0f2fe');
+      });
+      return packSprite(applyOutline(c, '#060a14'));
+    }
+    const SPR_BOSS1 = [buildBoss1(0), buildBoss1(1)];
+
+    // Destructible Side Turret for Boss 1 (18x18)
+    function buildBossTurret(f) {
+      const { c, g } = makeCanvas(18, 18);
+      pxEllipse(g, 9, 8, 7, 7, '#991b1b');
+      pxEllipse(g, 9, 8, 5, 5, '#ef4444');
+      pxEllipse(g, 8, 7, 3, 3, '#fca5a5');
+      px(g, 7, 11, 4, 6, '#334155');
+      px(g, 8, 12, 2, 5, '#cbd5e1');
+      px(g, 8, 16, 2, 2, f === 0 ? '#facc15' : '#f97316');
+      return packSprite(applyOutline(c, '#12040a'));
+    }
+    const SPR_BOSS_TURRET = [buildBossTurret(0), buildBossTurret(1)];
+
+    // BOSS 2: FORTERESSE VOLANTE (92x56) — Giant Twin-Fuselage Heavy Sky-Fortress
+    function buildBoss2(f) {
+      const { c, g } = makeCanvas(92, 56);
+      const cx = 46;
+      // Massive straight armored wings
+      pxPoly(g, [[4, 16], [88, 16], [86, 34], [6, 34]], '#166534');
+      px(g, 6, 18, 80, 7, '#16a34a');
+      px(g, 8, 19, 36, 3, '#4ade80');
+      px(g, 6, 29, 80, 5, '#14532d');
+      // Center bomb/drone bay bridge
+      px(g, cx - 14, 12, 28, 28, '#15803d');
+      px(g, cx - 12, 14, 24, 24, '#1e293b');
+      px(g, cx - 9, 17, 18, 18, '#334155');
+      // Glowing drone launch bay doors
+      px(g, cx - 6, 22, 12, 11, '#090d1a');
+      px(g, cx - 4, 24, 8, 7, f === 0 ? '#f97316' : '#facc15');
+      px(g, cx - 2, 26, 4, 3, '#ffffff');
+      // Twin armored fuselages (left & right)
+      [22, 70].forEach((fx) => {
+        pxPoly(g, [[fx, 52], [fx - 7, 42], [fx - 7, 6], [fx + 7, 6], [fx + 7, 42]], '#15803d');
+        px(g, fx - 5, 8, 5, 34, '#22c55e');
+        px(g, fx - 4, 10, 2, 28, '#86efac');
+        // Cockpit glass on each fuselage
+        px(g, fx - 4, 34, 8, 6, '#0f172a');
+        px(g, fx - 3, 35, 6, 4, '#facc15');
+        px(g, fx - 2, 35, 3, 2, '#fef08a');
+        // Tail stabilizer
+        px(g, fx - 9, 4, 18, 5, '#14532d');
+        px(g, fx - 8, 5, 16, 3, '#22c55e');
+      });
+      // 4 Spinning heavy propellers along wing leading edge
+      [11, 33, 59, 81].forEach((pxX) => {
+        px(g, pxX - 3, 28, 6, 8, '#334155');
+        px(g, pxX - 2, 29, 4, 6, '#94a3b8');
+        const pw = f === 0 ? 10 : 6;
+        px(g, pxX - Math.floor(pw / 2), 36, pw, 2, '#f8fafc');
+      });
+      // Red squadron markings
+      px(g, 10, 22, 5, 5, '#dc2626');
+      px(g, 77, 22, 5, 5, '#dc2626');
+      return packSprite(applyOutline(c, '#051007'));
+    }
+    const SPR_BOSS2 = [buildBoss2(0), buildBoss2(1)];
+
+    // BOSS 3: INTERCEPTEUR VIPERE (70x52) — Razor Stealth Viper-Class Supersonic Boss
+    function buildBoss3(f) {
+      const { c, g } = makeCanvas(70, 52);
+      const cx = 35;
+      // Forward-swept jagged stealth wings
+      pxPoly(g, [[cx, 48], [cx - 32, 28], [cx - 28, 12], [cx - 12, 18], [cx + 12, 18], [cx + 28, 12], [cx + 32, 28]], '#3b0764');
+      pxPoly(g, [[cx, 45], [cx - 28, 27], [cx - 25, 15], [cx - 11, 20], [cx + 11, 20], [cx + 25, 15], [cx + 28, 27]], '#6b21a8');
+      pxPoly(g, [[cx - 26, 25], [cx - 23, 16], [cx - 12, 21], [cx - 14, 28]], '#9333ea');
+      pxPoly(g, [[cx + 26, 25], [cx + 23, 16], [cx + 12, 21], [cx + 14, 28]], '#581c87');
+      // Sharp neon magenta energy conduits
+      pxLine(g, cx - 24, 22, cx - 8, 30, '#ff1b7c');
+      pxLine(g, cx + 24, 22, cx + 8, 30, '#ff1b7c');
+      pxLine(g, cx - 22, 24, cx - 8, 32, '#f472b6');
+      // Twin viper fang laser emitters
+      px(g, cx - 16, 28, 5, 16, '#1e293b');
+      px(g, cx + 11, 28, 5, 16, '#1e293b');
+      px(g, cx - 15, 29, 3, 14, '#cbd5e1');
+      px(g, cx + 12, 29, 3, 14, '#cbd5e1');
+      px(g, cx - 15, 43, 3, 3, f === 0 ? '#22d3ee' : '#ffffff');
+      px(g, cx + 12, 43, 3, 3, f === 0 ? '#22d3ee' : '#ffffff');
+      // Sleek central viper fuselage
+      pxPoly(g, [[cx, 50], [cx - 9, 34], [cx - 7, 8], [cx + 7, 8], [cx + 9, 34]], '#1e1b4b');
+      pxPoly(g, [[cx, 47], [cx - 6, 33], [cx - 5, 10], [cx + 5, 10], [cx + 6, 33]], '#4c1d95');
+      px(g, cx - 3, 12, 3, 30, '#a855f7');
+      // Glowing cyan predator cockpit
+      pxPoly(g, [[cx, 38], [cx - 4, 28], [cx, 22], [cx + 4, 28]], '#0284c7');
+      pxPoly(g, [[cx, 36], [cx - 2, 28], [cx, 24], [cx + 2, 28]], '#67e8f9');
+      px(g, cx - 1, 26, 2, 3, '#ffffff');
+      // Afterburners
+      px(g, cx - 6, 4, 4, 4, f === 0 ? '#ff1b7c' : '#facc15');
+      px(g, cx + 2, 4, 4, 4, f === 0 ? '#ff1b7c' : '#facc15');
+      return packSprite(applyOutline(c, '#090314'));
+    }
+    const SPR_BOSS3 = [buildBoss3(0), buildBoss3(1)];
+
+    // BOSS 4: NOYAU ORBITAL (76x64) — Nocturnal Cybernetic Core Platform
+    function buildBoss4(f) {
+      const { c, g } = makeCanvas(76, 64);
+      const cx = 38, cy = 32;
+      // Outer octagonal cybernetic chassis
+      pxPoly(g, [
+        [cx - 18, 6], [cx + 18, 6], [cx + 34, 20], [cx + 34, 44],
+        [cx + 18, 58], [cx - 18, 58], [cx - 34, 44], [cx - 34, 20]
+      ], '#1e293b');
+      pxPoly(g, [
+        [cx - 16, 9], [cx + 16, 9], [cx + 31, 22], [cx + 31, 42],
+        [cx + 16, 55], [cx - 16, 55], [cx - 31, 42], [cx - 31, 22]
+      ], '#334155');
+      // Armored radial ribs
+      px(g, cx - 32, cy - 4, 64, 8, '#475569');
+      px(g, cx - 4, 8, 8, 48, '#475569');
+      px(g, cx - 30, cy - 2, 60, 3, '#94a3b8');
+      px(g, cx - 2, 10, 3, 44, '#94a3b8');
+      // Neon cyan circuitry lines
+      px(g, cx - 24, 17, 10, 2, '#06b6d4');
+      px(g, cx + 14, 17, 10, 2, '#06b6d4');
+      px(g, cx - 24, 45, 10, 2, '#06b6d4');
+      px(g, cx + 14, 45, 10, 2, '#06b6d4');
+      // Corner emitter nodes
+      [[cx - 24, 22], [cx + 24, 22], [cx - 24, 42], [cx + 24, 42]].forEach(([nx, ny]) => {
+        pxEllipse(g, nx, ny, 5, 5, '#0f172a');
+        pxEllipse(g, nx, ny, 3, 3, f === 0 ? '#f43f5e' : '#fb7185');
+        px(g, nx - 1, ny - 1, 2, 2, '#ffffff');
+      });
+      // Central Pulsing Reactor Core
+      pxEllipse(g, cx, cy, 15, 15, '#090d1a');
+      pxEllipse(g, cx, cy, 12, 12, '#0369a1');
+      pxEllipse(g, cx, cy, 9, 9, f === 0 ? '#22d3ee' : '#38bdf8');
+      pxEllipse(g, cx, cy, 6, 6, f === 0 ? '#e0f2fe' : '#facc15');
+      pxEllipse(g, cx, cy, 3, 3, '#ffffff');
+      return packSprite(applyOutline(c, '#040712'));
+    }
+    const SPR_BOSS4 = [buildBoss4(0), buildBoss4(1)];
+
+    // ==================== 16-BIT SCENERY PROPS (STRICTLY TYPED WATER VS LAND) ====================
+
+    // WATER PROP 1: Aircraft Carrier (72x168)
     function buildCarrierCanvas() {
       const { c, g } = makeCanvas(72, 168);
-      // Soft hull water shadow
-      g.fillStyle = 'rgba(4, 15, 36, 0.42)';
-      g.fillRect(16, 14, 48, 134);
-      // Dark hull outline
-      g.fillStyle = '#071226';
-      g.fillRect(10, 10, 48, 134);
-      g.fillRect(16, 4, 36, 8);
-      g.fillRect(20, 2, 28, 4);
-      // Flight deck steel with layered shading
-      g.fillStyle = '#334155';
-      g.fillRect(12, 12, 44, 130);
-      g.fillRect(18, 6, 32, 8);
-      g.fillStyle = '#475569';
-      g.fillRect(14, 14, 18, 126);
-      g.fillStyle = '#1e293b';
-      g.fillRect(46, 14, 8, 126);
-      // Slanted landing strip & dashed yellow centerline
-      g.fillStyle = '#64748b';
-      g.fillRect(18, 22, 24, 112);
-      g.fillStyle = '#facc15';
-      for (let y = 16; y < 134; y += 14) g.fillRect(29, y, 2, 8);
-      // Red & white safety edge stripes
-      for (let y = 16; y < 136; y += 12) {
-        g.fillStyle = ((y / 12) % 2 === 0) ? '#ef4444' : '#f8fafc';
-        g.fillRect(13, y, 2, 6);
-      }
-      // Arresting wires
-      g.fillStyle = '#0f172a';
-      g.fillRect(16, 118, 28, 1);
-      g.fillRect(16, 124, 28, 1);
-      g.fillRect(16, 130, 28, 1);
-      // Starboard Command Island Tower
-      g.fillStyle = '#090d1a';
-      g.fillRect(45, 42, 15, 44);
-      g.fillStyle = '#64748b';
-      g.fillRect(47, 44, 11, 40);
-      g.fillStyle = '#94a3b8';
-      g.fillRect(48, 45, 5, 36);
-      g.fillStyle = '#38bdf8';
-      g.fillRect(49, 52, 7, 5);
-      g.fillStyle = '#facc15';
-      g.fillRect(52, 66, 4, 4);
-      // Parked mini-jets on deck
+      px(g, 16, 14, 48, 134, 'rgba(3, 14, 34, 0.44)');
+      px(g, 10, 10, 48, 134, '#071226');
+      px(g, 16, 4, 36, 8, '#071226');
+      px(g, 20, 2, 28, 4, '#071226');
+      px(g, 12, 12, 44, 130, '#334155');
+      px(g, 18, 6, 32, 8, '#334155');
+      px(g, 14, 14, 18, 126, '#475569');
+      px(g, 46, 14, 8, 126, '#1e293b');
+      px(g, 18, 22, 24, 112, '#64748b');
+      for (let y = 16; y < 134; y += 14) px(g, 29, y, 2, 8, '#facc15');
+      for (let y = 16; y < 136; y += 12) px(g, 13, y, 2, 6, ((y / 12) % 2 === 0) ? '#ef4444' : '#f8fafc');
+      px(g, 16, 118, 28, 1, '#0f172a');
+      px(g, 16, 124, 28, 1, '#0f172a');
+      px(g, 16, 130, 28, 1, '#0f172a');
+      // Command island tower
+      px(g, 45, 42, 15, 44, '#090d1a');
+      px(g, 47, 44, 11, 40, '#64748b');
+      px(g, 48, 45, 5, 36, '#94a3b8');
+      px(g, 49, 52, 7, 5, '#38bdf8');
+      px(g, 52, 66, 4, 4, '#facc15');
+      // Parked deck fighters
       [26, 48, 92].forEach((py) => {
-        g.fillStyle = '#0f172a';
-        g.fillRect(15, py, 9, 10);
-        g.fillStyle = '#cbd5e1';
-        g.fillRect(16, py + 1, 7, 8);
-        g.fillStyle = '#38bdf8';
-        g.fillRect(18, py + 2, 3, 2);
+        px(g, 15, py, 9, 10, '#0f172a');
+        px(g, 16, py + 1, 7, 8, '#cbd5e1');
+        px(g, 18, py + 2, 3, 2, '#38bdf8');
       });
       return c;
     }
     const SPR_CARRIER = buildCarrierCanvas();
 
-    // 7. Detailed Organic 16-bit Coral Island Sprites (2 unique islands, 76x64)
+    // WATER PROP 2: Naval Destroyer (34x96)
+    function buildDestroyerCanvas() {
+      const { c, g } = makeCanvas(34, 96);
+      const cx = 17;
+      pxPoly(g, [[cx + 3, 6], [cx + 12, 28], [cx + 11, 86], [cx - 5, 86], [cx - 6, 28]], 'rgba(3, 14, 34, 0.42)');
+      pxPoly(g, [[cx, 3], [cx + 10, 26], [cx + 9, 88], [cx - 9, 88], [cx - 10, 26]], '#334155');
+      pxPoly(g, [[cx, 7], [cx + 8, 27], [cx + 7, 85], [cx - 7, 85], [cx - 8, 27]], '#64748b');
+      px(g, cx - 6, 24, 5, 60, '#94a3b8');
+      // Forward gun turret
+      px(g, cx - 4, 24, 8, 8, '#475569');
+      px(g, cx - 1, 14, 2, 11, '#cbd5e1');
+      // Superstructure & radar
+      px(g, cx - 6, 38, 12, 24, '#1e293b');
+      px(g, cx - 5, 39, 10, 22, '#64748b');
+      px(g, cx - 4, 42, 8, 4, '#38bdf8');
+      px(g, cx - 3, 50, 6, 6, '#94a3b8');
+      // Helipad at stern
+      px(g, cx - 6, 68, 12, 14, '#334155');
+      px(g, cx - 4, 71, 8, 1, '#facc15');
+      px(g, cx - 4, 78, 8, 1, '#facc15');
+      return applyOutline(c, '#071226');
+    }
+    const SPR_DESTROYER = buildDestroyerCanvas();
+
+    // WATER PROP 3: Patrol Gunboat / Vedette (22x48)
+    function buildPatrolCanvas() {
+      const { c, g } = makeCanvas(22, 48);
+      const cx = 11;
+      pxPoly(g, [[cx, 3], [cx + 7, 16], [cx + 6, 44], [cx - 6, 44], [cx - 7, 16]], '#475569');
+      pxPoly(g, [[cx, 6], [cx + 5, 17], [cx + 4, 42], [cx - 4, 42], [cx - 5, 17]], '#94a3b8');
+      px(g, cx - 3, 18, 6, 12, '#1e293b');
+      px(g, cx - 2, 20, 4, 4, '#38bdf8');
+      px(g, cx - 2, 33, 4, 5, '#64748b');
+      return applyOutline(c, '#071226');
+    }
+    const SPR_PATROL = buildPatrolCanvas();
+
+    // WATER PROP 4: Coral Reef Atoll (62x52, Pure Ocean only)
+    function buildReefCanvas(seed) {
+      const { c, g } = makeCanvas(62, 52);
+      const cx = 31, cy = 26;
+      for (let y = 3; y < 49; y++) {
+        for (let x = 3; x < 59; x++) {
+          const dx = (x - cx) / 24, dy = (y - cy) / 19;
+          const ang = Math.atan2(dy, dx);
+          const wob = 0.16 * Math.sin(ang * 3 + seed) + 0.11 * Math.cos(ang * 5 - seed * 1.4);
+          const d = Math.hypot(dx, dy) + wob;
+          if (d < 1.05 && d > 0.34) {
+            if (d > 0.88) g.fillStyle = '#0ea5e9';
+            else if (d > 0.72) g.fillStyle = '#38bdf8';
+            else if (d > 0.54) g.fillStyle = ((x + y) % 4 === 0) ? '#bae6fd' : '#7dd3fc';
+            else g.fillStyle = '#0284c7';
+            g.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      return c;
+    }
+    const SPR_REEFS = [buildReefCanvas(1.1), buildReefCanvas(4.2)];
+
+    // COAST PROP: Tropical Archipel Island (76x64)
     function buildIslandCanvas(seed) {
       const { c, g } = makeCanvas(76, 64);
       const cx = 38, cy = 32;
       for (let y = 2; y < 62; y++) {
         for (let x = 2; x < 74; x++) {
-          const dx = (x - cx) / 30;
-          const dy = (y - cy) / 23;
+          const dx = (x - cx) / 30, dy = (y - cy) / 23;
           const ang = Math.atan2(dy, dx);
           const wob = 0.14 * Math.sin(ang * 3 + seed) + 0.09 * Math.cos(ang * 5 - seed * 1.7);
           const d = Math.hypot(dx, dy) + wob;
           if (d < 1.12) {
-            if (d > 0.96) g.fillStyle = '#0ea5e9'; // shallow lagoon reef
-            else if (d > 0.89) g.fillStyle = '#bae6fd'; // surf foam edge
-            else if (d > 0.72) g.fillStyle = ((x + y) % 3 === 0) ? '#fde047' : '#facc15'; // golden sandy beach
-            else if (d > 0.66) g.fillStyle = '#ca8a04'; // wet sand ridge
-            else if (d > 0.42) g.fillStyle = ((x * 3 + y * 5) % 7 === 0) ? '#15803d' : '#16a34a'; // emerald vegetation
-            else if (d > 0.22) g.fillStyle = '#22c55e'; // raised forest canopy
-            else g.fillStyle = '#4ade80'; // sunlit hilltop
+            if (d > 0.96) g.fillStyle = '#0ea5e9';
+            else if (d > 0.89) g.fillStyle = '#e0f2fe';
+            else if (d > 0.72) g.fillStyle = ((x + y) % 3 === 0) ? '#fde047' : '#facc15';
+            else if (d > 0.65) g.fillStyle = '#ca8a04';
+            else if (d > 0.42) g.fillStyle = ((x * 3 + y * 5) % 7 === 0) ? '#15803d' : '#16a34a';
+            else if (d > 0.22) g.fillStyle = '#22c55e';
+            else g.fillStyle = '#4ade80';
             g.fillRect(x, y, 1, 1);
           }
         }
       }
-      // Tiny palm foliage clusters & cliff shadow pixels
       for (let i = 0; i < 6; i++) {
-        const px = Math.round(cx + Math.cos(seed + i * 1.1) * 11);
-        const py = Math.round(cy + Math.sin(seed + i * 1.3) * 7);
-        g.fillStyle = '#14532d'; g.fillRect(px - 2, py + 2, 5, 2);
-        g.fillStyle = '#4ade80'; g.fillRect(px - 2, py - 1, 5, 3);
-        g.fillStyle = '#86efac'; g.fillRect(px - 1, py - 2, 3, 2);
+        const pxX = Math.round(cx + Math.cos(seed + i * 1.1) * 11);
+        const pxY = Math.round(cy + Math.sin(seed + i * 1.3) * 7);
+        px(g, pxX - 2, pxY + 2, 5, 2, '#14532d');
+        px(g, pxX - 2, pxY - 1, 5, 3, '#4ade80');
+        px(g, pxX - 1, pxY - 2, 3, 2, '#86efac');
       }
       return c;
     }
     const SPR_ISLANDS = [buildIslandCanvas(1.2), buildIslandCanvas(3.7)];
 
-    // 8. Detailed Mesa / Rock Butte for Canyon biome (70x58)
+    // LAND PROP (Canyon): Mesa Butte (70x58)
     function buildMesaCanvas(seed) {
       const { c, g } = makeCanvas(70, 58);
       const cx = 35, cy = 29;
       for (let y = 2; y < 56; y++) {
         for (let x = 2; x < 68; x++) {
-          const dx = (x - cx) / 28;
-          const dy = (y - cy) / 21;
+          const dx = (x - cx) / 28, dy = (y - cy) / 21;
           const ang = Math.atan2(dy, dx);
           const wob = 0.12 * Math.sin(ang * 4 + seed) + 0.08 * Math.cos(ang * 6 - seed);
           const d = Math.hypot(dx, dy) + wob;
           if (d < 1.05) {
-            if (d > 0.88) g.fillStyle = '#431407'; // cliff shadow
-            else if (d > 0.65) g.fillStyle = '#9a3412'; // lower terrace
-            else if (d > 0.42) g.fillStyle = '#c2410c'; // upper rock wall
-            else g.fillStyle = ((x + y) % 5 === 0) ? '#fb923c' : '#ea580c'; // mesa flat top
+            if (d > 0.88) g.fillStyle = '#431407';
+            else if (d > 0.65) g.fillStyle = '#9a3412';
+            else if (d > 0.42) g.fillStyle = '#c2410c';
+            else g.fillStyle = ((x + y) % 5 === 0) ? '#fb923c' : '#ea580c';
             g.fillRect(x, y, 1, 1);
           }
         }
@@ -616,44 +919,165 @@
     }
     const SPR_MESAS = [buildMesaCanvas(0.7), buildMesaCanvas(2.9)];
 
-    // 9. Parallax Pixel Clouds (2 sizes, soft 16-bit shading)
-    const SPR_CLOUD_LG = compileSprite([
-      '............KKKKKKKKKK..................',
-      '.........KKKWWWWWWWWWWKKK...............',
-      '.......KKWWWWWWWWWWWWWWWWKK...KKKKKK....',
-      '.....KKWWWWWWWWWWWWWWWWWWWWKKKWWWWWWKK..',
-      '...KKWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.',
-      '..KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK',
-      '.KWWWWWWWWWWLLLLLLLLLLLLLLLLLLLLWWWWWWLK',
-      'KWWWWLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLK',
-      'KLLLLLSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSK',
-      '.KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.'
-    ], { K: '#94a3b8', W: '#ffffff', L: '#e2e8f0', S: '#cbd5e1' });
+    // LAND PROP (Canyon): Desert Rock Cluster (44x36)
+    function buildRocksCanvas() {
+      const { c, g } = makeCanvas(44, 36);
+      pxEllipse(g, 18, 22, 13, 9, '#431407');
+      pxEllipse(g, 16, 20, 11, 8, '#9a3412');
+      pxEllipse(g, 15, 18, 7, 5, '#ea580c');
+      pxEllipse(g, 31, 18, 9, 7, '#431407');
+      pxEllipse(g, 30, 16, 7, 5, '#c2410c');
+      pxEllipse(g, 29, 15, 4, 3, '#fb923c');
+      return c;
+    }
+    const SPR_ROCKS = buildRocksCanvas();
 
-    // 10. Pre-rendered 5-frame Pixel Art Explosions (32x32)
+    // LAND PROP (Canyon): Desert Bunker (44x38)
+    function buildDesertBunker() {
+      const { c, g } = makeCanvas(44, 38);
+      px(g, 6, 8, 34, 26, 'rgba(35, 12, 4, 0.45)');
+      px(g, 4, 5, 34, 26, '#78350f');
+      px(g, 6, 7, 30, 22, '#a16207');
+      px(g, 8, 9, 14, 18, '#ca8a04');
+      px(g, 14, 13, 14, 10, '#451a03');
+      px(g, 16, 15, 10, 6, '#1c1917');
+      px(g, 18, 17, 6, 2, '#f97316');
+      return applyOutline(c, '#271005');
+    }
+    const SPR_DESERT_BUNKER = buildDesertBunker();
+
+    // BASE PROP 1 (Night Base): Armored Hangar Building (64x52)
+    function buildBaseHangar() {
+      const { c, g } = makeCanvas(64, 52);
+      px(g, 8, 8, 52, 40, 'rgba(2, 6, 16, 0.52)');
+      px(g, 4, 4, 52, 40, '#1e293b');
+      px(g, 6, 6, 48, 36, '#334155');
+      px(g, 8, 8, 22, 32, '#475569');
+      // Ribbed metal roof
+      for (let y = 10; y < 38; y += 6) {
+        px(g, 8, y, 44, 2, '#1e293b');
+      }
+      // Illuminated hangar door & beacon lights
+      px(g, 18, 36, 24, 6, '#0f172a');
+      px(g, 20, 38, 20, 2, '#38bdf8');
+      px(g, 8, 8, 3, 3, '#ef4444');
+      px(g, 49, 8, 3, 3, '#ef4444');
+      px(g, 28, 18, 8, 8, '#0f172a');
+      px(g, 30, 20, 4, 4, '#22d3ee');
+      return applyOutline(c, '#060a14');
+    }
+    const SPR_BASE_HANGAR = buildBaseHangar();
+
+    // BASE PROP 2 (Night Base): Lit Military Runway Strip (54x144)
+    function buildBaseRunway() {
+      const { c, g } = makeCanvas(54, 144);
+      px(g, 4, 2, 46, 140, '#0f172a');
+      px(g, 6, 4, 42, 136, '#1e293b');
+      px(g, 10, 4, 34, 136, '#334155');
+      // Dashed yellow centerline
+      for (let y = 10; y < 134; y += 18) px(g, 26, y, 2, 10, '#facc15');
+      // Threshold stripes
+      for (let x = 13; x <= 37; x += 6) {
+        px(g, x, 8, 3, 10, '#e2e8f0');
+        px(g, x, 126, 3, 10, '#e2e8f0');
+      }
+      // Glowing cyan/amber edge runway beacons
+      for (let y = 14; y < 134; y += 22) {
+        px(g, 7, y, 2, 3, '#22d3ee');
+        px(g, 45, y, 2, 3, '#22d3ee');
+      }
+      return c;
+    }
+    const SPR_BASE_RUNWAY = buildBaseRunway();
+
+    // BASE PROP 3 (Night Base): Cyber Bunker / Radar Pad (46x46)
+    function buildBaseRadar() {
+      const { c, g } = makeCanvas(46, 46);
+      px(g, 6, 6, 36, 36, 'rgba(2, 6, 16, 0.5)');
+      pxPoly(g, [[12, 4], [34, 4], [42, 12], [42, 34], [34, 42], [12, 42], [4, 34], [4, 12]], '#1e293b');
+      pxPoly(g, [[13, 6], [33, 6], [40, 13], [40, 33], [33, 40], [13, 40], [6, 33], [6, 13]], '#334155');
+      pxEllipse(g, 23, 23, 12, 12, '#0f172a');
+      pxEllipse(g, 23, 23, 9, 9, '#475569');
+      pxLine(g, 16, 23, 30, 23, '#22d3ee');
+      pxLine(g, 23, 16, 23, 30, '#22d3ee');
+      px(g, 22, 22, 3, 3, '#facc15');
+      return applyOutline(c, '#060a14');
+    }
+    const SPR_BASE_RADAR = buildBaseRadar();
+
+    // Parallax Pixel Clouds
+    function buildCloudCanvas() {
+      const { c, g } = makeCanvas(44, 18);
+      pxEllipse(g, 14, 11, 11, 5, '#cbd5e1');
+      pxEllipse(g, 26, 10, 14, 6, '#cbd5e1');
+      pxEllipse(g, 16, 9, 10, 5, '#e2e8f0');
+      pxEllipse(g, 26, 8, 12, 5, '#ffffff');
+      pxEllipse(g, 15, 7, 7, 3, '#ffffff');
+      return c;
+    }
+    const SPR_CLOUD_LG = buildCloudCanvas();
+
+    // Pre-rendered 6-Frame Pixel Art Explosions (32x32) with fire, smoke & debris
     function buildExplosionFrames() {
       const frames = [];
-      for (let f = 0; f < 5; f++) {
+      for (let f = 0; f < 6; f++) {
         const { c, g } = makeCanvas(32, 32);
-        const t = f / 4;
+        const t = f / 5;
         const lobes = [
-          [16, 16, 11 * (0.45 + t * 0.7)],
-          [11, 13, 7 * (0.4 + t * 0.75)],
-          [21, 14, 7 * (0.4 + t * 0.75)],
-          [14, 21, 6 * (0.35 + t * 0.8)],
-          [20, 20, 6 * (0.35 + t * 0.8)]
+          [16, 16, 11 * (0.4 + t * 0.72)],
+          [11, 13, 7 * (0.35 + t * 0.75)],
+          [21, 14, 7 * (0.35 + t * 0.75)],
+          [13, 21, 6 * (0.3 + t * 0.8)],
+          [20, 20, 6 * (0.3 + t * 0.8)]
         ];
-        lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r + 2, r + 2, f < 3 ? '#1e1b2e' : '#334155'));
-        lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r, r, f >= 3 ? '#64748b' : '#ea580c'));
-        if (f < 3) lobes.forEach(([x, y, r]) => pxEllipse(g, x, y - 1, r * 0.65, r * 0.65, '#facc15'));
-        if (f < 2) pxEllipse(g, 16, 15, 6 - f * 2, 6 - f * 2, '#ffffff');
+        if (f < 4) {
+          lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r + 2, r + 2, f < 2 ? '#1e1024' : '#334155'));
+          lobes.forEach(([x, y, r]) => pxEllipse(g, x, y, r, r, f === 3 ? '#64748b' : '#ea580c'));
+          if (f < 3) lobes.forEach(([x, y, r]) => pxEllipse(g, x, y - 1, r * 0.65, r * 0.65, '#facc15'));
+          if (f < 2) pxEllipse(g, 16, 15, 7 - f * 2, 7 - f * 2, '#ffffff');
+        } else {
+          // Dissipating smoke puffs + debris specks
+          const spread = (f - 3) * 4;
+          [[16 - spread, 14 - spread], [16 + spread, 15 - spread], [14 - spread, 19 + spread], [19 + spread, 18 + spread]].forEach(([sx, sy]) => {
+            pxEllipse(g, sx, sy, 5 - (f - 4) * 2, 5 - (f - 4) * 2, '#475569');
+            pxEllipse(g, sx - 1, sy - 1, 3 - (f - 4), 3 - (f - 4), '#94a3b8');
+          });
+        }
+        // Flying hot debris pixels
+        for (let d = 0; d < 6; d++) {
+          const ang = d * 1.05 + f * 0.2;
+          const dist = 4 + f * 2.5;
+          px(g, 16 + Math.cos(ang) * dist, 16 + Math.sin(ang) * dist, 2, 2, f < 3 ? '#fef08a' : '#94a3b8');
+        }
         frames.push(c);
       }
       return frames;
     }
     const SPR_EXPLOSIONS = buildExplosionFrames();
 
-    // 11. Power-up Capsules (18x15)
+    // High-contrast Enemy Bullet Sprites (Red / Orange / Rose — ultra readable & dodgeable)
+    function buildEnemyBulletSpr(outer, mid, core, size) {
+      const frames = [];
+      for (let f = 0; f < 2; f++) {
+        const { c, g } = makeCanvas(size, size);
+        const m = Math.floor(size / 2);
+        const r = m - 1;
+        pxEllipse(g, m, m, r, r, '#16040b');
+        pxEllipse(g, m, m, r - 1, r - 1, outer);
+        pxEllipse(g, m, m, Math.max(1, r - 2), Math.max(1, r - 2), f === 0 ? mid : core);
+        px(g, m - 1, m - 1, 2, 2, '#ffffff');
+        frames.push(c);
+      }
+      return frames;
+    }
+    const SPR_EBULLET = {
+      red: buildEnemyBulletSpr('#e11d48', '#fb7185', '#ffe4e6', 11),
+      orange: buildEnemyBulletSpr('#ea580c', '#fb923c', '#fef08a', 11),
+      rose: buildEnemyBulletSpr('#ff1b7c', '#f472b6', '#ffffff', 13),
+      mine: buildEnemyBulletSpr('#dc2626', '#f97316', '#facc15', 13)
+    };
+
+    // Power-up Capsules (18x15)
     function buildPowerupSpr(bg, hi, dark, letterRows) {
       const { c, g } = makeCanvas(18, 15);
       const pal = { K: '#080c1e', B: bg, H: hi, D: dark };
@@ -684,54 +1108,54 @@
       for (let y = 0; y < letterRows.length; y++) {
         for (let x = 0; x < letterRows[y].length; x++) {
           if (letterRows[y][x] === 'W') {
-            g.fillStyle = '#080c1e'; g.fillRect(x + 6, y + 5, 2, 2);
-            g.fillStyle = '#ffffff'; g.fillRect(x + 6, y + 4, 1, 1);
+            px(g, x + 6, y + 5, 2, 2, '#080c1e');
+            px(g, x + 6, y + 4, 1, 1, '#ffffff');
           }
         }
       }
       return c;
     }
     const SPR_POW = {
-      double:  buildPowerupSpr('#f59e0b', '#fef08a', '#b45309', ['WWWW.','W...W','W...W','W...W','WWWW.']),
+      power:   buildPowerupSpr('#f59e0b', '#fef08a', '#b45309', ['WWWW.','W...W','WWWW.','W....','W....']),
       laser:   buildPowerupSpr('#06b6d4', '#a5f3fc', '#0e7490', ['W....','W....','W....','W....','WWWWW']),
       missile: buildPowerupSpr('#a855f7', '#e9d5ff', '#6b21a8', ['W...W','WW.WW','W.W.W','W...W','W...W']),
       heal:    buildPowerupSpr('#22c55e', '#86efac', '#15803d', ['..W..','..W..','WWWWW','..W..','..W..'])
     };
 
-    // ==================== SMOOTH BIOMES & ANIMATED OCEAN SYSTEM ====================
-    // 0: Océan -> 1: Littoral / Plage -> 2: Canyon -> 3: Nuages / Nuit
+    // ==================== 4 BIOMES WITH SMOOTH 3.5s RGB TRANSITIONS ====================
+    // 0: Océan -> 1: Archipel / Côte -> 2: Canyon Désertique -> 3: Base Nocturne -> loop
     const BIOMES = [
       {
         name: 'OCÉAN PACIFIQUE',
-        baseA: '#082f49', baseB: '#0c4a6e', baseC: '#075985', baseD: '#0369a1',
-        waveDark: '#063d61', waveMid: '#0ea5e9', waveFoam: '#e0f2fe',
-        landA: '#facc15', landB: '#16a34a',
-        cloudTint: 0.34,
-        starAlpha: 0
-      },
-      {
-        name: 'LITTORAL & CÔTE',
-        baseA: '#075985', baseB: '#0284c7', baseC: '#0ea5e9', baseD: '#38bdf8',
-        waveDark: '#0369a1', waveMid: '#7dd3fc', waveFoam: '#ffffff',
-        landA: '#fde047', landB: '#22c55e',
+        domain: 'water',
+        baseA: '#06263d', baseB: '#0a3d62', baseC: '#075480', baseD: '#0b699e',
+        waveDark: '#053252', waveMid: '#0ea5e9', waveFoam: '#e0f2fe',
         cloudTint: 0.28,
         starAlpha: 0
       },
       {
-        name: 'CANYON CRÉPUSCULE',
-        baseA: '#5c210e', baseB: '#7c2d12', baseC: '#9a3412', baseD: '#b44318',
-        waveDark: '#431407', waveMid: '#c2410c', waveFoam: '#fb923c',
-        landA: '#ea580c', landB: '#7c2d12',
-        cloudTint: 0.30,
+        name: 'ARCHIPEL & CÔTE',
+        domain: 'coast',
+        baseA: '#075985', baseB: '#0284c7', baseC: '#0ea5e9', baseD: '#38bdf8',
+        waveDark: '#0369a1', waveMid: '#7dd3fc', waveFoam: '#ffffff',
+        cloudTint: 0.24,
         starAlpha: 0
       },
       {
-        name: 'STRATOSPHÈRE NOCTURNE',
-        baseA: '#070b1c', baseB: '#0f172a', baseC: '#172554', baseD: '#1e1b4b',
-        waveDark: '#0b1126', waveMid: '#312e81', waveFoam: '#67e8f9',
-        landA: '#1e293b', landB: '#334155',
-        cloudTint: 0.56,
-        starAlpha: 0.9
+        name: 'CANYON DÉSERTIQUE',
+        domain: 'land',
+        baseA: '#6c2710', baseB: '#853114', baseC: '#9a3412', baseD: '#b44318',
+        waveDark: '#431407', waveMid: '#c2410c', waveFoam: '#fb923c',
+        cloudTint: 0.22,
+        starAlpha: 0
+      },
+      {
+        name: 'BASE NOCTURNE',
+        domain: 'base',
+        baseA: '#090e1c', baseB: '#11182c', baseC: '#172038', baseD: '#1e293b',
+        waveDark: '#0b1120', waveMid: '#1e293b', waveFoam: '#38bdf8',
+        cloudTint: 0.32,
+        starAlpha: 0.85
       }
     ];
 
@@ -744,52 +1168,71 @@
         waveDark: hexToRgb(b.waveDark),
         waveMid: hexToRgb(b.waveMid),
         waveFoam: hexToRgb(b.waveFoam),
-        landA: hexToRgb(b.landA),
-        landB: hexToRgb(b.landB),
         cloudTint: b.cloudTint,
         starAlpha: b.starAlpha
       };
     }
+
     const BIOME_PALS = BIOMES.map(parseBiome);
     let curPal = parseBiome(BIOMES[0]);
     let biomeIdx = 0;
-
-    // Smooth per-feature weights (0..1) so ocean waves, coastline, canyon river & stars cross-fade gracefully over ~3.8s!
+    let biomeFromIdx = 0;
+    let biomeBlend = 1; // 0..1 linear over 3.5 seconds
+    const BIOME_BLEND_DUR = 3.5;
     const biomeWeights = [1, 0, 0, 0];
 
-    function updateBiomeInterpolation(dt) {
-      const rate = Math.min(1, dt * 0.78);
-      const dst = BIOME_PALS[biomeIdx];
-      ['baseA','baseB','baseC','baseD','waveDark','waveMid','waveFoam','landA','landB'].forEach((k) => {
-        curPal[k] = lerpRgb(curPal[k], dst[k], rate);
+    function startBiomeTransition(nextIdx) {
+      biomeFromIdx = biomeIdx;
+      biomeIdx = nextIdx;
+      biomeBlend = 0;
+      transitionBands.push({
+        y: -140,
+        fromBiome: biomeFromIdx,
+        toBiome: biomeIdx
       });
-      curPal.cloudTint += (dst.cloudTint - curPal.cloudTint) * rate;
-      curPal.starAlpha += (dst.starAlpha - curPal.starAlpha) * rate;
-      for (let i = 0; i < 4; i++) {
-        const target = (i === biomeIdx) ? 1 : 0;
-        biomeWeights[i] += (target - biomeWeights[i]) * rate;
+      if (biomeIdx === 0) {
+        oceanPureDist = 0;
       }
     }
 
-    // World-anchored ocean waves (fixed worldX, worldY, seed -> ZERO flicker!)
+    function updateBiomeInterpolation(dt) {
+      if (biomeBlend < 1) {
+        biomeBlend = Math.min(1, biomeBlend + dt / BIOME_BLEND_DUR);
+      }
+      const ease = biomeBlend * biomeBlend * (3 - 2 * biomeBlend);
+      const src = BIOME_PALS[biomeFromIdx];
+      const dst = BIOME_PALS[biomeIdx];
+      ['baseA','baseB','baseC','baseD','waveDark','waveMid','waveFoam'].forEach((k) => {
+        curPal[k] = lerpRgb(src[k], dst[k], ease);
+      });
+      curPal.cloudTint = src.cloudTint + (dst.cloudTint - src.cloudTint) * ease;
+      curPal.starAlpha = src.starAlpha + (dst.starAlpha - src.starAlpha) * ease;
+      for (let i = 0; i < 4; i++) {
+        if (i === biomeIdx && i === biomeFromIdx) biomeWeights[i] = 1;
+        else if (i === biomeIdx) biomeWeights[i] = ease;
+        else if (i === biomeFromIdx) biomeWeights[i] = 1 - ease;
+        else biomeWeights[i] = 0;
+      }
+    }
+
+    // World-anchored ocean waves (2 parallax layers, zero flicker)
     const WAVE_SPAN_Y = 768;
     const oceanWaves = [];
     (function initOceanWaves() {
-      for (let i = 0; i < 68; i++) {
+      for (let i = 0; i < 74; i++) {
         oceanWaves.push({
-          wx: Math.round(hashSeed(i * 41 + 3) * (W - 40) + 20),
+          wx: Math.round(hashSeed(i * 41 + 3) * (W - 44) + 22),
           wy: Math.round(hashSeed(i * 83 + 17) * WAVE_SPAN_Y),
           w: 18 + Math.floor(hashSeed(i * 107) * 26),
-          layer: i % 2, // 0: deep swell, 1: bright crest & foam
+          layer: i % 2,
           phase: hashSeed(i * 193) * Math.PI * 2
         });
       }
     })();
 
-    // World-anchored stars for night biome
     const stars = [];
     (function initStars() {
-      for (let i = 0; i < 54; i++) {
+      for (let i = 0; i < 48; i++) {
         stars.push({
           x: Math.round(hashSeed(i * 29 + 5) * W),
           y: Math.round(hashSeed(i * 71 + 13) * H),
@@ -798,6 +1241,159 @@
         });
       }
     })();
+
+    // ==================== STRICT SCENERY ANTI-OVERLAP & TERRAIN TYPING ====================
+    const PROP_SCROLL_SPEED = 68;
+    const PROP_MIN_MARGIN = 60;
+    const WATER_COAST_CLEARANCE = 400;
+
+    const PROP_SPECS = {
+      // Water-only (STRICT: ONLY in pure Ocean biome 0, >= 400px from coast/land/transition)
+      carrier:       { w: 86,  h: 196, domain: 'water' },
+      destroyer:     { w: 46,  h: 126, domain: 'water' },
+      patrol:        { w: 30,  h: 64,  domain: 'water' },
+      reef:          { w: 82,  h: 68,  domain: 'water' },
+      // Coast-only (Biome 1: Archipel / Côte — central water channel islands only)
+      island:        { w: 112, h: 94,  domain: 'coast' },
+      // Land-only (Biome 2: Canyon Désertique)
+      mesa:          { w: 102, h: 84,  domain: 'land' },
+      rocks:         { w: 62,  h: 52,  domain: 'land' },
+      desert_bunker: { w: 62,  h: 54,  domain: 'land' },
+      // Base-only (Biome 3: Base Nocturne)
+      base_hangar:   { w: 92,  h: 74,  domain: 'base' },
+      base_runway:   { w: 74,  h: 194, domain: 'base' },
+      base_radar:    { w: 66,  h: 66,  domain: 'base' }
+    };
+
+    function boxesOverlapWithMargin(ax, ay, aw, ah, bx, by, bw, bh, margin) {
+      const aL = ax - aw * 0.5 - margin;
+      const aR = ax + aw * 0.5 + margin;
+      const aT = ay - ah * 0.5 - margin;
+      const aB = ay + ah * 0.5 + margin;
+      const bL = bx - bw * 0.5;
+      const bR = bx + bw * 0.5;
+      const bT = by - bh * 0.5;
+      const bB = by + bh * 0.5;
+      return !(aR <= bL || aL >= bR || aB <= bT || aT >= bB);
+    }
+
+    function getCoastMarginsAtScreenY(sy) {
+      const worldRow = Math.floor((sy - scrollY) / 16);
+      const coastL = Math.round(92 + Math.sin(worldRow * 0.16) * 42 + Math.cos(worldRow * 0.07) * 22);
+      const coastR = Math.round(86 + Math.cos(worldRow * 0.14 + 1.2) * 40 + Math.sin(worldRow * 0.08) * 18);
+      return { left: coastL + 26, right: W - (coastR + 26) };
+    }
+
+    function getCanyonRiverXAtScreenY(sy) {
+      const worldRow = Math.floor((sy - scrollY) / 16);
+      return Math.round(W * 0.5 + Math.sin(worldRow * 0.12) * 116 + Math.cos(worldRow * 0.05) * 28);
+    }
+
+    function canPlacePropAt(kind, x, y) {
+      const spec = PROP_SPECS[kind];
+      if (!spec) return false;
+      const w = spec.w, h = spec.h;
+
+      // 1. Strict terrain & transition checks
+      if (spec.domain === 'water') {
+        // Ships & reefs STRICTLY FORBIDDEN outside pure Ocean (biome 0) or during transition or within 400px of coast/land
+        if (biomeIdx !== 0 || biomeBlend < 1 || biomeWeights[0] < 0.99) return false;
+        if (oceanPureDist < WATER_COAST_CLEARANCE) return false;
+        if (waveTimer < 5.5 && !bossActive) return false; // Approaching coast/boss transition
+        for (let i = 0; i < transitionBands.length; i++) {
+          if (Math.abs(y - transitionBands[i].y) < WATER_COAST_CLEARANCE + h * 0.5) return false;
+        }
+        for (let i = 0; i < props.length; i++) {
+          const p = props[i];
+          if (p.domain !== 'water') {
+            if (Math.abs(y - p.y) < WATER_COAST_CLEARANCE + (h + p.h) * 0.5) return false;
+          }
+        }
+      } else if (spec.domain === 'coast') {
+        if (biomeIdx !== 1 || biomeWeights[1] < 0.85) return false;
+        // Must stay cleanly inside the central channel with >= 60px margin from both sandy shorelines
+        const mTop = getCoastMarginsAtScreenY(y - h * 0.5);
+        const mMid = getCoastMarginsAtScreenY(y);
+        const mBot = getCoastMarginsAtScreenY(y + h * 0.5);
+        const safeL = Math.max(mTop.left, mMid.left, mBot.left) + PROP_MIN_MARGIN + w * 0.5;
+        const safeR = Math.min(mTop.right, mMid.right, mBot.right) - PROP_MIN_MARGIN - w * 0.5;
+        if (x < safeL || x > safeR) return false;
+      } else if (spec.domain === 'land') {
+        if (biomeIdx !== 2 || biomeWeights[2] < 0.85) return false;
+        // Stay strictly on canyon plateaus, >= 60px clear of the canyon gorge along full height
+        const ys = [y - h * 0.5, y, y + h * 0.5];
+        for (let k = 0; k < ys.length; k++) {
+          const riverX = getCanyonRiverXAtScreenY(ys[k]);
+          if (Math.abs(x - riverX) < 96 + PROP_MIN_MARGIN + w * 0.5) return false;
+        }
+      } else if (spec.domain === 'base') {
+        if (biomeIdx !== 3 || biomeWeights[3] < 0.85) return false;
+      }
+
+      // Check clearance against any transition band
+      for (let i = 0; i < transitionBands.length; i++) {
+        const minBandGap = spec.domain === 'water' ? WATER_COAST_CLEARANCE : 120;
+        if (Math.abs(y - transitionBands[i].y) < minBandGap + h * 0.5) return false;
+      }
+
+      // 2. Mandatory Bounding Box Anti-Overlap with 60px minimum safety margin against ALL props
+      for (let i = 0; i < props.length; i++) {
+        const p = props[i];
+        if (boxesOverlapWithMargin(x, y, w, h, p.x, p.y, p.w, p.h, PROP_MIN_MARGIN)) {
+          return false;
+        }
+      }
+
+      return true;
+    }
+
+    function trySpawnSceneryProp(forcedY = null) {
+      let candidates;
+      if (biomeIdx === 0) {
+        if (biomeBlend < 1 || oceanPureDist < WATER_COAST_CLEARANCE) return false;
+        candidates = ['carrier', 'destroyer', 'patrol', 'reef'];
+      } else if (biomeIdx === 1) {
+        if (biomeWeights[1] < 0.85) return false;
+        candidates = ['island'];
+      } else if (biomeIdx === 2) {
+        if (biomeWeights[2] < 0.85) return false;
+        candidates = ['mesa', 'rocks', 'desert_bunker'];
+      } else {
+        if (biomeWeights[3] < 0.85) return false;
+        candidates = ['base_hangar', 'base_runway', 'base_radar'];
+      }
+
+      // Max 10 attempts, cancel spawn if any overlap occurs
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const kind = candidates[Math.floor(Math.random() * candidates.length)];
+        const spec = PROP_SPECS[kind];
+        let x;
+        if (biomeIdx === 1) {
+          x = 240 + Math.random() * (W - 480);
+        } else if (biomeIdx === 2) {
+          const leftSide = Math.random() < 0.5;
+          x = leftSide ? (58 + Math.random() * 115) : (W - 58 - Math.random() * 115);
+        } else {
+          const padX = Math.ceil(spec.w * 0.5) + 24;
+          x = padX + Math.random() * (W - padX * 2);
+        }
+        const y = forcedY !== null ? forcedY : (-spec.h * 0.5 - 30 - Math.random() * 110);
+
+        if (canPlacePropAt(kind, x, y)) {
+          props.push({
+            kind,
+            domain: spec.domain,
+            x: Math.round(x),
+            y: Math.round(y),
+            w: spec.w,
+            h: spec.h,
+            variant: Math.floor(Math.random() * 2)
+          });
+          return true;
+        }
+      }
+      return false;
+    }
 
     // ==================== GAME STATE ====================
     let running = false;
@@ -811,9 +1407,19 @@
     let hp = 4;
     const MAX_HP = 4;
     let scrollY = 0;
-    let waveTimer = 18;
-    let spawnTimer = 1.0;
+    let oceanPureDist = WATER_COAST_CLEARANCE + 200;
+    let elapsedTime = 0;
+    let waveTimer = 24;
+    let spawnTimer = 0.7;
+    let propSpawnTimer = 0.6;
     let bossActive = false;
+    let lastFormationIdx = -1;
+
+    // Power-up rate limiting (strict anti-spam balance)
+    let powerupCooldown = 14; // Minimum 12s between drops
+    let timeSincePowerup = 0;
+    let nextPowerupWindow = 19; // 18..25s rarity pacing
+
     let shakeTime = 0;
     let shakeAmp = 0;
     let bannerText = '';
@@ -821,13 +1427,14 @@
     let bannerTimer = 0;
 
     const player = {
-      x: W / 2, y: H - 90,
+      x: W / 2,
+      y: H - 88,
       bank: 0,
       fireCd: 0,
       missileCd: 0,
-      weapon: 'canon',
-      weaponLvl: 1,
-      hasMissiles: false,
+      weaponLvl: 1, // 1 -> 2 -> 3 max (loses 1 level on hit)
+      laserTimer: 0, // Limited 15s special joker
+      missileTimer: 0, // Limited 15s special joker
       bombCharge: 100,
       invuln: 0,
       dodgeRoll: 0
@@ -836,6 +1443,7 @@
     let bullets = [];
     let missiles = [];
     let enemyBullets = [];
+    let enemyLasers = []; // Telegraphed lasers (Boss 3)
     let enemies = [];
     let powerups = [];
     let explosions = [];
@@ -844,7 +1452,7 @@
     let popups = [];
     let props = [];
     let clouds = [];
-    let transitionBands = []; // physical shoreline / cloudbank transitions scrolling naturally
+    let transitionBands = [];
 
     const keys = Object.create(null);
     let mouseDown = false;
@@ -876,9 +1484,19 @@
     }
 
     function updateWeaponHUD() {
-      const base = player.weapon === 'laser' ? 'LASER' : (player.weapon === 'double' ? 'DOUBLE' : 'CANON');
-      weaponEl.textContent = player.hasMissiles ? `${base}+MIS` : `${base} N${player.weaponLvl}`;
-      weaponEl.style.color = player.weapon === 'laser' ? '#22d3ee' : (player.weapon === 'double' ? '#facc15' : '#67e8f9');
+      const parts = [];
+      if (player.laserTimer > 0) {
+        parts.push(`LASER ${Math.ceil(player.laserTimer)}S`);
+        weaponEl.style.color = '#22d3ee';
+      } else {
+        const names = ['CANON N1', 'DOUBLE N2', 'TRIPLE N3'];
+        parts.push(names[clamp(player.weaponLvl - 1, 0, 2)]);
+        weaponEl.style.color = player.weaponLvl === 3 ? '#facc15' : (player.weaponLvl === 2 ? '#fb923c' : '#67e8f9');
+      }
+      if (player.missileTimer > 0) {
+        parts.push(`MIS ${Math.ceil(player.missileTimer)}S`);
+      }
+      weaponEl.textContent = parts.join(' + ');
     }
 
     function triggerShake(amp, dur) {
@@ -886,7 +1504,7 @@
       shakeTime = Math.max(shakeTime, dur);
     }
 
-    function showBanner(text, col, dur = 1.8) {
+    function showBanner(text, col, dur = 2.0) {
       bannerText = text;
       bannerCol = col;
       bannerTimer = dur;
@@ -899,41 +1517,43 @@
         particles.push({
           x, y,
           vx: Math.cos(a) * s, vy: Math.sin(a) * s,
-          life: 0.22 + Math.random() * 0.3,
-          maxLife: 0.52,
-          size: Math.random() < 0.45 ? 5 : 3,
+          life: 0.22 + Math.random() * 0.28,
+          maxLife: 0.5,
+          size: Math.random() < 0.45 ? 4 : 3,
           col
         });
       }
     }
 
     function spawnExplosion(x, y, size = 48) {
-      explosions.push({ x, y, size, life: 0.36, maxLife: 0.36 });
-      spawnParticles(x, y, '#f97316', 9, 210);
-      spawnParticles(x, y, '#facc15', 6, 150);
+      explosions.push({ x, y, size, life: 0.42, maxLife: 0.42 });
+      spawnParticles(x, y, '#f97316', 7, 195);
+      spawnParticles(x, y, '#facc15', 5, 145);
+      spawnParticles(x, y, '#94a3b8', 4, 110);
     }
 
     function spawnPopup(x, y, text, col) {
-      popups.push({ x, y, text, col, life: 0.75, maxLife: 0.75 });
+      popups.push({ x, y, text, col, life: 0.82, maxLife: 0.82 });
     }
 
     function initScenery() {
-      props = [
-        { kind: 'carrier', x: 138, y: 120, variant: 0 },
-        { kind: 'island', x: 540, y: 370, variant: 0 },
-        { kind: 'carrier', x: 495, y: -230, variant: 0 },
-        { kind: 'island', x: 175, y: -60, variant: 1 }
-      ];
+      props = [];
+      transitionBands = [];
+      oceanPureDist = WATER_COAST_CLEARANCE + 240;
+      // Spawn initial pure-ocean ships/reefs with strict 60px anti-overlap
+      const initialYs = [420, 180, -70];
+      for (let i = 0; i < initialYs.length; i++) {
+        trySpawnSceneryProp(initialYs[i]);
+      }
       clouds = [];
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 6; i++) {
         clouds.push({
           x: Math.round(hashSeed(i * 47 + 9) * W),
           y: Math.round(hashSeed(i * 61 + 23) * H),
           scale: 2 + (i % 2),
-          speed: 118 + (i % 3) * 34
+          speed: 112 + (i % 3) * 32
         });
       }
-      transitionBands = [];
     }
 
     function resetGame(showTitle) {
@@ -943,22 +1563,31 @@
       score = 0;
       wave = 1;
       biomeIdx = 0;
+      biomeFromIdx = 0;
+      biomeBlend = 1;
       curPal = parseBiome(BIOMES[0]);
       biomeWeights[0] = 1; biomeWeights[1] = 0; biomeWeights[2] = 0; biomeWeights[3] = 0;
       hp = MAX_HP;
       scrollY = 0;
-      waveTimer = 18;
-      spawnTimer = 0.85;
+      elapsedTime = 0;
+      waveTimer = 24;
+      spawnTimer = 0.65;
+      propSpawnTimer = 0.8;
       bossActive = false;
+      lastFormationIdx = -1;
+
+      powerupCooldown = 14;
+      timeSincePowerup = 0;
+      nextPowerupWindow = 18 + Math.random() * 6;
 
       player.x = W / 2;
       player.y = H - 88;
       player.bank = 0;
       player.fireCd = 0;
       player.missileCd = 0;
-      player.weapon = 'canon';
       player.weaponLvl = 1;
-      player.hasMissiles = false;
+      player.laserTimer = 0;
+      player.missileTimer = 0;
       player.bombCharge = 100;
       player.invuln = 0;
       player.dodgeRoll = 0;
@@ -966,6 +1595,7 @@
       bullets = [];
       missiles = [];
       enemyBullets = [];
+      enemyLasers = [];
       enemies = [];
       powerups = [];
       explosions = [];
@@ -983,124 +1613,440 @@
       btnPause.textContent = 'PAUSE';
 
       if (showTitle) {
-        overlayBadge.textContent = 'SHOOT\'EM UP VERTICAL 16-BIT';
+        overlayBadge.textContent = "SHOOT'EM UP ARCADE 16-BIT";
         overlayTitle.textContent = 'JET BLITZ';
-        overlaySub.textContent = 'Abats les escadrilles ennemies et les boss aériens au-dessus de l\'océan, du littoral, des canyons et de la nuit ! Ramasse Double Canon, Laser et Missiles Guidés.';
+        overlaySub.textContent = "Affronte 6 types d'ennemis variés et 4 boss uniques à travers l'Océan, l'Archipel, le Canyon Désertique et la Base Nocturne. Gère ton niveau d'arme et déclenche la Bombe Nova (Espace).";
         btnStart.textContent = 'DÉCOLLER';
         overlay.classList.remove('hidden');
       } else {
         overlay.classList.add('hidden');
-        showBanner('VAGUE 1 — OCÉAN PACIFIQUE', '#38bdf8', 1.6);
+        showBanner('VAGUE 1 — OCÉAN PACIFIQUE', '#38bdf8', 1.7);
         playSfx('start');
       }
     }
 
-    // ==================== ENEMY FORMATION & BOSS SPAWNER ====================
-    function spawnFormation() {
-      const roll = Math.random();
-      const diff = 1 + (wave - 1) * 0.14;
+    // ==================== DIFFICULTY SCALING (FAST RAMP EVERY 15s) ====================
+    function getDifficultyTier() {
+      return Math.floor(elapsedTime / 15);
+    }
 
-      if (roll < 0.48) {
-        const cx = 120 + Math.random() * (W - 240);
+    function getDiffScale() {
+      const tier = getDifficultyTier();
+      return {
+        tier,
+        hpMult: 1 + (wave - 1) * 0.22 + tier * 0.08,
+        spdMult: Math.min(1.55, 1 + tier * 0.065 + (wave - 1) * 0.06),
+        bulletSpd: Math.min(340, 210 + tier * 16 + (wave - 1) * 14),
+        fireRateMult: Math.max(0.54, 1 - tier * 0.075 - (wave - 1) * 0.05),
+        aggressive: elapsedTime >= 20
+      };
+    }
+
+    // ==================== 6 ENEMY TYPES & 9 NON-REPEATING FORMATIONS ====================
+    function pushEnemy(spec) {
+      enemies.push(Object.assign({
+        vx: 0,
+        vy: 120,
+        hp: 2,
+        maxHp: 2,
+        r: 16,
+        fireCd: 1.0,
+        phase: 0,
+        flash: 0,
+        elite: false,
+        angle: Math.PI * 0.5,
+        state: 'enter',
+        stateTimer: 0,
+        score: 100
+      }, spec));
+    }
+
+    function pickTurretSpawnX(preferredSide) {
+      // Strictly ensure naval gunboats NEVER spawn outside pure Ocean or during/near a transition
+      if (biomeIdx === 0) {
+        const safeOcean = biomeBlend >= 1 && biomeWeights[0] >= 0.99 && oceanPureDist >= WATER_COAST_CLEARANCE && waveTimer >= 5.5;
+        if (!safeOcean) return null;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const tx = preferredSide < 0 ? (100 + Math.random() * 200) : (W - 100 - Math.random() * 200);
+          let ok = true;
+          for (let i = 0; i < props.length; i++) {
+            if (boxesOverlapWithMargin(tx, -40, 42, 52, props[i].x, props[i].y, props[i].w, props[i].h, PROP_MIN_MARGIN)) {
+              ok = false; break;
+            }
+          }
+          for (let i = 0; i < transitionBands.length; i++) {
+            if (Math.abs(-40 - transitionBands[i].y) < WATER_COAST_CLEARANCE + 40) {
+              ok = false; break;
+            }
+          }
+          if (ok) return { x: tx, naval: true };
+        }
+        return null;
+      } else if (biomeIdx === 1) {
+        // Archipel / Côte -> ground coastal turret strictly on sandy/green side banks (NEVER a boat!)
+        if (biomeWeights[1] < 0.85) return null;
+        return { x: preferredSide < 0 ? 44 : W - 44, naval: false };
+      } else if (biomeIdx === 2) {
+        // Canyon -> ground turret strictly on left or right canyon plateau (never in river)
+        if (biomeWeights[2] < 0.85) return null;
+        return { x: preferredSide < 0 ? 64 : W - 64, naval: false };
+      } else {
+        // Night Base -> armored ground turret anywhere on base deck
+        if (biomeWeights[3] < 0.85) return null;
+        return { x: preferredSide < 0 ? (110 + Math.random() * 130) : (W - 110 - Math.random() * 130), naval: false };
+      }
+    }
+
+    function spawnFormation() {
+      const d = getDiffScale();
+      // Unlock all 9 formations rapidly; first 15s uses lively early formations, after 15s full pool
+      const maxPool = elapsedTime < 12 ? 5 : 9;
+      let fIdx = Math.floor(Math.random() * maxPool);
+      if (fIdx === lastFormationIdx) {
+        fIdx = (fIdx + 1 + Math.floor(Math.random() * (maxPool - 1))) % maxPool;
+      }
+      lastFormationIdx = fIdx;
+
+      if (fIdx === 0) {
+        // 1. Escadrille en V d'éclaireurs rapides (5)
+        const cx = 150 + Math.random() * (W - 300);
         for (let i = 0; i < 5; i++) {
-          const offset = i - 2;
-          enemies.push({
+          const off = i - 2;
+          const eHp = Math.ceil(1.6 * d.hpMult);
+          pushEnemy({
             type: 'scout',
-            x: cx + offset * 48,
-            y: -36 - Math.abs(offset) * 32,
-            vx: 0,
-            vy: 142 * Math.min(1.5, diff),
-            hp: Math.ceil(1.5 * diff),
-            maxHp: Math.ceil(1.5 * diff),
-            r: 17,
-            fireCd: 0.95 + Math.random() * 1.1,
-            phase: i * 0.6,
-            flash: 0,
-            dropPow: i === 2 && Math.random() < 0.38,
+            x: cx + off * 46,
+            y: -30 - Math.abs(off) * 32,
+            vx: off * 14,
+            vy: 168 * d.spdMult,
+            hp: eHp, maxHp: eHp, r: 16,
+            fireCd: (d.aggressive ? 0.55 : 0.95) + Math.abs(off) * 0.22,
+            phase: i * 0.5,
             score: 100
           });
         }
-      } else if (roll < 0.78) {
-        const count = wave >= 3 ? 2 : 1;
+      } else if (fIdx === 1) {
+        // 2. Tenaille gauche / droite d'intercepteurs zigzag (6)
+        for (let side of [-1, 1]) {
+          for (let i = 0; i < 3; i++) {
+            const eHp = Math.ceil(2.4 * d.hpMult);
+            pushEnemy({
+              type: 'zigzag',
+              x: side < 0 ? 74 : W - 74,
+              y: -36 - i * 54,
+              baseX: side < 0 ? 150 : W - 150,
+              vx: -side * 58,
+              vy: 132 * d.spdMult,
+              hp: eHp, maxHp: eHp, r: 18,
+              fireCd: (0.65 + i * 0.26) * d.fireRateMult,
+              phase: side < 0 ? i * 0.9 : Math.PI + i * 0.9,
+              score: 160
+            });
+          }
+        }
+      } else if (fIdx === 2) {
+        // 3. Vagues croisées diagonales d'éclaireurs (6)
+        for (let i = 0; i < 3; i++) {
+          const eHp = Math.ceil(1.6 * d.hpMult);
+          pushEnemy({
+            type: 'scout',
+            x: 80 + i * 44,
+            y: -30 - i * 46,
+            vx: 95 * d.spdMult,
+            vy: 165 * d.spdMult,
+            hp: eHp, maxHp: eHp, r: 16,
+            fireCd: (0.7 + i * 0.2) * d.fireRateMult,
+            score: 110
+          });
+          pushEnemy({
+            type: 'scout',
+            x: W - 80 - i * 44,
+            y: -50 - i * 46,
+            vx: -95 * d.spdMult,
+            vy: 165 * d.spdMult,
+            hp: eHp, maxHp: eHp, r: 16,
+            fireCd: (0.75 + i * 0.2) * d.fireRateMult,
+            score: 110
+          });
+        }
+      } else if (fIdx === 3) {
+        // 4. Escorte de bombardier blindé (1 bombardier + 2 chasseurs lourds)
+        const cx = 190 + Math.random() * (W - 380);
+        const bHp = Math.ceil(8.5 * d.hpMult);
+        pushEnemy({
+          type: 'bomber',
+          x: cx, y: -48,
+          vx: (Math.random() < 0.5 ? 1 : -1) * 32,
+          vy: 74 * Math.min(1.25, d.spdMult),
+          hp: bHp, maxHp: bHp, r: 24,
+          fireCd: 0.95 * d.fireRateMult,
+          elite: true,
+          score: 340
+        });
+        for (let s of [-1, 1]) {
+          const hHp = Math.ceil(4.5 * d.hpMult);
+          pushEnemy({
+            type: 'heavy',
+            x: clamp(cx + s * 96, 56, W - 56),
+            y: -26,
+            vx: 0,
+            vy: 96 * d.spdMult,
+            hp: hHp, maxHp: hHp, r: 21,
+            fireCd: 0.85 * d.fireRateMult,
+            elite: true,
+            score: 240
+          });
+        }
+      } else if (fIdx === 4) {
+        // 5. Pluie d'éclaireurs en cascade (7)
+        for (let i = 0; i < 7; i++) {
+          const eHp = Math.ceil(1.5 * d.hpMult);
+          pushEnemy({
+            type: 'scout',
+            x: 68 + ((i * 113 + Math.floor(Math.random() * 50)) % (W - 136)),
+            y: -24 - i * 34,
+            vx: (Math.random() - 0.5) * 40,
+            vy: (185 + (i % 3) * 18) * d.spdMult,
+            hp: eHp, maxHp: eHp, r: 15,
+            fireCd: (0.65 + (i % 3) * 0.28) * d.fireRateMult,
+            score: 100
+          });
+        }
+      } else if (fIdx === 5) {
+        // 6. Ligne de tir synchronisée de chasseurs lourds (4)
+        const count = d.tier >= 2 ? 4 : 3;
         for (let i = 0; i < count; i++) {
-          const bx = count === 1 ? (140 + Math.random() * (W - 280)) : (180 + i * 340);
-          enemies.push({
-            type: 'bomber',
-            x: bx, y: -50 - i * 40,
-            vx: (i % 2 === 0 ? 1 : -1) * 35,
-            vy: 80 * Math.min(1.35, diff),
-            hp: Math.ceil(6 * diff),
-            maxHp: Math.ceil(6 * diff),
-            r: 25,
-            fireCd: 1.05 + Math.random() * 0.6,
-            phase: Math.random() * 6,
-            flash: 0,
-            dropPow: true,
-            score: 280
+          const lx = (W / (count + 1)) * (i + 1);
+          const hHp = Math.ceil(4.8 * d.hpMult);
+          pushEnemy({
+            type: 'heavy',
+            x: lx, y: -38,
+            vx: 0,
+            vy: 94 * d.spdMult,
+            hp: hHp, maxHp: hHp, r: 21,
+            fireCd: 0.9 * d.fireRateMult,
+            elite: i === Math.floor(count / 2),
+            score: 250
+          });
+        }
+      } else if (fIdx === 6) {
+        // 7. Assaut de drones kamikazes verrouillés (4)
+        const count = d.tier >= 3 ? 5 : 4;
+        for (let i = 0; i < count; i++) {
+          const kHp = Math.ceil(2.0 * d.hpMult);
+          pushEnemy({
+            type: 'kamikaze',
+            x: 90 + (i / Math.max(1, count - 1)) * (W - 180),
+            y: -30 - (i % 2) * 32,
+            targetY: 85 + (i % 2) * 44,
+            vx: 0, vy: 190,
+            hp: kHp, maxHp: kHp, r: 15,
+            state: 'enter',
+            stateTimer: 0.55 + i * 0.22,
+            lockX: player.x, lockY: player.y,
+            score: 170
+          });
+        }
+      } else if (fIdx === 7) {
+        // 8. Batterie de tourelles / navires lance-missiles + couverture zigzag
+        for (let s of [-1, 1]) {
+          const pos = pickTurretSpawnX(s);
+          if (pos) {
+            const tHp = Math.ceil(5.2 * d.hpMult);
+            pushEnemy({
+              type: 'turret',
+              naval: pos.naval,
+              x: pos.x,
+              y: -40 - (s > 0 ? 48 : 0),
+              vx: 0,
+              vy: PROP_SCROLL_SPEED,
+              hp: tHp, maxHp: tHp, r: 20,
+              fireCd: 0.85 * d.fireRateMult,
+              elite: true,
+              score: 260
+            });
+          } else {
+            // Fallback airborne heavy fighter if terrain is currently mid-transition
+            const hHp = Math.ceil(4.5 * d.hpMult);
+            pushEnemy({
+              type: 'heavy',
+              x: s < 0 ? 150 : W - 150,
+              y: -36,
+              vx: 0,
+              vy: 102 * d.spdMult,
+              hp: hHp, maxHp: hHp, r: 21,
+              fireCd: 0.85 * d.fireRateMult,
+              elite: true,
+              score: 240
+            });
+          }
+        }
+        for (let i = 0; i < 3; i++) {
+          const zHp = Math.ceil(2.2 * d.hpMult);
+          pushEnemy({
+            type: 'zigzag',
+            x: W * 0.5 + (i - 1) * 90,
+            y: -36 - i * 36,
+            vx: 0,
+            vy: 145 * d.spdMult,
+            hp: zHp, maxHp: zHp, r: 18,
+            fireCd: (0.7 + i * 0.2) * d.fireRateMult,
+            phase: i * 1.2,
+            score: 160
           });
         }
       } else {
-        const side = Math.random() < 0.5 ? 1 : -1;
-        for (let i = 0; i < 3; i++) {
-          enemies.push({
-            type: 'ace',
-            x: side > 0 ? 100 + i * 65 : W - 100 - i * 65,
-            y: -40 - i * 48,
-            vx: side * 75,
-            vy: 122 * Math.min(1.45, diff),
-            hp: Math.ceil(3.5 * diff),
-            maxHp: Math.ceil(3.5 * diff),
-            r: 19,
-            fireCd: 0.75 + i * 0.25,
-            phase: i * 1.1,
-            flash: 0,
-            dropPow: i === 0 && Math.random() < 0.45,
-            score: 210
+        // 9. Flotte d'élite en diamant (1 bombardier + 2 kamikazes + 2 lourds)
+        const cx = W * 0.5 + (Math.random() - 0.5) * 160;
+        const bHp = Math.ceil(9 * d.hpMult);
+        pushEnemy({
+          type: 'bomber',
+          x: cx, y: -56,
+          vx: 0, vy: 70 * Math.min(1.25, d.spdMult),
+          hp: bHp, maxHp: bHp, r: 25,
+          fireCd: 0.9 * d.fireRateMult,
+          elite: true,
+          score: 360
+        });
+        for (let s of [-1, 1]) {
+          const hHp = Math.ceil(4.5 * d.hpMult);
+          pushEnemy({
+            type: 'heavy',
+            x: clamp(cx + s * 115, 60, W - 60), y: -32,
+            vx: 0, vy: 102 * d.spdMult,
+            hp: hHp, maxHp: hHp, r: 21,
+            fireCd: 0.8 * d.fireRateMult,
+            elite: true,
+            score: 240
+          });
+          const kHp = Math.ceil(2.2 * d.hpMult);
+          pushEnemy({
+            type: 'kamikaze',
+            x: clamp(cx + s * 64, 54, W - 54), y: -88,
+            targetY: 110,
+            vx: 0, vy: 195,
+            hp: kHp, maxHp: kHp, r: 15,
+            state: 'enter',
+            stateTimer: 0.75,
+            lockX: player.x, lockY: player.y,
+            score: 170
           });
         }
       }
     }
 
+    // ==================== 4 UNIQUE BOSSES (2 PHASES EACH) ====================
+    const BOSS_CATALOG = [
+      { id: 0, name: 'CUIRASSE MARITIME',   baseHp: 115, r: 66, w: 168, h: 112, col: '#38bdf8' },
+      { id: 1, name: 'FORTERESSE VOLANTE',  baseHp: 145, r: 62, w: 184, h: 112, col: '#4ade80' },
+      { id: 2, name: 'INTERCEPTEUR VIPERE', baseHp: 155, r: 48, w: 140, h: 104, col: '#c084fc' },
+      { id: 3, name: 'NOYAU ORBITAL',       baseHp: 185, r: 54, w: 152, h: 128, col: '#22d3ee' }
+    ];
+
     function spawnBoss() {
       bossActive = true;
-      const bossHp = 48 + wave * 28;
-      enemies.push({
+      const bossIdx = (wave - 1) % 4;
+      const loop = Math.floor((wave - 1) / 4);
+      const cfg = BOSS_CATALOG[bossIdx];
+      const loopHpScale = 1 + loop * 0.58;
+      const bossHp = Math.round(cfg.baseHp * loopHpScale);
+      const displayName = loop > 0 ? `${cfg.name} MK-${loop + 1}` : cfg.name;
+
+      const bossObj = {
         type: 'boss',
+        bossId: bossIdx,
+        bossName: displayName,
+        bossCol: cfg.col,
+        loop,
+        phaseNum: 1,
         x: W / 2,
-        y: -90,
-        targetY: 112,
-        vx: 88,
+        y: -100,
+        targetY: bossIdx === 3 ? 132 : 114,
+        vx: (bossIdx === 2 ? 175 : (bossIdx === 0 ? 82 : 102)) * (1 + loop * 0.16),
         vy: 0,
         hp: bossHp,
         maxHp: bossHp,
-        r: 48,
-        fireCd: 1.15,
+        r: cfg.r,
+        fireCd: 1.1,
+        auxCd: 2.2,
         patternTimer: 0,
+        dashTargetX: W / 2,
+        dashWait: 0,
+        shieldAngle: 0,
+        shieldDir: 1,
+        turrets: null,
         flash: 0,
-        dropPow: true,
-        score: 1800 + wave * 450
-      });
-      showBanner(`ALERTE : BOSS AÉRIEN VAGUE ${wave}`, '#ff1b7c', 2.0);
-      triggerShake(6, 0.28);
+        score: 2200 + wave * 600
+      };
+
+      // Boss 1: 2 destructible side turrets
+      if (bossIdx === 0) {
+        const tHp = Math.round(32 * loopHpScale);
+        bossObj.turrets = [
+          { ox: -46, oy: 4, hp: tHp, maxHp: tHp, alive: true, fireCd: 1.2, flash: 0 },
+          { ox:  46, oy: 4, hp: tHp, maxHp: tHp, alive: true, fireCd: 1.5, flash: 0 }
+        ];
+      }
+
+      enemies.push(bossObj);
+      showBanner(`ALERTE BOSS : ${displayName}`, '#ff1b7c', 2.4);
+      triggerShake(7, 0.34);
       playSfx('start');
     }
 
+    // ==================== POWER-UP DROP BALANCING ====================
+    function maybeDropPowerup(x, y, isElite, isBoss) {
+      if (isBoss) {
+        powerupCooldown = 14;
+        timeSincePowerup = 0;
+        nextPowerupWindow = 18 + Math.random() * 7;
+        const kind = (hp < MAX_HP && Math.random() < 0.55)
+          ? 'heal'
+          : (player.weaponLvl < 3 ? 'power' : (Math.random() < 0.5 ? 'laser' : 'missile'));
+        powerups.push({ x, y, vy: 82, kind });
+        return;
+      }
+
+      // Strict minimum 12s cooldown between any two drops
+      if (powerupCooldown > 0) return;
+
+      // Only elites/heavies drop naturally, OR guaranteed pity drop after 24s window on any enemy
+      const windowReached = timeSincePowerup >= nextPowerupWindow;
+      const eliteChance = isElite && timeSincePowerup >= 16 && Math.random() < 0.28;
+      if (!windowReached && !eliteChance) return;
+
+      powerupCooldown = 12 + Math.random() * 4;
+      timeSincePowerup = 0;
+      nextPowerupWindow = 18 + Math.random() * 7; // 18 to 25 seconds
+
+      const r = Math.random();
+      let kind;
+      if (hp < MAX_HP && r < 0.22) kind = 'heal';
+      else if (player.weaponLvl < 3 && r < 0.62) kind = 'power';
+      else if (r < 0.81) kind = 'laser';
+      else kind = 'missile';
+
+      powerups.push({ x, y, vy: 90, kind });
+    }
+
+    // ==================== WEAPONS & BOMB NOVA ====================
     function triggerBombNova() {
       if (!running || paused || gameOver || player.bombCharge < 100) return;
       player.bombCharge = 0;
       player.invuln = Math.max(player.invuln, 1.35);
       player.dodgeRoll = 0.55;
       bombBarFill.style.width = '0%';
-      triggerShake(8, 0.35);
-      shockwaves.push({ x: player.x, y: player.y, r: 16, maxR: 520, col: '#facc15', life: 0.42, maxLife: 0.42 });
-      shockwaves.push({ x: player.x, y: player.y, r: 8, maxR: 420, col: '#38bdf8', life: 0.34, maxLife: 0.34 });
+      triggerShake(8, 0.36);
+      shockwaves.push({ x: player.x, y: player.y, r: 16, maxR: 540, col: '#facc15', life: 0.42, maxLife: 0.42 });
+      shockwaves.push({ x: player.x, y: player.y, r: 8, maxR: 430, col: '#38bdf8', life: 0.34, maxLife: 0.34 });
       for (let i = 0; i < enemyBullets.length; i++) {
-        spawnParticles(enemyBullets[i].x, enemyBullets[i].y, '#38bdf8', 3, 120);
+        spawnParticles(enemyBullets[i].x, enemyBullets[i].y, '#38bdf8', 2, 110);
       }
       if (enemyBullets.length > 0) addScore(enemyBullets.length * 10);
       enemyBullets.length = 0;
+      enemyLasers.length = 0;
       for (let i = enemies.length - 1; i >= 0; i--) {
-        damageEnemy(i, 12, enemies[i].x, enemies[i].y);
+        damageEnemy(i, 16, enemies[i].x, enemies[i].y);
       }
       showBanner('BOMBE NOVA', '#fef08a', 0.9);
       playSfx('win');
@@ -1109,85 +2055,140 @@
     function fireWeapons() {
       if (!running || paused || gameOver) return;
       if (player.fireCd <= 0) {
-        if (player.weapon === 'laser') {
-          player.fireCd = 0.13;
+        if (player.laserTimer > 0) {
+          player.fireCd = 0.125;
           const beamW = player.weaponLvl >= 2 ? 9 : 6;
-          bullets.push({ x: player.x, y: player.y - 26, vx: 0, vy: -860, dmg: 2.1 + player.weaponLvl * 0.4, r: beamW, col: '#22d3ee', kind: 'laser' });
+          bullets.push({
+            x: player.x, y: player.y - 28, vx: 0, vy: -880,
+            dmg: 2.0 + player.weaponLvl * 0.45, r: beamW, col: '#22d3ee', kind: 'laser'
+          });
           if (player.weaponLvl >= 3) {
-            bullets.push({ x: player.x - 16, y: player.y - 12, vx: -45, vy: -820, dmg: 1.1, r: 4, col: '#67e8f9', kind: 'laser' });
-            bullets.push({ x: player.x + 16, y: player.y - 12, vx: 45, vy: -820, dmg: 1.1, r: 4, col: '#67e8f9', kind: 'laser' });
+            bullets.push({ x: player.x - 16, y: player.y - 14, vx: -55, vy: -840, dmg: 1.1, r: 4, col: '#67e8f9', kind: 'laser' });
+            bullets.push({ x: player.x + 16, y: player.y - 14, vx: 55, vy: -840, dmg: 1.1, r: 4, col: '#67e8f9', kind: 'laser' });
           }
-        } else if (player.weapon === 'double') {
-          player.fireCd = 0.11;
-          bullets.push({ x: player.x - 11, y: player.y - 18, vx: 0, vy: -740, dmg: 1.25, r: 5, col: '#facc15', kind: 'bullet' });
-          bullets.push({ x: player.x + 11, y: player.y - 18, vx: 0, vy: -740, dmg: 1.25, r: 5, col: '#facc15', kind: 'bullet' });
-          if (player.weaponLvl >= 2) {
-            bullets.push({ x: player.x - 18, y: player.y - 8, vx: -115, vy: -700, dmg: 1.0, r: 4, col: '#fb923c', kind: 'bullet' });
-            bullets.push({ x: player.x + 18, y: player.y - 8, vx: 115, vy: -700, dmg: 1.0, r: 4, col: '#fb923c', kind: 'bullet' });
-          }
+        } else if (player.weaponLvl === 1) {
+          // Niveau 1: Canon simple rapide
+          player.fireCd = 0.135;
+          bullets.push({ x: player.x, y: player.y - 26, vx: 0, vy: -760, dmg: 1.35, r: 5, col: '#67e8f9', kind: 'bullet' });
+        } else if (player.weaponLvl === 2) {
+          // Niveau 2: Double canon parallèle
+          player.fireCd = 0.12;
+          bullets.push({ x: player.x - 11, y: player.y - 20, vx: 0, vy: -770, dmg: 1.2, r: 5, col: '#facc15', kind: 'bullet' });
+          bullets.push({ x: player.x + 11, y: player.y - 20, vx: 0, vy: -770, dmg: 1.2, r: 5, col: '#facc15', kind: 'bullet' });
         } else {
-          player.fireCd = 0.13;
-          bullets.push({ x: player.x, y: player.y - 24, vx: 0, vy: -740, dmg: 1.3, r: 5, col: '#67e8f9', kind: 'bullet' });
-          if (player.weaponLvl >= 2) {
-            bullets.push({ x: player.x - 13, y: player.y - 12, vx: -45, vy: -720, dmg: 0.9, r: 4, col: '#38bdf8', kind: 'bullet' });
-            bullets.push({ x: player.x + 13, y: player.y - 12, vx: 45, vy: -720, dmg: 0.9, r: 4, col: '#38bdf8', kind: 'bullet' });
-          }
+          // Niveau 3 (max): Double canon + 2 tirs latéraux inclinés
+          player.fireCd = 0.115;
+          bullets.push({ x: player.x - 10, y: player.y - 20, vx: 0, vy: -780, dmg: 1.2, r: 5, col: '#facc15', kind: 'bullet' });
+          bullets.push({ x: player.x + 10, y: player.y - 20, vx: 0, vy: -780, dmg: 1.2, r: 5, col: '#facc15', kind: 'bullet' });
+          bullets.push({ x: player.x - 19, y: player.y - 10, vx: -125, vy: -730, dmg: 0.95, r: 4, col: '#fb923c', kind: 'bullet' });
+          bullets.push({ x: player.x + 19, y: player.y - 10, vx: 125, vy: -730, dmg: 0.95, r: 4, col: '#fb923c', kind: 'bullet' });
         }
         playSfx('blip');
       }
 
-      if (player.hasMissiles && player.missileCd <= 0) {
-        player.missileCd = 0.55;
+      if (player.missileTimer > 0 && player.missileCd <= 0) {
+        player.missileCd = 0.56;
         [-18, 18].forEach((ox) => {
           missiles.push({
             x: player.x + ox, y: player.y - 6,
-            vx: ox * 4, vy: -320,
-            dmg: 2.2, life: 2.6
+            vx: ox * 4, vy: -330,
+            dmg: 2.1, life: 2.5
           });
         });
       }
     }
 
+    // ==================== DAMAGE, BOSS SHIELD & PHASES ====================
+    function isBlockedByBoss4Shield(boss, hx, hy) {
+      if (boss.type !== 'boss' || boss.bossId !== 3) return false;
+      const dist = Math.hypot(hx - boss.x, hy - boss.y);
+      if (dist < 26) return false;
+      const hitAng = Math.atan2(hy - boss.y, hx - boss.x);
+      // 4 rotating shield arcs (each covers ~34 deg, leaving wide 56 deg gaps to shoot through!)
+      for (let k = 0; k < 4; k++) {
+        const segAng = boss.shieldAngle + (k * Math.PI * 0.5);
+        let diff = Math.atan2(Math.sin(hitAng - segAng), Math.cos(hitAng - segAng));
+        if (Math.abs(diff) < 0.30) return true;
+      }
+      return false;
+    }
+
     function damageEnemy(idx, dmg, hx, hy) {
       const e = enemies[idx];
       if (!e) return;
+
+      // Boss 1: Check hit on destructible side turrets first
+      if (e.type === 'boss' && e.bossId === 0 && e.turrets) {
+        for (let t = 0; t < e.turrets.length; t++) {
+          const tu = e.turrets[t];
+          if (!tu.alive) continue;
+          const tx = e.x + tu.ox, ty = e.y + tu.oy;
+          if (Math.hypot(hx - tx, hy - ty) < 22) {
+            tu.hp -= dmg;
+            tu.flash = 0.1;
+            spawnParticles(hx, hy, '#facc15', 4, 130);
+            if (tu.hp <= 0) {
+              tu.alive = false;
+              spawnExplosion(tx, ty, 54);
+              triggerShake(5, 0.22);
+              addScore(400);
+              spawnPopup(tx, ty - 10, 'TOURELLE DÉTRUITE +400', '#facc15');
+              e.hp -= 12; // Bonus structural damage to boss
+              playSfx('hit');
+            }
+            if (e.hp > 0) return;
+          }
+        }
+      }
+
+      // Boss 4: Rotating cybernetic shield check
+      if (e.type === 'boss' && e.bossId === 3 && isBlockedByBoss4Shield(e, hx, hy)) {
+        spawnParticles(hx, hy, '#22d3ee', 5, 160);
+        return;
+      }
+
       e.hp -= dmg;
-      e.flash = 0.12;
-      spawnParticles(hx, hy, '#facc15', 4, 120);
+      e.flash = 0.09;
+      spawnParticles(hx, hy, '#fef08a', 3, 125);
+
+      // Boss Phase 2 Transition at <= 50% HP
+      if (e.type === 'boss' && e.phaseNum === 1 && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+        e.phaseNum = 2;
+        e.fireCd = 0.65;
+        e.auxCd = 1.2;
+        spawnExplosion(e.x - 24, e.y, 44);
+        spawnExplosion(e.x + 24, e.y + 8, 44);
+        triggerShake(7, 0.3);
+        showBanner(`${e.bossName} — PHASE 2 !`, '#f97316', 1.8);
+        playSfx('start');
+      }
+
       if (e.hp <= 0) {
         addScore(e.score, e.type === 'boss');
-        player.bombCharge = Math.min(100, player.bombCharge + (e.type === 'boss' ? 40 : 6));
+        player.bombCharge = Math.min(100, player.bombCharge + (e.type === 'boss' ? 42 : 5));
         spawnPopup(e.x, e.y - 14, `+${e.score}`, e.type === 'boss' ? '#facc15' : '#fef08a');
+
         if (e.type === 'boss') {
           bossActive = false;
-          spawnExplosion(e.x, e.y, 92);
-          spawnExplosion(e.x - 36, e.y - 14, 62);
-          spawnExplosion(e.x + 36, e.y + 12, 62);
-          triggerShake(9, 0.42);
+          enemyBullets.length = 0;
+          enemyLasers.length = 0;
+          spawnExplosion(e.x, e.y, 96);
+          spawnExplosion(e.x - 42, e.y - 14, 68);
+          spawnExplosion(e.x + 42, e.y + 16, 68);
+          triggerShake(10, 0.45);
+          maybeDropPowerup(e.x, e.y, true, true);
+
           wave++;
           waveEl.textContent = String(wave);
-          waveTimer = 18;
-          const prevBiome = biomeIdx;
-          biomeIdx = (wave - 1) % BIOMES.length;
-          // Natural scrolling transition strip (shoreline, cliff edge, or cloud bank)
-          transitionBands.push({
-            y: -140,
-            fromBiome: prevBiome,
-            toBiome: biomeIdx
-          });
-          showBanner(`VAGUE ${wave} — ${BIOMES[biomeIdx].name}`, '#4ade80', 2.2);
-          powerups.push({ x: e.x - 24, y: e.y, vy: 85, kind: 'heal' });
-          const pKinds = ['double', 'laser', 'missile'];
-          powerups.push({ x: e.x + 24, y: e.y, vy: 85, kind: pKinds[wave % 3] });
+          waveTimer = 24;
+          const nextBiome = (wave - 1) % BIOMES.length;
+          startBiomeTransition(nextBiome);
+          showBanner(`VAGUE ${wave} — ${BIOMES[nextBiome].name}`, '#4ade80', 2.4);
           playSfx('win');
         } else {
-          spawnExplosion(e.x, e.y, e.type === 'bomber' ? 60 : 44);
+          spawnExplosion(e.x, e.y, (e.type === 'bomber' || e.type === 'heavy') ? 58 : 44);
           triggerShake(e.type === 'bomber' ? 3.5 : 1.5, 0.1);
-          if (e.dropPow) {
-            const r = Math.random();
-            const kind = (hp < MAX_HP && r < 0.24) ? 'heal' : (r < 0.50 ? 'double' : (r < 0.76 ? 'laser' : 'missile'));
-            powerups.push({ x: e.x, y: e.y, vy: 95, kind });
-          }
+          maybeDropPowerup(e.x, e.y, e.elite, false);
           playSfx('hit');
         }
         enemies.splice(idx, 1);
@@ -1198,14 +2199,20 @@
       if (player.invuln > 0) return;
       hp--;
       renderHearts(hp, MAX_HP);
-      player.invuln = 1.65;
+      player.invuln = 1.75;
       triggerShake(6, 0.25);
-      spawnExplosion(player.x, player.y, 52);
+      spawnExplosion(player.x, player.y, 54);
+      // Lose 1 weapon level on hit to maintain arcade tension
+      if (player.weaponLvl > 1) {
+        player.weaponLvl--;
+        updateWeaponHUD();
+        spawnPopup(player.x, player.y - 26, 'ARMEMENT -1', '#fb7185');
+      }
       playSfx('hurt');
       if (hp <= 0) {
         running = false;
         gameOver = true;
-        spawnExplosion(player.x, player.y, 82);
+        spawnExplosion(player.x, player.y, 84);
         saveBest(score);
         window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
         overlayBadge.textContent = `VAGUE ${wave} ATTEINTE`;
@@ -1217,36 +2224,266 @@
       }
     }
 
+    // ==================== BOSS AI (4 UNIQUE PATTERNS, 2 PHASES EACH) ====================
+    function updateBoss(e, dt, d) {
+      e.patternTimer += dt;
+      if (e.y < e.targetY) {
+        e.y += 95 * dt;
+        return;
+      }
+      const p2 = e.phaseNum === 2;
+      const spdScale = 1 + e.loop * 0.14 + (p2 ? 0.2 : 0);
+
+      if (e.bossId === 0) {
+        // BOSS 1: CUIRASSE MARITIME — Slow heavy cruise, 2 destructible side turrets + fan salvos
+        e.x += e.vx * dt;
+        if (e.x < 118 || e.x > W - 118) e.vx = -e.vx;
+
+        // Destructible side turrets firing independently
+        if (e.turrets) {
+          for (let t = 0; t < e.turrets.length; t++) {
+            const tu = e.turrets[t];
+            if (!tu.alive) continue;
+            if (tu.flash > 0) tu.flash = Math.max(0, tu.flash - dt);
+            tu.fireCd -= dt;
+            if (tu.fireCd <= 0) {
+              tu.fireCd = (p2 ? 1.05 : 1.45) / spdScale;
+              const tx = e.x + tu.ox, ty = e.y + tu.oy + 10;
+              const baseAng = Math.atan2(player.y - ty, player.x - tx);
+              [-0.22, 0, 0.22].forEach((off) => {
+                enemyBullets.push({
+                  x: tx, y: ty,
+                  vx: Math.cos(baseAng + off) * 235 * spdScale,
+                  vy: Math.sin(baseAng + off) * 235 * spdScale,
+                  r: 5, kind: 'orange'
+                });
+              });
+            }
+          }
+        }
+
+        // Main naval cannon fan salvos
+        e.fireCd -= dt;
+        if (e.fireCd <= 0) {
+          e.fireCd = (p2 ? 0.78 : 1.25) / spdScale;
+          const count = p2 ? 7 : 5;
+          const spread = p2 ? 1.1 : 0.85;
+          const aim = Math.atan2(player.y - (e.y + 38), player.x - e.x);
+          for (let k = 0; k < count; k++) {
+            const a = aim - spread * 0.5 + (k / (count - 1)) * spread;
+            enemyBullets.push({
+              x: e.x, y: e.y + 42,
+              vx: Math.cos(a) * 245 * spdScale,
+              vy: Math.sin(a) * 245 * spdScale,
+              r: 6, kind: 'rose'
+            });
+          }
+        }
+      } else if (e.bossId === 1) {
+        // BOSS 2: FORTERESSE VOLANTE — Giant twin-fuselage bomber releasing kamikaze drones & cross barrages
+        e.x += e.vx * dt;
+        if (e.x < 124 || e.x > W - 124) e.vx = -e.vx;
+
+        // Release kamikaze drones from center bay
+        e.auxCd -= dt;
+        if (e.auxCd <= 0) {
+          e.auxCd = (p2 ? 2.6 : 3.7) / spdScale;
+          const droneCount = p2 ? 2 : 1;
+          for (let k = 0; k < droneCount; k++) {
+            const ox = droneCount === 2 ? (k === 0 ? -24 : 24) : 0;
+            const kHp = Math.ceil(2.2 * d.hpMult);
+            pushEnemy({
+              type: 'kamikaze',
+              x: e.x + ox, y: e.y + 18,
+              targetY: e.y + 76,
+              vx: ox * 1.4, vy: 150,
+              hp: kHp, maxHp: kHp, r: 15,
+              state: 'enter', stateTimer: 0.65,
+              lockX: player.x, lockY: player.y,
+              score: 120
+            });
+          }
+        }
+
+        // Cross barrages from twin fuselages
+        e.fireCd -= dt;
+        if (e.fireCd <= 0) {
+          e.fireCd = (p2 ? 0.62 : 0.95) / spdScale;
+          const waveFlip = Math.floor(e.patternTimer * 2) % 2 === 0 ? 1 : -1;
+          [-48, 48].forEach((fx) => {
+            const angles = p2
+              ? [Math.PI * 0.5 - 0.5, Math.PI * 0.5 - 0.18, Math.PI * 0.5 + 0.18, Math.PI * 0.5 + 0.5]
+              : [Math.PI * 0.5 - 0.38 * waveFlip, Math.PI * 0.5, Math.PI * 0.5 + 0.38 * waveFlip];
+            angles.forEach((a) => {
+              enemyBullets.push({
+                x: e.x + fx, y: e.y + 38,
+                vx: Math.cos(a) * 230 * spdScale,
+                vy: Math.sin(a) * 230 * spdScale,
+                r: 5, kind: fx < 0 ? 'red' : 'orange'
+              });
+            });
+          });
+        }
+      } else if (e.bossId === 2) {
+        // BOSS 3: INTERCEPTEUR VIPERE — High-speed dashes, telegraphed lasers & tight spirals
+        if (e.dashWait > 0) {
+          e.dashWait -= dt;
+        } else {
+          const dx = e.dashTargetX - e.x;
+          if (Math.abs(dx) < 12) {
+            e.dashTargetX = clamp(110 + Math.random() * (W - 220), 110, W - 110);
+            e.dashWait = p2 ? 0.35 : 0.6;
+          } else {
+            e.x += Math.sign(dx) * Math.min(Math.abs(dx), 260 * spdScale * dt);
+          }
+        }
+
+        // Telegraphed vertical plasma lasers from twin fangs
+        e.auxCd -= dt;
+        if (e.auxCd <= 0) {
+          e.auxCd = (p2 ? 2.3 : 2.9) / spdScale;
+          const offsets = p2 ? [-28, 28] : [0];
+          offsets.forEach((ox) => {
+            enemyLasers.push({
+              owner: e,
+              ox,
+              oy: 44,
+              warnTime: 0.85,
+              activeTime: 0.55,
+              w: p2 ? 16 : 20
+            });
+          });
+        }
+
+        // Phase 1: Quick aimed viper bursts; Phase 2: Tight swirling spirals
+        e.fireCd -= dt;
+        if (e.fireCd <= 0) {
+          if (p2) {
+            e.fireCd = 0.16 / Math.min(1.4, spdScale);
+            const rot = e.patternTimer * 3.8;
+            for (let k = 0; k < 3; k++) {
+              const a = rot + (k / 3) * Math.PI * 2;
+              enemyBullets.push({
+                x: e.x, y: e.y + 18,
+                vx: Math.cos(a) * 235 * spdScale,
+                vy: Math.sin(a) * 235 * spdScale,
+                r: 5, kind: 'rose'
+              });
+            }
+          } else {
+            e.fireCd = 0.55 / spdScale;
+            const aim = Math.atan2(player.y - (e.y + 24), player.x - e.x);
+            [-0.24, -0.08, 0.08, 0.24].forEach((off) => {
+              enemyBullets.push({
+                x: e.x, y: e.y + 24,
+                vx: Math.cos(aim + off) * 270 * spdScale,
+                vy: Math.sin(aim + off) * 270 * spdScale,
+                r: 5, kind: 'red'
+              });
+            });
+          }
+        }
+      } else {
+        // BOSS 4: NOYAU ORBITAL — Cybernetic platform with rotating shield & circular patterns
+        e.x = W * 0.5 + Math.sin(e.patternTimer * (p2 ? 1.05 : 0.72)) * 165;
+        e.y = e.targetY + Math.cos(e.patternTimer * 1.1) * 18;
+        if (p2 && Math.floor(e.patternTimer / 4) % 2 === 1) e.shieldDir = -1;
+        else e.shieldDir = 1;
+        e.shieldAngle += dt * (p2 ? 1.85 : 1.15) * e.shieldDir * spdScale;
+
+        // Circular bullet rings
+        e.fireCd -= dt;
+        if (e.fireCd <= 0) {
+          e.fireCd = (p2 ? 0.68 : 0.98) / spdScale;
+          const count = p2 ? 14 : 12;
+          const rot = e.patternTimer * (p2 ? 1.5 : 0.9);
+          for (let k = 0; k < count; k++) {
+            const a = rot + (k / count) * Math.PI * 2;
+            enemyBullets.push({
+              x: e.x, y: e.y,
+              vx: Math.cos(a) * 205 * spdScale,
+              vy: Math.sin(a) * 205 * spdScale,
+              r: 5, kind: k % 2 === 0 ? 'rose' : 'orange'
+            });
+          }
+        }
+
+        // Secondary aimed bursts from corner nodes
+        e.auxCd -= dt;
+        if (e.auxCd <= 0) {
+          e.auxCd = (p2 ? 1.3 : 1.85) / spdScale;
+          const nodes = [[-44, 18], [44, 18]];
+          nodes.forEach(([nx, ny]) => {
+            const a = Math.atan2(player.y - (e.y + ny), player.x - (e.x + nx));
+            enemyBullets.push({
+              x: e.x + nx, y: e.y + ny,
+              vx: Math.cos(a) * 265 * spdScale,
+              vy: Math.sin(a) * 265 * spdScale,
+              r: 6, kind: 'red'
+            });
+          });
+        }
+      }
+    }
+
+    // ==================== MAIN UPDATE LOOP ====================
     function update(dt) {
+      elapsedTime += dt;
       scrollY += 96 * dt;
+      if (biomeIdx === 0 && biomeBlend >= 1) {
+        oceanPureDist += PROP_SCROLL_SPEED * dt;
+      } else {
+        oceanPureDist = 0;
+      }
+
       updateBiomeInterpolation(dt);
 
+      // Cooldowns & timers
       if (player.fireCd > 0) player.fireCd = Math.max(0, player.fireCd - dt);
       if (player.missileCd > 0) player.missileCd = Math.max(0, player.missileCd - dt);
       if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
       if (player.dodgeRoll > 0) player.dodgeRoll = Math.max(0, player.dodgeRoll - dt);
 
-      player.bombCharge = Math.min(100, player.bombCharge + dt * 6.5);
+      // Special joker timers (15s limit)
+      let hudDirty = false;
+      if (player.laserTimer > 0) {
+        const prev = Math.ceil(player.laserTimer);
+        player.laserTimer = Math.max(0, player.laserTimer - dt);
+        if (Math.ceil(player.laserTimer) !== prev) hudDirty = true;
+      }
+      if (player.missileTimer > 0) {
+        const prev = Math.ceil(player.missileTimer);
+        player.missileTimer = Math.max(0, player.missileTimer - dt);
+        if (Math.ceil(player.missileTimer) !== prev) hudDirty = true;
+      }
+      if (hudDirty) updateWeaponHUD();
+
+      if (powerupCooldown > 0) powerupCooldown = Math.max(0, powerupCooldown - dt);
+      timeSincePowerup += dt;
+
+      player.bombCharge = Math.min(100, player.bombCharge + dt * 6.0);
       bombBarFill.style.width = `${Math.round(player.bombCharge)}%`;
 
-      // Natural scrolling scenery props (adapted smoothly to active biome when recycled at top)
-      for (let i = 0; i < props.length; i++) {
-        const pr = props[i];
-        pr.y += 66 * dt;
-        if (pr.y > H + 190) {
-          pr.y = -180 - Math.random() * 140;
-          pr.x = 76 + Math.random() * (W - 152);
-          pr.variant = Math.random() < 0.5 ? 0 : 1;
-          if (biomeIdx === 0) pr.kind = (i % 2 === 0) ? 'carrier' : 'island';
-          else if (biomeIdx === 1) pr.kind = (i % 3 === 0) ? 'carrier' : 'island';
-          else if (biomeIdx === 2) pr.kind = 'mesa';
-          else pr.kind = 'none';
+      // Scroll & prune scenery props (all props share exact PROP_SCROLL_SPEED -> never catch up / overlap!)
+      for (let i = props.length - 1; i >= 0; i--) {
+        props[i].y += PROP_SCROLL_SPEED * dt;
+        if (props[i].y > H + props[i].h) {
+          props.splice(i, 1);
         }
       }
-      for (let i = transitionBands.length - 1; i >= 0; i--) {
-        transitionBands[i].y += 96 * dt;
-        if (transitionBands[i].y > H + 220) transitionBands.splice(i, 1);
+      propSpawnTimer -= dt;
+      if (propSpawnTimer <= 0) {
+        if (props.length < 7) {
+          trySpawnSceneryProp(null);
+        }
+        propSpawnTimer = 1.45 + Math.random() * 1.1;
       }
+
+      for (let i = transitionBands.length - 1; i >= 0; i--) {
+        transitionBands[i].y += PROP_SCROLL_SPEED * dt;
+        if (transitionBands[i].y > H + 260) transitionBands.splice(i, 1);
+      }
+
       for (let i = 0; i < clouds.length; i++) {
         clouds[i].y += clouds[i].speed * dt;
         if (clouds[i].y > H + 80) {
@@ -1265,24 +2502,29 @@
       if (mx !== 0 || my !== 0) {
         const l = Math.hypot(mx, my);
         mx /= l; my /= l;
-        const spd = 324;
+        const spd = 330;
         player.x += mx * spd * dt;
         player.y += my * spd * dt;
       }
-      player.x = Math.max(28, Math.min(W - 28, player.x));
-      player.y = Math.max(36, Math.min(H - 34, player.y));
+      player.x = clamp(player.x, 30, W - 30);
+      player.y = clamp(player.y, 38, H - 36);
 
       if (mouseDown || keys.shoot) fireWeapons();
 
-      // Wave / Boss pacing
+      // Wave / Formation / Boss Pacing (faster ramp, minimal dead time)
+      const d = getDiffScale();
       if (!bossActive) {
         waveTimer -= dt;
         spawnTimer -= dt;
-        if (spawnTimer <= 0) {
-          spawnFormation();
-          spawnTimer = Math.max(1.25, 2.5 - wave * 0.14);
+        // Cut dead time aggressively when sky is almost clear
+        if (enemies.length <= 1 && spawnTimer > 0.35 && waveTimer > 1.0) {
+          spawnTimer = 0.35;
         }
-        if (waveTimer <= 0) {
+        if (spawnTimer <= 0 && waveTimer > 0.6) {
+          spawnFormation();
+          spawnTimer = Math.max(0.82, 1.85 - d.tier * 0.14 - (wave - 1) * 0.10);
+        }
+        if (waveTimer <= 0 && enemies.length === 0) {
           spawnBoss();
         }
       }
@@ -1308,15 +2550,15 @@
       for (let i = missiles.length - 1; i >= 0; i--) {
         const m = missiles[i];
         m.life -= dt;
-        let best = null, bestD = 520;
+        let best = null, bestD = 540;
         for (let ei = 0; ei < enemies.length; ei++) {
-          const d = Math.hypot(enemies[ei].x - m.x, enemies[ei].y - m.y);
-          if (d < bestD) { bestD = d; best = enemies[ei]; }
+          const dist = Math.hypot(enemies[ei].x - m.x, enemies[ei].y - m.y);
+          if (dist < bestD) { bestD = dist; best = enemies[ei]; }
         }
         if (best) {
           const ang = Math.atan2(best.y - m.y, best.x - m.x);
-          m.vx += (Math.cos(ang) * 460 - m.vx) * Math.min(1, dt * 6);
-          m.vy += (Math.sin(ang) * 460 - m.vy) * Math.min(1, dt * 6);
+          m.vx += (Math.cos(ang) * 470 - m.vx) * Math.min(1, dt * 6.5);
+          m.vy += (Math.sin(ang) * 470 - m.vy) * Math.min(1, dt * 6.5);
         }
         m.x += m.vx * dt;
         m.y += m.vy * dt;
@@ -1328,7 +2570,7 @@
           const e = enemies[ei];
           if (Math.hypot(m.x - e.x, m.y - e.y) < e.r + 8) {
             damageEnemy(ei, m.dmg, m.x, m.y);
-            spawnExplosion(m.x, m.y, 30);
+            spawnExplosion(m.x, m.y, 28);
             hit = true;
             break;
           }
@@ -1336,85 +2578,162 @@
         if (hit || m.life <= 0 || m.y < -40 || m.y > H + 40) missiles.splice(i, 1);
       }
 
-      // Enemy AI & Firing
+      // Enemy AI & Firing (6 distinct enemy types + 4 bosses)
       for (let i = enemies.length - 1; i >= 0; i--) {
         const e = enemies[i];
         if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
 
         if (e.type === 'scout') {
-          e.phase += dt * 3.4;
-          e.x += Math.sin(e.phase) * 95 * dt;
+          e.x += e.vx * dt;
           e.y += e.vy * dt;
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 20 && e.y < H - 180) {
-            e.fireCd = 2.0;
+          if (e.fireCd <= 0 && e.y > 22 && e.y < H - 160) {
+            e.fireCd = (d.aggressive ? 1.25 : 1.95) * d.fireRateMult;
             const ang = Math.atan2(player.y - e.y, player.x - e.x);
-            enemyBullets.push({ x: e.x, y: e.y + 12, vx: Math.cos(ang) * 230, vy: Math.sin(ang) * 230, r: 5, col: '#ff1b7c' });
+            enemyBullets.push({
+              x: e.x, y: e.y + 12,
+              vx: Math.cos(ang) * d.bulletSpd,
+              vy: Math.sin(ang) * d.bulletSpd,
+              r: 5, kind: 'red'
+            });
+          }
+        } else if (e.type === 'zigzag') {
+          e.phase += dt * 4.8;
+          e.x += (Math.sin(e.phase) * 145 + e.vx * 0.4) * dt;
+          e.x = clamp(e.x, 30, W - 30);
+          e.y += e.vy * dt;
+          e.fireCd -= dt;
+          if (e.fireCd <= 0 && e.y > 24 && e.y < H - 150) {
+            e.fireCd = 1.28 * d.fireRateMult;
+            const ang = Math.atan2(player.y - e.y, player.x - e.x);
+            [-0.1, 0.1].forEach((off) => {
+              enemyBullets.push({
+                x: e.x, y: e.y + 12,
+                vx: Math.cos(ang + off) * (d.bulletSpd + 24),
+                vy: Math.sin(ang + off) * (d.bulletSpd + 24),
+                r: 5, kind: 'rose'
+              });
+            });
+          }
+        } else if (e.type === 'heavy') {
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
+          e.fireCd -= dt;
+          if (e.fireCd <= 0 && e.y > 20 && e.y < H - 140) {
+            e.fireCd = 1.48 * d.fireRateMult;
+            const ang = Math.atan2(player.y - e.y, player.x - e.x);
+            [-0.28, 0, 0.28].forEach((off) => {
+              enemyBullets.push({
+                x: e.x, y: e.y + 16,
+                vx: Math.cos(ang + off) * d.bulletSpd,
+                vy: Math.sin(ang + off) * d.bulletSpd,
+                r: 5, kind: 'orange'
+              });
+            });
+          }
+        } else if (e.type === 'kamikaze') {
+          if (e.state === 'enter') {
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+            if (e.y >= (e.targetY || 110)) {
+              e.state = 'lock';
+              e.stateTimer = 0.58;
+              e.vx = 0; e.vy = 0;
+              e.lockX = player.x;
+              e.lockY = player.y;
+            }
+          } else if (e.state === 'lock') {
+            e.stateTimer -= dt;
+            e.lockX += (player.x - e.lockX) * Math.min(1, dt * 8);
+            e.lockY += (player.y - e.lockY) * Math.min(1, dt * 8);
+            if (e.stateTimer <= 0) {
+              e.state = 'charge';
+              const ang = Math.atan2(e.lockY - e.y, e.lockX - e.x);
+              const rushSpd = 385 * Math.min(1.35, d.spdMult);
+              e.vx = Math.cos(ang) * rushSpd;
+              e.vy = Math.sin(ang) * rushSpd;
+              e.angle = ang;
+            }
+          } else {
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
           }
         } else if (e.type === 'bomber') {
           e.x += e.vx * dt;
-          if (e.x < 50 || e.x > W - 50) e.vx = -e.vx;
+          if (e.x < 56 || e.x > W - 56) e.vx = -e.vx;
           e.y += e.vy * dt;
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 20 && e.y < H - 150) {
-            e.fireCd = Math.max(1.05, 1.75 - wave * 0.08);
-            [-0.25, 0, 0.25].forEach((off) => {
-              const a = Math.PI * 0.5 + off;
-              enemyBullets.push({ x: e.x, y: e.y + 18, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, r: 5, col: '#facc15' });
-            });
-          }
-        } else if (e.type === 'ace') {
-          e.phase += dt * 4.5;
-          e.x += e.vx * dt;
-          if (e.x < 40 || e.x > W - 40) e.vx = -e.vx;
-          e.y += e.vy * dt;
-          e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 15 && e.y < H - 160) {
-            e.fireCd = 1.3;
-            const ang = Math.atan2(player.y - e.y, player.x - e.x);
-            [-0.14, 0.14].forEach((off) => {
-              enemyBullets.push({ x: e.x, y: e.y + 12, vx: Math.cos(ang + off) * 260, vy: Math.sin(ang + off) * 260, r: 5, col: '#a855f7' });
-            });
-          }
-        } else if (e.type === 'boss') {
-          e.patternTimer += dt;
-          if (e.y < e.targetY) {
-            e.y += 95 * dt;
-          } else {
-            e.x += e.vx * dt;
-            if (e.x < 95 || e.x > W - 95) e.vx = -e.vx;
-            e.fireCd -= dt;
-            if (e.fireCd <= 0) {
-              const pat = Math.floor(e.patternTimer / 3.2) % 3;
-              if (pat === 0) {
-                e.fireCd = Math.max(0.75, 1.25 - wave * 0.06);
-                const rot = e.patternTimer * 0.8;
-                for (let k = 0; k < 10; k++) {
-                  const a = rot + (k / 10) * Math.PI * 2;
-                  enemyBullets.push({ x: e.x, y: e.y + 18, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, r: 5, col: '#ff1b7c' });
-                }
-              } else if (pat === 1) {
-                e.fireCd = 0.55;
-                [-40, 40].forEach((ox) => {
-                  const a = Math.atan2(player.y - (e.y + 16), player.x - (e.x + ox));
-                  enemyBullets.push({ x: e.x + ox, y: e.y + 16, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 5, col: '#facc15' });
-                });
-              } else {
-                e.fireCd = 0.34;
-                const a = Math.PI * 0.5 + Math.sin(e.patternTimer * 4.2) * 0.55;
-                enemyBullets.push({ x: e.x - 16, y: e.y + 24, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, r: 5, col: '#38bdf8' });
-                enemyBullets.push({ x: e.x + 16, y: e.y + 24, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, r: 5, col: '#38bdf8' });
-              }
+          if (e.fireCd <= 0 && e.y > 24 && e.y < H - 140) {
+            e.fireCd = 1.55 * d.fireRateMult;
+            // Cross pattern (4 cardinal + rotated on alternate shots)
+            const rot = (Math.floor(animClock * 2) % 2) * (Math.PI * 0.25);
+            for (let k = 0; k < 4; k++) {
+              const a = rot + k * Math.PI * 0.5;
+              enemyBullets.push({
+                x: e.x, y: e.y + 10,
+                vx: Math.cos(a) * (d.bulletSpd * 0.84),
+                vy: Math.sin(a) * (d.bulletSpd * 0.84) + 35,
+                r: 6, kind: 'mine'
+              });
             }
           }
+        } else if (e.type === 'turret') {
+          e.y += PROP_SCROLL_SPEED * dt;
+          e.angle = Math.atan2(player.y - e.y, player.x - e.x);
+          e.fireCd -= dt;
+          if (e.fireCd <= 0 && e.y > 20 && e.y < H - 90) {
+            e.fireCd = 1.35 * d.fireRateMult;
+            const a = e.angle;
+            enemyBullets.push({
+              x: e.x + Math.cos(a) * 14, y: e.y + Math.sin(a) * 14,
+              vx: Math.cos(a) * (d.bulletSpd + 35),
+              vy: Math.sin(a) * (d.bulletSpd + 35),
+              r: 5, kind: 'red'
+            });
+            if (d.aggressive) {
+              [-0.18, 0.18].forEach((off) => {
+                enemyBullets.push({
+                  x: e.x + Math.cos(a) * 12, y: e.y + Math.sin(a) * 12,
+                  vx: Math.cos(a + off) * (d.bulletSpd + 15),
+                  vy: Math.sin(a + off) * (d.bulletSpd + 15),
+                  r: 5, kind: 'orange'
+                });
+              });
+            }
+          }
+        } else if (e.type === 'boss') {
+          updateBoss(e, dt, d);
         }
 
-        if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + 13) {
+        // Collision with player (ground/naval turrets do not collide with high-altitude player jet)
+        if (e.type !== 'turret' && Math.hypot(e.x - player.x, e.y - player.y) < e.r + 10) {
           hurtPlayer();
-          if (e.type !== 'boss') damageEnemy(i, 6, e.x, e.y);
+          if (e.type !== 'boss') damageEnemy(i, 8, e.x, e.y);
           continue;
         }
-        if (e.type !== 'boss' && e.y > H + 60) enemies.splice(i, 1);
+        if (e.type !== 'boss' && (e.y > H + 70 || e.y < -160 || e.x < -90 || e.x > W + 90)) {
+          enemies.splice(i, 1);
+        }
+      }
+
+      // Enemy Telegraphed Lasers (Boss 3)
+      for (let i = enemyLasers.length - 1; i >= 0; i--) {
+        const lz = enemyLasers[i];
+        if (!enemies.includes(lz.owner)) {
+          enemyLasers.splice(i, 1);
+          continue;
+        }
+        if (lz.warnTime > 0) {
+          lz.warnTime -= dt;
+        } else {
+          lz.activeTime -= dt;
+          const lx = lz.owner.x + lz.ox;
+          const ly = lz.owner.y + lz.oy;
+          if (player.y > ly && Math.abs(player.x - lx) < lz.w * 0.5 + 8) {
+            hurtPlayer();
+          }
+          if (lz.activeTime <= 0) enemyLasers.splice(i, 1);
+        }
       }
 
       // Enemy Bullets
@@ -1422,7 +2741,7 @@
         const eb = enemyBullets[i];
         eb.x += eb.vx * dt;
         eb.y += eb.vy * dt;
-        if (Math.hypot(eb.x - player.x, eb.y - player.y) < 11 + eb.r) {
+        if (Math.hypot(eb.x - player.x, eb.y - player.y) < 9 + eb.r) {
           hurtPlayer();
           enemyBullets.splice(i, 1);
           continue;
@@ -1434,19 +2753,33 @@
       for (let i = powerups.length - 1; i >= 0; i--) {
         const pw = powerups[i];
         pw.y += pw.vy * dt;
-        if (Math.hypot(pw.x - player.x, pw.y - player.y) < 28) {
+        if (Math.hypot(pw.x - player.x, pw.y - player.y) < 30) {
           if (pw.kind === 'heal') {
-            if (hp < MAX_HP) { hp++; renderHearts(hp, MAX_HP); spawnPopup(pw.x, pw.y, '+1 BOUCLIER', '#4ade80'); }
-            else { addScore(300); spawnPopup(pw.x, pw.y, '+300 PTS', '#4ade80'); }
+            if (hp < MAX_HP) {
+              hp++;
+              renderHearts(hp, MAX_HP);
+              spawnPopup(pw.x, pw.y, '+1 COQUE', '#4ade80');
+            } else {
+              addScore(350);
+              spawnPopup(pw.x, pw.y, '+350 PTS', '#4ade80');
+            }
+          } else if (pw.kind === 'power') {
+            if (player.weaponLvl < 3) {
+              player.weaponLvl++;
+              spawnPopup(pw.x, pw.y, `ARMEMENT NIVEAU ${player.weaponLvl}`, '#facc15');
+            } else {
+              addScore(250);
+              player.bombCharge = Math.min(100, player.bombCharge + 25);
+              spawnPopup(pw.x, pw.y, 'ARME MAX +250', '#facc15');
+            }
+          } else if (pw.kind === 'laser') {
+            player.laserTimer = 15.0;
+            addScore(150);
+            spawnPopup(pw.x, pw.y, 'LASER PLASMA (15S)', '#22d3ee');
           } else if (pw.kind === 'missile') {
-            player.hasMissiles = true;
+            player.missileTimer = 15.0;
             addScore(150);
-            spawnPopup(pw.x, pw.y, 'MISSILES GUIDÉS', '#d8b4fe');
-          } else {
-            if (player.weapon === pw.kind) player.weaponLvl = Math.min(3, player.weaponLvl + 1);
-            else { player.weapon = pw.kind; player.weaponLvl = Math.max(1, player.weaponLvl); }
-            addScore(150);
-            spawnPopup(pw.x, pw.y, pw.kind === 'laser' ? 'LASER PLASMA' : 'DOUBLE CANON', '#facc15');
+            spawnPopup(pw.x, pw.y, 'MISSILES GUIDÉS (15S)', '#d8b4fe');
           }
           updateWeaponHUD();
           playSfx('coin');
@@ -1481,12 +2814,13 @@
         if (w.life <= 0) shockwaves.splice(i, 1);
       }
       for (let i = popups.length - 1; i >= 0; i--) {
-        popups[i].y -= 36 * dt;
+        popups[i].y -= 38 * dt;
         popups[i].life -= dt;
         if (popups[i].life <= 0) popups.splice(i, 1);
       }
     }
 
+    // ==================== RENDER ENGINE ====================
     function drawPxRing(cx, cy, r, col) {
       ctx.fillStyle = col;
       const steps = Math.max(20, Math.round(r * 0.9));
@@ -1497,22 +2831,22 @@
     }
 
     function renderBackground() {
-      // 1. Rich Multi-Depth Base Gradient (smoothly RGB-lerped across all 4 biomes)
+      // 1. Rich Multi-Depth Base Gradient (smooth 3.5s RGB lerp across all 4 biomes)
       const bandColors = [curPal.baseA, curPal.baseB, curPal.baseC, curPal.baseD];
       const stripH = 16;
       const worldTop = Math.floor(scrollY);
       for (let sy = -stripH; sy < H + stripH; sy += stripH) {
         const worldY = sy - worldTop;
         const waveDepth = Math.sin(worldY * 0.008) * 0.5 + 0.5;
-        const gradPos = Math.max(0, Math.min(0.999, (sy / H) * 0.55 + waveDepth * 0.45));
-        const idx = Math.max(0, Math.min(2, Math.floor(gradPos * 3)));
-        const frac = (gradPos * 3) - idx;
-        ctx.fillStyle = rgbStr(lerpRgb(bandColors[idx], bandColors[idx + 1], Math.max(0, Math.min(1, frac))));
+        const gradPos = clamp((sy / H) * 0.55 + waveDepth * 0.45, 0, 0.999);
+        const idx = clamp(Math.floor(gradPos * 3), 0, 2);
+        const frac = clamp(gradPos * 3 - idx, 0, 1);
+        ctx.fillStyle = rgbStr(lerpRgb(bandColors[idx], bandColors[idx + 1], frac));
         ctx.fillRect(0, sy, W, stripH);
       }
 
-      // 2. Animated Multi-Layer Ocean Waves & Foam (world-anchored, ZERO flicker!)
-      const oceanVis = Math.min(1, biomeWeights[0] + biomeWeights[1] * 0.95);
+      // 2. Animated Multi-Layer Ocean Waves, Soft Foam & Glints (Biomes 0 & 1)
+      const oceanVis = Math.min(1, biomeWeights[0] + biomeWeights[1] * 0.92);
       if (oceanVis > 0.03) {
         const wDark = rgbStr(curPal.waveDark);
         const wMid = rgbStr(curPal.waveMid);
@@ -1520,26 +2854,22 @@
 
         for (let i = 0; i < oceanWaves.length; i++) {
           const wv = oceanWaves[i];
-          const spdMult = wv.layer === 0 ? 0.72 : 1.0;
+          const spdMult = wv.layer === 0 ? 0.68 : 1.0;
           const sy = Math.round(((wv.wy + scrollY * spdMult) % WAVE_SPAN_Y + WAVE_SPAN_Y) % WAVE_SPAN_Y) - 64;
           if (sy < -16 || sy > H + 16) continue;
-          const sway = Math.round(Math.sin(animClock * 2.1 + wv.phase) * 3);
+          const sway = Math.round(Math.sin(animClock * 2.0 + wv.phase) * 3);
           const x = wv.wx + sway;
 
-          ctx.globalAlpha = oceanVis * (wv.layer === 0 ? 0.55 : 0.72);
-          // Trough shadow
+          ctx.globalAlpha = oceanVis * (wv.layer === 0 ? 0.48 : 0.66);
           ctx.fillStyle = wDark;
           ctx.fillRect(x - 2, sy + 3, wv.w + 4, 3);
-          // Wave ridge
           ctx.fillStyle = wMid;
           ctx.fillRect(x, sy, wv.w, 3);
           ctx.fillRect(x + 4, sy - 2, Math.max(6, wv.w - 8), 2);
-          // Delicate white foam & sunlight sparkle on foreground layer
           if (wv.layer === 1) {
-            const glint = Math.sin(animClock * 3.4 + wv.phase);
             ctx.fillStyle = wFoam;
             ctx.fillRect(x + 5, sy - 2, Math.max(4, Math.floor(wv.w * 0.42)), 2);
-            if (glint > 0.55) {
+            if (Math.sin(animClock * 3.2 + wv.phase) > 0.58) {
               ctx.fillStyle = '#ffffff';
               ctx.fillRect(x + Math.floor(wv.w * 0.5), sy - 2, 4, 2);
             }
@@ -1548,8 +2878,8 @@
         ctx.globalAlpha = 1;
       }
 
-      // 3. Littoral / Coastal Shoreline Banks (smooth fade-in during Biome 1)
-      if (biomeWeights[1] > 0.04) {
+      // 3. Biome 1: Archipel & Côte (Organic sandy/green shorelines flanking open water channel)
+      if (biomeWeights[1] > 0.03) {
         ctx.globalAlpha = biomeWeights[1];
         const rowH = 16;
         const startRow = Math.floor(-scrollY / rowH) - 1;
@@ -1557,30 +2887,32 @@
         for (let r = 0; r < count; r++) {
           const worldRow = startRow + r;
           const sy = Math.round(worldRow * rowH + scrollY);
-          const coastL = Math.round(92 + Math.sin(worldRow * 0.16) * 44 + Math.cos(worldRow * 0.07) * 24);
-          const coastR = Math.round(86 + Math.cos(worldRow * 0.14 + 1.2) * 42 + Math.sin(worldRow * 0.08) * 20);
+          const coastL = Math.round(92 + Math.sin(worldRow * 0.16) * 42 + Math.cos(worldRow * 0.07) * 22);
+          const coastR = Math.round(86 + Math.cos(worldRow * 0.14 + 1.2) * 40 + Math.sin(worldRow * 0.08) * 18);
           const foamShift = Math.round(Math.sin(animClock * 3 + worldRow * 0.5) * 3);
 
-          // Left coastline (shallow reef -> foam -> sand -> coastal foliage)
+          // Left shore
           ctx.fillStyle = '#38bdf8'; ctx.fillRect(0, sy, coastL + 22, rowH);
           ctx.fillStyle = '#e0f2fe'; ctx.fillRect(coastL + foamShift, sy, 6, rowH);
           ctx.fillStyle = '#facc15'; ctx.fillRect(0, sy, coastL, rowH);
-          ctx.fillStyle = '#ca8a04'; ctx.fillRect(0, sy, Math.max(0, coastL - 22), rowH);
-          ctx.fillStyle = '#16a34a'; ctx.fillRect(0, sy, Math.max(0, coastL - 34), rowH);
+          ctx.fillStyle = '#ca8a04'; ctx.fillRect(0, sy, Math.max(0, coastL - 20), rowH);
+          ctx.fillStyle = '#16a34a'; ctx.fillRect(0, sy, Math.max(0, coastL - 32), rowH);
+          ctx.fillStyle = '#15803d'; ctx.fillRect(0, sy, Math.max(0, coastL - 56), rowH);
 
-          // Right coastline
+          // Right shore
           const rx = W - coastR;
           ctx.fillStyle = '#38bdf8'; ctx.fillRect(rx - 22, sy, coastR + 22, rowH);
           ctx.fillStyle = '#e0f2fe'; ctx.fillRect(rx - 6 - foamShift, sy, 6, rowH);
           ctx.fillStyle = '#facc15'; ctx.fillRect(rx, sy, coastR, rowH);
-          ctx.fillStyle = '#ca8a04'; ctx.fillRect(rx + 22, sy, Math.max(0, coastR - 22), rowH);
-          ctx.fillStyle = '#16a34a'; ctx.fillRect(rx + 34, sy, Math.max(0, coastR - 34), rowH);
+          ctx.fillStyle = '#ca8a04'; ctx.fillRect(rx + 20, sy, Math.max(0, coastR - 20), rowH);
+          ctx.fillStyle = '#16a34a'; ctx.fillRect(rx + 32, sy, Math.max(0, coastR - 32), rowH);
+          ctx.fillStyle = '#15803d'; ctx.fillRect(rx + 56, sy, Math.max(0, coastR - 56), rowH);
         }
         ctx.globalAlpha = 1;
       }
 
-      // 4. Red Canyon Winding River & Terraced Cliffs (smooth fade-in during Biome 2)
-      if (biomeWeights[2] > 0.04) {
+      // 4. Biome 2: Canyon Désertique (Terraced red plateaus + deep winding gorge)
+      if (biomeWeights[2] > 0.03) {
         ctx.globalAlpha = biomeWeights[2];
         const rowH = 16;
         const startRow = Math.floor(-scrollY / rowH) - 1;
@@ -1588,84 +2920,149 @@
         for (let r = 0; r < count; r++) {
           const worldRow = startRow + r;
           const sy = Math.round(worldRow * rowH + scrollY);
-          const riverX = Math.round(W / 2 + Math.sin(worldRow * 0.13) * 126 + Math.cos(worldRow * 0.05) * 32);
+          const riverX = Math.round(W * 0.5 + Math.sin(worldRow * 0.12) * 116 + Math.cos(worldRow * 0.05) * 28);
 
           ctx.fillStyle = '#9a3412';
-          ctx.fillRect(0, sy, riverX - 96, rowH);
-          ctx.fillRect(riverX + 96, sy, W - (riverX + 96), rowH);
+          ctx.fillRect(0, sy, riverX - 92, rowH);
+          ctx.fillRect(riverX + 92, sy, W - (riverX + 92), rowH);
           ctx.fillStyle = '#c2410c';
-          ctx.fillRect(0, sy, Math.max(0, riverX - 134), rowH);
-          ctx.fillRect(riverX + 134, sy, Math.max(0, W - (riverX + 134)), rowH);
-          // Canyon shadow & sparkling river
+          ctx.fillRect(0, sy, Math.max(0, riverX - 130), rowH);
+          ctx.fillRect(riverX + 130, sy, Math.max(0, W - (riverX + 130)), rowH);
           ctx.fillStyle = '#431407';
-          ctx.fillRect(riverX - 96, sy, 192, rowH);
+          ctx.fillRect(riverX - 92, sy, 184, rowH);
+          ctx.fillStyle = '#5c1f0a';
+          ctx.fillRect(riverX - 66, sy, 132, rowH);
           ctx.fillStyle = '#0369a1';
-          ctx.fillRect(riverX - 62, sy, 124, rowH);
+          ctx.fillRect(riverX - 42, sy, 84, rowH);
           ctx.fillStyle = '#0ea5e9';
-          ctx.fillRect(riverX - 38, sy, 76, rowH);
+          ctx.fillRect(riverX - 24, sy, 48, rowH);
           if ((worldRow & 3) === 0) {
             ctx.fillStyle = '#bae6fd';
-            ctx.fillRect(riverX - 16 + ((worldRow * 7) % 24), sy + 5, 16, 2);
+            ctx.fillRect(riverX - 10 + ((worldRow * 7) % 16), sy + 5, 14, 2);
           }
         }
         ctx.globalAlpha = 1;
       }
 
-      // 5. Nocturnal Stars (smooth fade-in during Biome 3)
+      // 5. Biome 3: Base Nocturne (Armored deck plating grid, illuminated taxiways & stars)
+      if (biomeWeights[3] > 0.03) {
+        ctx.globalAlpha = biomeWeights[3];
+        const tile = 64;
+        const offY = Math.round(scrollY % tile);
+        ctx.fillStyle = '#0d1526';
+        for (let y = -tile; y < H + tile; y += tile) {
+          ctx.fillRect(0, y + offY, W, 2);
+        }
+        for (let x = 0; x < W; x += tile) {
+          ctx.fillRect(x, 0, 2, H);
+        }
+        // Subtle glowing floor circuit lines & warning strips along edges
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, 32, H);
+        ctx.fillRect(W - 32, 0, 32, H);
+        for (let y = -tile; y < H + tile; y += 32) {
+          const sy = y + Math.round(scrollY % 32);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(28, sy, 4, 14);
+          ctx.fillRect(W - 32, sy, 4, 14);
+          ctx.fillStyle = '#0ea5e9';
+          ctx.fillRect(12, sy + 6, 4, 4);
+          ctx.fillRect(W - 16, sy + 6, 4, 4);
+        }
+        ctx.globalAlpha = 1;
+      }
+
       if (curPal.starAlpha > 0.04) {
         for (let i = 0; i < stars.length; i++) {
           const st = stars[i];
-          const tw = 0.55 + 0.45 * Math.sin(animClock * 2.6 + st.phase);
-          const sy = Math.round(((st.y + scrollY * 0.16) % H + H) % H);
-          ctx.globalAlpha = curPal.starAlpha * tw;
-          ctx.fillStyle = st.big ? '#e0f2fe' : '#94a3b8';
+          const tw = 0.45 + 0.45 * Math.sin(animClock * 2.6 + st.phase);
+          const sy = Math.round(((st.y + scrollY * 0.14) % H + H) % H);
+          ctx.globalAlpha = curPal.starAlpha * tw * 0.55;
+          ctx.fillStyle = st.big ? '#bae6fd' : '#64748b';
           ctx.fillRect(st.x, sy, st.big ? 3 : 2, st.big ? 3 : 2);
         }
         ctx.globalAlpha = 1;
       }
 
-      // 6. Scrolling Geographical Transition Bands (Shoreline / Cliff / Cloud Wall)
+      // 6. Real Scrolling Shoreline / Cliff / Base Gate Transition Bands
       for (let i = 0; i < transitionBands.length; i++) {
         const tb = transitionBands[i];
         const y = Math.round(tb.y);
-        if (tb.toBiome === 1 || tb.toBiome === 2) {
-          // Organic coastal beach / canyon rim band rolling vertically
+        if (tb.toBiome === 1 || tb.toBiome === 0) {
+          // True sandy coastal shoreline band with animated white surf
           for (let x = 0; x < W; x += 16) {
-            const wob = Math.round(Math.sin(x * 0.03) * 14);
-            ctx.fillStyle = 'rgba(224,242,254,0.65)';
+            const wob = Math.round(Math.sin(x * 0.032) * 16);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(x, y + wob - 24, 16, 16);
+            ctx.fillStyle = '#e0f2fe';
             ctx.fillRect(x, y + wob - 10, 16, 10);
-            ctx.fillStyle = tb.toBiome === 1 ? '#facc15' : '#ea580c';
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(x, y + wob, 16, 26);
+            ctx.fillStyle = '#16a34a';
+            ctx.fillRect(x, y + wob + 26, 16, 22);
+          }
+        } else if (tb.toBiome === 2) {
+          // Coastal greenery transitioning into Canyon sandstone cliffs
+          for (let x = 0; x < W; x += 16) {
+            const wob = Math.round(Math.cos(x * 0.028) * 14);
+            ctx.fillStyle = '#ca8a04';
+            ctx.fillRect(x, y + wob - 14, 16, 14);
+            ctx.fillStyle = '#c2410c';
             ctx.fillRect(x, y + wob, 16, 24);
-            ctx.fillStyle = tb.toBiome === 1 ? '#16a34a' : '#7c2d12';
+            ctx.fillStyle = '#7c2d12';
             ctx.fillRect(x, y + wob + 24, 16, 20);
           }
         } else {
-          // Soft cloudbank veil between canyon/night/ocean
-          ctx.globalAlpha = 0.72;
-          for (let x = -40; x < W + 60; x += 95) {
-            ctx.drawImage(SPR_CLOUD_LG, x, y - 24 + ((x * 3) % 28), 160, 48);
+          // Armored Night Base perimeter wall with warning lights
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(0, y - 16, W, 44);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(0, y - 8, W, 28);
+          for (let x = 0; x < W; x += 24) {
+            ctx.fillStyle = ((x / 24) % 2 === 0) ? '#facc15' : '#1e293b';
+            ctx.fillRect(x, y - 8, 12, 6);
+            ctx.fillStyle = '#22d3ee';
+            ctx.fillRect(x + 8, y + 6, 8, 4);
           }
-          ctx.globalAlpha = 1;
         }
       }
 
-      // 7. World-Anchored Carriers, Coral Islands & Canyon Mesas
+      // 7. World-Anchored Scenery Props (Strictly typed & guaranteed 60px non-overlapping)
+      const wakePulse = Math.floor(animClock * 10) % 2;
       for (let i = 0; i < props.length; i++) {
         const pr = props[i];
+        const dx = Math.round(pr.x - pr.w * 0.5);
+        const dy = Math.round(pr.y - pr.h * 0.5);
         if (pr.kind === 'carrier') {
-          // Animated churning water wake behind carrier stern
-          const wakePulse = Math.floor(animClock * 10) % 2;
           ctx.fillStyle = 'rgba(224, 242, 254, 0.36)';
-          ctx.fillRect(Math.round(pr.x - 24), Math.round(pr.y + 78), 48, 28 + wakePulse * 8);
-          ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
-          ctx.fillRect(Math.round(pr.x - 16), Math.round(pr.y + 74), 32, 16 + wakePulse * 6);
-          ctx.drawImage(SPR_CARRIER, Math.round(pr.x - 42), Math.round(pr.y - 96), 86, 198);
+          ctx.fillRect(Math.round(pr.x - 24), Math.round(pr.y + 76), 48, 26 + wakePulse * 8);
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.56)';
+          ctx.fillRect(Math.round(pr.x - 16), Math.round(pr.y + 72), 32, 14 + wakePulse * 6);
+          ctx.drawImage(SPR_CARRIER, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'destroyer') {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.38)';
+          ctx.fillRect(Math.round(pr.x - 10), Math.round(pr.y + 52), 20, 18 + wakePulse * 6);
+          ctx.drawImage(SPR_DESTROYER, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'patrol') {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+          ctx.fillRect(Math.round(pr.x - 6), Math.round(pr.y + 24), 12, 12 + wakePulse * 4);
+          ctx.drawImage(SPR_PATROL, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'reef') {
+          ctx.drawImage(SPR_REEFS[pr.variant % SPR_REEFS.length], dx, dy, pr.w, pr.h);
         } else if (pr.kind === 'island') {
-          const spr = SPR_ISLANDS[pr.variant % SPR_ISLANDS.length];
-          ctx.drawImage(spr, Math.round(pr.x - 56), Math.round(pr.y - 48), 114, 96);
+          ctx.drawImage(SPR_ISLANDS[pr.variant % SPR_ISLANDS.length], dx, dy, pr.w, pr.h);
         } else if (pr.kind === 'mesa') {
-          const spr = SPR_MESAS[pr.variant % SPR_MESAS.length];
-          ctx.drawImage(spr, Math.round(pr.x - 52), Math.round(pr.y - 44), 105, 87);
+          ctx.drawImage(SPR_MESAS[pr.variant % SPR_MESAS.length], dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'rocks') {
+          ctx.drawImage(SPR_ROCKS, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'desert_bunker') {
+          ctx.drawImage(SPR_DESERT_BUNKER, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'base_hangar') {
+          ctx.drawImage(SPR_BASE_HANGAR, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'base_runway') {
+          ctx.drawImage(SPR_BASE_RUNWAY, dx, dy, pr.w, pr.h);
+        } else if (pr.kind === 'base_radar') {
+          ctx.drawImage(SPR_BASE_RADAR, dx, dy, pr.w, pr.h);
         }
       }
 
@@ -1673,18 +3070,55 @@
       ctx.globalAlpha = curPal.cloudTint;
       for (let i = 0; i < clouds.length; i++) {
         const cl = clouds[i];
-        ctx.drawImage(SPR_CLOUD_LG, Math.round(cl.x - 60), Math.round(cl.y - 20), 40 * cl.scale, 18 * cl.scale);
+        ctx.drawImage(SPR_CLOUD_LG, Math.round(cl.x - 60), Math.round(cl.y - 20), 44 * cl.scale, 18 * cl.scale);
       }
       ctx.globalAlpha = 1;
+    }
+
+    function drawPackedSprite(pack, x, y, w, h, shadowOx, shadowOy, isFlash) {
+      const dx = Math.round(x - w * 0.5);
+      const dy = Math.round(y - h * 0.5);
+      if (shadowOx !== 0 || shadowOy !== 0) {
+        ctx.drawImage(pack.shadow, dx + shadowOx, dy + shadowOy, w, h);
+      }
+      ctx.drawImage(isFlash ? pack.flash : pack.img, dx, dy, w, h);
     }
 
     function render() {
       ctx.save();
       if (shakeTime > 0) {
-        ctx.translate(Math.round((Math.random() * 2 - 1) * shakeAmp), Math.round((Math.random() * 2 - 1) * shakeAmp));
+        ctx.translate(
+          Math.round((Math.random() * 2 - 1) * shakeAmp),
+          Math.round((Math.random() * 2 - 1) * shakeAmp)
+        );
       }
 
       renderBackground();
+
+      const ef = Math.floor(animClock * 12) % 2;
+
+      // Ground & Naval Turrets rendered on surface layer (below aircraft shadows)
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.type !== 'turret') continue;
+        const pack = e.naval ? SPR_NAVAL_TURRET : SPR_GROUND_TURRET;
+        const w = e.naval ? 40 : 42;
+        const h = e.naval ? 50 : 42;
+        if (e.naval) {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+          ctx.fillRect(Math.round(e.x - 7), Math.round(e.y - 32), 14, 12);
+        }
+        drawPackedSprite(pack, e.x, e.y, w, h, 4, 5, e.flash > 0);
+        // Aiming gun barrel rotated toward player (pixel-stepped line)
+        const bx = e.x + Math.cos(e.angle) * 18;
+        const by = e.y + Math.sin(e.angle) * 18;
+        pxLine(ctx, e.x - 1, e.y, bx - 1, by, '#070a14');
+        pxLine(ctx, e.x + 1, e.y, bx + 1, by, '#070a14');
+        pxLine(ctx, e.x, e.y - 1, bx, by - 1, '#070a14');
+        pxLine(ctx, e.x, e.y + 1, bx, by + 1, '#070a14');
+        pxLine(ctx, e.x, e.y, bx, by, e.flash > 0 ? '#ffffff' : '#cbd5e1');
+        px(ctx, bx - 2, by - 2, 4, 4, '#ef4444');
+      }
 
       // Power-up Capsules
       for (let i = 0; i < powerups.length; i++) {
@@ -1694,51 +3128,111 @@
         ctx.drawImage(SPR_POW[pw.kind], Math.round(pw.x - 18), Math.round(pw.y - 15 + bob), 36, 30);
       }
 
-      // Enemies (with crisp altitude shadows on ocean/ground below)
-      const ef = Math.floor(animClock * 12) % 2;
-      for (let i = 0; i < enemies.length; i++) {
-        const e = enemies[i];
-        if (e.type === 'scout') {
-          pxEllipse(ctx, Math.round(e.x + 15), Math.round(e.y + 22), 13, 10, 'rgba(4, 8, 22, 0.30)');
-          ctx.drawImage(SPR_SCOUT[ef], Math.round(e.x - 22), Math.round(e.y - 20), 44, 40);
-        } else if (e.type === 'bomber') {
-          pxEllipse(ctx, Math.round(e.x + 20), Math.round(e.y + 26), 24, 15, 'rgba(4, 8, 22, 0.34)');
-          ctx.drawImage(SPR_BOMBER[ef], Math.round(e.x - 32), Math.round(e.y - 24), 64, 48);
-        } else if (e.type === 'ace') {
-          pxEllipse(ctx, Math.round(e.x + 16), Math.round(e.y + 22), 16, 12, 'rgba(4, 8, 22, 0.32)');
-          ctx.drawImage(SPR_ACE[ef], Math.round(e.x - 24), Math.round(e.y - 20), 48, 40);
-        } else if (e.type === 'boss') {
-          pxEllipse(ctx, Math.round(e.x + 24), Math.round(e.y + 32), 56, 28, 'rgba(4, 8, 22, 0.40)');
-          ctx.drawImage(SPR_BOSS[ef], Math.round(e.x - 66), Math.round(e.y - 42), 132, 84);
-          const bw = 280;
-          ctx.fillStyle = '#090d22';
-          ctx.fillRect(W / 2 - bw / 2 - 3, 14, bw + 6, 14);
+      // Enemy Telegraphed Lasers (Boss 3)
+      for (let i = 0; i < enemyLasers.length; i++) {
+        const lz = enemyLasers[i];
+        const lx = Math.round(lz.owner.x + lz.ox);
+        const ly = Math.round(lz.owner.y + lz.oy);
+        if (lz.warnTime > 0) {
+          const blink = Math.floor(animClock * 20) % 2 === 0;
+          ctx.fillStyle = blink ? 'rgba(255, 27, 124, 0.85)' : 'rgba(250, 204, 21, 0.65)';
+          ctx.fillRect(lx - 1, ly, 2, H - ly);
+          pxEllipse(ctx, lx, ly, 8, 8, blink ? '#ff1b7c' : '#facc15');
+        } else {
+          const hw = Math.round(lz.w * 0.5);
           ctx.fillStyle = '#ff1b7c';
-          ctx.fillRect(W / 2 - bw / 2, 17, Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 8);
-          ctx.fillStyle = '#fda4af';
-          ctx.fillRect(W / 2 - bw / 2, 17, Math.max(2, Math.round(bw * (e.hp / e.maxHp))), 2);
-        }
-        if (e.flash > 0) {
-          ctx.globalAlpha = 0.52;
-          pxEllipse(ctx, Math.round(e.x), Math.round(e.y), e.r * 0.78, e.r * 0.78, '#ffffff');
-          ctx.globalAlpha = 1;
+          ctx.fillRect(lx - hw - 3, ly, lz.w + 6, H - ly);
+          ctx.fillStyle = '#fb7185';
+          ctx.fillRect(lx - hw, ly, lz.w, H - ly);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(lx - Math.max(2, Math.floor(hw * 0.45)), ly, Math.max(4, Math.floor(lz.w * 0.45)), H - ly);
         }
       }
 
-      // Player Supersonic Fighter Jet + Cast Water Shadow + Animated Thrusters
+      // Airborne Enemies & Bosses (with exact silhouette altitude shadows & crisp white hit flash)
+      let activeBoss = null;
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.type === 'turret') continue;
+
+        if (e.type === 'scout') {
+          drawPackedSprite(SPR_SCOUT[ef], e.x, e.y, 44, 44, 14, 20, e.flash > 0);
+        } else if (e.type === 'zigzag') {
+          drawPackedSprite(SPR_ZIGZAG[ef], e.x, e.y, 48, 48, 16, 22, e.flash > 0);
+        } else if (e.type === 'heavy') {
+          drawPackedSprite(SPR_HEAVY[ef], e.x, e.y, 60, 52, 18, 24, e.flash > 0);
+        } else if (e.type === 'kamikaze') {
+          // Visual lock-on warning reticle before diving!
+          if (e.state === 'lock') {
+            const blink = Math.floor(animClock * 22) % 2 === 0;
+            const col = blink ? '#ff1b7c' : '#facc15';
+            pxLine(ctx, e.x, e.y, e.lockX, e.lockY, col);
+            drawPxRing(e.lockX, e.lockY, 14, col);
+            drawPxRing(e.x, e.y, 20, col);
+          }
+          drawPackedSprite(SPR_KAMIKAZE[ef], e.x, e.y, 40, 40, 14, 18, e.flash > 0);
+        } else if (e.type === 'bomber') {
+          drawPackedSprite(SPR_BOMBER[ef], e.x, e.y, 64, 56, 20, 26, e.flash > 0);
+        } else if (e.type === 'boss') {
+          activeBoss = e;
+          const bossSprites = [SPR_BOSS1, SPR_BOSS2, SPR_BOSS3, SPR_BOSS4];
+          const cfg = BOSS_CATALOG[e.bossId];
+          drawPackedSprite(bossSprites[e.bossId][ef], e.x, e.y, cfg.w, cfg.h, 24, 32, e.flash > 0);
+
+          // Boss 1: Destructible side turrets & mini HP bars
+          if (e.bossId === 0 && e.turrets) {
+            for (let t = 0; t < e.turrets.length; t++) {
+              const tu = e.turrets[t];
+              if (!tu.alive) continue;
+              const tx = e.x + tu.ox, ty = e.y + tu.oy;
+              drawPackedSprite(SPR_BOSS_TURRET[ef], tx, ty, 36, 36, 0, 0, tu.flash > 0);
+              const pct = clamp(tu.hp / tu.maxHp, 0, 1);
+              ctx.fillStyle = '#090d22';
+              ctx.fillRect(Math.round(tx - 14), Math.round(ty - 22), 28, 5);
+              ctx.fillStyle = '#facc15';
+              ctx.fillRect(Math.round(tx - 13), Math.round(ty - 21), Math.max(1, Math.round(26 * pct)), 3);
+            }
+          }
+
+          // Boss 4: Rotating Cybernetic Energy Shield (4 armored arcs)
+          if (e.bossId === 3) {
+            const shieldR = 72;
+            for (let k = 0; k < 4; k++) {
+              const baseA = e.shieldAngle + k * Math.PI * 0.5;
+              for (let s = -4; s <= 4; s++) {
+                const a = baseA + s * 0.065;
+                const sx = Math.round(e.x + Math.cos(a) * shieldR);
+                const sy = Math.round(e.y + Math.sin(a) * shieldR);
+                ctx.fillStyle = '#082f49';
+                ctx.fillRect(sx - 4, sy - 4, 9, 9);
+                ctx.fillStyle = (Math.abs(s) <= 1) ? '#e0f2fe' : '#22d3ee';
+                ctx.fillRect(sx - 3, sy - 3, 7, 7);
+              }
+            }
+          }
+        }
+      }
+
+      // Player Supersonic Fighter Jet (32x32 @ 2x = 64x64) + Cast Silhouette Shadow + Animated Thrusters
+      const sprPack = player.bank < 0 ? SPR_PLAYER.left : (player.bank > 0 ? SPR_PLAYER.right : SPR_PLAYER.center);
       const bankShift = player.bank * 4;
-      pxEllipse(ctx, Math.round(player.x + 18 + bankShift), Math.round(player.y + 28), 18, 15, 'rgba(4, 10, 26, 0.38)');
+      ctx.drawImage(
+        sprPack.shadow,
+        Math.round(player.x - 32 + 18 + bankShift),
+        Math.round(player.y - 32 + 26),
+        64, 64
+      );
+
       const blinkHide = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
       if (!blinkHide) {
         const ff = Math.floor(animClock * 24) % SPR_FLAME.length;
-        ctx.drawImage(SPR_FLAME[ff], Math.round(player.x - 14), Math.round(player.y + 20), 28, 16);
+        ctx.drawImage(SPR_FLAME[ff], Math.round(player.x - 16), Math.round(player.y + 24), 32, 20);
 
-        const spr = player.bank < 0 ? SPR_PLAYER.left : (player.bank > 0 ? SPR_PLAYER.right : SPR_PLAYER.center);
         const rollScaleX = player.dodgeRoll > 0 ? Math.max(0.25, Math.abs(Math.cos(player.dodgeRoll * Math.PI * 5))) : 1;
         ctx.save();
         ctx.translate(Math.round(player.x), Math.round(player.y));
         ctx.scale(rollScaleX, 1);
-        ctx.drawImage(spr, -28, -28, 56, 56);
+        ctx.drawImage(sprPack.img, -32, -32, 64, 64);
         ctx.restore();
       }
 
@@ -1747,11 +3241,11 @@
         const b = bullets[i];
         if (b.kind === 'laser') {
           ctx.fillStyle = '#070b1a';
-          ctx.fillRect(Math.round(b.x - b.r / 2 - 1), Math.round(b.y - 16), b.r + 2, 30);
+          ctx.fillRect(Math.round(b.x - b.r / 2 - 1), Math.round(b.y - 17), b.r + 2, 32);
           ctx.fillStyle = b.col;
-          ctx.fillRect(Math.round(b.x - b.r / 2), Math.round(b.y - 15), b.r, 28);
+          ctx.fillRect(Math.round(b.x - b.r / 2), Math.round(b.y - 16), b.r, 30);
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(Math.round(b.x - 1), Math.round(b.y - 14), 2, 26);
+          ctx.fillRect(Math.round(b.x - 1), Math.round(b.y - 15), 2, 28);
         } else {
           ctx.fillStyle = '#070b1a';
           ctx.fillRect(Math.round(b.x - 4), Math.round(b.y - 8), 8, 16);
@@ -1771,13 +3265,13 @@
         ctx.fillRect(Math.round(m.x - 1), Math.round(m.y - 4), 2, 4);
       }
 
-      // Enemy Bullets
+      // Enemy Bullets (High-contrast red/orange/rose pulsing sprites)
+      const bf = Math.floor(animClock * 16) % 2;
       for (let i = 0; i < enemyBullets.length; i++) {
         const eb = enemyBullets[i];
-        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.r + 2, eb.r + 2, '#070b1a');
-        pxEllipse(ctx, Math.round(eb.x), Math.round(eb.y), eb.r, eb.r, eb.col);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(eb.x - 1), Math.round(eb.y - 1), 2, 2);
+        const spr = (SPR_EBULLET[eb.kind] || SPR_EBULLET.red)[bf];
+        const sz = spr.width;
+        ctx.drawImage(spr, Math.round(eb.x - sz * 0.5), Math.round(eb.y - sz * 0.5), sz, sz);
       }
 
       // Shockwaves
@@ -1797,7 +3291,7 @@
         ctx.drawImage(SPR_EXPLOSIONS[fi], Math.round(ex.x - half), Math.round(ex.y - half), ex.size, ex.size);
       }
 
-      // Particles
+      // Particles & Debris
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -1808,9 +3302,10 @@
       }
       ctx.globalAlpha = 1;
 
-      // Floating Popups
+      // Floating Score / Status Popups
       ctx.font = '700 12px Silkscreen, monospace';
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       for (let i = 0; i < popups.length; i++) {
         const pp = popups[i];
         ctx.globalAlpha = Math.max(0, pp.life / pp.maxLife);
@@ -1821,15 +3316,45 @@
       }
       ctx.globalAlpha = 1;
 
-      // Banner
+      // Boss Health Bar & Name HUD
+      if (activeBoss) {
+        const bw = 340;
+        const bx = Math.round(W * 0.5 - bw * 0.5);
+        const pct = clamp(activeBoss.hp / activeBoss.maxHp, 0, 1);
+
+        ctx.font = '700 12px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const title = `${activeBoss.bossName}  [PHASE ${activeBoss.phaseNum}]`;
+        ctx.fillStyle = '#050816';
+        ctx.fillText(title, W * 0.5 + 2, 22);
+        ctx.fillStyle = activeBoss.phaseNum === 2 ? '#fb923c' : '#fef08a';
+        ctx.fillText(title, W * 0.5, 20);
+
+        ctx.fillStyle = '#070b1a';
+        ctx.fillRect(bx - 3, 24, bw + 6, 14);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(bx, 27, bw, 8);
+        const fillW = Math.max(2, Math.round(bw * pct));
+        ctx.fillStyle = activeBoss.phaseNum === 2 ? '#f97316' : '#ff1b7c';
+        ctx.fillRect(bx, 27, fillW, 8);
+        ctx.fillStyle = activeBoss.phaseNum === 2 ? '#fef08a' : '#fda4af';
+        ctx.fillRect(bx, 27, fillW, 2);
+        // 50% phase marker notch
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(W * 0.5), 25, 2, 12);
+      }
+
+      // Sector / Boss Alert Banner
       if (bannerTimer > 0 && bannerText) {
-        ctx.font = '700 19px Silkscreen, monospace';
+        ctx.font = '700 18px Silkscreen, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        const by = activeBoss ? 66 : 56;
         ctx.fillStyle = '#050816';
-        ctx.fillText(bannerText, W / 2 + 2, 56 + 2);
+        ctx.fillText(bannerText, W / 2 + 2, by + 2);
         ctx.fillStyle = bannerCol;
-        ctx.fillText(bannerText, W / 2, 56);
+        ctx.fillText(bannerText, W / 2, by);
       }
 
       ctx.restore();
@@ -1880,11 +3405,15 @@
         e.preventDefault();
         if (!e.repeat) triggerBombNova();
       }
-      if (e.code === 'KeyP' && running && !gameOver) {
+      if ((e.code === 'KeyP' || e.code === 'Escape') && running && !gameOver) {
         togglePause();
       }
     });
     window.addEventListener('keyup', (e) => setKey(e, false));
+    window.addEventListener('blur', () => {
+      keys.up = keys.down = keys.left = keys.right = keys.shoot = false;
+      mouseDown = false;
+    });
 
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
