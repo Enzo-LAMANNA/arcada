@@ -1404,21 +1404,23 @@
 
     let score = 0;
     let wave = 1;
-    let hp = 4;
-    const MAX_HP = 4;
+    let hp = 3;
+    const MAX_HP = 3;
+    const PLAYER_HITBOX_R = 6; // Cockpit core (~45% of visual fuselage) for fair arcade grazing
     let scrollY = 0;
     let oceanPureDist = WATER_COAST_CLEARANCE + 200;
     let elapsedTime = 0;
-    let waveTimer = 24;
-    let spawnTimer = 0.7;
+    let waveTimer = 80; // Boss 1 arrives around 80-86s
+    let spawnTimer = 1.2;
     let propSpawnTimer = 0.6;
     let bossActive = false;
     let lastFormationIdx = -1;
 
-    // Power-up rate limiting (strict anti-spam balance)
-    let powerupCooldown = 14; // Minimum 12s between drops
+    // Power-up rate limiting (1 drop every ~20-25s, guaranteed first weapon upgrade around 20-25s)
+    let powerupCooldown = 16;
     let timeSincePowerup = 0;
-    let nextPowerupWindow = 19; // 18..25s rarity pacing
+    let nextPowerupWindow = 21; // 20..25s pacing
+    let firstPowerupDropped = false;
 
     let shakeTime = 0;
     let shakeAmp = 0;
@@ -1570,15 +1572,16 @@
       hp = MAX_HP;
       scrollY = 0;
       elapsedTime = 0;
-      waveTimer = 24;
-      spawnTimer = 0.65;
+      waveTimer = 80;
+      spawnTimer = 1.2;
       propSpawnTimer = 0.8;
       bossActive = false;
       lastFormationIdx = -1;
 
-      powerupCooldown = 14;
+      powerupCooldown = 16;
       timeSincePowerup = 0;
-      nextPowerupWindow = 18 + Math.random() * 6;
+      nextPowerupWindow = 20 + Math.random() * 4;
+      firstPowerupDropped = false;
 
       player.x = W / 2;
       player.y = H - 88;
@@ -1625,21 +1628,69 @@
       }
     }
 
-    // ==================== DIFFICULTY SCALING (FAST RAMP EVERY 15s) ====================
-    function getDifficultyTier() {
-      return Math.floor(elapsedTime / 15);
+    // ==================== PROGRESSIVE DIFFICULTY CURVE (CRESCENDO) ====================
+    function getDiffScale() {
+      const t = elapsedTime;
+      if (t < 30) {
+        // 0-30s: Warmup (fragile scouts, very slow/sparse fire, generous breathing room)
+        const p = t / 30;
+        return {
+          phase: 'warmup',
+          hpMult: 1.0,
+          spdMult: 0.78 + p * 0.08,
+          bulletSpd: 135 + p * 10,
+          fireRateMult: 1.75 - p * 0.25,
+          maxBullets: 6,
+          spawnDelay: 2.1 + Math.random() * 0.4,
+          aggressive: false
+        };
+      }
+      if (t < 60) {
+        // 30-60s: Gentle ramp (interceptors arrive, readable slow shots)
+        const p = (t - 30) / 30;
+        return {
+          phase: 'ramp',
+          hpMult: 1.0 + p * 0.12,
+          spdMult: 0.88 + p * 0.10,
+          bulletSpd: 145 + p * 20,
+          fireRateMult: 1.38 - p * 0.20,
+          maxBullets: 14,
+          spawnDelay: 1.85 + Math.random() * 0.35,
+          aggressive: false
+        };
+      }
+      if (t < 120) {
+        // 60-120s: Arcade rhythm (heavies, drones, bombers + Boss 1 around 80-86s)
+        const p = (t - 60) / 60;
+        return {
+          phase: 'arcade',
+          hpMult: 1.12 + p * 0.16 + (wave - 1) * 0.10,
+          spdMult: 0.98 + p * 0.08 + (wave - 1) * 0.03,
+          bulletSpd: 165 + p * 30 + (wave - 1) * 6,
+          fireRateMult: 1.14 - p * 0.16,
+          maxBullets: 26,
+          spawnDelay: 1.55 - p * 0.15 + Math.random() * 0.25,
+          aggressive: t >= 85
+        };
+      }
+      // >120s: Smooth linear crescendo with strict simultaneous bullet cap
+      const minsOver = (t - 120) / 60;
+      return {
+        phase: 'endless',
+        hpMult: 1.28 + minsOver * 0.24 + (wave - 1) * 0.14,
+        spdMult: Math.min(1.42, 1.06 + minsOver * 0.06 + (wave - 1) * 0.04),
+        bulletSpd: Math.min(260, 195 + minsOver * 16 + (wave - 1) * 8),
+        fireRateMult: Math.max(0.66, 0.98 - minsOver * 0.07 - (wave - 1) * 0.03),
+        maxBullets: Math.min(42, Math.round(28 + minsOver * 4)),
+        spawnDelay: Math.max(0.95, 1.55 - minsOver * 0.12 - (wave - 1) * 0.05),
+        aggressive: true
+      };
     }
 
-    function getDiffScale() {
-      const tier = getDifficultyTier();
-      return {
-        tier,
-        hpMult: 1 + (wave - 1) * 0.22 + tier * 0.08,
-        spdMult: Math.min(1.55, 1 + tier * 0.065 + (wave - 1) * 0.06),
-        bulletSpd: Math.min(340, 210 + tier * 16 + (wave - 1) * 14),
-        fireRateMult: Math.max(0.54, 1 - tier * 0.075 - (wave - 1) * 0.05),
-        aggressive: elapsedTime >= 20
-      };
+    function pushEnemyBullet(b) {
+      const cap = getDiffScale().maxBullets;
+      if (enemyBullets.length >= cap) return;
+      enemyBullets.push(b);
     }
 
     // ==================== 6 ENEMY TYPES & 9 NON-REPEATING FORMATIONS ====================
@@ -1699,150 +1750,234 @@
 
     function spawnFormation() {
       const d = getDiffScale();
-      // Unlock all 9 formations rapidly; first 15s uses lively early formations, after 15s full pool
-      const maxPool = elapsedTime < 12 ? 5 : 9;
-      let fIdx = Math.floor(Math.random() * maxPool);
-      if (fIdx === lastFormationIdx) {
-        fIdx = (fIdx + 1 + Math.floor(Math.random() * (maxPool - 1))) % maxPool;
+
+      // Phase 1 (0-30s): Warmup — fragile scouts only (1-2 HP), 3-4 max, sparse fire
+      if (d.phase === 'warmup') {
+        let fIdx = Math.floor(Math.random() * 3);
+        if (fIdx === lastFormationIdx) fIdx = (fIdx + 1) % 3;
+        lastFormationIdx = fIdx;
+
+        if (fIdx === 0) {
+          // Light V of 3 fragile scouts
+          const cx = 160 + Math.random() * (W - 320);
+          for (let i = 0; i < 3; i++) {
+            const off = i - 1;
+            const eHp = i === 1 ? 2 : 1;
+            pushEnemy({
+              type: 'scout',
+              x: cx + off * 62,
+              y: -28 - Math.abs(off) * 32,
+              vx: off * 10,
+              vy: 145 * d.spdMult,
+              hp: eHp, maxHp: eHp, r: 16,
+              fireCd: i === 1 ? 2.1 : 4.5,
+              phase: i * 0.6,
+              score: 100
+            });
+          }
+        } else if (fIdx === 1) {
+          // Diagonal sweep of 4 scouts (2 left, 2 right)
+          for (let i = 0; i < 2; i++) {
+            pushEnemy({
+              type: 'scout',
+              x: 96 + i * 54,
+              y: -28 - i * 48,
+              vx: 72 * d.spdMult,
+              vy: 142 * d.spdMult,
+              hp: 1, maxHp: 1, r: 16,
+              fireCd: i === 0 ? 2.4 : 4.8,
+              score: 100
+            });
+            pushEnemy({
+              type: 'scout',
+              x: W - 96 - i * 54,
+              y: -48 - i * 48,
+              vx: -72 * d.spdMult,
+              vy: 142 * d.spdMult,
+              hp: i === 0 ? 2 : 1, maxHp: i === 0 ? 2 : 1, r: 16,
+              fireCd: i === 1 ? 2.6 : 4.8,
+              score: 100
+            });
+          }
+        } else {
+          // Staggered line of 3-4 scouts
+          const count = elapsedTime < 15 ? 3 : 4;
+          for (let i = 0; i < count; i++) {
+            const eHp = (i % 2 === 0) ? 1 : 2;
+            pushEnemy({
+              type: 'scout',
+              x: 110 + (i / Math.max(1, count - 1)) * (W - 220) + (Math.random() - 0.5) * 24,
+              y: -26 - i * 38,
+              vx: (Math.random() - 0.5) * 22,
+              vy: 148 * d.spdMult,
+              hp: eHp, maxHp: eHp, r: 16,
+              fireCd: i === 1 ? 2.2 : 4.6,
+              score: 100
+            });
+          }
+        }
+        return;
+      }
+
+      // Phase 2 (30-60s): Gentle ramp — scouts + interceptors (zigzag)
+      let allowedPool;
+      if (d.phase === 'ramp') {
+        allowedPool = [0, 1, 2, 4];
+      } else if (elapsedTime < 72) {
+        // Early arcade (60-72s): add heavies & kamikazes before full pool
+        allowedPool = [0, 1, 2, 4, 5, 6];
+      } else {
+        // Full 9 formations
+        allowedPool = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+      }
+
+      let fIdx = allowedPool[Math.floor(Math.random() * allowedPool.length)];
+      if (fIdx === lastFormationIdx && allowedPool.length > 1) {
+        const pos = allowedPool.indexOf(fIdx);
+        fIdx = allowedPool[(pos + 1 + Math.floor(Math.random() * (allowedPool.length - 1))) % allowedPool.length];
       }
       lastFormationIdx = fIdx;
 
       if (fIdx === 0) {
-        // 1. Escadrille en V d'éclaireurs rapides (5)
+        // 1. Escadrille en V d'éclaireurs rapides (4-5)
+        const count = d.phase === 'ramp' ? 4 : 5;
         const cx = 150 + Math.random() * (W - 300);
-        for (let i = 0; i < 5; i++) {
-          const off = i - 2;
+        for (let i = 0; i < count; i++) {
+          const off = i - (count - 1) * 0.5;
           const eHp = Math.ceil(1.6 * d.hpMult);
           pushEnemy({
             type: 'scout',
-            x: cx + off * 46,
+            x: cx + off * 48,
             y: -30 - Math.abs(off) * 32,
-            vx: off * 14,
-            vy: 168 * d.spdMult,
+            vx: off * 13,
+            vy: 158 * d.spdMult,
             hp: eHp, maxHp: eHp, r: 16,
-            fireCd: (d.aggressive ? 0.55 : 0.95) + Math.abs(off) * 0.22,
+            fireCd: (d.aggressive ? 0.9 : 1.35) + Math.abs(off) * 0.3,
             phase: i * 0.5,
             score: 100
           });
         }
       } else if (fIdx === 1) {
-        // 2. Tenaille gauche / droite d'intercepteurs zigzag (6)
+        // 2. Tenaille gauche / droite d'intercepteurs zigzag (4 en montée douce, 6 ensuite)
+        const perSide = d.phase === 'ramp' ? 2 : 3;
         for (let side of [-1, 1]) {
-          for (let i = 0; i < 3; i++) {
-            const eHp = Math.ceil(2.4 * d.hpMult);
+          for (let i = 0; i < perSide; i++) {
+            const eHp = Math.ceil(2.2 * d.hpMult);
             pushEnemy({
               type: 'zigzag',
               x: side < 0 ? 74 : W - 74,
-              y: -36 - i * 54,
+              y: -36 - i * 58,
               baseX: side < 0 ? 150 : W - 150,
-              vx: -side * 58,
-              vy: 132 * d.spdMult,
+              vx: -side * 52,
+              vy: 126 * d.spdMult,
               hp: eHp, maxHp: eHp, r: 18,
-              fireCd: (0.65 + i * 0.26) * d.fireRateMult,
+              fireCd: (1.05 + i * 0.35) * d.fireRateMult,
               phase: side < 0 ? i * 0.9 : Math.PI + i * 0.9,
               score: 160
             });
           }
         }
       } else if (fIdx === 2) {
-        // 3. Vagues croisées diagonales d'éclaireurs (6)
-        for (let i = 0; i < 3; i++) {
+        // 3. Vagues croisées diagonales d'éclaireurs (4-6)
+        const perSide = d.phase === 'ramp' ? 2 : 3;
+        for (let i = 0; i < perSide; i++) {
           const eHp = Math.ceil(1.6 * d.hpMult);
           pushEnemy({
             type: 'scout',
-            x: 80 + i * 44,
-            y: -30 - i * 46,
-            vx: 95 * d.spdMult,
-            vy: 165 * d.spdMult,
+            x: 80 + i * 48,
+            y: -30 - i * 48,
+            vx: 88 * d.spdMult,
+            vy: 155 * d.spdMult,
             hp: eHp, maxHp: eHp, r: 16,
-            fireCd: (0.7 + i * 0.2) * d.fireRateMult,
+            fireCd: (1.05 + i * 0.28) * d.fireRateMult,
             score: 110
           });
           pushEnemy({
             type: 'scout',
-            x: W - 80 - i * 44,
-            y: -50 - i * 46,
-            vx: -95 * d.spdMult,
-            vy: 165 * d.spdMult,
+            x: W - 80 - i * 48,
+            y: -50 - i * 48,
+            vx: -88 * d.spdMult,
+            vy: 155 * d.spdMult,
             hp: eHp, maxHp: eHp, r: 16,
-            fireCd: (0.75 + i * 0.2) * d.fireRateMult,
+            fireCd: (1.15 + i * 0.28) * d.fireRateMult,
             score: 110
           });
         }
       } else if (fIdx === 3) {
         // 4. Escorte de bombardier blindé (1 bombardier + 2 chasseurs lourds)
         const cx = 190 + Math.random() * (W - 380);
-        const bHp = Math.ceil(8.5 * d.hpMult);
+        const bHp = Math.ceil(7.5 * d.hpMult);
         pushEnemy({
           type: 'bomber',
           x: cx, y: -48,
-          vx: (Math.random() < 0.5 ? 1 : -1) * 32,
-          vy: 74 * Math.min(1.25, d.spdMult),
+          vx: (Math.random() < 0.5 ? 1 : -1) * 30,
+          vy: 72 * Math.min(1.22, d.spdMult),
           hp: bHp, maxHp: bHp, r: 24,
-          fireCd: 0.95 * d.fireRateMult,
+          fireCd: 1.2 * d.fireRateMult,
           elite: true,
           score: 340
         });
         for (let s of [-1, 1]) {
-          const hHp = Math.ceil(4.5 * d.hpMult);
+          const hHp = Math.ceil(4.0 * d.hpMult);
           pushEnemy({
             type: 'heavy',
             x: clamp(cx + s * 96, 56, W - 56),
             y: -26,
             vx: 0,
-            vy: 96 * d.spdMult,
+            vy: 92 * d.spdMult,
             hp: hHp, maxHp: hHp, r: 21,
-            fireCd: 0.85 * d.fireRateMult,
+            fireCd: 1.15 * d.fireRateMult,
             elite: true,
             score: 240
           });
         }
       } else if (fIdx === 4) {
-        // 5. Pluie d'éclaireurs en cascade (7)
-        for (let i = 0; i < 7; i++) {
+        // 5. Pluie d'éclaireurs en cascade (4 en montée douce, 6 ensuite)
+        const count = d.phase === 'ramp' ? 4 : 6;
+        for (let i = 0; i < count; i++) {
           const eHp = Math.ceil(1.5 * d.hpMult);
           pushEnemy({
             type: 'scout',
             x: 68 + ((i * 113 + Math.floor(Math.random() * 50)) % (W - 136)),
-            y: -24 - i * 34,
-            vx: (Math.random() - 0.5) * 40,
-            vy: (185 + (i % 3) * 18) * d.spdMult,
+            y: -24 - i * 38,
+            vx: (Math.random() - 0.5) * 34,
+            vy: (168 + (i % 3) * 14) * d.spdMult,
             hp: eHp, maxHp: eHp, r: 15,
-            fireCd: (0.65 + (i % 3) * 0.28) * d.fireRateMult,
+            fireCd: (1.05 + (i % 3) * 0.35) * d.fireRateMult,
             score: 100
           });
         }
       } else if (fIdx === 5) {
-        // 6. Ligne de tir synchronisée de chasseurs lourds (4)
-        const count = d.tier >= 2 ? 4 : 3;
+        // 6. Ligne de tir synchronisée de chasseurs lourds (3-4)
+        const count = elapsedTime >= 150 ? 4 : 3;
         for (let i = 0; i < count; i++) {
           const lx = (W / (count + 1)) * (i + 1);
-          const hHp = Math.ceil(4.8 * d.hpMult);
+          const hHp = Math.ceil(4.2 * d.hpMult);
           pushEnemy({
             type: 'heavy',
             x: lx, y: -38,
             vx: 0,
-            vy: 94 * d.spdMult,
+            vy: 90 * d.spdMult,
             hp: hHp, maxHp: hHp, r: 21,
-            fireCd: 0.9 * d.fireRateMult,
+            fireCd: 1.15 * d.fireRateMult,
             elite: i === Math.floor(count / 2),
             score: 250
           });
         }
       } else if (fIdx === 6) {
-        // 7. Assaut de drones kamikazes verrouillés (4)
-        const count = d.tier >= 3 ? 5 : 4;
+        // 7. Assaut de drones kamikazes verrouillés (3-4)
+        const count = elapsedTime >= 150 ? 4 : 3;
         for (let i = 0; i < count; i++) {
-          const kHp = Math.ceil(2.0 * d.hpMult);
+          const kHp = Math.ceil(1.8 * d.hpMult);
           pushEnemy({
             type: 'kamikaze',
             x: 90 + (i / Math.max(1, count - 1)) * (W - 180),
             y: -30 - (i % 2) * 32,
             targetY: 85 + (i % 2) * 44,
-            vx: 0, vy: 190,
+            vx: 0, vy: 175,
             hp: kHp, maxHp: kHp, r: 15,
             state: 'enter',
-            stateTimer: 0.55 + i * 0.22,
+            stateTimer: 0.65 + i * 0.25,
             lockX: player.x, lockY: player.y,
             score: 170
           });
@@ -1852,7 +1987,7 @@
         for (let s of [-1, 1]) {
           const pos = pickTurretSpawnX(s);
           if (pos) {
-            const tHp = Math.ceil(5.2 * d.hpMult);
+            const tHp = Math.ceil(4.6 * d.hpMult);
             pushEnemy({
               type: 'turret',
               naval: pos.naval,
@@ -1861,36 +1996,36 @@
               vx: 0,
               vy: PROP_SCROLL_SPEED,
               hp: tHp, maxHp: tHp, r: 20,
-              fireCd: 0.85 * d.fireRateMult,
+              fireCd: 1.15 * d.fireRateMult,
               elite: true,
               score: 260
             });
           } else {
             // Fallback airborne heavy fighter if terrain is currently mid-transition
-            const hHp = Math.ceil(4.5 * d.hpMult);
+            const hHp = Math.ceil(4.0 * d.hpMult);
             pushEnemy({
               type: 'heavy',
               x: s < 0 ? 150 : W - 150,
               y: -36,
               vx: 0,
-              vy: 102 * d.spdMult,
+              vy: 96 * d.spdMult,
               hp: hHp, maxHp: hHp, r: 21,
-              fireCd: 0.85 * d.fireRateMult,
+              fireCd: 1.1 * d.fireRateMult,
               elite: true,
               score: 240
             });
           }
         }
         for (let i = 0; i < 3; i++) {
-          const zHp = Math.ceil(2.2 * d.hpMult);
+          const zHp = Math.ceil(2.0 * d.hpMult);
           pushEnemy({
             type: 'zigzag',
             x: W * 0.5 + (i - 1) * 90,
             y: -36 - i * 36,
             vx: 0,
-            vy: 145 * d.spdMult,
+            vy: 138 * d.spdMult,
             hp: zHp, maxHp: zHp, r: 18,
-            fireCd: (0.7 + i * 0.2) * d.fireRateMult,
+            fireCd: (1.0 + i * 0.25) * d.fireRateMult,
             phase: i * 1.2,
             score: 160
           });
@@ -1898,36 +2033,36 @@
       } else {
         // 9. Flotte d'élite en diamant (1 bombardier + 2 kamikazes + 2 lourds)
         const cx = W * 0.5 + (Math.random() - 0.5) * 160;
-        const bHp = Math.ceil(9 * d.hpMult);
+        const bHp = Math.ceil(8 * d.hpMult);
         pushEnemy({
           type: 'bomber',
           x: cx, y: -56,
-          vx: 0, vy: 70 * Math.min(1.25, d.spdMult),
+          vx: 0, vy: 68 * Math.min(1.22, d.spdMult),
           hp: bHp, maxHp: bHp, r: 25,
-          fireCd: 0.9 * d.fireRateMult,
+          fireCd: 1.15 * d.fireRateMult,
           elite: true,
           score: 360
         });
         for (let s of [-1, 1]) {
-          const hHp = Math.ceil(4.5 * d.hpMult);
+          const hHp = Math.ceil(4.0 * d.hpMult);
           pushEnemy({
             type: 'heavy',
             x: clamp(cx + s * 115, 60, W - 60), y: -32,
-            vx: 0, vy: 102 * d.spdMult,
+            vx: 0, vy: 96 * d.spdMult,
             hp: hHp, maxHp: hHp, r: 21,
-            fireCd: 0.8 * d.fireRateMult,
+            fireCd: 1.05 * d.fireRateMult,
             elite: true,
             score: 240
           });
-          const kHp = Math.ceil(2.2 * d.hpMult);
+          const kHp = Math.ceil(2.0 * d.hpMult);
           pushEnemy({
             type: 'kamikaze',
             x: clamp(cx + s * 64, 54, W - 54), y: -88,
             targetY: 110,
-            vx: 0, vy: 195,
+            vx: 0, vy: 180,
             hp: kHp, maxHp: kHp, r: 15,
             state: 'enter',
-            stateTimer: 0.75,
+            stateTimer: 0.85,
             lockX: player.x, lockY: player.y,
             score: 170
           });
@@ -1937,10 +2072,10 @@
 
     // ==================== 4 UNIQUE BOSSES (2 PHASES EACH) ====================
     const BOSS_CATALOG = [
-      { id: 0, name: 'CUIRASSE MARITIME',   baseHp: 115, r: 66, w: 168, h: 112, col: '#38bdf8' },
-      { id: 1, name: 'FORTERESSE VOLANTE',  baseHp: 145, r: 62, w: 184, h: 112, col: '#4ade80' },
-      { id: 2, name: 'INTERCEPTEUR VIPERE', baseHp: 155, r: 48, w: 140, h: 104, col: '#c084fc' },
-      { id: 3, name: 'NOYAU ORBITAL',       baseHp: 185, r: 54, w: 152, h: 128, col: '#22d3ee' }
+      { id: 0, name: 'CUIRASSE MARITIME',   baseHp: 72,  r: 66, w: 168, h: 112, col: '#38bdf8' },
+      { id: 1, name: 'FORTERESSE VOLANTE',  baseHp: 110, r: 62, w: 184, h: 112, col: '#4ade80' },
+      { id: 2, name: 'INTERCEPTEUR VIPERE', baseHp: 135, r: 48, w: 140, h: 104, col: '#c084fc' },
+      { id: 3, name: 'NOYAU ORBITAL',       baseHp: 165, r: 54, w: 152, h: 128, col: '#22d3ee' }
     ];
 
     function spawnBoss() {
@@ -1981,10 +2116,10 @@
 
       // Boss 1: 2 destructible side turrets
       if (bossIdx === 0) {
-        const tHp = Math.round(32 * loopHpScale);
+        const tHp = Math.round(18 * loopHpScale);
         bossObj.turrets = [
-          { ox: -46, oy: 4, hp: tHp, maxHp: tHp, alive: true, fireCd: 1.2, flash: 0 },
-          { ox:  46, oy: 4, hp: tHp, maxHp: tHp, alive: true, fireCd: 1.5, flash: 0 }
+          { ox: -46, oy: 4, hp: tHp, maxHp: tHp, alive: true, fireCd: 1.5, flash: 0 },
+          { ox:  46, oy: 4, hp: tHp, maxHp: tHp, alive: true, fireCd: 2.1, flash: 0 }
         ];
       }
 
@@ -1997,43 +2132,50 @@
     // ==================== POWER-UP DROP BALANCING ====================
     function maybeDropPowerup(x, y, isElite, isBoss) {
       if (isBoss) {
-        powerupCooldown = 14;
+        powerupCooldown = 16;
         timeSincePowerup = 0;
-        nextPowerupWindow = 18 + Math.random() * 7;
-        const kind = (hp < MAX_HP && Math.random() < 0.55)
+        nextPowerupWindow = 20 + Math.random() * 5;
+        firstPowerupDropped = true;
+        const kind = (hp < MAX_HP && Math.random() < 0.5)
           ? 'heal'
           : (player.weaponLvl < 3 ? 'power' : (Math.random() < 0.5 ? 'laser' : 'missile'));
         powerups.push({ x, y, vy: 82, kind });
         return;
       }
 
-      // Strict minimum 12s cooldown between any two drops
+      // Strict minimum cooldown between drops (~20-25s natural cadence)
       if (powerupCooldown > 0) return;
 
-      // Only elites/heavies drop naturally, OR guaranteed pity drop after 24s window on any enemy
+      // Guaranteed drop when 20-25s window is reached, or early chance on elites after 18s
       const windowReached = timeSincePowerup >= nextPowerupWindow;
-      const eliteChance = isElite && timeSincePowerup >= 16 && Math.random() < 0.28;
+      const eliteChance = isElite && timeSincePowerup >= 18 && Math.random() < 0.28;
       if (!windowReached && !eliteChance) return;
 
-      powerupCooldown = 12 + Math.random() * 4;
+      powerupCooldown = 16 + Math.random() * 3;
       timeSincePowerup = 0;
-      nextPowerupWindow = 18 + Math.random() * 7; // 18 to 25 seconds
+      nextPowerupWindow = 20 + Math.random() * 5; // 20 to 25 seconds
 
-      const r = Math.random();
       let kind;
-      if (hp < MAX_HP && r < 0.22) kind = 'heal';
-      else if (player.weaponLvl < 3 && r < 0.62) kind = 'power';
-      else if (r < 0.81) kind = 'laser';
-      else kind = 'missile';
+      if (!firstPowerupDropped) {
+        // First drop around 20-25s is always a weapon upgrade
+        firstPowerupDropped = true;
+        kind = 'power';
+      } else {
+        const r = Math.random();
+        if (hp < MAX_HP && r < 0.22) kind = 'heal';
+        else if (player.weaponLvl < 3 && r < 0.65) kind = 'power';
+        else if (r < 0.83) kind = 'laser';
+        else kind = 'missile';
+      }
 
-      powerups.push({ x, y, vy: 90, kind });
+      powerups.push({ x, y, vy: 86, kind });
     }
 
     // ==================== WEAPONS & BOMB NOVA ====================
     function triggerBombNova() {
       if (!running || paused || gameOver || player.bombCharge < 100) return;
       player.bombCharge = 0;
-      player.invuln = Math.max(player.invuln, 1.35);
+      player.invuln = Math.max(player.invuln, 1.5);
       player.dodgeRoll = 0.55;
       bombBarFill.style.width = '0%';
       triggerShake(8, 0.36);
@@ -2133,7 +2275,7 @@
               triggerShake(5, 0.22);
               addScore(400);
               spawnPopup(tx, ty - 10, 'TOURELLE DÉTRUITE +400', '#facc15');
-              e.hp -= 12; // Bonus structural damage to boss
+              e.hp -= 10; // Bonus structural damage to boss
               playSfx('hit');
             }
             if (e.hp > 0) return;
@@ -2180,7 +2322,7 @@
 
           wave++;
           waveEl.textContent = String(wave);
-          waveTimer = 24;
+          waveTimer = 42;
           const nextBiome = (wave - 1) % BIOMES.length;
           startBiomeTransition(nextBiome);
           showBanner(`VAGUE ${wave} — ${BIOMES[nextBiome].name}`, '#4ade80', 2.4);
@@ -2199,9 +2341,18 @@
       if (player.invuln > 0) return;
       hp--;
       renderHearts(hp, MAX_HP);
-      player.invuln = 1.75;
+      player.invuln = 1.8;
       triggerShake(6, 0.25);
       spawnExplosion(player.x, player.y, 54);
+      // Clear nearby enemy projectiles on hit to prevent double-hits
+      const clearRadius = 145;
+      shockwaves.push({ x: player.x, y: player.y, r: 16, maxR: clearRadius, col: '#38bdf8', life: 0.26, maxLife: 0.26 });
+      for (let i = enemyBullets.length - 1; i >= 0; i--) {
+        if (Math.hypot(enemyBullets[i].x - player.x, enemyBullets[i].y - player.y) <= clearRadius) {
+          spawnParticles(enemyBullets[i].x, enemyBullets[i].y, '#bae6fd', 2, 95);
+          enemyBullets.splice(i, 1);
+        }
+      }
       // Lose 1 weapon level on hit to maintain arcade tension
       if (player.weaponLvl > 1) {
         player.weaponLvl--;
@@ -2232,14 +2383,14 @@
         return;
       }
       const p2 = e.phaseNum === 2;
-      const spdScale = 1 + e.loop * 0.14 + (p2 ? 0.2 : 0);
+      const spdScale = Math.min(1.42, 1 + e.loop * 0.12 + (p2 ? 0.12 : 0));
 
       if (e.bossId === 0) {
-        // BOSS 1: CUIRASSE MARITIME — Slow heavy cruise, 2 destructible side turrets + fan salvos
+        // BOSS 1: CUIRASSE MARITIME — Accessible first milestone, wide dodge lanes
         e.x += e.vx * dt;
         if (e.x < 118 || e.x > W - 118) e.vx = -e.vx;
 
-        // Destructible side turrets firing independently
+        // Destructible side turrets firing spaced aimed shots
         if (e.turrets) {
           for (let t = 0; t < e.turrets.length; t++) {
             const tu = e.turrets[t];
@@ -2247,14 +2398,15 @@
             if (tu.flash > 0) tu.flash = Math.max(0, tu.flash - dt);
             tu.fireCd -= dt;
             if (tu.fireCd <= 0) {
-              tu.fireCd = (p2 ? 1.05 : 1.45) / spdScale;
+              tu.fireCd = (p2 ? 1.65 : 2.15) / spdScale;
               const tx = e.x + tu.ox, ty = e.y + tu.oy + 10;
               const baseAng = Math.atan2(player.y - ty, player.x - tx);
-              [-0.22, 0, 0.22].forEach((off) => {
-                enemyBullets.push({
+              const offsets = p2 ? [-0.16, 0.16] : [0];
+              offsets.forEach((off) => {
+                pushEnemyBullet({
                   x: tx, y: ty,
-                  vx: Math.cos(baseAng + off) * 235 * spdScale,
-                  vy: Math.sin(baseAng + off) * 235 * spdScale,
+                  vx: Math.cos(baseAng + off) * 160 * spdScale,
+                  vy: Math.sin(baseAng + off) * 160 * spdScale,
                   r: 5, kind: 'orange'
                 });
               });
@@ -2262,147 +2414,147 @@
           }
         }
 
-        // Main naval cannon fan salvos
+        // Main naval cannon fan salvos with clear dodge corridors
         e.fireCd -= dt;
         if (e.fireCd <= 0) {
-          e.fireCd = (p2 ? 0.78 : 1.25) / spdScale;
-          const count = p2 ? 7 : 5;
-          const spread = p2 ? 1.1 : 0.85;
+          e.fireCd = (p2 ? 1.38 : 1.85) / spdScale;
+          const count = p2 ? 5 : 3;
+          const spread = p2 ? 1.16 : 0.76;
           const aim = Math.atan2(player.y - (e.y + 38), player.x - e.x);
           for (let k = 0; k < count; k++) {
             const a = aim - spread * 0.5 + (k / (count - 1)) * spread;
-            enemyBullets.push({
+            pushEnemyBullet({
               x: e.x, y: e.y + 42,
-              vx: Math.cos(a) * 245 * spdScale,
-              vy: Math.sin(a) * 245 * spdScale,
+              vx: Math.cos(a) * 165 * spdScale,
+              vy: Math.sin(a) * 165 * spdScale,
               r: 6, kind: 'rose'
             });
           }
         }
       } else if (e.bossId === 1) {
-        // BOSS 2: FORTERESSE VOLANTE — Giant twin-fuselage bomber releasing kamikaze drones & cross barrages
+        // BOSS 2: FORTERESSE VOLANTE — Drones & readable cross barrages
         e.x += e.vx * dt;
         if (e.x < 124 || e.x > W - 124) e.vx = -e.vx;
 
         // Release kamikaze drones from center bay
         e.auxCd -= dt;
         if (e.auxCd <= 0) {
-          e.auxCd = (p2 ? 2.6 : 3.7) / spdScale;
+          e.auxCd = (p2 ? 3.4 : 4.5) / spdScale;
           const droneCount = p2 ? 2 : 1;
           for (let k = 0; k < droneCount; k++) {
             const ox = droneCount === 2 ? (k === 0 ? -24 : 24) : 0;
-            const kHp = Math.ceil(2.2 * d.hpMult);
+            const kHp = Math.ceil(1.8 * d.hpMult);
             pushEnemy({
               type: 'kamikaze',
               x: e.x + ox, y: e.y + 18,
               targetY: e.y + 76,
-              vx: ox * 1.4, vy: 150,
+              vx: ox * 1.4, vy: 145,
               hp: kHp, maxHp: kHp, r: 15,
-              state: 'enter', stateTimer: 0.65,
+              state: 'enter', stateTimer: 0.72,
               lockX: player.x, lockY: player.y,
               score: 120
             });
           }
         }
 
-        // Cross barrages from twin fuselages
+        // Cross barrages from twin fuselages with clear lanes
         e.fireCd -= dt;
         if (e.fireCd <= 0) {
-          e.fireCd = (p2 ? 0.62 : 0.95) / spdScale;
-          const waveFlip = Math.floor(e.patternTimer * 2) % 2 === 0 ? 1 : -1;
+          e.fireCd = (p2 ? 0.96 : 1.35) / spdScale;
+          const waveFlip = Math.floor(e.patternTimer * 1.6) % 2 === 0 ? 1 : -1;
           [-48, 48].forEach((fx) => {
             const angles = p2
-              ? [Math.PI * 0.5 - 0.5, Math.PI * 0.5 - 0.18, Math.PI * 0.5 + 0.18, Math.PI * 0.5 + 0.5]
-              : [Math.PI * 0.5 - 0.38 * waveFlip, Math.PI * 0.5, Math.PI * 0.5 + 0.38 * waveFlip];
+              ? [Math.PI * 0.5 - 0.48, Math.PI * 0.5, Math.PI * 0.5 + 0.48]
+              : [Math.PI * 0.5 - 0.34 * waveFlip, Math.PI * 0.5 + 0.34 * waveFlip];
             angles.forEach((a) => {
-              enemyBullets.push({
+              pushEnemyBullet({
                 x: e.x + fx, y: e.y + 38,
-                vx: Math.cos(a) * 230 * spdScale,
-                vy: Math.sin(a) * 230 * spdScale,
+                vx: Math.cos(a) * 180 * spdScale,
+                vy: Math.sin(a) * 180 * spdScale,
                 r: 5, kind: fx < 0 ? 'red' : 'orange'
               });
             });
           });
         }
       } else if (e.bossId === 2) {
-        // BOSS 3: INTERCEPTEUR VIPERE — High-speed dashes, telegraphed lasers & tight spirals
+        // BOSS 3: INTERCEPTEUR VIPERE — Dashes, telegraphed lasers & readable spirals
         if (e.dashWait > 0) {
           e.dashWait -= dt;
         } else {
           const dx = e.dashTargetX - e.x;
           if (Math.abs(dx) < 12) {
             e.dashTargetX = clamp(110 + Math.random() * (W - 220), 110, W - 110);
-            e.dashWait = p2 ? 0.35 : 0.6;
+            e.dashWait = p2 ? 0.45 : 0.7;
           } else {
-            e.x += Math.sign(dx) * Math.min(Math.abs(dx), 260 * spdScale * dt);
+            e.x += Math.sign(dx) * Math.min(Math.abs(dx), 235 * spdScale * dt);
           }
         }
 
         // Telegraphed vertical plasma lasers from twin fangs
         e.auxCd -= dt;
         if (e.auxCd <= 0) {
-          e.auxCd = (p2 ? 2.3 : 2.9) / spdScale;
+          e.auxCd = (p2 ? 2.7 : 3.3) / spdScale;
           const offsets = p2 ? [-28, 28] : [0];
           offsets.forEach((ox) => {
             enemyLasers.push({
               owner: e,
               ox,
               oy: 44,
-              warnTime: 0.85,
-              activeTime: 0.55,
+              warnTime: 1.0,
+              activeTime: 0.52,
               w: p2 ? 16 : 20
             });
           });
         }
 
-        // Phase 1: Quick aimed viper bursts; Phase 2: Tight swirling spirals
+        // Phase 1: Spaced aimed viper bursts; Phase 2: Readable swirling spirals
         e.fireCd -= dt;
         if (e.fireCd <= 0) {
           if (p2) {
-            e.fireCd = 0.16 / Math.min(1.4, spdScale);
-            const rot = e.patternTimer * 3.8;
+            e.fireCd = 0.26 / Math.min(1.3, spdScale);
+            const rot = e.patternTimer * 3.1;
             for (let k = 0; k < 3; k++) {
               const a = rot + (k / 3) * Math.PI * 2;
-              enemyBullets.push({
+              pushEnemyBullet({
                 x: e.x, y: e.y + 18,
-                vx: Math.cos(a) * 235 * spdScale,
-                vy: Math.sin(a) * 235 * spdScale,
+                vx: Math.cos(a) * 185 * spdScale,
+                vy: Math.sin(a) * 185 * spdScale,
                 r: 5, kind: 'rose'
               });
             }
           } else {
-            e.fireCd = 0.55 / spdScale;
+            e.fireCd = 0.92 / spdScale;
             const aim = Math.atan2(player.y - (e.y + 24), player.x - e.x);
-            [-0.24, -0.08, 0.08, 0.24].forEach((off) => {
-              enemyBullets.push({
+            [-0.26, 0, 0.26].forEach((off) => {
+              pushEnemyBullet({
                 x: e.x, y: e.y + 24,
-                vx: Math.cos(aim + off) * 270 * spdScale,
-                vy: Math.sin(aim + off) * 270 * spdScale,
+                vx: Math.cos(aim + off) * 205 * spdScale,
+                vy: Math.sin(aim + off) * 205 * spdScale,
                 r: 5, kind: 'red'
               });
             });
           }
         }
       } else {
-        // BOSS 4: NOYAU ORBITAL — Cybernetic platform with rotating shield & circular patterns
-        e.x = W * 0.5 + Math.sin(e.patternTimer * (p2 ? 1.05 : 0.72)) * 165;
-        e.y = e.targetY + Math.cos(e.patternTimer * 1.1) * 18;
+        // BOSS 4: NOYAU ORBITAL — Rotating shield & circular patterns with clear dodge corridors
+        e.x = W * 0.5 + Math.sin(e.patternTimer * (p2 ? 0.95 : 0.68)) * 165;
+        e.y = e.targetY + Math.cos(e.patternTimer * 1.0) * 18;
         if (p2 && Math.floor(e.patternTimer / 4) % 2 === 1) e.shieldDir = -1;
         else e.shieldDir = 1;
-        e.shieldAngle += dt * (p2 ? 1.85 : 1.15) * e.shieldDir * spdScale;
+        e.shieldAngle += dt * (p2 ? 1.65 : 1.05) * e.shieldDir * spdScale;
 
-        // Circular bullet rings
+        // Circular bullet rings with generous spacing
         e.fireCd -= dt;
         if (e.fireCd <= 0) {
-          e.fireCd = (p2 ? 0.68 : 0.98) / spdScale;
-          const count = p2 ? 14 : 12;
-          const rot = e.patternTimer * (p2 ? 1.5 : 0.9);
+          e.fireCd = (p2 ? 0.94 : 1.28) / spdScale;
+          const count = p2 ? 10 : 8;
+          const rot = e.patternTimer * (p2 ? 1.3 : 0.85);
           for (let k = 0; k < count; k++) {
             const a = rot + (k / count) * Math.PI * 2;
-            enemyBullets.push({
+            pushEnemyBullet({
               x: e.x, y: e.y,
-              vx: Math.cos(a) * 205 * spdScale,
-              vy: Math.sin(a) * 205 * spdScale,
+              vx: Math.cos(a) * 175 * spdScale,
+              vy: Math.sin(a) * 175 * spdScale,
               r: 5, kind: k % 2 === 0 ? 'rose' : 'orange'
             });
           }
@@ -2411,14 +2563,14 @@
         // Secondary aimed bursts from corner nodes
         e.auxCd -= dt;
         if (e.auxCd <= 0) {
-          e.auxCd = (p2 ? 1.3 : 1.85) / spdScale;
+          e.auxCd = (p2 ? 1.75 : 2.3) / spdScale;
           const nodes = [[-44, 18], [44, 18]];
           nodes.forEach(([nx, ny]) => {
             const a = Math.atan2(player.y - (e.y + ny), player.x - (e.x + nx));
-            enemyBullets.push({
+            pushEnemyBullet({
               x: e.x + nx, y: e.y + ny,
-              vx: Math.cos(a) * 265 * spdScale,
-              vy: Math.sin(a) * 265 * spdScale,
+              vx: Math.cos(a) * 210 * spdScale,
+              vy: Math.sin(a) * 210 * spdScale,
               r: 6, kind: 'red'
             });
           });
@@ -2511,18 +2663,19 @@
 
       if (mouseDown || keys.shoot) fireWeapons();
 
-      // Wave / Formation / Boss Pacing (faster ramp, minimal dead time)
+      // Wave / Formation / Boss Pacing (crescendo breathing room)
       const d = getDiffScale();
       if (!bossActive) {
         waveTimer -= dt;
         spawnTimer -= dt;
-        // Cut dead time aggressively when sky is almost clear
-        if (enemies.length <= 1 && spawnTimer > 0.35 && waveTimer > 1.0) {
-          spawnTimer = 0.35;
+        // Gentle dead-time trimming only after warmup (0-30s keeps full 2-2.5s breather)
+        if (d.phase !== 'warmup' && enemies.length === 0 && waveTimer > 1.0) {
+          const minTrim = d.phase === 'ramp' ? 1.1 : (d.phase === 'arcade' ? 0.72 : 0.48);
+          if (spawnTimer > minTrim) spawnTimer = minTrim;
         }
         if (spawnTimer <= 0 && waveTimer > 0.6) {
           spawnFormation();
-          spawnTimer = Math.max(0.82, 1.85 - d.tier * 0.14 - (wave - 1) * 0.10);
+          spawnTimer = d.spawnDelay;
         }
         if (waveTimer <= 0 && enemies.length === 0) {
           spawnBoss();
@@ -2587,10 +2740,10 @@
           e.x += e.vx * dt;
           e.y += e.vy * dt;
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 22 && e.y < H - 160) {
-            e.fireCd = (d.aggressive ? 1.25 : 1.95) * d.fireRateMult;
+          if (e.fireCd <= 0 && e.y > 26 && e.y < H - 180) {
+            e.fireCd = (d.phase === 'warmup' ? 2.8 : (d.aggressive ? 1.45 : 2.05)) * d.fireRateMult;
             const ang = Math.atan2(player.y - e.y, player.x - e.x);
-            enemyBullets.push({
+            pushEnemyBullet({
               x: e.x, y: e.y + 12,
               vx: Math.cos(ang) * d.bulletSpd,
               vy: Math.sin(ang) * d.bulletSpd,
@@ -2598,19 +2751,20 @@
             });
           }
         } else if (e.type === 'zigzag') {
-          e.phase += dt * 4.8;
-          e.x += (Math.sin(e.phase) * 145 + e.vx * 0.4) * dt;
+          e.phase += dt * 4.4;
+          e.x += (Math.sin(e.phase) * 135 + e.vx * 0.4) * dt;
           e.x = clamp(e.x, 30, W - 30);
           e.y += e.vy * dt;
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 24 && e.y < H - 150) {
-            e.fireCd = 1.28 * d.fireRateMult;
+          if (e.fireCd <= 0 && e.y > 26 && e.y < H - 165) {
+            e.fireCd = 1.55 * d.fireRateMult;
             const ang = Math.atan2(player.y - e.y, player.x - e.x);
-            [-0.1, 0.1].forEach((off) => {
-              enemyBullets.push({
+            const spread = d.phase === 'ramp' ? [0] : [-0.11, 0.11];
+            spread.forEach((off) => {
+              pushEnemyBullet({
                 x: e.x, y: e.y + 12,
-                vx: Math.cos(ang + off) * (d.bulletSpd + 24),
-                vy: Math.sin(ang + off) * (d.bulletSpd + 24),
+                vx: Math.cos(ang + off) * (d.bulletSpd + 16),
+                vy: Math.sin(ang + off) * (d.bulletSpd + 16),
                 r: 5, kind: 'rose'
               });
             });
@@ -2619,11 +2773,11 @@
           e.x += e.vx * dt;
           e.y += e.vy * dt;
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 20 && e.y < H - 140) {
-            e.fireCd = 1.48 * d.fireRateMult;
+          if (e.fireCd <= 0 && e.y > 22 && e.y < H - 150) {
+            e.fireCd = 1.72 * d.fireRateMult;
             const ang = Math.atan2(player.y - e.y, player.x - e.x);
             [-0.28, 0, 0.28].forEach((off) => {
-              enemyBullets.push({
+              pushEnemyBullet({
                 x: e.x, y: e.y + 16,
                 vx: Math.cos(ang + off) * d.bulletSpd,
                 vy: Math.sin(ang + off) * d.bulletSpd,
@@ -2637,19 +2791,19 @@
             e.y += e.vy * dt;
             if (e.y >= (e.targetY || 110)) {
               e.state = 'lock';
-              e.stateTimer = 0.58;
+              e.stateTimer = 0.68;
               e.vx = 0; e.vy = 0;
               e.lockX = player.x;
               e.lockY = player.y;
             }
           } else if (e.state === 'lock') {
             e.stateTimer -= dt;
-            e.lockX += (player.x - e.lockX) * Math.min(1, dt * 8);
-            e.lockY += (player.y - e.lockY) * Math.min(1, dt * 8);
+            e.lockX += (player.x - e.lockX) * Math.min(1, dt * 7);
+            e.lockY += (player.y - e.lockY) * Math.min(1, dt * 7);
             if (e.stateTimer <= 0) {
               e.state = 'charge';
               const ang = Math.atan2(e.lockY - e.y, e.lockX - e.x);
-              const rushSpd = 385 * Math.min(1.35, d.spdMult);
+              const rushSpd = 325 * Math.min(1.3, d.spdMult);
               e.vx = Math.cos(ang) * rushSpd;
               e.vy = Math.sin(ang) * rushSpd;
               e.angle = ang;
@@ -2663,16 +2817,16 @@
           if (e.x < 56 || e.x > W - 56) e.vx = -e.vx;
           e.y += e.vy * dt;
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 24 && e.y < H - 140) {
-            e.fireCd = 1.55 * d.fireRateMult;
+          if (e.fireCd <= 0 && e.y > 24 && e.y < H - 150) {
+            e.fireCd = 1.78 * d.fireRateMult;
             // Cross pattern (4 cardinal + rotated on alternate shots)
             const rot = (Math.floor(animClock * 2) % 2) * (Math.PI * 0.25);
             for (let k = 0; k < 4; k++) {
               const a = rot + k * Math.PI * 0.5;
-              enemyBullets.push({
+              pushEnemyBullet({
                 x: e.x, y: e.y + 10,
                 vx: Math.cos(a) * (d.bulletSpd * 0.84),
-                vy: Math.sin(a) * (d.bulletSpd * 0.84) + 35,
+                vy: Math.sin(a) * (d.bulletSpd * 0.84) + 28,
                 r: 6, kind: 'mine'
               });
             }
@@ -2681,21 +2835,21 @@
           e.y += PROP_SCROLL_SPEED * dt;
           e.angle = Math.atan2(player.y - e.y, player.x - e.x);
           e.fireCd -= dt;
-          if (e.fireCd <= 0 && e.y > 20 && e.y < H - 90) {
-            e.fireCd = 1.35 * d.fireRateMult;
+          if (e.fireCd <= 0 && e.y > 22 && e.y < H - 100) {
+            e.fireCd = 1.6 * d.fireRateMult;
             const a = e.angle;
-            enemyBullets.push({
+            pushEnemyBullet({
               x: e.x + Math.cos(a) * 14, y: e.y + Math.sin(a) * 14,
-              vx: Math.cos(a) * (d.bulletSpd + 35),
-              vy: Math.sin(a) * (d.bulletSpd + 35),
+              vx: Math.cos(a) * (d.bulletSpd + 22),
+              vy: Math.sin(a) * (d.bulletSpd + 22),
               r: 5, kind: 'red'
             });
             if (d.aggressive) {
-              [-0.18, 0.18].forEach((off) => {
-                enemyBullets.push({
+              [-0.2, 0.2].forEach((off) => {
+                pushEnemyBullet({
                   x: e.x + Math.cos(a) * 12, y: e.y + Math.sin(a) * 12,
-                  vx: Math.cos(a + off) * (d.bulletSpd + 15),
-                  vy: Math.sin(a + off) * (d.bulletSpd + 15),
+                  vx: Math.cos(a + off) * (d.bulletSpd + 8),
+                  vy: Math.sin(a + off) * (d.bulletSpd + 8),
                   r: 5, kind: 'orange'
                 });
               });
@@ -2705,8 +2859,8 @@
           updateBoss(e, dt, d);
         }
 
-        // Collision with player (ground/naval turrets do not collide with high-altitude player jet)
-        if (e.type !== 'turret' && Math.hypot(e.x - player.x, e.y - player.y) < e.r + 10) {
+        // Collision with player cockpit hitbox (ground/naval turrets do not collide with high-altitude player jet)
+        if (e.type !== 'turret' && Math.hypot(e.x - player.x, e.y - player.y) < e.r * 0.72 + PLAYER_HITBOX_R) {
           hurtPlayer();
           if (e.type !== 'boss') damageEnemy(i, 8, e.x, e.y);
           continue;
@@ -2729,19 +2883,19 @@
           lz.activeTime -= dt;
           const lx = lz.owner.x + lz.ox;
           const ly = lz.owner.y + lz.oy;
-          if (player.y > ly && Math.abs(player.x - lx) < lz.w * 0.5 + 8) {
+          if (player.y > ly && Math.abs(player.x - lx) < lz.w * 0.42 + PLAYER_HITBOX_R) {
             hurtPlayer();
           }
           if (lz.activeTime <= 0) enemyLasers.splice(i, 1);
         }
       }
 
-      // Enemy Bullets
+      // Enemy Bullets (forgiving cockpit hitbox for grazing)
       for (let i = enemyBullets.length - 1; i >= 0; i--) {
         const eb = enemyBullets[i];
         eb.x += eb.vx * dt;
         eb.y += eb.vy * dt;
-        if (Math.hypot(eb.x - player.x, eb.y - player.y) < 9 + eb.r) {
+        if (Math.hypot(eb.x - player.x, eb.y - player.y) < PLAYER_HITBOX_R + eb.r * 0.65) {
           hurtPlayer();
           enemyBullets.splice(i, 1);
           continue;
