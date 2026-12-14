@@ -12,21 +12,37 @@
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../common.css?v=20">
   <style>
-    .sr-stage {
+    .game-stage.sr-stage {
       width: 100%;
       max-width: 1020px;
       padding: 12px;
       background: #0b1026;
       border: 3px solid #38bdf8;
+      border-radius: 0;
       box-shadow: 0 0 0 3px #050814, 0 8px 0 #050814;
       display: grid;
       grid-template-columns: minmax(0, 1fr) 290px;
       gap: 12px;
       position: relative;
-      align-items: stretch;
+      align-items: start;
+      overflow: visible;
+    }
+    body.arc-fullscreen .game-stage.sr-stage,
+    body.is-fullscreen .game-stage.sr-stage {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) 290px !important;
+      padding: 10px !important;
+      overflow: auto !important;
+      align-items: start !important;
+      height: auto !important;
+      flex: 1 1 auto !important;
     }
     @media (max-width: 860px) {
-      .sr-stage { grid-template-columns: 1fr; }
+      .game-stage.sr-stage,
+      body.arc-fullscreen .game-stage.sr-stage,
+      body.is-fullscreen .game-stage.sr-stage {
+        grid-template-columns: 1fr !important;
+      }
     }
     .sr-left {
       display: flex;
@@ -108,28 +124,68 @@
       background: #060a18;
       border: 3px solid #2b3c78;
       line-height: 0;
-    }
-    #sketchCanvas {
-      display: block;
       width: 100%;
-      height: auto;
+      overflow: hidden;
+    }
+    .game-stage.sr-stage #sketchCanvas,
+    body.arc-fullscreen .game-stage.sr-stage #sketchCanvas,
+    body.is-fullscreen .game-stage.sr-stage #sketchCanvas {
+      display: block;
+      width: 100% !important;
+      height: auto !important;
+      max-height: none !important;
+      object-fit: fill !important;
       aspect-ratio: 640 / 416;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
       cursor: crosshair;
       touch-action: none;
     }
+    .game-stage.sr-stage #sketchCanvas.is-fill-tool {
+      cursor: cell;
+    }
+    .game-stage.sr-stage #sketchCanvas.is-locked-canvas {
+      cursor: default;
+    }
     .sr-tools {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       padding: 8px 10px;
       background: #101738;
-      border: 2px solid #2b3c78;
+      border: 3px solid #facc15;
+      box-shadow: 0 3px 0 #050814;
+      position: relative;
+      z-index: 4;
     }
     .sr-tools.is-locked {
-      opacity: 0.45;
+      border-color: #2b3c78;
+      opacity: 0.42;
       pointer-events: none;
+    }
+    .sr-tools-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.54rem;
+      color: #93c5fd;
+      letter-spacing: 0.05em;
+    }
+    .sr-active-color-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #fef08a;
+    }
+    .sr-active-color-box {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1px #050814;
+      background: #0b0f1e;
     }
     .sr-swatches {
       display: grid;
@@ -143,9 +199,9 @@
     .sr-swatch {
       width: 100%;
       aspect-ratio: 1 / 1;
-      min-height: 22px;
+      min-height: 24px;
       border: 2px solid #050814;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28);
       cursor: pointer;
       padding: 0;
       transition: transform 0.08s ease;
@@ -157,8 +213,8 @@
     .sr-swatch.is-active {
       border-color: #ffffff;
       outline: 2px solid #facc15;
-      box-shadow: 0 0 0 2px #050814;
-      transform: scale(1.12);
+      box-shadow: 0 0 0 2px #050814, 0 0 10px rgba(250, 204, 21, 0.9);
+      transform: scale(1.14);
       z-index: 2;
     }
     .sr-tools-row {
@@ -390,10 +446,14 @@
             <span class="sr-board-round-pill" id="srBoardRoundPill">MANCHE 1 / 1</span>
           </div>
         </div>
-        <div class="sr-canvas-wrap">
-          <canvas id="sketchCanvas" width="640" height="416"></canvas>
-        </div>
         <div class="sr-tools is-locked" id="srToolsBar">
+          <div class="sr-tools-head">
+            <span id="srToolsStatusLabel">OUTILS DE DESSIN (16 COULEURS)</span>
+            <span class="sr-active-color-tag">
+              <span class="sr-active-color-box" id="srActiveColorBox"></span>
+              <span id="srActiveColorName">NOIR</span>
+            </span>
+          </div>
           <div class="sr-swatches" id="srSwatches"></div>
           <div class="sr-tools-row">
             <div class="sr-tool-group">
@@ -408,6 +468,9 @@
               <button type="button" class="sr-tbtn is-danger" id="btnToolClear">EFFACER TOUT</button>
             </div>
           </div>
+        </div>
+        <div class="sr-canvas-wrap">
+          <canvas id="sketchCanvas" width="640" height="416"></canvas>
         </div>
       </div>
 
@@ -507,6 +570,9 @@
       const boardTimerPillEl = document.getElementById('srBoardTimerPill');
       const boardRoundPillEl = document.getElementById('srBoardRoundPill');
       const toolsBar = document.getElementById('srToolsBar');
+      const toolsStatusLabel = document.getElementById('srToolsStatusLabel');
+      const activeColorBox = document.getElementById('srActiveColorBox');
+      const activeColorName = document.getElementById('srActiveColorName');
       const swatchesEl = document.getElementById('srSwatches');
       const btnToolBrush = document.getElementById('btnToolBrush');
       const btnToolEraser = document.getElementById('btnToolEraser');
@@ -547,6 +613,7 @@
       let totalTurnsKnown = 1;
       let turnIndex = 0;
       let currentDrawerKey = null;
+      let currentDrawerNameFallback = '';
       let currentWordNorm = '';
       let currentWordDisplay = '';
       let revealedIndices = new Set();
@@ -691,20 +758,63 @@
         }
       }
 
-      function flushStrokeBatch() {
-        strokeFlushTimer = null;
-        if (!strokeBatch.length || !session || isSoloTrial) {
-          strokeBatch = [];
-          return;
+      function syncIdentityFromSession() {
+        if (!session || typeof session.getContext !== 'function') return;
+        const ctxInfo = session.getContext();
+        if (!ctxInfo) return;
+        if (ctxInfo.self && ctxInfo.self.key) {
+          selfKey = ctxInfo.self.key;
+          selfName = ctxInfo.self.username || selfName;
         }
-        session.send('stroke', { segs: strokeBatch });
+        isHost = Boolean(ctxInfo.isHost || ctxInfo.isSoloTrial);
+        if (Array.isArray(ctxInfo.players) && ctxInfo.players.length > 1) {
+          isSoloTrial = false;
+        }
+      }
+
+      function mergePlayersFromPayload(list) {
+        if (!Array.isArray(list) || list.length === 0) return;
+        list.forEach((entry) => {
+          if (!entry || !entry.key) return;
+          const existing = players.find((x) => x.key === entry.key);
+          if (existing) {
+            if (entry.username) existing.username = String(entry.username);
+            if (typeof entry.score === 'number') existing.score = Number(entry.score);
+            if (typeof entry.isBot === 'boolean') existing.isBot = entry.isBot;
+          } else {
+            players.push({
+              key: String(entry.key),
+              username: String(entry.username || 'JOUEUR'),
+              score: Number(entry.score || 0),
+              isBot: Boolean(entry.isBot)
+            });
+          }
+        });
+        if (players.filter((p) => !p.isBot).length > 1) {
+          isSoloTrial = false;
+        }
+      }
+
+      function broadcastGameEvent(evName, payload) {
+        if (!session) return;
+        session.send(evName, payload);
+      }
+
+      function flushStrokeBatch() {
+        if (strokeFlushTimer) {
+          clearTimeout(strokeFlushTimer);
+          strokeFlushTimer = null;
+        }
+        if (!strokeBatch.length) return;
+        const toSend = strokeBatch;
         strokeBatch = [];
+        broadcastGameEvent('stroke', { segs: toSend });
       }
 
       function queueStrokeSegment(x0, y0, x1, y1, sz, col) {
         strokeBatch.push([x0, y0, x1, y1, sz, col]);
         if (!strokeFlushTimer) {
-          strokeFlushTimer = setTimeout(flushStrokeBatch, 45);
+          strokeFlushTimer = setTimeout(flushStrokeBatch, 33);
         }
       }
 
@@ -736,8 +846,11 @@
       }
 
       function renderWordHud() {
+        syncIdentityFromSession();
         const drawerObj = players.find((p) => p.key === currentDrawerKey);
-        const drawerName = drawerObj ? drawerObj.username : '---';
+        const drawerName = (drawerObj && drawerObj.username)
+          || currentDrawerNameFallback
+          || (currentDrawerKey === selfKey ? selfName : '---');
         const totalM = Math.max(1, turnQueue.length || totalTurnsKnown || 1);
         const curM = Math.min(turnIndex + 1, totalM);
         const timerStr = `${Math.max(0, Math.ceil(phaseTimer))}s`;
@@ -753,9 +866,12 @@
             hudWord.textContent = currentWordDisplay;
             if (boardBannerEl && boardBannerTextEl) {
               boardBannerEl.className = 'sr-board-banner is-drawer';
-              boardBannerTextEl.textContent = `A TOI DE DESSINER : ${currentWordDisplay}`;
+              boardBannerTextEl.textContent = `DESSINATEUR : ${drawerName} — A TOI DE DESSINER`;
             }
-            if (boardWordPillEl) boardWordPillEl.classList.add('hidden');
+            if (boardWordPillEl) {
+              boardWordPillEl.textContent = currentWordDisplay;
+              boardWordPillEl.classList.remove('hidden');
+            }
           } else if (foundOrder.includes(selfKey)) {
             hudWordLabel.textContent = 'MOT TROUVE';
             hudWord.textContent = currentWordDisplay;
@@ -792,7 +908,7 @@
           if (boardBannerEl && boardBannerTextEl) {
             boardBannerEl.className = 'sr-board-banner ' + (currentDrawerKey === selfKey ? 'is-drawer' : 'is-guesser');
             boardBannerTextEl.textContent = currentDrawerKey === selfKey
-              ? 'A TOI DE DESSINER : CHOISIS UN MOT'
+              ? `DESSINATEUR : ${drawerName} — CHOISIS UN MOT`
               : `DESSINATEUR : ${drawerName} (CHOIX DU MOT...)`;
           }
           if (boardWordPillEl) boardWordPillEl.classList.add('hidden');
@@ -817,7 +933,15 @@
           if (boardWordPillEl) boardWordPillEl.classList.add('hidden');
         }
 
-        toolsBar.classList.toggle('is-locked', !canIDraw());
+        const drawableNow = canIDraw();
+        toolsBar.classList.toggle('is-locked', !drawableNow);
+        canvas.classList.toggle('is-locked-canvas', !drawableNow);
+        canvas.classList.toggle('is-fill-tool', drawableNow && tool === 'fill');
+        if (toolsStatusLabel) {
+          toolsStatusLabel.textContent = drawableNow
+            ? 'PALETTE & OUTILS ACTIFS (A TOI DE DESSINER)'
+            : `OUTILS RESERVES AU DESSINATEUR (${drawerName})`;
+        }
         chatInput.disabled = (phase !== 'drawing' || currentDrawerKey === selfKey || foundOrder.includes(selfKey));
         chatInput.placeholder = currentDrawerKey === selfKey
           ? 'Tu dessines cette manche !'
@@ -860,22 +984,28 @@
         revealedIndices.clear();
         clearGridLocal();
 
+        const drawerObj = players.find((p) => p.key === currentDrawerKey);
         const payload = {
           turnIndex,
           totalTurns: turnQueue.length,
           drawerKey: currentDrawerKey,
+          drawerName: drawerObj ? drawerObj.username : '',
           choices: currentChoices,
+          players: players.map((p) => ({ key: p.key, username: p.username, score: p.score, isBot: Boolean(p.isBot) })),
           scores: players.map((p) => ({ key: p.key, score: p.score }))
         };
-        if (session && !isSoloTrial) session.send('turn_choose', payload);
+        broadcastGameEvent('turn_choose', payload);
         applyTurnChoose(payload);
       }
 
       function applyTurnChoose(p) {
+        syncIdentityFromSession();
         turnIndex = Number(p.turnIndex || 0);
         if (Number(p.totalTurns) > 0) totalTurnsKnown = Number(p.totalTurns);
         currentDrawerKey = p.drawerKey;
+        if (p.drawerName) currentDrawerNameFallback = String(p.drawerName);
         currentChoices = Array.isArray(p.choices) ? p.choices : pickThreeWords();
+        if (Array.isArray(p.players)) mergePlayersFromPayload(p.players);
         if (Array.isArray(p.scores)) {
           p.scores.forEach((s) => {
             const pl = players.find((x) => x.key === s.key);
@@ -887,6 +1017,9 @@
         phase = 'choosing';
         choiceCountdown = 10;
         phaseTimer = 10;
+        isDrawing = false;
+        lastGridPt = null;
+        strokeBatch = [];
         clearGridLocal();
         renderScores();
         renderWordHud();
@@ -933,31 +1066,45 @@
         revealedIndices.clear();
         clearGridLocal();
 
+        const drawerObj = players.find((p) => p.key === currentDrawerKey);
         const payload = {
+          turnIndex,
+          totalTurns: turnQueue.length || totalTurnsKnown,
           wordNorm: currentWordNorm,
           wordDisplay: currentWordDisplay,
           drawerKey: currentDrawerKey,
+          drawerName: drawerObj ? drawerObj.username : '',
+          players: players.map((p) => ({ key: p.key, username: p.username, score: p.score, isBot: Boolean(p.isBot) })),
           duration: 60
         };
-        if (session && !isSoloTrial) session.send('turn_draw', payload);
+        broadcastGameEvent('turn_draw', payload);
         applyTurnDraw(payload);
       }
 
       function applyTurnDraw(p) {
+        syncIdentityFromSession();
+        if (typeof p.turnIndex === 'number') turnIndex = Number(p.turnIndex);
+        if (Number(p.totalTurns) > 0) totalTurnsKnown = Number(p.totalTurns);
+        if (Array.isArray(p.players)) mergePlayersFromPayload(p.players);
         currentWordNorm = String(p.wordNorm || '');
         currentWordDisplay = String(p.wordDisplay || formatDisplayWord(currentWordNorm));
         currentDrawerKey = p.drawerKey || currentDrawerKey;
+        if (p.drawerName) currentDrawerNameFallback = String(p.drawerName);
         phase = 'drawing';
         phaseTimer = Number(p.duration || 60);
         foundOrder = [];
         revealedIndices.clear();
+        isDrawing = false;
+        lastGridPt = null;
+        strokeBatch = [];
         wordChoicesEl.textContent = '';
         overlay.classList.add('hidden');
         clearGridLocal();
         renderScores();
         renderWordHud();
         const dr = players.find((x) => x.key === currentDrawerKey);
-        addChatLine(`Manche ${turnIndex + 1} : ${dr ? dr.username : 'Un joueur'} commence à dessiner (60 s) !`, 'sys');
+        const drName = (dr && dr.username) || currentDrawerNameFallback || 'Un joueur';
+        addChatLine(`Manche ${turnIndex + 1} : ${drName} commence a dessiner (60 s) !`, 'sys');
       }
 
       function pointsForOrder(ordIdx) {
@@ -992,7 +1139,7 @@
             drawerPts,
             scores: players.map((x) => ({ key: x.key, score: x.score }))
           };
-          if (session && !isSoloTrial) session.send('word_found', ev);
+          broadcastGameEvent('word_found', ev);
           applyWordFound(ev);
 
           const nonDrawers = players.filter((x) => x.key !== currentDrawerKey);
@@ -1002,7 +1149,7 @@
         } else {
           const near = levenshtein(normGuess, currentWordNorm) === 1;
           const ev = { username: guesserName, text: String(rawText).slice(0, 40), near };
-          if (session && !isSoloTrial) session.send('chat_msg', ev);
+          broadcastGameEvent('chat_msg', ev);
           applyChatMsg(ev);
         }
       }
@@ -1038,7 +1185,7 @@
           reason: reason || 'TEMPS ÉCOULÉ !',
           scores: players.map((x) => ({ key: x.key, score: x.score }))
         };
-        if (session && !isSoloTrial) session.send('turn_reveal', payload);
+        broadcastGameEvent('turn_reveal', payload);
         applyTurnReveal(payload);
       }
 
@@ -1064,7 +1211,7 @@
         phase = 'gameover';
         const sorted = [...players].sort((a, b) => b.score - a.score);
         const payload = { standings: sorted.map((p) => ({ key: p.key, username: p.username, score: p.score })) };
-        if (session && !isSoloTrial) session.send('game_end', payload);
+        broadcastGameEvent('game_end', payload);
         applyGameEnd(payload);
       }
 
@@ -1110,6 +1257,12 @@
       }
 
       // ==================== PALETTE 16 COULEURS & OUTILS ====================
+      function updateActiveColorUi(entry) {
+        if (activeColorBox) activeColorBox.style.backgroundColor = entry.hex;
+        if (activeColorName) activeColorName.textContent = String(entry.name || '').toUpperCase();
+      }
+      updateActiveColorUi(PALETTE[0]);
+
       PALETTE.forEach((entry, i) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -1119,6 +1272,7 @@
         b.setAttribute('aria-label', entry.name);
         b.addEventListener('click', () => {
           currentColor = entry.hex;
+          updateActiveColorUi(entry);
           if (tool === 'eraser') setTool('brush');
           swatchesEl.querySelectorAll('.sr-swatch').forEach((s) => s.classList.toggle('is-active', s === b));
         });
@@ -1130,6 +1284,7 @@
         btnToolBrush.classList.toggle('is-active', tool === 'brush');
         btnToolEraser.classList.toggle('is-active', tool === 'eraser');
         btnToolFill.classList.toggle('is-active', tool === 'fill');
+        canvas.classList.toggle('is-fill-tool', canIDraw() && tool === 'fill');
       }
 
       document.querySelectorAll('[data-size]').forEach((b) => {
@@ -1148,8 +1303,16 @@
         if (!canIDraw()) return;
         flushStrokeBatch();
         clearGridLocal();
-        if (session && !isSoloTrial) session.send('clear', {});
+        broadcastGameEvent('clear', { type: 'clear' });
       });
+
+      function triggerFillAt(gx, gy) {
+        flushStrokeBatch();
+        if (floodFill(gx, gy, currentColor)) {
+          renderCanvas();
+          broadcastGameEvent('fill', { type: 'fill', x: gx, y: gy, color: currentColor });
+        }
+      }
 
       function pointerToGrid(ev) {
         const rect = canvas.getBoundingClientRect();
@@ -1168,11 +1331,7 @@
         const pt = pointerToGrid(ev);
         kbCursor.visible = false;
         if (tool === 'fill') {
-          flushStrokeBatch();
-          if (floodFill(pt.x, pt.y, currentColor)) {
-            renderCanvas();
-            if (session && !isSoloTrial) session.send('fill', { x: pt.x, y: pt.y, col: currentColor });
-          }
+          triggerFillAt(pt.x, pt.y);
           return;
         }
         isDrawing = true;
@@ -1225,11 +1384,7 @@
           e.preventDefault();
           kbCursor.visible = true;
           if (tool === 'fill') {
-            flushStrokeBatch();
-            if (floodFill(kbCursor.x, kbCursor.y, currentColor)) {
-              renderCanvas();
-              if (session && !isSoloTrial) session.send('fill', { x: kbCursor.x, y: kbCursor.y, col: currentColor });
-            }
+            triggerFillAt(kbCursor.x, kbCursor.y);
           } else {
             const col = tool === 'eraser' ? BG_COLOR : currentColor;
             paintDisk(kbCursor.x, kbCursor.y, brushSize, col);
@@ -1321,24 +1476,43 @@
           gameId: 'sketch-rush',
           minPlayers: 1,
           maxPlayers: 10,
-          events: ['turn_choose', 'word_pick', 'turn_draw', 'stroke', 'fill', 'clear', 'chat_guess', 'chat_msg', 'word_found', 'turn_reveal', 'game_end'],
+          events: ['turn_choose', 'word_pick', 'turn_draw', 'stroke', 'fill', 'clear', 'chat_guess', 'chat_msg', 'word_found', 'turn_reveal', 'game_end', 'sync_req', 'sync_state'],
+          onConnected(ctxInfo) {
+            syncIdentityFromSession();
+            if (ctxInfo && !ctxInfo.isHost && phase === 'waiting') {
+              broadcastGameEvent('sync_req', { key: selfKey });
+            }
+          },
           onReady(ctxInfo) {
+            syncIdentityFromSession();
             if (phase === 'waiting') {
               startFreshMatch(ctxInfo);
+            } else if (ctxInfo && Array.isArray(ctxInfo.players) && ctxInfo.players.length > 1) {
+              isSoloTrial = false;
+              mergePlayersFromPayload(ctxInfo.players);
+              renderScores();
+              renderWordHud();
             }
           },
           onMessage(evName, p) {
             if (!p) return;
-            if (evName === 'turn_choose') applyTurnChoose(p);
-            else if (evName === 'word_pick' && isHost && p.word) hostBeginDrawing(normalizeWord(p.word));
-            else if (evName === 'turn_draw') applyTurnDraw(p);
-            else if (evName === 'stroke' && Array.isArray(p.segs)) {
+            syncIdentityFromSession();
+            if (evName === 'turn_choose') {
+              isSoloTrial = false;
+              applyTurnChoose(p);
+            } else if (evName === 'word_pick' && isHost && p.word) {
+              hostBeginDrawing(normalizeWord(p.word));
+            } else if (evName === 'turn_draw') {
+              isSoloTrial = false;
+              applyTurnDraw(p);
+            } else if (evName === 'stroke' && Array.isArray(p.segs)) {
               p.segs.forEach(([x0, y0, x1, y1, sz, col]) => paintLine(x0, y0, x1, y1, sz, col));
               renderCanvas();
-            } else if (evName === 'fill') {
-              floodFill(Number(p.x), Number(p.y), String(p.col || currentColor));
+            } else if (evName === 'fill' || p.type === 'fill') {
+              const fillColor = String(p.color || p.col || currentColor);
+              floodFill(Number(p.x), Number(p.y), fillColor);
               renderCanvas();
-            } else if (evName === 'clear') {
+            } else if (evName === 'clear' || p.type === 'clear') {
               clearGridLocal();
             } else if (evName === 'chat_guess' && isHost) {
               hostHandleGuess(String(p.key || p._from || ''), String(p.username || 'JOUEUR'), String(p.text || ''));
@@ -1350,6 +1524,39 @@
               applyTurnReveal(p);
             } else if (evName === 'game_end') {
               applyGameEnd(p);
+            } else if (evName === 'sync_req' && isHost && phase !== 'waiting') {
+              const drObj = players.find((x) => x.key === currentDrawerKey);
+              broadcastGameEvent('sync_state', {
+                phase,
+                turnIndex,
+                totalTurns: turnQueue.length || totalTurnsKnown,
+                drawerKey: currentDrawerKey,
+                drawerName: drObj ? drObj.username : '',
+                choices: currentChoices,
+                wordNorm: currentWordNorm,
+                wordDisplay: currentWordDisplay,
+                phaseTimer,
+                foundOrder,
+                players: players.map((x) => ({ key: x.key, username: x.username, score: x.score, isBot: Boolean(x.isBot) })),
+                gridSnapshot: grid
+              });
+            } else if (evName === 'sync_state' && !isHost) {
+              isSoloTrial = false;
+              if (Array.isArray(p.players)) mergePlayersFromPayload(p.players);
+              if (p.phase === 'choosing') {
+                applyTurnChoose(p);
+                phaseTimer = Number(p.phaseTimer || 10);
+              } else if (p.phase === 'drawing') {
+                applyTurnDraw(p);
+                phaseTimer = Number(p.phaseTimer || 60);
+                if (Array.isArray(p.foundOrder)) foundOrder = [...p.foundOrder];
+                if (Array.isArray(p.gridSnapshot) && p.gridSnapshot.length === grid.length) {
+                  for (let i = 0; i < grid.length; i++) grid[i] = p.gridSnapshot[i] || BG_COLOR;
+                  renderCanvas();
+                }
+                renderScores();
+                renderWordHud();
+              }
             }
           },
           onRematch(_, ctxInfo) {

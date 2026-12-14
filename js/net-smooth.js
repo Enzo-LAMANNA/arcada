@@ -114,13 +114,16 @@
     return ent;
   }
 
-  function step(dt) {
+  function step(dt, customLambda) {
     let sec = Number(dt);
     if (!Number.isFinite(sec) || sec <= 0) sec = 0.016;
     if (sec > 1) sec = sec / 1000;
     const clampedDt = Math.max(0.001, Math.min(0.05, sec));
     const now = performance.now();
-    const alpha = 1 - Math.exp(-SMOOTH_LAMBDA * clampedDt);
+    const lambda = (Number.isFinite(Number(customLambda)) && Number(customLambda) > 0)
+      ? Number(customLambda)
+      : SMOOTH_LAMBDA;
+    const alpha = 1 - Math.exp(-lambda * clampedDt);
 
     entities.forEach((ent) => {
       // Dead-reckoning prudent uniquement si vitesse non nulle ET paquet recent (< 90 ms)
