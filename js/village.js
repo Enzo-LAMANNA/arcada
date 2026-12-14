@@ -3690,9 +3690,14 @@
       cursorX += 9;
     }
     if (spBadge) {
-      c.fillStyle = spBadge.id === 'collaborator' ? '#38bdf8' : '#f97316';
+      const badgeColor = spBadge.id === 'collaborator'
+        ? '#38bdf8'
+        : (spBadge.id === 'cheater'
+            ? '#f43f5e'
+            : (spBadge.id === 'lafouine' ? '#22d3ee' : '#f97316'));
+      c.fillStyle = badgeColor;
       c.fillRect(cursorX, yBase - 6, 6, 5);
-      c.fillStyle = '#0b1026';
+      c.fillStyle = spBadge.id === 'lafouine' ? '#a855f7' : '#0b1026';
       c.fillRect(cursorX + 2, yBase - 5, 2, 3);
       cursorX += 9;
     }
@@ -6050,6 +6055,12 @@
         const lbl = document.createElement('span');
         lbl.textContent = m.username + (isH ? ' (CHEF)' : '') + (isS && !isH ? ' (TOI)' : '');
         chip.appendChild(lbl);
+        if (window.ArcadaAuth) {
+          const admB = window.ArcadaAuth.createAdminBadge(m.username, { compact: true });
+          if (admB) chip.appendChild(admB);
+          const spB = window.ArcadaAuth.createSpecialBadge(m.username, { compact: true });
+          if (spB) chip.appendChild(spB);
+        }
         if (m.inMatch) {
           const badge = document.createElement('span');
           badge.className = 'lobby-inmatch-badge';

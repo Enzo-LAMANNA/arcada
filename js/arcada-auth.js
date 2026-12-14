@@ -39,6 +39,14 @@
       tag: 'TRICHEUR',
       title: "TRICHEUR D'ARCADA",
       subtitle: 'Tente toujours de trouver une faille pour tricher… il pentest le site ou quoi ?!'
+    },
+    awzr_27027: {
+      id: 'lafouine',
+      label: 'LA FOUINE',
+      icon: 'badge-fiber',
+      tag: 'LA FOUINE',
+      title: 'LA FOUINE',
+      subtitle: 'Il utilise sa fibre optique pour résoudre tous les problèmes de sa vie.'
     }
   };
   const ARCOINS_TOOLTIP_TEXT = "Pour l'instant cela ne sert à rien mais plus tard tu pourras les dépenser";
@@ -1711,29 +1719,59 @@
   }
 
   let activeBadgePopover = null;
-  function closeBadgePopover() {
-    if (activeBadgePopover) {
-      activeBadgePopover.remove();
-      activeBadgePopover = null;
-    }
+  function closeBadgePopover(onlyForAnchor = null) {
+    if (!activeBadgePopover) return;
+    if (onlyForAnchor && activeBadgePopover._anchor !== onlyForAnchor) return;
+    activeBadgePopover.remove();
+    activeBadgePopover = null;
   }
   if (typeof document !== 'undefined') {
-    document.addEventListener('click', () => closeBadgePopover());
+    document.addEventListener('click', (ev) => {
+      if (!activeBadgePopover) return;
+      const anchor = activeBadgePopover._anchor;
+      if (anchor && ev.target && anchor.contains(ev.target)) return;
+      closeBadgePopover();
+    });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!activeBadgePopover) return;
+      const anchor = activeBadgePopover._anchor;
+      if (anchor && ev.target && anchor.contains(ev.target)) return;
+      closeBadgePopover();
+    }, true);
+    document.addEventListener('pointermove', (ev) => {
+      if (!activeBadgePopover || ev.pointerType === 'touch') return;
+      const anchor = activeBadgePopover._anchor;
+      if (!anchor || !anchor.isConnected) {
+        closeBadgePopover();
+        return;
+      }
+      const r = anchor.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
+        closeBadgePopover();
+      }
+    }, { passive: true });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeBadgePopover();
     });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('scroll', () => closeBadgePopover(), true);
+      window.addEventListener('resize', () => closeBadgePopover());
+      window.addEventListener('blur', () => closeBadgePopover());
+    }
   }
 
-  function showBadgePopover(anchorEl, { variant, title, subtitle, rankTag }) {
+  function showBadgePopover(anchorEl, { variant, title, subtitle, rankTag }, opts = {}) {
+    const forceOpen = Boolean(opts && opts.forceOpen);
     const alreadyForSame = activeBadgePopover && activeBadgePopover._anchor === anchorEl;
+    if (alreadyForSame && forceOpen) return;
     closeBadgePopover();
-    if (alreadyForSame) return;
+    if (alreadyForSame && !forceOpen) return;
 
     const pop = document.createElement('div');
     pop.className = `arc-badge-popover arc-badge-popover-${variant || 'pioneer'}`;
-    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('role', 'tooltip');
     pop._anchor = anchorEl;
-    pop.addEventListener('click', (ev) => ev.stopPropagation());
+    pop._openedByTouch = Boolean(opts && opts.byTouch);
 
     const head = document.createElement('div');
     head.className = 'arc-badge-popover-head';
@@ -1771,6 +1809,45 @@
     pop.style.top = `${Math.round(top)}px`;
   }
 
+  function bindBadgeTooltip(el, payload) {
+    let lastPointerWasTouch = false;
+    el.addEventListener('pointerdown', (ev) => {
+      lastPointerWasTouch = ev.pointerType === 'touch';
+    });
+    el.addEventListener('pointerenter', (ev) => {
+      if (ev.pointerType === 'touch') return;
+      showBadgePopover(el, payload, { forceOpen: true });
+    });
+    el.addEventListener('mouseenter', () => {
+      if (lastPointerWasTouch) return;
+      showBadgePopover(el, payload, { forceOpen: true });
+    });
+    el.addEventListener('pointerleave', (ev) => {
+      if (ev.pointerType === 'touch') return;
+      closeBadgePopover(el);
+    });
+    el.addEventListener('mouseleave', () => {
+      closeBadgePopover(el);
+    });
+    el.addEventListener('blur', () => {
+      closeBadgePopover(el);
+    });
+    el.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (lastPointerWasTouch) {
+        const alreadyOpen = activeBadgePopover && activeBadgePopover._anchor === el;
+        if (alreadyOpen) {
+          closeBadgePopover(el);
+        } else {
+          showBadgePopover(el, payload, { forceOpen: true, byTouch: true });
+        }
+        return;
+      }
+      showBadgePopover(el, payload, { forceOpen: true });
+    });
+  }
+
   function isAdmin(username) {
     return ADMIN_USERNAMES.has(String(username || '').trim().toLowerCase());
   }
@@ -1786,11 +1863,10 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `special-role-badge special-badge-${info.id}` + (options.compact ? ' is-compact' : '');
-    btn.title = `${info.label} Arcada`;
     btn.setAttribute('aria-label', `Badge ${info.label}`);
     if (window.ArcadaIcons && window.ArcadaIcons.has(info.icon)) {
       btn.appendChild(window.ArcadaIcons.create(info.icon, options.compact ? 11 : 12));
-    } else if (info.id === 'cheater') {
+    } else if (info.id === 'cheater' || info.id === 'lafouine') {
       const sz = options.compact ? 11 : 12;
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('width', String(sz));
@@ -1800,11 +1876,22 @@
       svg.setAttribute('shape-rendering', 'crispEdges');
       svg.setAttribute('aria-hidden', 'true');
       svg.classList.add('arc-px-icon');
-      [
-        [5, 0, 2, 2, '#f43f5e'], [4, 2, 4, 2, '#e11d48'], [3, 4, 6, 2, '#be123c'],
-        [2, 6, 8, 2, '#9333ea'], [1, 8, 10, 2, '#7e22ce'], [1, 10, 10, 1, '#f43f5e'],
-        [5, 3, 2, 4, '#fef08a'], [5, 8, 2, 2, '#ffffff']
-      ].forEach(([x, y, w, h, c]) => {
+      const rects = info.id === 'cheater'
+        ? [
+            [5, 0, 2, 2, '#f43f5e'], [4, 2, 4, 2, '#e11d48'], [3, 4, 6, 2, '#be123c'],
+            [2, 6, 8, 2, '#9333ea'], [1, 8, 10, 2, '#7e22ce'], [1, 10, 10, 1, '#f43f5e'],
+            [5, 3, 2, 4, '#fef08a'], [5, 8, 2, 2, '#ffffff']
+          ]
+        : [
+            [1, 5, 3, 2, '#0b1938'], [0, 4, 1, 4, '#22d3ee'],
+            [1, 4, 3, 1, '#22d3ee'], [1, 7, 3, 1, '#a855f7'],
+            [4, 3, 2, 6, '#38bdf8'], [4, 4, 1, 4, '#e0f2fe'],
+            [6, 5, 4, 2, '#22d3ee'], [7, 5, 2, 2, '#ffffff'],
+            [6, 3, 3, 1, '#a855f7'], [9, 2, 2, 1, '#c084fc'],
+            [6, 8, 3, 1, '#a855f7'], [9, 9, 2, 1, '#c084fc'],
+            [10, 5, 2, 2, '#67e8f9'], [11, 4, 1, 1, '#e0f2fe'], [11, 7, 1, 1, '#e0f2fe']
+          ];
+      rects.forEach(([x, y, w, h, c]) => {
         const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         r.setAttribute('x', String(x)); r.setAttribute('y', String(y));
         r.setAttribute('width', String(w)); r.setAttribute('height', String(h));
@@ -1816,15 +1903,11 @@
     const lbl = document.createElement('span');
     lbl.textContent = info.label;
     btn.appendChild(lbl);
-    btn.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      showBadgePopover(btn, {
-        variant: info.id,
-        rankTag: info.tag,
-        title: info.title,
-        subtitle: info.subtitle
-      });
+    bindBadgeTooltip(btn, {
+      variant: info.id,
+      rankTag: info.tag,
+      title: info.title,
+      subtitle: info.subtitle
     });
     return btn;
   }
@@ -1883,18 +1966,13 @@
     const badge = document.createElement('button');
     badge.type = 'button';
     badge.className = 'admin-star-badge' + (options.compact ? ' admin-star-compact' : '');
-    badge.title = '★ Administrateur Arcada';
     badge.setAttribute('aria-label', 'Administrateur Arcada');
     badge.appendChild(createPixelStarSvg(options.compact ? 12 : 13, '#ffffff', '#fef08a'));
-    badge.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      showBadgePopover(badge, {
-        variant: 'admin',
-        rankTag: '★ ADMIN',
-        title: 'ADMINISTRATEUR ARCADA',
-        subtitle: 'Créateur et administrateur officiel de la plateforme Arcada.'
-      });
+    bindBadgeTooltip(badge, {
+      variant: 'admin',
+      rankTag: '★ ADMIN',
+      title: 'ADMINISTRATEUR ARCADA',
+      subtitle: 'Créateur et administrateur officiel de la plateforme Arcada.'
     });
     return badge;
   }
@@ -1907,23 +1985,18 @@
   function createFounderBadge(userId, options = {}) {
     const rank = getFounderRank(userId);
     if (!rank || rank > 10) return null;
-    // Petite étoile dorée cliquable : révèle le rang Pionnier exact au clic
+    // Petite étoile dorée : révèle le rang Pionnier exact au survol ou au clic
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'founder-star-btn' + (options.compact ? ' founder-star-compact' : '');
-    btn.title = `Pionnier #${rank}/10 (cliquer pour voir le rang)`;
     btn.setAttribute('aria-label', `Badge Pionnier #${rank} sur 10`);
     btn.appendChild(createPixelStarSvg(options.compact ? 11 : 12, '#facc15', '#fde047'));
-    btn.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const ord = rank === 1 ? '1er inscrit' : `${rank}e inscrit`;
-      showBadgePopover(btn, {
-        variant: 'pioneer',
-        rankTag: `★ #${rank} / 10`,
-        title: `PIONNIER #${rank}`,
-        subtitle: `Membre fondateur d'Arcada (${ord} parmi les 10 premiers joueurs de la plateforme).`
-      });
+    const ord = rank === 1 ? '1er inscrit' : `${rank}e inscrit`;
+    bindBadgeTooltip(btn, {
+      variant: 'pioneer',
+      rankTag: `★ #${rank} / 10`,
+      title: `PIONNIER #${rank}`,
+      subtitle: `Membre fondateur d'Arcada (${ord} parmi les 10 premiers joueurs de la plateforme).`
     });
     return btn;
   }
