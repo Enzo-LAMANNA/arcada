@@ -115,8 +115,10 @@
   }
 
   function step(dt) {
-    const raw = Number(dt);
-    const clampedDt = Math.max(0.001, Math.min(0.05, Number.isFinite(raw) ? raw : 0.016));
+    let sec = Number(dt);
+    if (!Number.isFinite(sec) || sec <= 0) sec = 0.016;
+    if (sec > 1) sec = sec / 1000;
+    const clampedDt = Math.max(0.001, Math.min(0.05, sec));
     const now = performance.now();
     const alpha = 1 - Math.exp(-SMOOTH_LAMBDA * clampedDt);
 

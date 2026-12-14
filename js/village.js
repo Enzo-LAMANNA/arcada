@@ -4125,16 +4125,15 @@
     cam.x += (targetCamX - cam.x) * camAlpha;
     cam.y += (targetCamY - cam.y) * camAlpha;
 
-    // 3. Broadcast temps réel adaptatif (50 ms pour 2-4J, 75 ms au-delà) UNIQUEMENT en mouvement/rotation + 1 paquet final à l'arrêt
+    // 3. Broadcast temps réel à cadence fixe 50 ms (20 Hz) UNIQUEMENT en mouvement/rotation + 1 paquet final à l'arrêt
     const now = performance.now();
-    const totalConnected = 1 + remotePlayers.size;
-    const adaptiveTickMs = totalConnected <= 4 ? 50 : 75;
+    const BROADCAST_TICK_MS = 50;
     const isMovingNow = Math.hypot(me.vx, me.vy) > 0.5 || me.isWalking;
     const posChanged = Math.hypot(me.x - lastSentX, me.y - lastSentY) > 0.5;
     const turnedOrState = me.dir !== lastSentDir || me.activityState !== lastSentAct;
     if (villageChannel && villageChannelSubscribed) {
       if (isMovingNow || posChanged || turnedOrState) {
-        if (now - lastBroadcastPosAt >= adaptiveTickMs) {
+        if (now - lastBroadcastPosAt >= BROADCAST_TICK_MS) {
           lastBroadcastPosAt = now;
           lastSentX = me.x;
           lastSentY = me.y;
@@ -5797,7 +5796,7 @@
           const bar = document.createElement('div');
           bar.className = 'lobby-subopt-bar';
           const lbl = document.createElement('span');
-          lbl.textContent = 'MODE CLUCK DASH :';
+          lbl.textContent = 'MODE POULET ROAD :';
           bar.appendChild(lbl);
           (window.ArcadaOnline.CLUCK_MODES || []).forEach((cm) => {
             const b = document.createElement('button');
@@ -5814,8 +5813,17 @@
         }
       }
 
+      function getGameDisplayName(gDef) {
+        if (!gDef) return '';
+        if (gDef.id === 'cluck-dash') return 'Poulet Road';
+        return String(gDef.name || '').replace(/Cluck Dash/gi, 'Poulet Road');
+      }
+
       const cardEls = new Map();
       window.ArcadaOnline.ONLINE_GAMES.forEach((g) => {
+        if (g && g.id === 'cluck-dash') {
+          try { g.name = 'Poulet Road'; } catch (_) {}
+        }
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'lobby-game-opt' + (draftGameId === g.id ? ' is-selected' : '');
@@ -5839,7 +5847,7 @@
         head.className = 'lobby-game-opt-head';
         const nm = document.createElement('span');
         nm.className = 'lobby-game-opt-name';
-        nm.textContent = g.name;
+        nm.textContent = getGameDisplayName(g);
         const badge = document.createElement('span');
         badge.className = 'lobby-game-opt-badge';
         badge.textContent = g.playersLabel;
@@ -5847,7 +5855,7 @@
 
         const desc = document.createElement('div');
         desc.className = 'lobby-game-opt-desc';
-        desc.textContent = g.desc;
+        desc.textContent = String(g.desc || '').replace(/Cluck Dash/gi, 'Poulet Road');
 
         card.append(thumbWrap, head, desc);
         card.addEventListener('click', () => {
@@ -5882,7 +5890,7 @@
         broadcastLobbyGameSelection();
         renderLobbyHud();
         const gDef = window.ArcadaOnline.getGameDef(lobbySelectedGameId);
-        if (gDef) showToast('SALON PRIVÉ', `Jeu sélectionné : ${gDef.name} (${gDef.playersLabel}).`);
+        if (gDef) showToast('SALON PRIVÉ', `Jeu sélectionné : ${getGameDisplayName(gDef)} (${gDef.playersLabel}).`);
         closeModal();
       });
 
@@ -5914,7 +5922,8 @@
     const amIParticipant = playersList.length === 0 || playersList.some((p) => p && p.key === me.id);
     if (!amIParticipant) {
       const names = playersList.map((p) => p.username).filter(Boolean).join(', ');
-      const msg = `${names || 'Un groupe'} lance ${gDef.name} en parallèle ! Tu restes libre dans le salon.`;
+      const gName = gDef.id === 'cluck-dash' ? 'Poulet Road' : gDef.name;
+      const msg = `${names || 'Un groupe'} lance ${gName} en parallèle ! Tu restes libre dans le salon.`;
       appendVillageChatLine('SALON', msg, true);
       showToast('SOUS-MATCH EN COURS', msg, 3600);
       return;
@@ -5929,7 +5938,8 @@
       options: payload.options || {}
     };
     window.ArcadaOnline.saveMatchPayload(fullPayload);
-    showToast('MATCH EN LIGNE', `Lancement de ${gDef.name}...`, 2200);
+    const launchName = gDef.id === 'cluck-dash' ? 'Poulet Road' : gDef.name;
+    showToast('MATCH EN LIGNE', `Lancement de ${launchName}...`, 2200);
     const qs = new URLSearchParams({
       match: fullPayload.matchId,
       lobby: lobbyCode,
@@ -6094,15 +6104,16 @@
       lobbyAdminBotsBtnEl.style.borderColor = lobbySelectedOptions.botsTest ? '#4ade80' : '#a855f7';
       lobbyAdminBotsBtnEl.style.background = lobbySelectedOptions.botsTest ? '#14532d' : '#2b124c';
     }
+    const gDefName = gDef ? (gDef.id === 'cluck-dash' ? 'Poulet Road' : gDef.name) : '';
     if (lobbyChooseGameBtnEl) {
-      lobbyChooseGameBtnEl.textContent = gDef ? `JEU : ${gDef.name}` : 'CHOISIR UN JEU';
+      lobbyChooseGameBtnEl.textContent = gDef ? `JEU : ${gDefName}` : 'CHOISIR UN JEU';
     }
     if (lobbyLaunchBtnEl) {
       lobbyLaunchBtnEl.textContent = 'LANCER LA PARTIE';
     }
     if (lobbySelectedGamePillEl) {
       if (!amIHost && gDef) {
-        lobbySelectedGamePillEl.textContent = `JEU CHOISI : ${gDef.name} (ATTENTE DU CHEF)`;
+        lobbySelectedGamePillEl.textContent = `JEU CHOISI : ${gDefName} (ATTENTE DU CHEF)`;
         lobbySelectedGamePillEl.classList.remove('hidden');
       } else {
         lobbySelectedGamePillEl.classList.add('hidden');
@@ -6328,7 +6339,7 @@
     } catch (_) {}
   }
 
-  function createRemotePlayer(key, info) {
+  function createRemotePlayer(key, info, allowCoords = false) {
     const uname = sanitizeText(info.username || 'JOUEUR', 24);
     const cached = info.userId ? profileAvatarCache.get(String(info.userId)) : null;
     const cfg = info.cfg
@@ -6352,7 +6363,7 @@
       bubbleTimer: 0,
       lastSyncAt: performance.now()
     };
-    if (typeof info.x === 'number' && typeof info.y === 'number' && window.NetSmooth) {
+    if (allowCoords && typeof info.x === 'number' && typeof info.y === 'number' && window.NetSmooth) {
       const cx = Math.max(20, Math.min(WORLD_W - 20, info.x));
       const cy = Math.max(20, Math.min(WORLD_H - 20, info.y));
       window.NetSmooth.pushState(key, cx, cy, Number(info.vx || 0), Number(info.vy || 0), Number(info.angle || 0));
@@ -6451,7 +6462,7 @@
           if (info.activityState) existing.activityState = info.activityState;
         } else {
           newPeerDetected = true;
-          remotePlayers.set(k, createRemotePlayer(k, info));
+          remotePlayers.set(k, createRemotePlayer(k, info, false));
         }
       });
       Array.from(remotePlayers.keys()).forEach((k) => {
@@ -6491,7 +6502,7 @@
         if (p.avatarUrl) existing.avatarUrl = p.avatarUrl;
         existing.lastSyncAt = performance.now();
       } else {
-        const created = createRemotePlayer(p.key, p);
+        const created = createRemotePlayer(p.key, p, true);
         remotePlayers.set(p.key, created);
         syncSiteActivityAvatars();
         updateOnlineCounter();
@@ -6528,7 +6539,8 @@
           ? window.ArcadaOnline.getGameDef(lobbySelectedGameId)
           : null;
         if (gDef) {
-          showToast('SALON PRIVÉ', `Le Chef a choisi : ${gDef.name}`);
+          const gName = gDef.id === 'cluck-dash' ? 'Poulet Road' : gDef.name;
+          showToast('SALON PRIVÉ', `Le Chef a choisi : ${gName}`);
         }
       });
 
