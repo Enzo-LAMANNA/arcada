@@ -2,17 +2,17 @@
 (function () {
   const TIERS = [
     { id: 'unranked', name: 'Non classé', icon: '—',  iconId: 'tier-unranked', color: '#94a3c4', bg: 'rgba(148,163,196,0.14)', border: '#475569' },
-    { id: 'bronze',   name: 'Bronze',     icon: '🥉', iconId: 'tier-bronze',   color: '#e59866', bg: 'rgba(205,127,50,0.20)',  border: '#cd7f32' },
-    { id: 'argent',   name: 'Argent',     icon: '🥈', iconId: 'tier-argent',   color: '#e2e8f0', bg: 'rgba(203,213,225,0.20)', border: '#cbd5e1' },
-    { id: 'or',       name: 'Or',         icon: '🥇', iconId: 'tier-or',       color: '#facc15', bg: 'rgba(250,204,21,0.22)',  border: '#facc15' },
-    { id: 'diamant',  name: 'Diamant',    icon: '💎', iconId: 'tier-diamant',  color: '#38bdf8', bg: 'rgba(56,189,248,0.22)',  border: '#38bdf8' },
-    { id: 'emeraude', name: 'Émeraude',   icon: '❇️', iconId: 'tier-emeraude', color: '#34d399', bg: 'rgba(16,185,129,0.24)',  border: '#10b981' },
-    { id: 'champion', name: 'Champion',   icon: '🏆', iconId: 'tier-champion', color: '#c084fc', bg: 'rgba(168,85,247,0.26)',  border: '#a855f7' },
-    { id: 'apex',     name: 'Apex',       icon: '🔥', iconId: 'tier-apex',     color: '#ff2e2e', bg: 'rgba(255,46,46,0.24)',   border: '#ff2e2e' },
-    { id: 'arcadien', name: 'Arcadien',   icon: '👑', iconId: 'tier-arcadien', color: '#ffffff', bg: 'linear-gradient(90deg, #ff2e2e, #facc15, #22c55e, #38bdf8, #a855f7, #ff1b7c)', border: '#fef08a' }
+    { id: 'bronze',   name: 'Bronze',     icon: 'I',  iconId: 'tier-bronze',   color: '#C47B47', bg: 'rgba(154,91,50,0.22)',   border: '#9A5B32' },
+    { id: 'argent',   name: 'Argent',     icon: 'II', iconId: 'tier-argent',   color: '#CBD5E1', bg: 'rgba(148,163,184,0.20)', border: '#94A3B8' },
+    { id: 'or',       name: 'Or',         icon: 'III',iconId: 'tier-or',       color: '#FDE047', bg: 'rgba(245,158,11,0.22)',  border: '#F59E0B' },
+    { id: 'diamant',  name: 'Diamant',    icon: 'IV', iconId: 'tier-diamant',  color: '#7DD3FC', bg: 'rgba(14,165,233,0.22)',  border: '#0EA5E9' },
+    { id: 'emeraude', name: 'Émeraude',   icon: 'V',  iconId: 'tier-emeraude', color: '#6EE7B7', bg: 'rgba(16,185,129,0.22)',  border: '#10B981' },
+    { id: 'champion', name: 'Champion',   icon: 'VI', iconId: 'tier-champion', color: '#C4B5FD', bg: 'rgba(139,92,246,0.24)',  border: '#8B5CF6' },
+    { id: 'apex',     name: 'Apex',       icon: 'VII',iconId: 'tier-apex',     color: '#FCA5A5', bg: 'rgba(239,68,68,0.24)',   border: '#EF4444' },
+    { id: 'arcadien', name: 'Arcadien',   icon: 'VIII',iconId: 'tier-arcadien',color: '#FFFFFF', bg: 'linear-gradient(90deg, #22d3ee, #ff2a85, #facc15, #10b981, #8b5cf6, #22d3ee)', border: '#67e8f9' }
   ];
 
-  // Même ordre de 8 rangs pour le Classement Mondial (Arcadien = rang ultime à 600 000+ PTS & 10× 🥇)
+  // Même ordre de 8 rangs pour le Classement Mondial (Arcadien = rang ultime à 600 000+ PTS & 10x #1)
   const GLOBAL_TIERS = TIERS;
 
   // Barème Mondial : 100 000 PTS max par jeu (60 000 Performance vs WR + 40 000 Rang) × Coeff. Popularité (N/5)
@@ -22,7 +22,7 @@
   const POP_MIN_PLAYERS = 5;
   const DECAY_FACTOR = 0.85;
 
-  // Seuils des 8 Rangs Mondiaux [Bronze, Argent, Or, Diamant, Émeraude, Champion, Apex, Arcadien (+10× 🥇)]
+  // Seuils des 8 Rangs Mondiaux [Bronze, Argent, Or, Diamant, Émeraude, Champion, Apex, Arcadien (+10x #1)]
   const GLOBAL_THRESHOLDS = [5000, 50000, 120000, 200000, 300000, 420000, 520000, 600000];
   const GLOBAL_RANK_LABELS = [
     '5 000+ pts',
@@ -32,7 +32,7 @@
     '300 000+ pts',
     '420 000+ pts',
     '520 000+ pts',
-    '600 000+ & 10× 🥇'
+    '600 000+ & 10× #1'
   ];
 
   // 42 classements recalibrés selon la mécanique réelle de chaque jeu (8 paliers : Bronze -> Arcadien)
@@ -170,7 +170,7 @@
     return Math.round(sum);
   }
 
-  // Rang Mondial parmi les 8 rangs (Arcadien = 600 000+ PTS ET 10× 🥇)
+  // Rang Mondial parmi les 8 rangs (Arcadien = 600 000+ PTS ET 10x #1)
   function getGlobalTier(globalScore, gamesPlayed = 1, firstPlaces = 0) {
     const sc = Number(globalScore || 0);
     const gp = Number(gamesPlayed || 0);
@@ -202,7 +202,7 @@
       el.textContent = t.name;
       return el;
     }
-    el.appendChild(createTierIconEl(t, 13));
+    el.appendChild(createTierIconEl(t, 16));
     const lbl = document.createElement('span');
     lbl.textContent = t.name;
     el.appendChild(lbl);

@@ -580,8 +580,8 @@
       if (!window.ARCADA_SUPABASE_CONFIG) {
         try { await loadScriptOnce(`${root}config/supabase-config.js?v=6`); } catch (_) {}
       }
-      if (!window.ArcadaIcons) {
-        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=3`); } catch (_) {}
+      if (!window.ArcadaIcons || window.ArcadaIcons.version !== 2) {
+        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=5`); } catch (_) {}
       }
       if (!window.ArcadaAudio) {
         loadScriptOnce(`${root}js/arcada-audio.js?v=2`).catch(() => {});
@@ -593,7 +593,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=27`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=28`); } catch (_) {}
       }
       // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong/air-hockey)
       if (window.ArcadaRanks && window.ArcadaRanks.GAME_THRESHOLDS) {
@@ -607,10 +607,10 @@
         });
       }
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=6`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=7`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=9`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=10`).catch(() => {});
       }
 
       if (!isConfigured()) {
@@ -1912,22 +1912,23 @@
     return btn;
   }
 
-  function createArcoinSvg(size = 14) {
+  function createArcoinSvg(size = 15) {
     if (window.ArcadaIcons && window.ArcadaIcons.has('arcoin')) {
-      return window.ArcadaIcons.create('arcoin', size);
+      return window.ArcadaIcons.create('arcoin', size, 'arc-neon-coin-ico');
     }
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', String(size));
     svg.setAttribute('height', String(size));
-    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('viewBox', '0 0 14 14');
     svg.setAttribute('fill', 'none');
     svg.setAttribute('shape-rendering', 'crispEdges');
     svg.setAttribute('aria-hidden', 'true');
-    svg.classList.add('arc-px-icon');
+    svg.classList.add('arc-px-icon', 'arc-neon-coin-ico');
     [
-      [3, 0, 6, 1, '#451a03'], [2, 1, 8, 10, '#f59e0b'], [1, 3, 10, 6, '#facc15'],
-      [3, 2, 6, 1, '#fef08a'], [5, 3, 2, 1, '#92400e'], [4, 4, 1, 5, '#92400e'],
-      [7, 4, 1, 5, '#92400e'], [5, 6, 2, 1, '#92400e']
+      [4, 1, 6, 1, '#22d3ee'], [2, 2, 2, 1, '#67e8f9'], [10, 2, 2, 1, '#a855f7'],
+      [1, 4, 1, 6, '#22d3ee'], [12, 4, 1, 6, '#ff2a85'], [4, 12, 6, 1, '#f43f8e'],
+      [3, 3, 8, 8, '#111638'], [2, 4, 10, 6, '#111638'],
+      [6, 4, 2, 1, '#ffffff'], [5, 5, 1, 5, '#22d3ee'], [8, 5, 1, 5, '#f472b6'], [6, 7, 2, 1, '#ffffff']
     ].forEach(([x, y, w, h, c]) => {
       const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       r.setAttribute('x', String(x)); r.setAttribute('y', String(y));
@@ -1944,9 +1945,9 @@
     pill.className = 'arc-arcoins-pill';
     pill.tabIndex = 0;
     pill.title = ARCOINS_TOOLTIP_TEXT;
-    pill.setAttribute('aria-label', `${val.toLocaleString('fr-FR')} Arcoins — ${ARCOINS_TOOLTIP_TEXT}`);
+    pill.setAttribute('aria-label', `${val.toLocaleString('fr-FR')} Pièces Néons — ${ARCOINS_TOOLTIP_TEXT}`);
 
-    pill.appendChild(createArcoinSvg(14));
+    pill.appendChild(createArcoinSvg(15));
     const numEl = document.createElement('span');
     numEl.className = 'arc-arcoins-val';
     numEl.textContent = val.toLocaleString('fr-FR');
@@ -1970,7 +1971,7 @@
     badge.appendChild(createPixelStarSvg(options.compact ? 12 : 13, '#ffffff', '#fef08a'));
     bindBadgeTooltip(badge, {
       variant: 'admin',
-      rankTag: '★ ADMIN',
+      rankTag: 'ADMIN',
       title: 'ADMINISTRATEUR ARCADA',
       subtitle: 'Créateur et administrateur officiel de la plateforme Arcada.'
     });
@@ -1994,7 +1995,7 @@
     const ord = rank === 1 ? '1er inscrit' : `${rank}e inscrit`;
     bindBadgeTooltip(btn, {
       variant: 'pioneer',
-      rankTag: `★ #${rank} / 10`,
+      rankTag: `#${rank} / 10`,
       title: `PIONNIER #${rank}`,
       subtitle: `Membre fondateur d'Arcada (${ord} parmi les 10 premiers joueurs de la plateforme).`
     });
@@ -2083,7 +2084,7 @@
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'arc-modal-close';
-    closeBtn.textContent = '✕';
+    closeBtn.textContent = 'X';
     closeBtn.addEventListener('click', closeAuthModal);
     head.append(title, closeBtn);
 
@@ -2148,7 +2149,7 @@
       copyBtn.textContent = 'COPIER LE CODE';
       copyBtn.addEventListener('click', () => {
         navigator.clipboard?.writeText(code).catch(() => {});
-        copyBtn.textContent = 'COPIÉ ✓';
+        copyBtn.textContent = 'COPIÉ';
       });
 
       const dlBtn = document.createElement('button');
@@ -2436,10 +2437,30 @@
         const nameSpan = document.createElement('span');
         nameSpan.textContent = prof.username;
         pill.appendChild(nameSpan);
+        const navRankSlot = document.createElement('span');
+        navRankSlot.className = 'nav-user-rank-slot';
+        navRankSlot.setAttribute('data-nav-rank-uid', prof.id);
+        pill.appendChild(navRankSlot);
         const adm = createAdminBadge(prof.username, { compact: true });
         if (adm) pill.appendChild(adm);
         const spec = createSpecialBadge(prof.username, { compact: true });
         if (spec) pill.appendChild(spec);
+        // Hydrate discrètement l'icône de rang mondial du joueur connecté dans la navbar
+        if (window.ArcadaRanks && typeof getGlobalLeaderboard === 'function') {
+          getGlobalLeaderboard(200).then((rows) => {
+            if (!Array.isArray(rows) || !navRankSlot.isConnected) return;
+            const me = rows.find((r) => r && r.user_id === prof.id);
+            const tier = me
+              ? window.ArcadaRanks.getGlobalTier(me.global_score, me.games_played, me.first_places)
+              : null;
+            if (tier && tier.id && tier.id !== 'unranked') {
+              navRankSlot.textContent = '';
+              navRankSlot.title = `Rang mondial : ${tier.name}`;
+              navRankSlot.appendChild(window.ArcadaRanks.createTierIconEl(tier, 15));
+              navRankSlot.classList.add('is-loaded', `tier-${tier.id}`);
+            }
+          }).catch(() => {});
+        }
         const nDot = document.createElement('span');
         nDot.className = 'arc-notif-dot' + (unreadSummary.total_unread > 0 ? ' is-visible' : '');
         nDot.setAttribute('data-notif-dot', '1');

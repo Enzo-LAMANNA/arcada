@@ -245,7 +245,7 @@ window.ARCADA_GAMES = [
     accent: 'blue',
     url: 'games/roboulon/index.html',
     defaultRating: 4.9,
-    description: 'Programme ton robot (↑ ↓ ← → et ⚡) pour activer ponts/pièges et attraper le boulon sur des niveaux infinis.'
+    description: 'Programme ton robot (Fleches et Espace) pour activer ponts/pièges et attraper le boulon sur des niveaux infinis.'
   },
   {
     id: 'tetris',
@@ -395,9 +395,10 @@ window.ARCADA_GAMES = [
     genre: 'plateforme',
     genreLabel: 'PLATEFORME',
     accent: 'yellow',
+    addedOrder: 46,
     url: 'games/pord-shift/index.html',
     defaultRating: 4.9,
-    description: 'Plateformer-runner sci-fi 16-bit : bascule entre Phase Cyan et Phase Ambre en plein saut pour traverser lasers et portails.'
+    description: 'Plateformer-runner sci-fi 16-bit : bascule entre 3 phases chromatiques [A] [Z] [E] pour traverser lasers et portails.'
   },
 
   // RPG

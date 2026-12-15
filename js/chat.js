@@ -313,7 +313,7 @@
           const btnMp = document.createElement('button');
           btnMp.type = 'button';
           btnMp.className = 'arc-chat-mini-act';
-          btnMp.append(makeIcon('chat-envelope', 11, '✉'), document.createTextNode(' MP'));
+          btnMp.append(makeIcon('chat-envelope', 11, 'MP'), document.createTextNode(' MP'));
           btnMp.addEventListener('click', () => openDm({
             id: m.sender_id,
             username: m.username,
@@ -327,7 +327,7 @@
           const btnDel = document.createElement('button');
           btnDel.type = 'button';
           btnDel.className = 'arc-chat-mini-act danger';
-          btnDel.append(makeIcon('chat-trash', 11, '🗑'), document.createTextNode(' SUPPR.'));
+          btnDel.append(makeIcon('chat-trash', 11, 'X'), document.createTextNode(' SUPPR.'));
           btnDel.addEventListener('click', async () => {
             const ok = await window.ArcadaAuth.deleteChatMessage(m.id);
             if (ok) {
@@ -453,7 +453,7 @@
       if (!dmConversations.length) {
         const emp = document.createElement('div');
         emp.className = 'arc-chat-empty';
-        emp.textContent = 'Aucune conversation privée pour le moment. Tape un pseudo ci-dessus ou clique sur « ✉ MP » dans le tchat mondial !';
+        emp.textContent = 'Aucune conversation privée pour le moment. Tape un pseudo ci-dessus ou clique sur « MP » dans le tchat mondial !';
         listBox.appendChild(emp);
         return;
       }
@@ -537,7 +537,7 @@
     const blkBtn = document.createElement('button');
     blkBtn.type = 'button';
     blkBtn.className = 'arc-chat-mini-act danger';
-    blkBtn.textContent = isBlocked ? '✓ DÉBLOQUER' : '✕ BLOQUER';
+    blkBtn.textContent = isBlocked ? 'DÉBLOQUER' : 'BLOQUER';
     blkBtn.addEventListener('click', async () => {
       try {
         const res = await window.ArcadaAuth.toggleBlockUser(activePartner.id);
@@ -591,7 +591,7 @@
           const receipt = document.createElement('span');
           receipt.className = 'arc-dm-receipt' + (seen ? ' is-seen' : '');
           receipt.title = seen ? 'Vu par ' + activePartner.username : 'Envoyé';
-          receipt.appendChild(makeIcon(seen ? 'chat-checks' : 'chat-check', 13, seen ? '✓✓' : '✓'));
+          receipt.appendChild(makeIcon(seen ? 'chat-checks' : 'chat-check', 13, seen ? 'VU' : 'OK'));
           metaRow.appendChild(receipt);
         }
 
@@ -621,9 +621,9 @@
     if (headTitleEl) {
       headTitleEl.textContent = '';
       if (isGlobal) {
-        headTitleEl.append(makeIcon('chat-globe', 15, '🌍'), document.createTextNode('TCHAT PUBLIC (MONDIAL)'));
+        headTitleEl.append(makeIcon('chat-globe', 15, ''), document.createTextNode('TCHAT PUBLIC (MONDIAL)'));
       } else {
-        headTitleEl.append(makeIcon('chat-envelope', 15, '🔒'), document.createTextNode(activePartner ? `PRIVÉ • ${activePartner.username.toUpperCase()}` : 'MESSAGES PRIVÉS (MP)'));
+        headTitleEl.append(makeIcon('chat-envelope', 15, ''), document.createTextNode(activePartner ? `PRIVÉ • ${activePartner.username.toUpperCase()}` : 'MESSAGES PRIVÉS (MP)'));
       }
     }
     showError('');
@@ -737,7 +737,7 @@
     fabBtn.type = 'button';
     fabBtn.className = 'arc-chat-fab';
     fabBtn.setAttribute('aria-label', 'Ouvrir le tchat Arcada');
-    fabBtn.append(makeIcon('chat-bubble', 16, '💬'));
+    fabBtn.append(makeIcon('chat-bubble', 16, 'CHAT'));
     const fabLbl = document.createElement('span');
     fabLbl.textContent = 'TCHAT';
     fabBtn.appendChild(fabLbl);
@@ -762,7 +762,7 @@
     headTitleEl.style.display = 'inline-flex';
     headTitleEl.style.alignItems = 'center';
     headTitleEl.style.gap = '6px';
-    headTitleEl.append(makeIcon('chat-globe', 15, '🌍'), document.createTextNode('TCHAT PUBLIC (MONDIAL)'));
+    headTitleEl.append(makeIcon('chat-globe', 15, ''), document.createTextNode('TCHAT PUBLIC (MONDIAL)'));
     const onPill = document.createElement('span');
     onPill.className = 'arc-chat-online-mini';
     const onDot = document.createElement('span');
@@ -775,7 +775,7 @@
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'arc-chat-close';
-    closeBtn.textContent = '✕';
+    closeBtn.textContent = 'X';
     closeBtn.addEventListener('click', closeDrawer);
     head.append(titleWrap, closeBtn);
 
@@ -785,7 +785,7 @@
     tabGlobalBtn = document.createElement('button');
     tabGlobalBtn.type = 'button';
     tabGlobalBtn.className = 'arc-chat-tab active';
-    tabGlobalBtn.append(makeIcon('chat-globe', 14, '🌍'), document.createTextNode('MONDIAL'));
+    tabGlobalBtn.append(makeIcon('chat-globe', 14, ''), document.createTextNode('MONDIAL'));
     tabGlobalPill = document.createElement('span');
     tabGlobalPill.className = 'arc-chat-tab-pill';
     tabGlobalBtn.appendChild(tabGlobalPill);
@@ -798,7 +798,7 @@
     tabDmBtn = document.createElement('button');
     tabDmBtn.type = 'button';
     tabDmBtn.className = 'arc-chat-tab';
-    tabDmBtn.append(makeIcon('chat-envelope', 14, '✉'), document.createTextNode('PRIVÉ'));
+    tabDmBtn.append(makeIcon('chat-envelope', 14, ''), document.createTextNode('PRIVÉ'));
     tabDmPill = document.createElement('span');
     tabDmPill.className = 'arc-chat-tab-pill';
     tabDmBtn.appendChild(tabDmPill);

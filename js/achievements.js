@@ -3,10 +3,10 @@
   if (window.ArcadaAchievements) return;
 
   const TIERS = [
-    { id: 'bronze',   name: 'Bronze',   icon: '🥉', color: '#f0a875' },
-    { id: 'argent',   name: 'Argent',   icon: '🥈', color: '#f1f5f9' },
-    { id: 'or',       name: 'Or',       icon: '🥇', color: '#facc15' },
-    { id: 'arcadien', name: 'Arcadien', icon: '👑', color: '#fef08a' }
+    { id: 'bronze',   name: 'Bronze',   iconId: 'tier-bronze',   color: '#C47B47' },
+    { id: 'argent',   name: 'Argent',   iconId: 'tier-argent',   color: '#CBD5E1' },
+    { id: 'or',       name: 'Or',       iconId: 'tier-or',       color: '#FDE047' },
+    { id: 'arcadien', name: 'Arcadien', iconId: 'tier-arcadien', color: '#FFFFFF' }
   ];
   const TIER_MAP = new Map(TIERS.map((t) => [t.id, t]));
 
@@ -138,14 +138,14 @@
     };
   }
 
-  // ==================== DÉFINITION DES 72 TROPHÉES ====================
+  // ==================== DÉFINITION DES 72 TROPHÉES (100 % ICÔNES PIXEL ART SVG) ====================
   const GENERAL_TROPHIES = [
-    // ---- 👑 ARCADIEN (Ultimes & Mythiques) ----
+    // ---- ARCADIEN (Ultimes & Mythiques) ----
     {
       id: 'arc_all_games',
       tier: 'arcadien',
       category: 'general',
-      icon: '🌍',
+      iconId: 'ach-globe',
       title: 'Tour du Monde Arcade',
       desc: 'Vous avez joué à tous les jeux au moins une fois (score sur les 37 jeux classés).',
       check: (c) => c.baseGamesCount >= RANKED_BASE_GAMES.length
@@ -154,7 +154,7 @@
       id: 'arc_top1_game',
       tier: 'arcadien',
       category: 'general',
-      icon: '👑',
+      iconId: 'tier-or',
       title: 'Numéro Un Mondial',
       desc: 'Vous avez été Top 1 dans un jeu sur le classement mondial (au moins 2 joueurs classés).',
       check: (c) => c.firstPlaces >= 1
@@ -163,7 +163,7 @@
       id: 'arc_first_arcadien',
       tier: 'arcadien',
       category: 'general',
-      icon: '🌟',
+      iconId: 'tier-arcadien',
       title: 'L\'Élu d\'Arcada',
       desc: 'Atteindre le rang ultime Arcadien sur au moins 1 mini-jeu.',
       check: (c) => c.gameTierCounts.arcadien >= 1
@@ -172,7 +172,7 @@
       id: 'arc_global_top1',
       tier: 'arcadien',
       category: 'general',
-      icon: '🏛️',
+      iconId: 'ach-temple',
       title: 'Empereur du Classement',
       desc: 'Occuper la 1ère place du Classement Mondial (au moins 2 joueurs classés).',
       check: (c) => c.globalRank === 1 && c.globalScore > 0 && c.totalRankedPlayers >= 2
@@ -181,7 +181,7 @@
       id: 'arc_five_top1',
       tier: 'arcadien',
       category: 'general',
-      icon: '⚔️',
+      iconId: 'tier-argent',
       title: 'Hégémonie Totale',
       desc: 'Être Top 1 mondial sur 5 mini-jeux différents (≥ 2 joueurs).',
       check: (c) => c.firstPlaces >= 5
@@ -190,7 +190,7 @@
       id: 'arc_three_champion',
       tier: 'arcadien',
       category: 'general',
-      icon: '🔥',
+      iconId: 'tier-apex',
       title: 'Cœur de Champion',
       desc: 'Atteindre le rang Champion (ou plus) sur 3 mini-jeux différents.',
       check: (c) => c.gameTierCounts.champion >= 3
@@ -199,7 +199,7 @@
       id: 'arc_global_champion',
       tier: 'arcadien',
       category: 'general',
-      icon: '🏆',
+      iconId: 'tier-champion',
       title: 'Légende Vivante',
       desc: 'Atteindre le rang Champion au Classement Mondial (420 000+ PTS).',
       check: (c) => c.globalTierOrder >= 6
@@ -208,18 +208,18 @@
       id: 'arc_global_arcadien',
       tier: 'arcadien',
       category: 'general',
-      icon: '⚡',
+      iconId: 'ach-bolt',
       title: 'Dieu de la Borne',
-      desc: 'Atteindre le rang Arcadien au Classement Mondial (600 000+ PTS & 10× 🥇).',
+      desc: 'Atteindre le rang Arcadien au Classement Mondial (600 000+ PTS & 10× #1).',
       check: (c) => c.globalTierOrder >= 8
     },
 
-    // ---- 🥇 OR (Gros exploits) ----
+    // ---- OR (Gros exploits) ----
     {
       id: 'or_twenty_games',
       tier: 'or',
       category: 'general',
-      icon: '🕹️',
+      iconId: 'ach-joystick',
       title: 'Vétéran de la Borne',
       desc: 'Enregistrer un score sur au moins 20 mini-jeux différents.',
       check: (c) => c.baseGamesCount >= 20
@@ -228,7 +228,7 @@
       id: 'or_three_top1',
       tier: 'or',
       category: 'general',
-      icon: '🏅',
+      iconId: 'ach-medal',
       title: 'Roi des Records',
       desc: 'Être Top 1 mondial sur 3 mini-jeux différents (≥ 2 joueurs).',
       check: (c) => c.firstPlaces >= 3
@@ -237,7 +237,7 @@
       id: 'or_first_diamond',
       tier: 'or',
       category: 'general',
-      icon: '💎',
+      iconId: 'tier-diamant',
       title: 'Éclat de Diamant',
       desc: 'Atteindre le rang Diamant (ou plus) sur au moins 1 mini-jeu.',
       check: (c) => c.gameTierCounts.diamant >= 1
@@ -246,7 +246,7 @@
       id: 'or_first_emerald',
       tier: 'or',
       category: 'general',
-      icon: '❇️',
+      iconId: 'tier-emeraude',
       title: 'Maître Émeraude',
       desc: 'Atteindre le rang Émeraude (ou plus) sur au moins 1 mini-jeu.',
       check: (c) => c.gameTierCounts.emeraude >= 1
@@ -255,7 +255,7 @@
       id: 'or_five_gold',
       tier: 'or',
       category: 'general',
-      icon: '💰',
+      iconId: 'arcoin',
       title: 'Chasseur d\'Or',
       desc: 'Atteindre le rang Or (ou plus) sur 5 mini-jeux différents.',
       check: (c) => c.gameTierCounts.or >= 5
@@ -264,7 +264,7 @@
       id: 'or_global_diamant',
       tier: 'or',
       category: 'general',
-      icon: '🔷',
+      iconId: 'tier-diamant',
       title: 'Élite Diamant',
       desc: 'Atteindre le rang Diamant au Classement Mondial (200 000+ PTS).',
       check: (c) => c.globalTierOrder >= 4
@@ -273,7 +273,7 @@
       id: 'or_fifty_k',
       tier: 'or',
       category: 'general',
-      icon: '💥',
+      iconId: 'ach-burst',
       title: 'Machine à Points',
       desc: 'Dépasser 50 000 points sur un seul mini-jeu.',
       check: (c) => c.maxDescScore >= 50000
@@ -282,18 +282,18 @@
       id: 'or_all_genres',
       tier: 'or',
       category: 'general',
-      icon: '🎭',
+      iconId: 'ach-masks',
       title: 'Polyvalent Absolu',
       desc: 'Enregistrer un score dans chacune des 7 catégories de jeux.',
       check: (c) => c.genresPlayedCount >= 7
     },
 
-    // ---- 🥈 ARGENT (Progression solide) ----
+    // ---- ARGENT (Progression solide) ----
     {
       id: 'arg_ten_games',
       tier: 'argent',
       category: 'general',
-      icon: '🎲',
+      iconId: 'ach-dice',
       title: 'Touche-à-Tout',
       desc: 'Enregistrer un score sur au moins 10 mini-jeux différents.',
       check: (c) => c.baseGamesCount >= 10
@@ -302,7 +302,7 @@
       id: 'arg_five_silver',
       tier: 'argent',
       category: 'general',
-      icon: '🪙',
+      iconId: 'arcoin',
       title: 'Collectionneur d\'Argent',
       desc: 'Atteindre le rang Argent (ou plus) sur 5 mini-jeux différents.',
       check: (c) => c.gameTierCounts.argent >= 5
@@ -311,7 +311,7 @@
       id: 'arg_first_gold',
       tier: 'argent',
       category: 'general',
-      icon: '✨',
+      iconId: 'ach-sparkle',
       title: 'Premier Lingot',
       desc: 'Atteindre le rang Or (ou plus) sur au moins 1 mini-jeu.',
       check: (c) => c.gameTierCounts.or >= 1
@@ -320,7 +320,7 @@
       id: 'arg_first_podium',
       tier: 'argent',
       category: 'general',
-      icon: '🥉',
+      iconId: 'trophy',
       title: 'Sur la Boîte',
       desc: 'Finir sur le podium (Top 3) d\'un jeu avec au moins 2 joueurs classés.',
       check: (c) => c.podiums >= 1
@@ -329,7 +329,7 @@
       id: 'arg_three_podiums',
       tier: 'argent',
       category: 'general',
-      icon: '🎯',
+      iconId: 'ach-target',
       title: 'Habitué du Podium',
       desc: 'Cumuler au moins 3 podiums (Top 3) sur des mini-jeux différents.',
       check: (c) => c.podiums >= 3
@@ -338,7 +338,7 @@
       id: 'arg_global_argent',
       tier: 'argent',
       category: 'general',
-      icon: '📈',
+      iconId: 'ach-chart',
       title: 'Joueur Confirmé',
       desc: 'Atteindre le rang Argent au Classement Mondial (50 000+ PTS).',
       check: (c) => c.globalTierOrder >= 2
@@ -347,7 +347,7 @@
       id: 'arg_global_or',
       tier: 'argent',
       category: 'general',
-      icon: '🏅',
+      iconId: 'tier-or',
       title: 'Pilier d\'Arcada',
       desc: 'Atteindre le rang Or au Classement Mondial (120 000+ PTS).',
       check: (c) => c.globalTierOrder >= 3
@@ -356,18 +356,18 @@
       id: 'arg_ten_k',
       tier: 'argent',
       category: 'general',
-      icon: '⚡',
+      iconId: 'ach-bolt',
       title: 'Club des 10 000',
       desc: 'Réaliser au moins 10 000 points sur n\'importe quel mini-jeu.',
       check: (c) => c.maxDescScore >= 10000
     },
 
-    // ---- 🥉 BRONZE (Découvertes & Trucs Bêtes / Fun !) ----
+    // ---- BRONZE (Découvertes & Trucs Bêtes / Fun !) ----
     {
       id: 'brz_welcome',
       tier: 'bronze',
       category: 'fun',
-      icon: '🎫',
+      iconId: 'ach-ticket',
       title: 'Bienvenue dans l\'Arcade',
       desc: 'Créer un compte joueur sur Arcada. Facile, non ?',
       check: (c) => c.hasProfile
@@ -376,7 +376,7 @@
       id: 'brz_bio',
       tier: 'bronze',
       category: 'fun',
-      icon: '✍️',
+      iconId: 'ach-pen',
       title: 'Poète du Dimanche',
       desc: 'Ajouter une biographie sur son profil (même trois petits mots !).',
       check: (c) => c.bio.length >= 1
@@ -385,7 +385,7 @@
       id: 'brz_bio_long',
       tier: 'bronze',
       category: 'fun',
-      icon: '📖',
+      iconId: 'ach-book',
       title: 'Raconte ta Vie',
       desc: 'Écrire une biographie d\'au moins 40 caractères sur son profil.',
       check: (c) => c.bio.length >= 40
@@ -394,7 +394,7 @@
       id: 'brz_avatar',
       tier: 'bronze',
       category: 'fun',
-      icon: '🖼️',
+      iconId: 'ach-frame',
       title: 'Tête d\'Affiche',
       desc: 'Ajouter sa propre photo de profil (.PNG ou .JPEG).',
       check: (c) => c.hasAvatar
@@ -403,7 +403,7 @@
       id: 'brz_full_profile',
       tier: 'bronze',
       category: 'fun',
-      icon: '⭐',
+      iconId: 'record-star',
       title: 'Profil 5 Étoiles',
       desc: 'Avoir à la fois une photo de profil ET une biographie remplie.',
       check: (c) => c.hasAvatar && c.bio.length >= 1
@@ -412,7 +412,7 @@
       id: 'brz_flag',
       tier: 'bronze',
       category: 'fun',
-      icon: '✈️',
+      iconId: 'ach-plane',
       title: 'Passeport Exotique',
       desc: 'Choisir un autre drapeau que la France sur son profil.',
       check: (c) => c.hasProfile && c.country !== 'FR'
@@ -421,7 +421,7 @@
       id: 'brz_pioneer',
       tier: 'bronze',
       category: 'fun',
-      icon: '⚜️',
+      iconId: 'ach-fleur',
       title: 'Membre Fondateur',
       desc: 'Faire partie des 10 premiers joueurs à avoir créé un compte sur Arcada.',
       check: (c) => c.founderRank >= 1 && c.founderRank <= 10
@@ -430,7 +430,7 @@
       id: 'brz_first_score',
       tier: 'bronze',
       category: 'general',
-      icon: '🪙',
+      iconId: 'arcoin',
       title: 'Premier Crédit',
       desc: 'Enregistrer son tout premier score classé en Mode Solo.',
       check: (c) => c.baseGamesCount >= 1
@@ -439,7 +439,7 @@
       id: 'brz_three_games',
       tier: 'bronze',
       category: 'general',
-      icon: '🎮',
+      iconId: 'gamepad',
       title: 'Petit Curieux',
       desc: 'Enregistrer un score sur au moins 3 mini-jeux différents.',
       check: (c) => c.baseGamesCount >= 3
@@ -448,7 +448,7 @@
       id: 'brz_first_medal',
       tier: 'bronze',
       category: 'general',
-      icon: '🥉',
+      iconId: 'tier-bronze',
       title: 'Première Médaille',
       desc: 'Atteindre au moins le rang Bronze sur 1 mini-jeu.',
       check: (c) => c.gameTierCounts.bronze >= 1
@@ -457,7 +457,7 @@
       id: 'brz_tiny_score',
       tier: 'bronze',
       category: 'fun',
-      icon: '😅',
+      iconId: 'ach-smile',
       title: 'L\'Important c\'est de Participer',
       desc: 'Enregistrer un tout petit score (sous le seuil Bronze) sur un mini-jeu.',
       check: (c) => c.hasUnrankedScore
@@ -466,7 +466,7 @@
       id: 'brz_global_bronze',
       tier: 'bronze',
       category: 'general',
-      icon: '🛡️',
+      iconId: 'tier-bronze',
       title: 'Entrée au Panthéon',
       desc: 'Apparaître au Classement Mondial (au moins 1 score classé — rang Bronze).',
       check: (c) => c.globalTierOrder >= 1
@@ -475,51 +475,51 @@
 
   // ---- 1 TROPHÉE DÉDIÉ POUR CHACUN DES 37 MINI-JEUX CLASSÉS ----
   const GAME_TROPHY_SPECS = [
-    ['rc-racing',       'argent', '🏎️', 'Pilote Officiel',         'Terminer une course RC Racing sous 01:30.00.',           9000,  true],
-    ['space-invaders',  'argent', '👾', 'Défenseur Galactique',    'Atteindre 2 500 pts dans Space Invaders.',               2500,  false],
-    ['crossy-chicken',  'bronze', '🐔', 'Pourquoi le Poulet ?',    'Traverser 45 lignes dans Poulet Road.',                  45,    false],
-    ['asteroids',       'argent', '🚀', 'Bricoleur Spatial',       'Marquer 4 000 pts dans Jupiter 2011.',                   4000,  false],
-    ['piano-tiles',     'argent', '🎹', 'Mozart en Pixels',        'Enchaîner jusqu\'à 1 000 pts sur Piano Tiles.',          1000,  false],
-    ['jetpack-joyride', 'argent', '🎒', 'À Fond la Caisse',        'Parcourir 1 500 m dans Jetpack Évasion.',                1500,  false],
-    ['joust',           'argent', '🦅', 'Chevalier Volant',        'Atteindre 6 000 pts dans Joust.',                        6000,  false],
-    ['missile-command', 'argent', '🚀', 'Bouclier Urbain',         'Défendre vos villes jusqu\'à 6 000 pts.',                6000,  false],
-    ['tempest',         'argent', '🌀', 'Maître du Vortex',        'Atteindre 9 000 pts dans Tempest.',                      9000,  false],
-    ['tapper',          'argent', '🍺', 'Barman Express',          'Servir les clients jusqu\'à 6 000 pts dans Tapper.',     6000,  false],
-    ['pang',            'argent', '🫧', 'Bulle-Buster',            'Éclater les bulles jusqu\'à 8 000 pts dans Pang.',       8000,  false],
-    ['dig-dug',         'argent', '⛏️', 'Taupe Professionnelle',   'Atteindre 5 000 pts dans Dig Dug.',                      5000,  false],
-    ['pacman',          'argent', '🟡', 'Gobe-Fantômes',           'Engloutir 3 500 pts dans Pac-Man.',                      3500,  false],
-    ['snake',           'bronze', '🐍', 'Anaconda Pixel',          'Atteindre 40 pts dans Snake.',                           40,    false],
-    ['qbert',           'argent', '🟧', 'Sauteur de Pyramide',     'Marquer 5 000 pts dans Q*bert.',                         5000,  false],
-    ['roboulon',        'argent', '🤖', 'Mécanicien Génial',       'Atteindre le niveau 6 dans Roboulon.',                   6,     false],
-    ['tetris',          'argent', '🧱', 'Architecte des Blocs',    'Empiler les briques jusqu\'à 3 000 pts dans Tetris.',    3000,  false],
-    ['sudoku',          'bronze', '🔢', 'Cerveau en Béton',        'Marquer 500 pts au Sudoku.',                             500,   false],
-    ['hangman',         'bronze', '📝', 'Maître du Dictionnaire',  'Enchaîner une série de 5 mots au Pendu.',                5,     false],
-    ['chess',           'or',     '♟️', 'Petit Grand-Maître',      'Cumuler 5 victoires aux Échecs.',                        5,     false],
-    ['checkers',        'or',     '🔴', 'Roi du Damier',           'Cumuler 5 victoires aux Dames.',                         5,     false],
-    ['2048',            'argent', '🔲', 'Fusion Ultime',           'Atteindre 4 000 pts sur 2048.',                          4000,  false],
-    ['burgertime',      'argent', '🍔', 'Chef Étoilé',             'Préparer des burgers jusqu\'à 5 000 pts.',               5000,  false],
-    ['bubble-bobble',   'or',     '🐉', 'Chasseur de Bulles',      'Atteindre 35 000 pts dans Bubble Bobble.',               35000, false],
-    ['snow-bros',       'or',     '⛄', 'Roi des Neiges',          'Rouler les ennemis jusqu\'à 35 000 pts dans Snow Bros.', 35000, false],
-    ['magma-slam',      'or',     '🌋', 'Cœur de Volcan',          'Dompter la lave jusqu\'à 35 000 pts dans Magma Slam.',   35000, false],
-    ['astro-vac',       'or',     '🧹', 'Aspirateur Cosmique',     'Nettoyer la galaxie jusqu\'à 35 000 pts dans Astro Vac.',35000, false],
-    ['flappy-bird',     'bronze', '🐦', 'Battement d\'Ailes',      'Passer 15 tuyaux dans Flappy Bird.',                     15,    false],
-    ['platformer',      'bronze', '🏃', 'Aventurier 2D',           'Atteindre le niveau 5 dans Plateformer.',                5,     false],
-    ['dino-runner',     'bronze', '🦖', 'Sans Wi-Fi, Tranquille',  'Courir jusqu\'à 800 pts dans Dino Runner.',              800,   false],
-    ['dungeon-rpg',     'argent', '⚔️', 'Pourfendeur de Monstres', 'Atteindre 1 000 pts dans Donjon RPG.',                   1000,  false],
-    ['pong',            'bronze', '🏓', 'Raquette de Feu',         'Marquer 5 points contre l\'IA dans Pong.',               5,     false],
-    ['breakout',        'argent', '🧱', 'Démolisseur',             'Casser les briques jusqu\'à 2 500 pts.',                 2500,  false],
-    ['paperboy',        'argent', '📰', 'Livreur Turbo',           'Distribuer les journaux jusqu\'à 5 000 pts.',            5000,  false],
-    ['turbo-dash',      'argent', '💨', 'Vitesse Lumière',         'Filer dans le trafic jusqu\'à 2 000 pts.',               2000,  false],
-    ['douane-express',  'argent', '🛂', 'Inspecteur Impitoyable',  'Contrôler la frontière jusqu\'à 2 500 pts.',             2500,  false],
-    ['horror-terminal', 'or',     '👁️', 'Explorateur du Vide',     'Découvrir 15 codes secrets dans VOID.EXE.',              15,    false]
+    ['rc-racing',       'argent', 'ach-car',      'Pilote Officiel',         'Terminer une course RC Racing sous 01:30.00.',           9000,  true],
+    ['space-invaders',  'argent', 'ach-alien',    'Défenseur Galactique',    'Atteindre 2 500 pts dans Space Invaders.',               2500,  false],
+    ['crossy-chicken',  'bronze', 'ach-chicken',  'Pourquoi le Poulet ?',    'Traverser 45 lignes dans Poulet Road.',                  45,    false],
+    ['asteroids',       'argent', 'ach-rocket',   'Bricoleur Spatial',       'Marquer 4 000 pts dans Jupiter 2011.',                   4000,  false],
+    ['piano-tiles',     'argent', 'ach-piano',    'Mozart en Pixels',        'Enchaîner jusqu\'à 1 000 pts sur Piano Tiles.',          1000,  false],
+    ['jetpack-joyride', 'argent', 'ach-jetpack',  'À Fond la Caisse',        'Parcourir 1 500 m dans Jetpack Évasion.',                1500,  false],
+    ['joust',           'argent', 'ach-bird',     'Chevalier Volant',        'Atteindre 6 000 pts dans Joust.',                        6000,  false],
+    ['missile-command', 'argent', 'ach-rocket',   'Bouclier Urbain',         'Défendre vos villes jusqu\'à 6 000 pts.',                6000,  false],
+    ['tempest',         'argent', 'ach-vortex',   'Maître du Vortex',        'Atteindre 9 000 pts dans Tempest.',                      9000,  false],
+    ['tapper',          'argent', 'ach-mug',      'Barman Express',          'Servir les clients jusqu\'à 6 000 pts dans Tapper.',     6000,  false],
+    ['pang',            'argent', 'ach-bubble',   'Bulle-Buster',            'Éclater les bulles jusqu\'à 8 000 pts dans Pang.',       8000,  false],
+    ['dig-dug',         'argent', 'ach-pickaxe',  'Taupe Professionnelle',   'Atteindre 5 000 pts dans Dig Dug.',                      5000,  false],
+    ['pacman',          'argent', 'ach-pacman',   'Gobe-Fantômes',           'Engloutir 3 500 pts dans Pac-Man.',                      3500,  false],
+    ['snake',           'bronze', 'ach-snake',    'Anaconda Pixel',          'Atteindre 40 pts dans Snake.',                           40,    false],
+    ['qbert',           'argent', 'ach-cube',     'Sauteur de Pyramide',     'Marquer 5 000 pts dans Q*bert.',                         5000,  false],
+    ['roboulon',        'argent', 'ach-robot',    'Mécanicien Génial',       'Atteindre le niveau 6 dans Roboulon.',                   6,     false],
+    ['tetris',          'argent', 'ach-bricks',   'Architecte des Blocs',    'Empiler les briques jusqu\'à 3 000 pts dans Tetris.',    3000,  false],
+    ['sudoku',          'bronze', 'ach-grid',     'Cerveau en Béton',        'Marquer 500 pts au Sudoku.',                             500,   false],
+    ['hangman',         'bronze', 'ach-pen',      'Maître du Dictionnaire',  'Enchaîner une série de 5 mots au Pendu.',                5,     false],
+    ['chess',           'or',     'ach-chess',    'Petit Grand-Maître',      'Cumuler 5 victoires aux Échecs.',                        5,     false],
+    ['checkers',        'or',     'ach-disc',     'Roi du Damier',           'Cumuler 5 victoires aux Dames.',                         5,     false],
+    ['2048',            'argent', 'ach-grid',     'Fusion Ultime',           'Atteindre 4 000 pts sur 2048.',                          4000,  false],
+    ['burgertime',      'argent', 'ach-burger',   'Chef Étoilé',             'Préparer des burgers jusqu\'à 5 000 pts.',               5000,  false],
+    ['bubble-bobble',   'or',     'ach-dragon',   'Chasseur de Bulles',      'Atteindre 35 000 pts dans Bubble Bobble.',               35000, false],
+    ['snow-bros',       'or',     'ach-snowman',  'Roi des Neiges',          'Rouler les ennemis jusqu\'à 35 000 pts dans Snow Bros.', 35000, false],
+    ['magma-slam',      'or',     'ach-volcano',  'Cœur de Volcan',          'Dompter la lave jusqu\'à 35 000 pts dans Magma Slam.',   35000, false],
+    ['astro-vac',       'or',     'ach-vac',      'Aspirateur Cosmique',     'Nettoyer la galaxie jusqu\'à 35 000 pts dans Astro Vac.',35000, false],
+    ['flappy-bird',     'bronze', 'ach-bird',     'Battement d\'Ailes',      'Passer 15 tuyaux dans Flappy Bird.',                     15,    false],
+    ['platformer',      'bronze', 'ach-runner',   'Aventurier 2D',           'Atteindre le niveau 5 dans Plateformer.',                5,     false],
+    ['dino-runner',     'bronze', 'ach-dino',     'Sans Wi-Fi, Tranquille',  'Courir jusqu\'à 800 pts dans Dino Runner.',              800,   false],
+    ['dungeon-rpg',     'argent', 'tier-argent',  'Pourfendeur de Monstres', 'Atteindre 1 000 pts dans Donjon RPG.',                   1000,  false],
+    ['pong',            'bronze', 'ach-paddle',   'Raquette de Feu',         'Marquer 5 points contre l\'IA dans Pong.',               5,     false],
+    ['breakout',        'argent', 'ach-bricks',   'Démolisseur',             'Casser les briques jusqu\'à 2 500 pts.',                 2500,  false],
+    ['paperboy',        'argent', 'ach-news',     'Livreur Turbo',           'Distribuer les journaux jusqu\'à 5 000 pts.',            5000,  false],
+    ['turbo-dash',      'argent', 'ach-wind',     'Vitesse Lumière',         'Filer dans le trafic jusqu\'à 2 000 pts.',               2000,  false],
+    ['douane-express',  'argent', 'ach-passport', 'Inspecteur Impitoyable',  'Contrôler la frontière jusqu\'à 2 500 pts.',             2500,  false],
+    ['horror-terminal', 'or',     'eye-on',       'Explorateur du Vide',     'Découvrir 15 codes secrets dans VOID.EXE.',              15,    false]
   ];
 
-  const GAME_TROPHIES = GAME_TROPHY_SPECS.map(([gameId, tier, icon, title, desc, target, isAsc]) => ({
+  const GAME_TROPHIES = GAME_TROPHY_SPECS.map(([gameId, tier, iconId, title, desc, target, isAsc]) => ({
     id: `game_${gameId}`,
     tier,
     category: 'game',
     gameId,
-    icon,
+    iconId,
     title,
     desc,
     check: (c) => {
@@ -528,6 +528,19 @@
       return isAsc ? val <= target : val >= target;
     }
   }));
+
+  function createTrophyIconEl(trophy, size = 24) {
+    const iconId = (trophy && trophy.iconId) || 'trophy';
+    if (window.ArcadaIcons && window.ArcadaIcons.has(iconId)) {
+      return window.ArcadaIcons.create(iconId, size, 'trophy-px-ico');
+    }
+    if (window.ArcadaIcons && window.ArcadaIcons.has('trophy')) {
+      return window.ArcadaIcons.create('trophy', size, 'trophy-px-ico');
+    }
+    const span = document.createElement('span');
+    span.textContent = '*';
+    return span;
+  }
 
   const LIST = [...GENERAL_TROPHIES, ...GAME_TROPHIES];
 
@@ -587,14 +600,19 @@
 
     const iconWrap = document.createElement('div');
     iconWrap.className = 'arc-trophy-toast-icon';
-    iconWrap.textContent = trophy.icon;
+    iconWrap.appendChild(createTrophyIconEl(trophy, 26));
 
     const textWrap = document.createElement('div');
     textWrap.className = 'arc-trophy-toast-body';
 
     const head = document.createElement('div');
     head.className = 'arc-trophy-toast-head';
-    head.textContent = `🏆 VOUS AVEZ EU UN TROPHÉE (${tierInfo.name.toUpperCase()}) !`;
+    if (window.ArcadaIcons && window.ArcadaIcons.has('trophy')) {
+      head.appendChild(window.ArcadaIcons.create('trophy', 13));
+    }
+    const headTxt = document.createElement('span');
+    headTxt.textContent = `VOUS AVEZ EU UN TROPHÉE (${tierInfo.name.toUpperCase()}) !`;
+    head.appendChild(headTxt);
 
     const title = document.createElement('div');
     title.className = 'arc-trophy-toast-title';
@@ -690,6 +708,7 @@
   window.ArcadaAchievements = Object.freeze({
     TIERS: Object.freeze(TIERS),
     LIST: Object.freeze(LIST),
+    createTrophyIconEl,
     evaluatePlayer,
     showToast,
     checkAndNotifyCurrentUser

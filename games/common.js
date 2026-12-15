@@ -892,7 +892,11 @@
 
   window.addEventListener('DOMContentLoaded', lockMaxDifficulty);
 
-  // Unifier le logo Borne d'Arcade "ARCADA / GAME ARCADE" à l'identique de l'accueil/village sur toutes les pages de jeux
+  // Unifier le logo Planète Terre + Anneau Saturne "ARCADA / GAME ARCADE" et le favicon sur toutes les pages de jeux
+  const arcadaFaviconHref = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23070919'/><rect x='2' y='2' width='1' height='1' fill='%2367e8f9'/><rect x='13' y='2' width='1' height='1' fill='%23facc15'/><rect x='12' y='3' width='3' height='2' fill='%23a855f7'/><rect x='5' y='4' width='6' height='7' fill='%230284c7'/><rect x='3' y='6' width='10' height='5' fill='%230369a1'/><rect x='5' y='4' width='3' height='2' fill='%2338bdf8'/><rect x='4' y='6' width='3' height='3' fill='%2322c55e'/><rect x='9' y='5' width='3' height='3' fill='%2322c55e'/><rect x='7' y='9' width='2' height='2' fill='%2316a34a'/><rect x='3' y='11' width='10' height='1' fill='%2322d3ee'/><rect x='0' y='10' width='3' height='2' fill='%23a855f7'/><rect x='2' y='9' width='3' height='2' fill='%2322d3ee'/><rect x='5' y='8' width='3' height='2' fill='%2367e8f9'/><rect x='8' y='7' width='3' height='2' fill='%2322d3ee'/><rect x='11' y='6' width='3' height='2' fill='%23a855f7'/><rect x='13' y='5' width='3' height='2' fill='%23ff2a85'/></svg>";
+  const favLink = document.querySelector('link[rel="icon"]');
+  if (favLink) favLink.setAttribute('href', arcadaFaviconHref);
+
   const topbarHeader = document.querySelector('header.topbar');
   if (topbarHeader && !isDuoChild) {
     topbarHeader.classList.add('navbar');
@@ -904,25 +908,21 @@
   const brandMini = document.querySelector('.brand-mini');
   if (brandMini && !isDuoChild) {
     const arcadeLogoSvg = `
-      <svg class="brand-icon" viewBox="0 0 20 22" fill="none" shape-rendering="crispEdges" aria-hidden="true">
-        <rect x="3" y="1" width="14" height="20" fill="#13193B"/>
-        <rect x="2" y="2" width="1" height="18" fill="#3B82F6"/>
-        <rect x="17" y="2" width="1" height="18" fill="#3B82F6"/>
-        <rect x="3" y="1" width="14" height="1" fill="#3B82F6"/>
-        <rect x="3" y="20" width="14" height="1" fill="#3B82F6"/>
-        <rect x="4" y="2" width="12" height="3" fill="#1E295E"/>
-        <rect x="6" y="3" width="8" height="1" fill="#FF1B7C"/>
-        <rect x="4" y="6" width="12" height="7" fill="#070A1D"/>
-        <rect x="5" y="7" width="10" height="5" fill="#0B1330"/>
-        <rect x="6" y="8" width="3" height="3" fill="#38BDF8"/>
-        <rect x="11" y="9" width="3" height="2" fill="#FACC15"/>
-        <rect x="3" y="14" width="14" height="2" fill="#2563EB"/>
-        <rect x="5" y="12" width="1" height="3" fill="#FF1B7C"/>
-        <rect x="4" y="11" width="3" height="2" fill="#FF1B7C"/>
-        <rect x="11" y="14" width="2" height="1" fill="#6EE71B"/>
-        <rect x="14" y="14" width="2" height="1" fill="#FACC15"/>
-        <rect x="7" y="17" width="6" height="3" fill="#070A1D"/>
-        <rect x="9" y="18" width="2" height="1" fill="#FF1B7C"/>
+      <svg class="brand-icon" viewBox="0 0 28 24" fill="none" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="3" y="3" width="1" height="1" fill="#67e8f9"/><rect x="24" y="3" width="1" height="1" fill="#facc15"/><rect x="25" y="16" width="1" height="1" fill="#e879f9"/>
+        <rect x="2" y="13" width="3" height="1" fill="#7c3aed"/><rect x="1" y="14" width="3" height="2" fill="#6d28d9"/><rect x="3" y="12" width="3" height="1" fill="#a855f7"/>
+        <rect x="21" y="5" width="4" height="1" fill="#a855f7"/><rect x="23" y="4" width="3" height="2" fill="#c084fc"/><rect x="24" y="6" width="3" height="2" fill="#7c3aed"/>
+        <rect x="10" y="4" width="8" height="1" fill="#090d24"/><rect x="8" y="5" width="2" height="1" fill="#090d24"/><rect x="18" y="5" width="2" height="1" fill="#090d24"/><rect x="7" y="6" width="1" height="2" fill="#090d24"/><rect x="20" y="6" width="1" height="2" fill="#090d24"/><rect x="6" y="8" width="1" height="4" fill="#090d24"/><rect x="21" y="8" width="1" height="4" fill="#090d24"/><rect x="5" y="12" width="1" height="5" fill="#090d24"/><rect x="22" y="12" width="1" height="5" fill="#090d24"/><rect x="5" y="17" width="18" height="1" fill="#090d24"/>
+        <rect x="10" y="5" width="8" height="12" fill="#0284c7"/><rect x="8" y="6" width="12" height="11" fill="#0284c7"/><rect x="7" y="8" width="14" height="9" fill="#0369a1"/><rect x="6" y="12" width="16" height="5" fill="#1d4ed8"/>
+        <rect x="10" y="5" width="5" height="2" fill="#38bdf8"/><rect x="8" y="6" width="4" height="3" fill="#38bdf8"/><rect x="9" y="6" width="2" height="1" fill="#7dd3fc"/>
+        <rect x="18" y="7" width="2" height="10" fill="#1e3a8a"/><rect x="19" y="9" width="2" height="8" fill="#172554"/>
+        <rect x="8" y="8" width="3" height="2" fill="#22c55e"/><rect x="7" y="10" width="4" height="3" fill="#16a34a"/><rect x="9" y="13" width="3" height="2" fill="#15803d"/><rect x="8" y="8" width="2" height="1" fill="#4ade80"/>
+        <rect x="14" y="6" width="4" height="2" fill="#22c55e"/><rect x="15" y="8" width="4" height="3" fill="#16a34a"/><rect x="16" y="11" width="3" height="2" fill="#15803d"/><rect x="14" y="6" width="2" height="1" fill="#86efac"/>
+        <rect x="13" y="14" width="3" height="2" fill="#22c55e"/>
+        <rect x="6" y="16" width="16" height="1" fill="#22d3ee"/><rect x="9" y="16" width="10" height="1" fill="#a5f3fc"/>
+        <rect x="6" y="15" width="4" height="1" fill="#090d24"/><rect x="10" y="14" width="4" height="1" fill="#090d24"/><rect x="14" y="13" width="4" height="1" fill="#090d24"/>
+        <rect x="1" y="16" width="3" height="2" fill="#a855f7"/><rect x="2" y="15" width="3" height="2" fill="#22d3ee"/><rect x="4" y="14" width="3" height="2" fill="#22d3ee"/><rect x="6" y="13" width="4" height="2" fill="#06b6d4"/><rect x="9" y="12" width="4" height="2" fill="#22d3ee"/><rect x="12" y="11" width="4" height="2" fill="#67e8f9"/><rect x="15" y="10" width="4" height="2" fill="#22d3ee"/><rect x="18" y="9" width="4" height="2" fill="#a855f7"/><rect x="21" y="8" width="4" height="2" fill="#c084fc"/><rect x="24" y="7" width="3" height="2" fill="#f43f8e"/>
+        <rect x="3" y="15" width="2" height="1" fill="#67e8f9"/><rect x="7" y="13" width="3" height="1" fill="#cffafe"/><rect x="13" y="11" width="3" height="1" fill="#ffffff"/><rect x="19" y="9" width="2" height="1" fill="#e879f9"/>
       </svg>`;
     const link = document.createElement('a');
     link.href = homeUrl;
@@ -1448,7 +1448,7 @@
     btnQuit.className = 'arc-pause-btn arc-pause-btn-quit';
     btnQuit.textContent = isOnlineMatch
       ? 'QUITTER'
-      : '✕ QUITTER LA PARTIE';
+      : 'QUITTER LA PARTIE';
     btnQuit.addEventListener('click', async () => {
       if (isDuoChild) {
         window.parent.postMessage({ type: 'arcada-duo-quit' }, DUO_PARENT_ORIGIN);
@@ -1778,7 +1778,7 @@
       fsStageBtn.title = active ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)';
     }
     if (fsCtrlBtn) {
-      fsCtrlBtn.textContent = active ? '✕ QUITTER PLEIN ÉCRAN' : '⛶ PLEIN ÉCRAN';
+      fsCtrlBtn.textContent = active ? 'QUITTER PLEIN ÉCRAN' : 'PLEIN ÉCRAN';
     }
   }
 
@@ -1855,7 +1855,7 @@
     fsCtrlBtn = document.createElement('button');
     fsCtrlBtn.type = 'button';
     fsCtrlBtn.className = 'ctrl-btn btn-fs-ctrl';
-    fsCtrlBtn.textContent = '⛶ PLEIN ÉCRAN';
+    fsCtrlBtn.textContent = 'PLEIN ÉCRAN';
     fsCtrlBtn.title = 'Activer le plein écran (F)';
     fsCtrlBtn.addEventListener('click', toggleFullscreen);
     controlsBar.appendChild(fsCtrlBtn);
@@ -1933,7 +1933,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=26';
+  accCss.href = '../../css/account.css?v=30';
   document.head.appendChild(accCss);
 
   // Chargement des modules Vague 1B (Audio modulaire, Paramètres Engrenage & Manette Gamepad API + Tactile)
@@ -2154,7 +2154,7 @@
           const achieved = scoreVal > 0 && (cfg.asc ? scoreVal <= ref.thr : scoreVal >= ref.thr);
           ref.card.classList.toggle('unlocked', achieved);
           ref.card.classList.toggle('current', tier.id === ref.tier.id);
-          ref.chkEl.textContent = achieved ? '✓ ATTEINT' : '';
+          ref.chkEl.textContent = achieved ? 'ATTEINT' : '';
         });
 
         nextSlot.innerHTML = '';
@@ -2403,7 +2403,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=39&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=42&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
