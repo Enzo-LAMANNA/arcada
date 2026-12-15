@@ -633,7 +633,7 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
-          console.warn('[Arcada Score]', targetGid, res);
+          console.error('[Arcada Score]', targetGid, res);
           if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
         }
         if (pendingByGameId.size > 0) {
@@ -690,10 +690,10 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
-          if (['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate'].includes(res.reason)) {
+          if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'invalid', 'guest'].includes(res.reason)) {
             if (pendingByGameId.get(targetGid) === targetScore) pendingByGameId.delete(targetGid);
           }
-          console.warn('[Arcada Score]', targetGid, res);
+          console.error('[Arcada Score]', targetGid, res);
           if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
         }
         if (pendingByGameId.size > 0) {
@@ -740,14 +740,15 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
-          if (['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate'].includes(res.reason)) {
+          if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'invalid', 'guest'].includes(res.reason)) {
             if (pendingCloudScore === targetScore) pendingCloudScore = null;
           }
-          console.warn('[Arcada Score]', gameSlug, res);
+          console.error('[Arcada Score]', gameSlug, res);
           if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
         }
       }
-    } catch (_) {
+    } catch (err) {
+      console.error('[Arcada Score]', getEffectiveRankGameId(), err);
       if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
     } finally {
       isSubmittingNow = false;
@@ -2403,7 +2404,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=43&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=44&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
@@ -2674,7 +2675,9 @@
         rotateSessionPending = true;
         const doRotate = () => {
           rotateSessionPending = false;
-          ensureServerSession(getEffectiveRankGameId(), true);
+          if (pendingCloudScore === null && pendingByGameId.size === 0) {
+            ensureServerSession(getEffectiveRankGameId(), true);
+          }
         };
         if ((pendingCloudScore !== null || pendingByGameId.size > 0) && !domTamperLocked) {
           clearTimeout(scoreSubmitTimer);

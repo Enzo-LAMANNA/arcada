@@ -110,7 +110,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=42"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('ringCanvas');
@@ -882,6 +882,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let animClock = 0;
     let lastTime = 0;
 
@@ -1028,8 +1029,14 @@
       gameOver = true;
       triggerShake(8, 0.32);
       spawnParticles(player.wx, Math.min(H - 20, player.y - 16), '#ff1b7c', 26, 240);
-      saveBest(score);
-      window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+      const finalScore = Math.round(score);
+      if (!scoreSubmittedThisRun && finalScore > 0) {
+        scoreSubmittedThisRun = true;
+        saveBest(finalScore);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+      } else {
+        saveBest(finalScore);
+      }
       overlayBadge.textContent = `${reasonText} — ${Math.floor(worldDist / 10)} M`;
       overlayTitle.textContent = 'GAME OVER';
       overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Évite les fosses, glisse sous les lasers et garde toujours au moins 1 anneau !`;
@@ -1284,6 +1291,7 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       score = 0;
       ringCount = 0;
       combo = 1;

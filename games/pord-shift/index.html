@@ -143,7 +143,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=44"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('pordCanvas');
@@ -802,6 +802,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let score = 0;
     let distScoreAcc = 0;
     let coresCollected = 0;
@@ -1034,8 +1035,14 @@
       if (hp <= 0) {
         running = false;
         gameOver = true;
-        saveBest(score);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        const finalScore = Math.round(score);
+        if (!scoreSubmittedThisRun && finalScore > 0) {
+          scoreSubmittedThisRun = true;
+          saveBest(finalScore);
+          window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+        } else {
+          saveBest(finalScore);
+        }
         overlayBadge.textContent = `${BIOMES[currBiomeIdx % BIOMES.length].name} — ${coresCollected} NOYAUX`;
         overlayTitle.textContent = 'GAME OVER';
         overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS.`;
@@ -1076,6 +1083,7 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       score = 0;
       distScoreAcc = 0;
       coresCollected = 0;

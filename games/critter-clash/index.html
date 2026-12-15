@@ -272,7 +272,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=43"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('clashCanvas');
@@ -1298,6 +1298,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let choosingUpgrade = false;
     let currentOfferings = [];
 
@@ -1649,6 +1650,7 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       choosingUpgrade = false;
       upgradeModal.classList.add('hidden');
 
@@ -1851,10 +1853,17 @@
       player.y = Math.max(ARENA_PAD + 16, Math.min(H - ARENA_PAD - 16, player.y + (dy / d) * 26));
 
       if (hp <= 0) {
+        if (gameOver) return;
         running = false;
         gameOver = true;
-        saveBest(score);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        const finalScore = Math.round(score);
+        if (!scoreSubmittedThisRun && finalScore > 0) {
+          scoreSubmittedThisRun = true;
+          saveBest(finalScore);
+          window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+        } else {
+          saveBest(finalScore);
+        }
         overlayBadge.textContent = `ZONE ${zoneNumber} • VAGUE ${wave} • NIVEAU ${level} • ${MASCOTS[selectedMascotIdx].name}`;
         overlayTitle.textContent = 'GAME OVER';
         overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Change de mascotte ou relance une partie !`;

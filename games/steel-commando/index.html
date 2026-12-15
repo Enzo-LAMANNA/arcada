@@ -109,7 +109,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=43"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('commandoCanvas');
@@ -1040,6 +1040,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let animClock = 0;
     let lastTime = 0;
     let elapsedTime = 0;
@@ -1383,6 +1384,7 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       elapsedTime = 0;
       segmentCount = 0;
       score = 0;
@@ -1519,7 +1521,7 @@
     }
 
     function hurtPlayer() {
-      if (player.invuln > 0) return;
+      if (gameOver || player.invuln > 0) return;
       hp--;
       renderHearts(hp, MAX_HP);
       player.invuln = 1.55;
@@ -1530,8 +1532,14 @@
         running = false;
         gameOver = true;
         spawnExplosion(player.x, player.y - 24, 72);
-        saveBest(score);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        const finalScore = Math.round(score);
+        if (!scoreSubmittedThisRun && finalScore > 0) {
+          scoreSubmittedThisRun = true;
+          saveBest(finalScore);
+          window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+        } else {
+          saveBest(finalScore);
+        }
         overlayBadge.textContent = `SECTEUR ${sector} ATTEINT`;
         overlayTitle.textContent = 'MISSION ÉCHOUÉE';
         overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Relance l'assaut !`;

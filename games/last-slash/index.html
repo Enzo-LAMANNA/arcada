@@ -115,7 +115,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=44"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('slashCanvas');
@@ -840,6 +840,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let score = 0;
     let combo = 1;
     let comboTimer = 0;
@@ -1121,8 +1122,14 @@
       if (hp <= 0) {
         running = false;
         gameOver = true;
-        saveBest(score);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        const finalScore = Math.round(score);
+        if (!scoreSubmittedThisRun && finalScore > 0) {
+          scoreSubmittedThisRun = true;
+          saveBest(finalScore);
+          window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+        } else {
+          saveBest(finalScore);
+        }
         overlayBadge.textContent = `VAGUE ${wave} — ${BIOMES[currBiomeIdx % BIOMES.length].name}`;
         overlayTitle.textContent = 'GAME OVER';
         overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS.`;
@@ -1159,6 +1166,7 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       score = 0;
       combo = 1;
       comboTimer = 0;

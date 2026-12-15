@@ -164,7 +164,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=43"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('hockeyCanvas');
@@ -580,6 +580,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let betweenRounds = false;
     let roundNum = 1;
     let totalScore = 0;
@@ -818,10 +819,25 @@
       serveTimer = 0.65;
     }
 
+    function submitRunScoreOnce() {
+      const finalScore = Math.round(totalScore);
+      if (!scoreSubmittedThisRun && finalScore > 0) {
+        scoreSubmittedThisRun = true;
+        saveBest(finalScore, diff);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+      } else {
+        saveBest(finalScore, diff);
+      }
+    }
+
     function resetMatch(showTitleOverlay) {
+      if ((running || betweenRounds) && !gameOver && totalScore > 0) {
+        submitRunScoreOnce();
+      }
       running = !showTitleOverlay;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       betweenRounds = false;
       roundNum = 1;
       totalScore = 0;
@@ -1108,6 +1124,7 @@
     }
 
     function handleGoal(scoredByPlayer) {
+      if (!running || gameOver) return;
       if (scoredByPlayer) {
         p1Goals++;
         scoreP1El.textContent = String(p1Goals);
@@ -1148,8 +1165,7 @@
         // Game Over!
         running = false;
         gameOver = true;
-        saveBest(totalScore, diff);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: totalScore } }));
+        submitRunScoreOnce();
         overlayBadge.textContent = `FIN DE PARTIE • ${DIFFS[diff].label}`;
         overlayTitle.textContent = 'DÉFAITE';
         overlaySub.textContent = `Match perdu ${p1Goals} - ${p2Goals} (Manche ${roundNum}). Score final : ${totalScore} PTS — Record : ${readBest(diff)} PTS.`;

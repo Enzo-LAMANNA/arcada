@@ -113,7 +113,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=43"></script>
+  <script src="../common.js?v=45"></script>
   <script>
   (function () {
     const canvas = document.getElementById('splashCanvas');
@@ -559,6 +559,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let zone = 1;
     let score = 0;
     let hp = 3;
@@ -1044,6 +1045,7 @@
       running = !showTitle;
       paused = false;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       score = 0;
       hp = MAX_HP;
       zoneClearTimer = 0;
@@ -1156,7 +1158,7 @@
     }
 
     function hurtPlayer(fromX, fromY) {
-      if (player.invuln > 0 || player.z > 10 || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0) return;
+      if (gameOver || player.invuln > 0 || player.z > 10 || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0) return;
       hp--;
       renderHearts(hp, MAX_HP);
       player.invuln = 1.4;
@@ -1172,8 +1174,14 @@
       if (hp <= 0) {
         running = false;
         gameOver = true;
-        saveBest(score);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        const finalScore = Math.round(score);
+        if (!scoreSubmittedThisRun && finalScore > 0) {
+          scoreSubmittedThisRun = true;
+          saveBest(finalScore);
+          window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore } }));
+        } else {
+          saveBest(finalScore);
+        }
         overlayBadge.textContent = `ZONE ${zone} ATTEINTE`;
         overlayTitle.textContent = 'GAME OVER';
         overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS. Les créatures grises t'ont submergé !`;

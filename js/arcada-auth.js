@@ -1238,12 +1238,18 @@
     if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return null;
     try {
       const { data, error } = await client.rpc('start_signed_game_session', { p_game_id: cleanGid });
-      if (error || !data || data.error || !data.session_id || !data.session_token) return null;
+      if (error || !data || data.error || !data.session_id || !data.session_token) {
+        if (error || (data && data.error)) {
+          console.error('[Arcada Score]', cleanGid, error || data.error);
+        }
+        return null;
+      }
       return {
         session_id: String(data.session_id),
         session_token: data.session_token ? String(data.session_token) : null
       };
-    } catch (_) {
+    } catch (err) {
+      console.error('[Arcada Score]', cleanGid, err);
       return null;
     }
   }
@@ -1279,7 +1285,13 @@
         p_is_final: Boolean(isFinal)
       }));
     }
-    if (error) return { saved: false, reason: error.message };
+    if (error) {
+      console.error('[Arcada Score]', gameId, error);
+      return { saved: false, reason: error.message, isRpcError: true };
+    }
+    if (data && data.saved === false && data.error) {
+      console.error('[Arcada Score]', gameId, data.error);
+    }
     if (data && (data.saved || data.is_new_best)) {
       invalidateLeaderboardCache(gameId);
     }
