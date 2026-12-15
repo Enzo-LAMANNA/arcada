@@ -80,6 +80,7 @@
   let onRcTrackChangeUiHook = null;
   let activeRcTrackName = 'GRAND STADE (EN 8)';
   const DIFF_RANKED_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey']);
+  const ONE_V_ONE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey']);
   const VALID_DIFF_KEYS = new Set(['easy', 'medium', 'hard']);
   const VALID_RC_TRACKS = new Set(['stade8', 'desert', 'neoncity', 'forest', 'clover', 'rainbow']);
   const DIFF_LABELS = { easy: 'FACILE', medium: 'MOYEN', hard: 'DIFFICILE' };
@@ -234,13 +235,10 @@
     const intervalStd = computeStdDev(pressIntervalsMs);
     const holdStd = computeStdDev(holdDurationsMs);
 
-    // Détection discrète de bot : durées nulles répétées (0 ms) OU cadence robotique constante OU flood synthétique
-    const zeroRatioBot = (zeroHoldCount >= 3) || (holdsLen >= 6 && (zeroHoldCount / holdsLen) >= 0.45);
-    const roboticIntervalBot = (pressIntervalsMs.length >= 14 && intervalStd !== null && intervalStd < 3.0);
-    const roboticHoldBot = (holdsLen >= 14 && holdStd !== null && holdStd < 1.2 && avgHold !== null && avgHold < 22);
-    const syntheticFloodBot = blockedSyntheticCount >= 5;
+    // Détection anti-bot prudente (uniquement sur flood massif d'événements synthétiques bloqués — zéro faux positif sur clics/taps rapides)
+    const syntheticFloodBot = blockedSyntheticCount >= 25;
 
-    if (zeroRatioBot || roboticIntervalBot || roboticHoldBot || syntheticFloodBot) {
+    if (syntheticFloodBot) {
       botSilentInvalidated = true;
     }
 
@@ -286,51 +284,51 @@
 
   // Calibré sur les vraies mécaniques de chaque jeu (avec marge pour les combos/bonus légitimes)
   const MAX_SINGLE_JUMP = {
-    'crossy-chicken': 35,
-    'snake': 100,
-    'flappy-bird': 4,
-    'pong': 10,
-    'hangman': 4,
-    'chess': 5,
-    'checkers': 5,
-    'platformer': 4,
-    'roboulon': 4,
-    'piano-tiles': 400,
-    'dino-runner': 350,
-    'jetpack-joyride': 650,
-    'turbo-dash': 600,
-    'sudoku': 60000,
-    'space-invaders': 2500,
-    'asteroids': 3000,
-    'breakout': 2500,
-    'pacman': 4500,
-    'tetris': 20000,
-    'dungeon-rpg': 6000,
-    'douane-express': 6000,
-    'tapper': 15000,
-    'paperboy': 15000,
-    'qbert': 15000,
-    'dig-dug': 15000,
-    'burgertime': 15000,
-    'joust': 15000,
-    'missile-command': 15000,
-    'pang': 15000,
-    'tempest': 15000,
-    'bubble-bobble': 25000,
-    'snow-bros': 25000,
-    'magma-slam': 25000,
-    'astro-vac': 25000,
-    '2048': 32768,
+    'crossy-chicken': 50,
+    'snake': 150,
+    'flappy-bird': 6,
+    'pong': 20,
+    'hangman': 6,
+    'chess': 20,
+    'checkers': 20,
+    'platformer': 6,
+    'roboulon': 6,
+    'piano-tiles': 800,
+    'dino-runner': 500,
+    'jetpack-joyride': 1000,
+    'turbo-dash': 1000,
+    'sudoku': 100000,
+    'space-invaders': 3000,
+    'asteroids': 4000,
+    'breakout': 3500,
+    'pacman': 8000,
+    'tetris': 25000,
+    'dungeon-rpg': 8000,
+    'douane-express': 8000,
+    'tapper': 18000,
+    'paperboy': 18000,
+    'qbert': 18000,
+    'dig-dug': 18000,
+    'burgertime': 18000,
+    'joust': 18000,
+    'missile-command': 18000,
+    'pang': 20000,
+    'tempest': 20000,
+    'bubble-bobble': 30000,
+    'snow-bros': 30000,
+    'magma-slam': 30000,
+    'astro-vac': 30000,
+    '2048': 65536,
     'horror-terminal': 25,
-    'air-hockey': 2500,
-    'color-splash': 8000,
-    'critter-clash': 8000,
-    'ring-rush': 8000,
-    'steel-commando': 8000,
-    'jet-blitz': 8000,
-    'last-slash': 8000,
-    'no-more': 8000,
-    'pord-shift': 8000
+    'air-hockey': 20,
+    'color-splash': 25000,
+    'critter-clash': 15000,
+    'ring-rush': 15000,
+    'steel-commando': 15000,
+    'jet-blitz': 15000,
+    'last-slash': 15000,
+    'no-more': 15000,
+    'pord-shift': 15000
   };
 
   // Blocage strict en phase capture de tout événement clavier/souris/tactile synthétique (!ev.isTrusted)
@@ -342,7 +340,7 @@
       // Laisse passer les clics programmatiques internes UI sur boutons (ex: btnPause/btnStart depuis common.js)
       if (ev.type === 'click' && ev.target && ev.target.tagName === 'BUTTON') return;
       blockedSyntheticCount++;
-      if (blockedSyntheticCount >= 5) botSilentInvalidated = true;
+      if (blockedSyntheticCount >= 25) botSilentInvalidated = true;
       ev.stopImmediatePropagation();
       if (ev.cancelable) ev.preventDefault();
       return;
@@ -365,19 +363,22 @@
   }
   window.addEventListener('keydown', guardAndTrackInput, { capture: true });
   window.addEventListener('keyup', guardAndTrackInput, { capture: true });
-  window.addEventListener('pointerdown', guardAndTrackInput, { capture: true });
-  window.addEventListener('pointerup', guardAndTrackInput, { capture: true });
-  window.addEventListener('mousedown', guardAndTrackInput, { capture: true });
-  window.addEventListener('mouseup', guardAndTrackInput, { capture: true });
-  window.addEventListener('touchstart', guardAndTrackInput, { capture: true });
-  window.addEventListener('touchend', guardAndTrackInput, { capture: true });
+  if (typeof window.PointerEvent === 'function') {
+    window.addEventListener('pointerdown', guardAndTrackInput, { capture: true });
+    window.addEventListener('pointerup', guardAndTrackInput, { capture: true });
+  } else {
+    window.addEventListener('mousedown', guardAndTrackInput, { capture: true });
+    window.addEventListener('mouseup', guardAndTrackInput, { capture: true });
+    window.addEventListener('touchstart', guardAndTrackInput, { capture: true });
+    window.addEventListener('touchend', guardAndTrackInput, { capture: true });
+  }
   window.addEventListener('click', guardAndTrackInput, { capture: true });
   // Rafraîchit la présence humaine sur mouvement souris réel (ex: Air Hockey / Pointer Lock)
   let lastPointerMovePing = 0;
   function pingTrustedMouseMove(ev) {
     if (!ev || ev.isTrusted !== true) return;
     const now = Date.now();
-    if (now - lastPointerMovePing >= 2000) {
+    if (now - lastPointerMovePing >= 500) {
       lastPointerMovePing = now;
       lastTrustedInputAt = now;
       if (trustedInputCount < 1) trustedInputCount = 1;
@@ -400,7 +401,7 @@
   }, { capture: true });
 
   function hasRecentHumanInput() {
-    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 120000;
+    return trustedInputCount >= 1 && (Date.now() - lastTrustedInputAt) <= 600000;
   }
 
   const sessionInitPromises = new Map();
@@ -463,7 +464,9 @@
     svg.setAttribute('aria-hidden', 'true');
     const rects = kind === 'record-star'
       ? [[5, 0, 2, 2, '#f59e0b'], [4, 2, 4, 2, '#facc15'], [0, 4, 12, 2, '#facc15'], [2, 6, 8, 2, '#fde047'], [3, 8, 2, 2, '#f59e0b'], [7, 8, 2, 2, '#f59e0b'], [5, 4, 2, 2, '#ffffff']]
-      : [[1, 1, 9, 1, '#0f172a'], [2, 2, 8, 8, '#38bdf8'], [3, 2, 5, 3, '#e2e8f0'], [3, 6, 6, 4, '#f8fafc']];
+      : (kind === 'error-alert'
+        ? [[5, 1, 2, 2, '#ef4444'], [4, 3, 4, 2, '#ef4444'], [3, 5, 6, 2, '#dc2626'], [2, 7, 8, 2, '#b91c1c'], [1, 9, 10, 2, '#991b1b'], [5, 4, 2, 3, '#ffffff'], [5, 8, 2, 2, '#ffffff']]
+        : [[1, 1, 9, 1, '#0f172a'], [2, 2, 8, 8, '#38bdf8'], [3, 2, 5, 3, '#e2e8f0'], [3, 6, 6, 4, '#f8fafc']]);
     rects.forEach(([x, y, w, h, c]) => {
       const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       r.setAttribute('x', String(x)); r.setAttribute('y', String(y));
@@ -485,6 +488,12 @@
         color: #bbf7d0;
         box-shadow: 0 0 0 2px #050714, 0 4px 0 #050714;
       }
+      .arc-new-record-toast.is-error {
+        border-color: #ef4444;
+        background: rgba(48, 8, 18, 0.96);
+        color: #fecaca;
+        box-shadow: 0 0 0 2px #050714, 0 4px 0 #050714;
+      }
       .arc-new-record-toast.is-fixed {
         position: fixed;
         top: 72px;
@@ -503,7 +512,8 @@
     const host = stageHost || document.body;
     if (!host) return;
     const isRecord = kind === 'record';
-    const text = labelText || (isRecord ? 'NOUVEAU RECORD' : 'SCORE ENREGISTRE');
+    const isError = kind === 'error';
+    const text = labelText || (isRecord ? 'NOUVEAU RECORD' : (isError ? 'ERREUR SCORE' : 'SCORE ENREGISTRE'));
     if (!newRecordToastEl || !host.contains(newRecordToastEl)) {
       if (newRecordToastEl) newRecordToastEl.remove();
       newRecordToastEl = document.createElement('div');
@@ -512,10 +522,11 @@
       newRecordToastEl.setAttribute('aria-live', 'polite');
       host.appendChild(newRecordToastEl);
     }
-    newRecordToastEl.classList.toggle('is-saved', !isRecord);
+    newRecordToastEl.classList.toggle('is-saved', !isRecord && !isError);
+    newRecordToastEl.classList.toggle('is-error', isError);
     newRecordToastEl.classList.toggle('is-fixed', !stageHost);
     newRecordToastEl.textContent = '';
-    newRecordToastEl.appendChild(createMiniPxIcon(isRecord ? 'record-star' : 'save-disk', 14));
+    newRecordToastEl.appendChild(createMiniPxIcon(isRecord ? 'record-star' : (isError ? 'error-alert' : 'save-disk'), 14));
     const txt = document.createElement('span');
     txt.textContent = text;
     newRecordToastEl.appendChild(txt);
@@ -524,7 +535,7 @@
     clearTimeout(newRecordToastTimer);
     newRecordToastTimer = setTimeout(() => {
       if (newRecordToastEl) newRecordToastEl.classList.remove('is-visible');
-    }, 2600);
+    }, isError ? 3400 : 2600);
   }
 
   function showNewRecordToast(labelText = 'NOUVEAU RECORD') {
@@ -555,7 +566,7 @@
     }
     endSaveStatusEl.className = `arc-save-status-pill is-${statusType}`;
     endSaveStatusEl.textContent = '';
-    const iconName = statusType === 'record' ? 'record-star' : 'save-disk';
+    const iconName = statusType === 'record' ? 'record-star' : (statusType === 'error' ? 'error-alert' : 'save-disk');
     endSaveStatusEl.appendChild(createMiniPxIcon(iconName, 13));
     const sp = document.createElement('span');
     sp.textContent = text;
@@ -638,12 +649,15 @@
     }
 
     const telemetry = getTelemetrySnapshot();
-    // Invalidation discrète côté client si bot détecté (durée nulle 0 ms / rythme robotique / flood synthétique)
+    // Bloque uniquement un flood massif d'événements synthétiques forgés
     if (telemetry.suspected_bot) {
+      console.error('[Arcada Score]', getEffectiveRankGameId(), pendingCloudScore || 0, 'blocked_synthetic_input');
       pendingCloudScore = null;
       pendingFinalFlag = false;
       pendingByGameId.clear();
       pendingFinalByGameId.clear();
+      showScoreSavedToast('error', 'ERREUR SCORE');
+      if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
       return;
     }
 
@@ -674,11 +688,12 @@
               }
             });
           } else {
-            console.error('[Arcada Score]', targetGid, res);
+            console.error('[Arcada Score]', targetGid, targetScore, res);
             if (pendingByGameId.get(targetGid) === targetScore) pendingByGameId.delete(targetGid);
             pendingFinalByGameId.delete(targetGid);
             sessionRetryCounts.delete(targetGid);
-            if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+            showScoreSavedToast('error', 'ERREUR SCORE');
+            if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
           }
           return;
         }
@@ -708,8 +723,9 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
-          console.error('[Arcada Score]', targetGid, res);
-          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+          console.error('[Arcada Score]', targetGid, targetScore, res);
+          showScoreSavedToast('error', 'ERREUR SCORE');
+          if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
         }
         if (pendingByGameId.size > 0) {
           scheduleFlush(true, 1350);
@@ -738,11 +754,12 @@
               }
             });
           } else {
-            console.error('[Arcada Score]', targetGid, res);
+            console.error('[Arcada Score]', targetGid, targetScore, res);
             if (pendingByGameId.get(targetGid) === targetScore) pendingByGameId.delete(targetGid);
             pendingFinalByGameId.delete(targetGid);
             sessionRetryCounts.delete(targetGid);
-            if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+            showScoreSavedToast('error', 'ERREUR SCORE');
+            if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
           }
           return;
         }
@@ -769,7 +786,10 @@
             const b = document.getElementById('arcCloudBestText');
             const dPart = targetGid.slice(gameSlug.length + 1);
             const dLbl = DIFF_LABELS[dPart] || dPart.toUpperCase();
-            if (b) b.textContent = `NOUVEAU RECORD (${dLbl}) ENREGISTRE (${Number(savedBest).toLocaleString('fr-FR')})`;
+            const fmtBest = ONE_V_ONE_GAMES.has(gameSlug)
+              ? window.ArcadaAuth.formatScore(savedBest, 'vict', 'desc')
+              : Number(savedBest).toLocaleString('fr-FR');
+            if (b) b.textContent = `NOUVEAU RECORD (${dLbl}) ENREGISTRE (${fmtBest})`;
           } else {
             if ((wasFinal || showEndStatus) && !endSaveToastShownThisRun) {
               endSaveToastShownThisRun = true;
@@ -784,12 +804,13 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
-          if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'invalid', 'guest'].includes(res.reason)) {
+          if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'unranked_game', 'out_of_bounds', 'invalid', 'guest', 'banned', 'no_profile'].includes(res.reason)) {
             if (pendingByGameId.get(targetGid) === targetScore) pendingByGameId.delete(targetGid);
             pendingFinalByGameId.delete(targetGid);
           }
-          console.error('[Arcada Score]', targetGid, res);
-          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+          console.error('[Arcada Score]', targetGid, targetScore, res);
+          showScoreSavedToast('error', 'ERREUR SCORE');
+          if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
         }
         if (pendingByGameId.size > 0) {
           scheduleFlush(true, 1350);
@@ -818,13 +839,14 @@
               }
             });
           } else {
-            console.error('[Arcada Score]', gameSlug, res);
+            console.error('[Arcada Score]', gameSlug, targetScore, res);
             if (pendingCloudScore === targetScore) {
               pendingCloudScore = null;
               pendingFinalFlag = false;
             }
             sessionRetryCounts.delete(gameSlug);
-            if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+            showScoreSavedToast('error', 'ERREUR SCORE');
+            if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
           }
           return;
         }
@@ -858,19 +880,21 @@
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
         } else if (res && res.reason) {
-          if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'invalid', 'guest'].includes(res.reason)) {
+          if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'unranked_game', 'out_of_bounds', 'invalid', 'guest', 'banned', 'no_profile'].includes(res.reason)) {
             if (pendingCloudScore === targetScore) {
               pendingCloudScore = null;
               pendingFinalFlag = false;
             }
           }
-          console.error('[Arcada Score]', gameSlug, res);
-          if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+          console.error('[Arcada Score]', gameSlug, targetScore, res);
+          showScoreSavedToast('error', 'ERREUR SCORE');
+          if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
         }
       }
     } catch (err) {
-      console.error('[Arcada Score]', getEffectiveRankGameId(), err);
-      if (showEndStatus) setEndGameSaveStatus('error', 'SYNCHRO EN ATTENTE');
+      console.error('[Arcada Score]', getEffectiveRankGameId(), pendingCloudScore || 0, err);
+      showScoreSavedToast('error', 'ERREUR SCORE');
+      if (showEndStatus) setEndGameSaveStatus('error', 'ERREUR SCORE');
     } finally {
       isSubmittingNow = false;
       if (pendingByGameId.size > 0 || (pendingCloudScore !== null && (pendingFinalFlag || confirmedCloudScore === null || (gameSlug !== 'rc-racing' && pendingCloudScore > confirmedCloudScore)))) {
@@ -906,6 +930,12 @@
       }
     } else {
       numeric = Math.round(numeric);
+      // Pour les jeux 1v1 (victoires cumulées), seul l'événement officiel de victoire déclenche une soumission cloud
+      if (fromDomObserver && ONE_V_ONE_GAMES.has(gameSlug)) {
+        lastObservedScore = numeric;
+        updateLiveRankScore(numeric);
+        return;
+      }
       const maxJump = MAX_SINGLE_JUMP[gameSlug] || 5000;
       if (fromDomObserver) {
         const delta = numeric - lastObservedScore;
@@ -988,6 +1018,10 @@
           const prevGid = getEffectiveRankGameId();
           activeDiffKey = nextDiff;
           activeRankGameId = `${gameSlug}-${activeDiffKey}`;
+          domTamperLocked = false;
+          if (Number.isFinite(Number(d.best))) {
+            lastObservedScore = Math.max(0, Math.round(Number(d.best)));
+          }
           lastSubmittedFinalSig = '';
           endSaveToastShownThisRun = false;
           if (typeof onDiffChangeUiHook === 'function') onDiffChangeUiHook(d, prevGid);
@@ -1510,7 +1544,7 @@
               clearTimeout(scoreSubmitTimer);
               scoreSubmitTimer = null;
               flushCloudScoreSubmit();
-            } else {
+            } else if (endSaveToastShownThisRun || newRecordToastShownThisRun) {
               setEndGameSaveStatus(newRecordToastShownThisRun ? 'record' : 'saved', newRecordToastShownThisRun ? 'NOUVEAU RECORD' : 'SCORE ENREGISTRE');
             }
             return;
@@ -2316,7 +2350,9 @@
         ? `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`
         : (rankId === 'horror-terminal'
           ? (thr === 25 ? '25 / 25' : `${thr} ${thr > 1 ? 'codes' : 'code'}`)
-          : `${Number(thr).toLocaleString('fr-FR')}+`);
+          : (ONE_V_ONE_GAMES.has(gameSlug)
+            ? `${thr} ${thr > 1 ? 'victoires' : 'victoire'}`
+            : `${Number(thr).toLocaleString('fr-FR')}+`));
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
@@ -2397,7 +2433,9 @@
             ? `≤ ${window.ArcadaAuth.formatScore(nxtThr, 'cs', 'asc')}`
             : (activeRankGameId === 'horror-terminal'
               ? (nxtThr === 25 ? '25 / 25' : `${nxtThr} ${nxtThr > 1 ? 'codes' : 'code'}`)
-              : `${Number(nxtThr).toLocaleString('fr-FR')}`);
+              : (ONE_V_ONE_GAMES.has(gameSlug)
+                ? `${nxtThr} ${nxtThr > 1 ? 'victoires' : 'victoire'}`
+                : `${Number(nxtThr).toLocaleString('fr-FR')}`));
           nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
         }
       }
@@ -2627,7 +2665,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=45&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=46&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
@@ -2700,7 +2738,7 @@
               confirmedCloudScore = normalizedBest;
               runBaselineBest = Math.max(runBaselineBest, normalizedBest);
               syncBestHudEl(normalizedBest);
-              if (gameSlug === 'chess' || gameSlug === 'checkers') {
+              if (ONE_V_ONE_GAMES.has(gameSlug)) {
                 lastObservedScore = Math.max(lastObservedScore, normalizedBest);
                 lastCheckpointValue = Math.max(lastCheckpointValue, normalizedBest);
               }
@@ -2717,7 +2755,7 @@
               detail: { gameId: targetGid, diff: DIFF_RANKED_GAMES.has(gameSlug) ? activeDiffKey : null, best: normalizedBest }
             }));
             updateLiveRankScore(normalizedBest);
-            const unit = gameSlug === 'rc-racing' ? 'cs' : (gameSlug === 'horror-terminal' ? 'codes' : ((gameSlug === 'chess' || gameSlug === 'checkers') ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'pts' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts')))));
+            const unit = gameSlug === 'rc-racing' ? 'cs' : (gameSlug === 'horror-terminal' ? 'codes' : (ONE_V_ONE_GAMES.has(gameSlug) ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'pts' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts')))));
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
             const labelScope = gameSlug === 'rc-racing'
               ? `CIRCUIT (${activeRcTrackName})`
@@ -2848,7 +2886,7 @@
         liveBestDisplayScore = baseBest;
         confirmedCloudScore = trackCloudBest.has(nextGid) ? cachedBest : null;
         runBaselineBest = baseBest;
-        lastObservedScore = (gameSlug === 'chess' || gameSlug === 'checkers') ? baseBest : 0;
+        lastObservedScore = ONE_V_ONE_GAMES.has(gameSlug) ? baseBest : 0;
         lastCheckpointValue = lastObservedScore;
         lastCheckpointTimestamp = 0;
         newRecordToastShownThisRun = false;
@@ -2913,6 +2951,7 @@
             (gameSlug === 'platformer' && val === 1 && lastObservedScore > 1);
           if (isResetToStart) {
             // Nouvelle partie démarrée : envoie d'abord l'éventuel score final en attente puis ouvre une session fraîche
+            domTamperLocked = false;
             lastObservedScore = val === 1 ? 1 : 0;
             lastCheckpointValue = 0;
             lastCheckpointTimestamp = 0;
@@ -2958,13 +2997,14 @@
       const restartEl = document.getElementById('btnRestart');
       if (restartEl && gameSlug !== 'horror-terminal') {
         restartEl.addEventListener('click', () => {
+          domTamperLocked = false;
           resetRunTelemetry();
           runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
           newRecordToastShownThisRun = false;
           endSaveToastShownThisRun = false;
           lastSubmittedFinalSig = '';
           setEndGameSaveStatus(null, '');
-          if (lastObservedScore > 0 && !domTamperLocked) {
+          if (lastObservedScore > 0 && !ONE_V_ONE_GAMES.has(gameSlug)) {
             lastObservedScore = 0;
             lastCheckpointValue = 0;
             lastCheckpointTimestamp = 0;
@@ -2976,6 +3016,7 @@
       const startElHook = document.getElementById('btnStart');
       if (startElHook && gameSlug !== 'horror-terminal') {
         startElHook.addEventListener('click', () => {
+          domTamperLocked = false;
           resetRunTelemetry();
           runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
           newRecordToastShownThisRun = false;

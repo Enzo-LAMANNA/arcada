@@ -80,7 +80,7 @@
 
   <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=47"></script>
   <script>
     (function () {
       'use strict';
@@ -149,50 +149,55 @@
       const DIFF_CONFIG = {
         easy: {
           label: 'FACILE',
-          baseSpeed: 138,
-          minSpeed: 80,
-          maxSpeed: 225,
-          latSpeed: 215,
+          baseSpeed: 104,
+          minSpeed: 64,
+          maxSpeed: 182,
+          latSpeed: 235,
           startLives: 4,
           startPapers: 10,
-          bundleCount: 6,
-          trafficInterval: 2.75,
-          hazardScale: 0.72,
-          dogSpeed: 120,
-          bonusTime: 20,
+          bundleCount: 7,
+          trafficInterval: 3.5,
+          hazardScale: 0.58,
+          dogSpeed: 92,
+          bonusTime: 22,
           scoreMult: 1.0
         },
         medium: {
           label: 'MOYEN',
-          baseSpeed: 170,
-          minSpeed: 96,
-          maxSpeed: 275,
-          latSpeed: 245,
+          baseSpeed: 124,
+          minSpeed: 74,
+          maxSpeed: 214,
+          latSpeed: 255,
           startLives: 3,
           startPapers: 10,
-          bundleCount: 5,
-          trafficInterval: 2.05,
-          hazardScale: 1.0,
-          dogSpeed: 155,
-          bonusTime: 16,
+          bundleCount: 6,
+          trafficInterval: 2.95,
+          hazardScale: 0.78,
+          dogSpeed: 112,
+          bonusTime: 20,
           scoreMult: 1.25
         },
         hard: {
           label: 'DIFFICILE',
-          baseSpeed: 206,
-          minSpeed: 118,
-          maxSpeed: 332,
-          latSpeed: 278,
+          baseSpeed: 146,
+          minSpeed: 84,
+          maxSpeed: 245,
+          latSpeed: 272,
           startLives: 3,
-          startPapers: 8,
-          bundleCount: 4,
-          trafficInterval: 1.48,
-          hazardScale: 1.38,
-          dogSpeed: 192,
-          bonusTime: 13,
+          startPapers: 10,
+          bundleCount: 6,
+          trafficInterval: 2.55,
+          hazardScale: 0.95,
+          dogSpeed: 132,
+          bonusTime: 18,
           scoreMult: 1.5
         }
       };
+
+      // Progression crescendo douce : Jour 1 très accessible (0.78), montée progressive rue après rue
+      function getDayScale(d) {
+        return Math.min(1.45, 0.78 + Math.max(0, (d || 1) - 1) * 0.09);
+      }
 
       // ==================== ÉTAT GLOBAL ====================
       let difficulty = 'hard';
@@ -1241,8 +1246,8 @@
           };
           houses.push(h);
 
-          // Poubelle métallique devant certaines maisons (surtout non-abonnées)
-          if (!isSub || i % 3 === 1) {
+          // Poubelle métallique devant certaines maisons (espacées au début)
+          if ((!isSub && (day >= 2 || i % 2 === 0)) || i % 4 === 1) {
             props.push({
               kind: 'trashcan',
               u: 72,
@@ -1280,7 +1285,7 @@
             backyard: false
           });
 
-          if (i % 2 === 0) {
+          if (i % 3 === 0) {
             props.push({
               kind: 'hydrant',
               u: 76,
@@ -1306,10 +1311,11 @@
           });
         }
 
-        // 3. Générer les obstacles vivants le long de la rue
+        // 3. Générer les obstacles vivants le long de la rue (espacement généreux au début puis crescendo)
+        const dayScaleProg = getDayScale(day);
         const hazardTypes = ['dog', 'roadwork', 'pedestrian', 'mower', 'skater', 'backingCar'];
-        const hazardSpacing = Math.max(175, Math.round(310 / (cfg.hazardScale * dayScale)));
-        let nextHazS = START_MARGIN + 150;
+        const hazardSpacing = Math.max(195, Math.round(410 / (cfg.hazardScale * dayScaleProg)));
+        let nextHazS = START_MARGIN + 250;
         let lastType = '';
 
         while (nextHazS < STREET_END_S - 200) {
@@ -1328,28 +1334,28 @@
               homeU: -22,
               state: 'wait', // 'wait' | 'chase' | 'scared'
               anim: rand(0, 6.28),
-              speed: cfg.dogSpeed * Math.min(dayScale, 1.35),
+              speed: cfg.dogSpeed * Math.min(dayScaleProg, 1.32),
               barkTimer: 0,
               coat: Math.random() < 0.5 ? '#92400e' : '#d97706'
             });
           } else if (type === 'roadwork') {
             // Travaux / bouche d'égout ouverte sur bord du trottoir ou voie de gauche
-            const onRoad = Math.random() < 0.6;
+            const onRoad = Math.random() < 0.65;
             obstacles.push({
               kind: 'roadwork',
-              u: onRoad ? rand(106, 154) : rand(38, 66),
+              u: onRoad ? rand(106, 154) : rand(40, 66),
               s: nextHazS,
               steamTimer: rand(0, 1)
             });
           } else if (type === 'pedestrian') {
-            const crossing = Math.random() < 0.35;
+            const crossing = Math.random() < 0.30;
             obstacles.push({
               kind: 'pedestrian',
               u: crossing ? 22 : rand(24, 62),
               s: nextHazS,
               crossing,
               dir: crossing ? 1 : (Math.random() < 0.5 ? 1 : -1),
-              speed: crossing ? rand(44, 68) : rand(32, 52),
+              speed: (crossing ? rand(34, 54) : rand(26, 42)) * Math.min(dayScaleProg, 1.25),
               shirt: ['#ec4899', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981'][randInt(0, 4)],
               stunned: 0,
               anim: rand(0, 6.28)
@@ -1360,9 +1366,9 @@
               u: -8,
               s: nextHazS,
               minU: -34,
-              maxU: 58,
+              maxU: 56,
               dir: 1,
-              speed: rand(52, 78) * Math.min(dayScale, 1.3),
+              speed: rand(40, 62) * Math.min(dayScaleProg, 1.28),
               anim: 0,
               stunned: 0
             });
@@ -1373,7 +1379,7 @@
               s: nextHazS + 80,
               baseU: rand(42, 118),
               phase: rand(0, 6.28),
-              speed: rand(65, 95) * Math.min(dayScale, 1.3),
+              speed: rand(50, 74) * Math.min(dayScaleProg, 1.28),
               stunned: 0,
               shirt: ['#f43f5e', '#22d3ee', '#a3e635'][randInt(0, 2)]
             });
@@ -1404,12 +1410,14 @@
             }
           }
 
-          nextHazS += hazardSpacing + rand(-35, 55);
+          nextHazS += hazardSpacing + rand(-25, 65);
         }
 
-        // Quelques voitures déjà en circulation au début de la rue
-        spawnTrafficCar(START_MARGIN + 460, true);
-        spawnTrafficCar(START_MARGIN + 940, false);
+        // Circulation initiale allégée au Jour 1
+        spawnTrafficCar(START_MARGIN + 760, true);
+        if (day >= 2) {
+          spawnTrafficCar(START_MARGIN + 1320, false);
+        }
 
         // 4. Générer le Parcours Bonus BMX (s: STREET_END_S .. DAY_END_S)
         const bonusStart = STREET_END_S + 140;
@@ -1463,7 +1471,7 @@
         player.s = 138;
         player.z = 0;
         player.vz = 0;
-        player.speed = cfg.baseSpeed * Math.min(dayScale, 1.38);
+        player.speed = cfg.baseSpeed * getDayScale(day);
         player.screenDs = 138;
         player.lean = 0;
         player.crashed = false;
@@ -1476,7 +1484,7 @@
 
       function spawnTrafficCar(forcedS, forcedOncoming) {
         const cfg = DIFF_CONFIG[difficulty];
-        const dayScale = 1 + Math.min(dayNum - 1, 10) * 0.06;
+        const dayScale = getDayScale(dayNum);
         const oncoming = (typeof forcedOncoming === 'boolean') ? forcedOncoming : (Math.random() < 0.56);
         const laneU = oncoming ? rand(236, 266) : rand(128, 154);
         const spawnS = (typeof forcedS === 'number') ? forcedS : (camS + H + 120);
@@ -1484,7 +1492,7 @@
         // Ne pas faire apparaître de voiture dans le parcours bonus ou collée à une autre
         if (spawnS > STREET_END_S - 110) return;
         for (const o of obstacles) {
-          if (o.kind === 'car' && Math.abs(o.u - laneU) < 44 && Math.abs(o.s - spawnS) < 190) {
+          if (o.kind === 'car' && Math.abs(o.u - laneU) < 48 && Math.abs(o.s - spawnS) < 235) {
             return;
           }
         }
@@ -1492,8 +1500,8 @@
         const spriteList = oncoming ? assets.carsOncoming : assets.carsForward;
         const spriteIdx = randInt(0, spriteList.length - 1);
         const speed = oncoming
-          ? rand(88, 132) * dayScale
-          : rand(46, 78) * dayScale;
+          ? rand(68, 102) * dayScale
+          : rand(38, 64) * dayScale;
 
         obstacles.push({
           kind: 'car',
@@ -1718,8 +1726,8 @@
 
         // --- ÉTAT 'playing' ---
         const cfg = DIFF_CONFIG[difficulty];
-        const dayScale = 1 + Math.min(dayNum - 1, 10) * 0.06;
-        const cruiseSpd = cfg.baseSpeed * Math.min(dayScale, 1.38);
+        const dayScale = getDayScale(dayNum);
+        const cruiseSpd = cfg.baseSpeed * dayScale;
         const minSpd = cfg.minSpeed * Math.min(dayScale, 1.32);
         const maxSpd = cfg.maxSpeed * Math.min(dayScale, 1.42);
 
@@ -1887,20 +1895,20 @@
               });
             }
 
-            // Collision avec les boîtes aux lettres si le joueur roule dedans sur la pelouse
+            // Collision avec les boîtes aux lettres (hitbox indulgente)
             if (!player.crashed && player.z < 18 &&
-                Math.abs(player.u - h.mailboxU) < 13 &&
-                Math.abs(player.s - h.mailboxS) < 12) {
+                Math.abs(player.u - h.mailboxU) < 10 &&
+                Math.abs(player.s - h.mailboxS) < 9) {
               crashPlayer('BOÎTE AUX LETTRES !');
             }
           }
         }
 
-        // 3. Paquets de journaux bleus à ramasser
+        // 3. Paquets de journaux bleus à ramasser (zone généreuse)
         for (const b of bundles) {
           b.pulse += dt * 5;
-          if (!b.collected && !player.crashed && player.z < 22 &&
-              Math.abs(player.u - b.u) < 24 && Math.abs(player.s - b.s) < 22) {
+          if (!b.collected && !player.crashed && player.z < 24 &&
+              Math.abs(player.u - b.u) < 28 && Math.abs(player.s - b.s) < 26) {
             b.collected = true;
             const before = papers;
             papers = Math.min(MAX_PAPERS, papers + 5);
@@ -1911,36 +1919,36 @@
           }
         }
 
-        // 4. Décors interactifs (poubelles & bouches incendie)
+        // 4. Décors interactifs (poubelles & bouches incendie — hitboxes indulgentes)
         for (const p of props) {
           if (p.kind === 'trashcan') {
             if (p.tipAnim > 0 && p.tipAnim < 1) {
               p.tipAnim = Math.min(1, p.tipAnim + dt * 5);
             }
             if (!p.tipped && !player.crashed && player.z < 16 &&
-                Math.abs(player.u - p.u) < 14 && Math.abs(player.s - p.s) < 12) {
+                Math.abs(player.u - p.u) < 11 && Math.abs(player.s - p.s) < 10) {
               p.tipped = true;
               p.tipAnim = 0.1;
               crashPlayer('POUBELLE !');
             }
           } else if (p.kind === 'hydrant') {
             if (!player.crashed && player.z < 16 &&
-                Math.abs(player.u - p.u) < 13 && Math.abs(player.s - p.s) < 12) {
+                Math.abs(player.u - p.u) < 10 && Math.abs(player.s - p.s) < 10) {
               crashPlayer('BOUCHE INCENDIE !');
             }
           }
         }
 
-        // 5. Circulation automobile dynamique (hors parcours bonus)
+        // 5. Circulation automobile dynamique (espacée au début, crescendo au fil des jours)
         if (!inBonusCourse && player.s < STREET_END_S - 380) {
           trafficTimer -= dt;
           if (trafficTimer <= 0) {
             spawnTrafficCar();
-            trafficTimer = cfg.trafficInterval / Math.min(dayScale, 1.4) + rand(-0.25, 0.45);
+            trafficTimer = cfg.trafficInterval / Math.min(dayScale * 1.12, 1.55) + rand(-0.2, 0.55);
           }
         }
 
-        // 6. Mise à jour et collisions des obstacles
+        // 6. Mise à jour et collisions des obstacles (hitboxes joueur indulgentes)
         for (let i = obstacles.length - 1; i >= 0; i--) {
           const o = obstacles[i];
 
@@ -1951,31 +1959,31 @@
               continue;
             }
             if (!player.crashed && player.z < 26 &&
-                Math.abs(player.u - o.u) < 23 && Math.abs(player.s - (o.s + 30)) < 36) {
+                Math.abs(player.u - o.u) < 19 && Math.abs(player.s - (o.s + 30)) < 30) {
               crashPlayer('VOITURE !');
             }
           } else if (o.kind === 'dog') {
             o.anim += dt * (o.state === 'wait' ? 4 : 14);
             if (o.barkTimer > 0) o.barkTimer -= dt;
             const dsAhead = o.s - player.s;
-            if (o.state === 'wait' && dsAhead < 220 && dsAhead > -30) {
+            if (o.state === 'wait' && dsAhead < 195 && dsAhead > -20) {
               o.state = 'chase';
               o.barkTimer = 0.85;
             } else if (o.state === 'chase') {
-              const targetU = clamp(player.u, -10, 125);
+              const targetU = clamp(player.u, -10, 118);
               const du = targetU - o.u;
               const ds = player.s - o.s;
               const dist = Math.hypot(du, ds) || 1;
               o.u += (du / dist) * o.speed * dt;
-              o.s += (ds / dist) * o.speed * 0.65 * dt;
-              if (player.s - o.s > 120) o.state = 'scared';
+              o.s += (ds / dist) * o.speed * 0.60 * dt;
+              if (player.s - o.s > 110) o.state = 'scared';
             } else if (o.state === 'scared') {
               o.u -= 140 * dt;
               o.s -= 20 * dt;
             }
 
             if (o.state !== 'scared' && !player.crashed && player.z < 16 &&
-                Math.abs(player.u - o.u) < 16 && Math.abs(player.s - o.s) < 14) {
+                Math.abs(player.u - o.u) < 13 && Math.abs(player.s - o.s) < 11) {
               crashPlayer('CHIEN FÉROCE !');
             }
           } else if (o.kind === 'roadwork') {
@@ -1989,7 +1997,7 @@
               });
             }
             if (!player.crashed && player.z < 14 &&
-                Math.abs(player.u - o.u) < 22 && Math.abs(player.s - o.s) < 18) {
+                Math.abs(player.u - o.u) < 18 && Math.abs(player.s - o.s) < 14) {
               crashPlayer('TRAVAUX !');
             }
           } else if (o.kind === 'pedestrian') {
@@ -2008,7 +2016,7 @@
               }
             }
             if (o.stunned <= 0 && !player.crashed && player.z < 22 &&
-                Math.abs(player.u - o.u) < 15 && Math.abs(player.s - o.s) < 14) {
+                Math.abs(player.u - o.u) < 12 && Math.abs(player.s - o.s) < 11) {
               crashPlayer('PIÉTON !');
             }
           } else if (o.kind === 'mower') {
@@ -2028,7 +2036,7 @@
               }
             }
             if (o.stunned <= 0 && !player.crashed && player.z < 16 &&
-                Math.abs(player.u - o.u) < 18 && Math.abs(player.s - o.s) < 14) {
+                Math.abs(player.u - o.u) < 14 && Math.abs(player.s - o.s) < 11) {
               crashPlayer('TONDEUSE !');
             }
           } else if (o.kind === 'skater') {
@@ -2044,26 +2052,26 @@
               continue;
             }
             if (o.stunned <= 0 && !player.crashed && player.z < 20 &&
-                Math.abs(player.u - o.u) < 16 && Math.abs(player.s - o.s) < 15) {
+                Math.abs(player.u - o.u) < 13 && Math.abs(player.s - o.s) < 12) {
               crashPlayer('SKATEUR !');
             }
           } else if (o.kind === 'backingCar') {
             const dsAhead = o.s - player.s;
             if (o.state === 'parked' && dsAhead < 310 && dsAhead > 20) {
               o.state = 'warn';
-              o.timer = 0.65;
+              o.timer = 0.85;
             } else if (o.state === 'warn') {
               o.timer -= dt;
               if (o.timer <= 0) o.state = 'backing';
             } else if (o.state === 'backing') {
-              o.u += 105 * dt;
+              o.u += 82 * dt;
               if (o.u >= o.targetU) {
                 o.u = o.targetU;
                 o.state = 'stopped';
               }
             }
             if (!player.crashed && player.z < 22 &&
-                Math.abs(player.u - o.u) < 28 && Math.abs(player.s - o.s) < 17) {
+                Math.abs(player.u - o.u) < 23 && Math.abs(player.s - o.s) < 14) {
               crashPlayer('MARCHE ARRIÈRE !');
             }
           }
@@ -2074,12 +2082,12 @@
           if (item.kind === 'target') {
             if (item.hitAnim > 0) item.hitAnim = Math.max(0, item.hitAnim - dt * 3);
             if (item.moving && !item.hit) {
-              item.movePhase += dt * 2.4;
-              item.s = item.baseS + Math.sin(item.movePhase) * 36;
+              item.movePhase += dt * 2.2;
+              item.s = item.baseS + Math.sin(item.movePhase) * 32;
             }
           } else if (item.kind === 'ramp') {
             if (!player.crashed && player.z <= 4 &&
-                Math.abs(player.u - item.u) < 26 && Math.abs(player.s - item.s) < 16) {
+                Math.abs(player.u - item.u) < 28 && Math.abs(player.s - item.s) < 18) {
               player.vz = 265;
               player.z = 5;
               addScore(200, item.u, item.s, 36, 'SAUT !', '#22d3ee');
@@ -2087,12 +2095,12 @@
             }
           } else if (item.kind === 'mud') {
             if (!player.crashed && player.z < 10 &&
-                Math.abs(player.u - item.u) < 24 && Math.abs(player.s - item.s) < 18) {
+                Math.abs(player.u - item.u) < 19 && Math.abs(player.s - item.s) < 14) {
               crashPlayer('FLAQ. DE BOUE !');
             }
           } else if (item.kind === 'barrier') {
             if (!player.crashed && player.z < 24 &&
-                Math.abs(player.u - item.u) < 26 && Math.abs(player.s - item.s) < 14) {
+                Math.abs(player.u - item.u) < 21 && Math.abs(player.s - item.s) < 11) {
               crashPlayer('BARRIÈRE !');
             }
           }
@@ -2148,8 +2156,8 @@
             if (inBonusCourse) {
               for (const item of bonusItems) {
                 if (item.kind === 'target' && !item.hit &&
-                    p.u <= item.u + 18 && p.u >= item.u - 20 &&
-                    Math.abs(p.s - item.s) < 28 && p.z >= 2 && p.z <= 64) {
+                    p.u <= item.u + 24 && p.u >= item.u - 24 &&
+                    Math.abs(p.s - item.s) < 34 && p.z >= 0 && p.z <= 70) {
                   item.hit = true;
                   item.hitAnim = 1;
                   combo++;
@@ -2182,9 +2190,9 @@
             for (const h of houses) {
               if (p.s < h.lotS - 20 || p.s > h.lotS + LOT_LENGTH + 20) continue;
 
-              // D1) Boîte aux lettres (u ≈ -6, s = h.mailboxS, zone élargie pour un lancer plus juste)
-              if (!p.bounced && p.u <= h.mailboxU + 21 && p.u >= h.mailboxU - 21 &&
-                  Math.abs(p.s - h.mailboxS) <= 30 && p.z >= 4 && p.z <= 58) {
+              // D1) Boîte aux lettres (hitbox généreuse pour des lancers fluides)
+              if (!p.bounced && p.u <= h.mailboxU + 28 && p.u >= h.mailboxU - 28 &&
+                  Math.abs(p.s - h.mailboxS) <= 42 && p.z >= 0 && p.z <= 68) {
                 h.mailboxHitAnim = 1;
                 if (h.isSub && !h.lostSub) {
                   if (!h.delivered) {
@@ -2248,7 +2256,7 @@
                 }
 
                 // Impact sur la porte d'entrée -> rebond doux sur le paillasson !
-                if (Math.abs(p.s - h.doorS) <= 28 && p.z <= 56) {
+                if (Math.abs(p.s - h.doorS) <= 36 && p.z <= 60) {
                   p.u = -102;
                   p.s = clamp(p.s, h.doorS - 12, h.doorS + 12);
                   p.z = 9;
@@ -2280,7 +2288,7 @@
               // Vérifier si atterri sur un paillasson / porche d'une maison !
               let landedOnPorch = false;
               for (const h of houses) {
-                if (p.u >= -124 && p.u <= -66 && Math.abs(p.s - h.doorS) <= 34) {
+                if (p.u >= -128 && p.u <= -54 && Math.abs(p.s - h.doorS) <= 44) {
                   p.u = clamp(p.u, -112, -88);
                   p.z = 9;
                   p.landed = true;

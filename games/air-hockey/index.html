@@ -118,10 +118,6 @@
         <span class="hud-value" id="scoreP1" style="color:#38bdf8;">0</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">SCORE</span>
-        <span class="hud-value" id="rankedScoreEl" style="color:#facc15;">0</span>
-      </div>
-      <div class="hud-item">
         <span class="hud-target" id="roundDisplay">MANCHE 1 • 7 PTS</span>
       </div>
       <div class="hud-item">
@@ -132,8 +128,8 @@
         <span class="hud-value" id="scoreP2" style="color:#ff1b7c;">0</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">RECORD</span>
-        <span class="hud-value" id="bestEl" style="color:#6ee71b;">0</span>
+        <span class="hud-label">VICTOIRES</span>
+        <span class="hud-value" id="rankedScoreEl" style="color:#facc15;">0</span>
       </div>
     </div>
 
@@ -164,7 +160,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=47"></script>
   <script>
   (function () {
     const canvas = document.getElementById('hockeyCanvas');
@@ -177,7 +173,6 @@
     const scoreP1El = document.getElementById('scoreP1');
     const scoreP2El = document.getElementById('scoreP2');
     const rankedScoreEl = document.getElementById('rankedScoreEl');
-    const bestEl = document.getElementById('bestEl');
     const roundDisplayEl = document.getElementById('roundDisplay');
     const aiLabelEl = document.getElementById('aiLabel');
     const aiSwatchEl = document.getElementById('aiSwatch');
@@ -580,10 +575,8 @@
     let running = false;
     let paused = false;
     let gameOver = false;
-    let scoreSubmittedThisRun = false;
     let betweenRounds = false;
     let roundNum = 1;
-    let totalScore = 0;
     let p1Goals = 0;
     let p2Goals = 0;
     let rallyHits = 0;
@@ -646,17 +639,19 @@
     let mouseX = T_LEFT + 110;
     let mouseY = MID_Y;
 
-    function getBestKey(d = diff) {
-      return `arcada_air_hockey_best_${d}`;
+    function getWinsKey(d = diff) {
+      return `arcada_air_hockey_wins_${d}`;
     }
-    function readBest(d = diff) {
-      return Math.max(0, parseInt(localStorage.getItem(getBestKey(d)) || '0', 10) || 0);
+    function readWins(d = diff) {
+      return Math.max(0, parseInt(localStorage.getItem(getWinsKey(d)) || '0', 10) || 0);
     }
-    function saveBest(val, d = diff) {
-      if (val > readBest(d)) {
-        try { localStorage.setItem(getBestKey(d), String(val)); } catch (_) {}
-      }
-      bestEl.textContent = String(Math.max(val, readBest(d)));
+    let wins = readWins(diff);
+    if (rankedScoreEl) rankedScoreEl.textContent = String(wins);
+    function saveWins(val, d = diff) {
+      const clean = Math.max(0, Math.round(Number(val) || 0));
+      wins = Math.max(readWins(d), clean);
+      try { localStorage.setItem(getWinsKey(d), String(wins)); } catch (_) {}
+      if (rankedScoreEl) rankedScoreEl.textContent = String(wins);
     }
 
     function playSfx(kind) {
@@ -758,16 +753,6 @@
       bannerTimer = dur;
     }
 
-    function addScore(pts, immediate = false) {
-      if (pts <= 0) return;
-      totalScore += Math.round(pts);
-      rankedScoreEl.textContent = String(totalScore);
-      saveBest(totalScore, diff);
-      window.dispatchEvent(new CustomEvent('arcada-score-update', {
-        detail: { score: totalScore, immediate }
-      }));
-    }
-
     function updateDiffUI() {
       const cfg = DIFFS[diff];
       aiLabelEl.textContent = `IA ${cfg.label}`;
@@ -775,7 +760,8 @@
       document.querySelectorAll('[data-diff]').forEach((b) => {
         b.classList.toggle('diff-active', b.dataset.diff === diff);
       });
-      bestEl.textContent = String(readBest(diff));
+      wins = readWins(diff);
+      if (rankedScoreEl) rankedScoreEl.textContent = String(wins);
       roundDisplayEl.textContent = `MANCHE ${roundNum} • ${WIN_GOALS} PTS`;
     }
 
@@ -785,7 +771,7 @@
       updateDiffUI();
       if (notify) {
         window.dispatchEvent(new CustomEvent('arcada-diff-change', {
-          detail: { diff, best: readBest(diff) }
+          detail: { diff, best: wins }
         }));
       }
       if (running || gameOver) {
@@ -819,28 +805,12 @@
       serveTimer = 0.65;
     }
 
-    function submitRunScoreOnce() {
-      const finalScore = Math.round(totalScore);
-      if (!scoreSubmittedThisRun && finalScore > 0) {
-        scoreSubmittedThisRun = true;
-        saveBest(finalScore, diff);
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore, diff, gameId: `air-hockey-${diff}` } }));
-      } else {
-        saveBest(finalScore, diff);
-      }
-    }
-
     function resetMatch(showTitleOverlay) {
-      if ((running || betweenRounds) && !gameOver && totalScore > 0) {
-        submitRunScoreOnce();
-      }
       running = !showTitleOverlay;
       paused = false;
       gameOver = false;
-      scoreSubmittedThisRun = false;
       betweenRounds = false;
       roundNum = 1;
-      totalScore = 0;
       p1Goals = 0;
       p2Goals = 0;
       particles.length = 0;
@@ -848,7 +818,8 @@
       wallFlashes.length = 0;
       scoreP1El.textContent = '0';
       scoreP2El.textContent = '0';
-      rankedScoreEl.textContent = '0';
+      wins = readWins(diff);
+      if (rankedScoreEl) rankedScoreEl.textContent = String(wins);
       btnPause.textContent = 'PAUSE';
       updateDiffUI();
       resetPositions(null);
@@ -1113,7 +1084,6 @@
         spawnSparks(puck.x, puck.y, 12, isPlayer ? SPR_SPARK_GOLD : SPR_SPARK_PINK, 260);
         if (isPlayer) {
           rallyHits++;
-          if (rallyHits <= 6) addScore(20);
           showBanner('SMASH !', '#facc15', 0.45);
         }
         playSoftImpact('smash', 1.0);
@@ -1129,8 +1099,6 @@
         p1Goals++;
         scoreP1El.textContent = String(p1Goals);
         goalFlashCol = '#22d3ee';
-        const goalPts = 120 + (puck.hotTimer > 0 ? 50 : 0) + (roundNum - 1) * 25;
-        addScore(goalPts);
         showBanner(puck.hotTimer > 0 ? 'BUT SMASH !' : 'BUT !', '#4ade80', 1.1);
         spawnSparks(T_RIGHT - 16, MID_Y, 26, SPR_SPARK_GOLD, 320);
         spawnWave(T_RIGHT - 8, MID_Y, '#4ade80', 110);
@@ -1148,27 +1116,27 @@
       triggerShake(7, 0.24);
 
       if (p1Goals >= WIN_GOALS) {
-        // Round won!
-        const margin = p1Goals - p2Goals;
-        const winBonus = 400 + margin * 110 + (p2Goals === 0 ? 250 : 0);
-        addScore(winBonus, true);
+        // Match gagné : +1 victoire cumulée enregistrée
+        saveWins(wins + 1, diff);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', {
+          detail: { score: wins, diff, gameId: `air-hockey-${diff}`, force: true }
+        }));
         running = false;
         betweenRounds = true;
-        overlayBadge.textContent = `MANCHE ${roundNum} REMPORTÉE • +${winBonus} PTS`;
+        overlayBadge.textContent = `MANCHE ${roundNum} REMPORTÉE • +1 VICTOIRE`;
         overlayTitle.textContent = 'VICTOIRE !';
-        overlaySub.textContent = `Score du match : ${p1Goals} - ${p2Goals}. Total : ${totalScore} PTS. Enchaîne la manche ${roundNum + 1} pour faire exploser ton record !`;
+        overlaySub.textContent = `Score du match : ${p1Goals} - ${p2Goals}. Victoires (${DIFFS[diff].label}) : ${wins}. Enchaîne la manche ${roundNum + 1} !`;
         btnStart.textContent = `MANCHE ${roundNum + 1}`;
         overlayDiffPicker.style.display = 'none';
         overlay.classList.remove('hidden');
         playSfx('win');
       } else if (p2Goals >= WIN_GOALS) {
-        // Game Over!
+        // Défaite : aucune victoire ajoutée
         running = false;
         gameOver = true;
-        submitRunScoreOnce();
         overlayBadge.textContent = `FIN DE PARTIE • ${DIFFS[diff].label}`;
         overlayTitle.textContent = 'DÉFAITE';
-        overlaySub.textContent = `Match perdu ${p1Goals} - ${p2Goals} (Manche ${roundNum}). Score final : ${totalScore} PTS — Record : ${readBest(diff)} PTS.`;
+        overlaySub.textContent = `Match perdu ${p1Goals} - ${p2Goals} (Manche ${roundNum}). Victoires cumulées (${DIFFS[diff].label}) : ${wins}.`;
         btnStart.textContent = 'REJOUER';
         overlayDiffPicker.style.display = 'flex';
         overlay.classList.remove('hidden');
@@ -1546,12 +1514,12 @@
 
     window.addEventListener('arcada-cloud-best', (ev) => {
       const d = ev.detail || {};
+      if (d.gameId && d.gameId !== `air-hockey-${diff}`) return;
       if (d.diff && d.diff !== diff) return;
-      const cloudBest = Math.max(0, Math.round(Number(d.best) || 0));
-      if (cloudBest > readBest(diff)) {
-        try { localStorage.setItem(getBestKey(diff), String(cloudBest)); } catch (_) {}
+      const cloudBest = Math.round(Number(d.best) || 0);
+      if (Number.isFinite(cloudBest) && cloudBest >= 0 && cloudBest <= 500) {
+        saveWins(cloudBest, diff);
       }
-      bestEl.textContent = String(Math.max(cloudBest, readBest(diff)));
     });
 
     updateDiffUI();

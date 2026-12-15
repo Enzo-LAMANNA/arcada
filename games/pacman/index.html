@@ -134,7 +134,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=47"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -182,10 +182,10 @@
 
     // Fruits bonus par niveau
     const FRUITS = [
-      { id: 'cherry', name: 'CERISE', points: 100, color: '#ef4444' },
-      { id: 'strawberry', name: 'FRAISE', points: 300, color: '#ff1b7c' },
-      { id: 'orange', name: 'ORANGE', points: 500, color: '#f97316' },
-      { id: 'apple', name: 'POMME', points: 700, color: '#22c55e' },
+      { id: 'cherry', name: 'CERISE', points: 200, color: '#ef4444' },
+      { id: 'strawberry', name: 'FRAISE', points: 400, color: '#ff1b7c' },
+      { id: 'orange', name: 'ORANGE', points: 600, color: '#f97316' },
+      { id: 'apple', name: 'POMME', points: 800, color: '#22c55e' },
       { id: 'melon', name: 'MELON', points: 1000, color: '#84cc16' },
       { id: 'grape', name: 'RAISIN', points: 1500, color: '#a855f7' }
     ];
@@ -597,11 +597,11 @@
       return grid;
     }
 
-    // Difficulté native maximale ('hard') par défaut (verrouillée Arcada)
+    // Difficulté calibrée pour une progression juste et des scores réalistes
     const DIFFS = {
       easy: { ghostSpeed: 3.0, chaseChance: 0.45, powerDur: 8.5 },
-      medium: { ghostSpeed: 3.9, chaseChance: 0.72, powerDur: 6.5 },
-      hard: { ghostSpeed: 4.55, chaseChance: 0.90, powerDur: 5.5 }
+      medium: { ghostSpeed: 3.55, chaseChance: 0.68, powerDur: 7.0 },
+      hard: { ghostSpeed: 3.85, chaseChance: 0.78, powerDur: 6.5 }
     };
     let diff = 'hard';
 
@@ -625,6 +625,7 @@
     let running = false;
     let paused = false;
     let gameOver = false;
+    let scoreSubmittedThisRun = false;
     let lastTime = 0;
     let animTime = 0;
 
@@ -744,9 +745,10 @@
 
     function resetPositions() {
       const cfg = DIFFS[diff];
-      const lvlBoost = Math.min(2.1, (levelNum - 1) * 0.22);
-      const gs = cfg.ghostSpeed + lvlBoost;
-      const pacSpeed = 5.15 + Math.min(1.15, (levelNum - 1) * 0.12);
+      const pacSpeed = 5.25 + Math.min(1.15, (levelNum - 1) * 0.12);
+      const lvlBoost = Math.min(1.55, (levelNum - 1) * 0.17);
+      // Les fantômes accélèrent progressivement mais restent toujours légèrement en dessous de Pac-Man
+      const gs = Math.min(pacSpeed * 0.93, cfg.ghostSpeed + lvlBoost);
 
       // Délais échelonnés pour la sortie de la cage (niveau 1 : 2s, 5s, 8s ; légèrement accélérés aux niveaux élevés)
       const scale = Math.max(0.6, 1 - (levelNum - 1) * 0.05);
@@ -888,6 +890,7 @@
       score = 0;
       lives = MAX_LIVES;
       gameOver = false;
+      scoreSubmittedThisRun = false;
       paused = false;
       deathTimer = 0;
       scoreEl.textContent = '0';
@@ -1357,7 +1360,7 @@
         map[pr][pc] = ' ';
         dotsEaten++;
         addScore(50, pc * TILE + TILE / 2, pr * TILE + TILE / 2, '#6ee71b');
-        powerTimer = Math.max(3.2, DIFFS[diff].powerDur - Math.min(1.8, (levelNum - 1) * 0.22));
+        powerTimer = Math.max(3.8, DIFFS[diff].powerDur - Math.min(2.0, (levelNum - 1) * 0.20));
         ghostEatCombo = 0;
         powerEl.textContent = `${Math.ceil(powerTimer)}S`;
         spawnBurst(pc * TILE + TILE / 2, pr * TILE + TILE / 2, '#6ee71b', 18);
@@ -1402,7 +1405,9 @@
 
       // Niveau terminé ?
       if (dotsEaten >= totalDots) {
-        addScore(500);
+        const clearBonus = Math.min(2000, 500 + (levelNum - 1) * 150);
+        addScore(clearBonus, pacPos.x + TILE / 2, pacPos.y + TILE / 2, '#facc15');
+        window.dispatchEvent(new CustomEvent('arcada-score-update', { detail: { score: Math.round(score), gameId: 'pacman', immediate: true } }));
         spawnBurst(pacPos.x + TILE / 2, pacPos.y + TILE / 2, '#facc15', 28);
         const gainedLife = lives < MAX_LIVES;
         lives = Math.min(MAX_LIVES, lives + 1);
@@ -1440,10 +1445,14 @@
       if (gameOver) return;
       gameOver = true;
       running = false;
-      updateBest(score);
-      if (score > 0) window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: Math.round(score), gameId: 'pacman' } }));
+      const finalScore = Math.round(score);
+      updateBest(finalScore);
+      if (!scoreSubmittedThisRun && finalScore > 0) {
+        scoreSubmittedThisRun = true;
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: finalScore, gameId: 'pacman', force: true } }));
+      }
       overlayTitle.textContent = title;
-      overlaySub.textContent = `Score final : ${score} • Niveau atteint : ${levelNum} • Record : ${bestScore} • ENTRÉE pour rejouer`;
+      overlaySub.textContent = `Score final : ${finalScore} • Niveau atteint : ${levelNum} • Record : ${bestScore} • ENTRÉE pour rejouer`;
       overlayCharPicker.style.display = 'flex';
       btnStart.textContent = 'REJOUER';
       overlay.classList.remove('hidden');
@@ -2170,14 +2179,22 @@
     btnPause.addEventListener('click', togglePause);
     btnRestart.addEventListener('click', () => resetGame(true));
 
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const b = Number(ev && ev.detail && ev.detail.best);
+      if (Number.isFinite(b) && b > bestScore) {
+        bestScore = Math.round(b);
+        bestEl.textContent = String(bestScore);
+      }
+    });
+
     resetGame(false);
     if (window.ArcadaSave) {
       window.ArcadaSave.register({
         isPlaying: () => running && !gameOver,
         capture: () => ({
           score,
-          summary: `NIVEAU ${level} • ${score.toLocaleString('fr-FR')} PTS • ${lives} VIES`,
-          state: { score, level, lives, selectedChar }
+          summary: `NIVEAU ${levelNum} • ${score.toLocaleString('fr-FR')} PTS • ${lives} VIES`,
+          state: { score, level: levelNum, lives, selectedChar }
         }),
         restore: (st) => {
           if (!st) return;

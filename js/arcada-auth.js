@@ -5,7 +5,16 @@
   // Capture immédiate du jeton de pont privé (fourni uniquement par games/common.js)
   let bridgeToken = null;
   try {
-    const cs = document.currentScript;
+    let cs = document.currentScript;
+    if (!cs || !cs.src) {
+      const scripts = document.querySelectorAll('script[src*="arcada-auth.js"]');
+      for (let i = scripts.length - 1; i >= 0; i--) {
+        if (scripts[i].src && scripts[i].src.includes('bt=')) {
+          cs = scripts[i];
+          break;
+        }
+      }
+    }
     if (cs && cs.src) {
       const u = new URL(cs.src, window.location.href);
       bridgeToken = u.searchParams.get('bt');
@@ -593,7 +602,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=29`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=30`); } catch (_) {}
       }
       // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong/air-hockey)
       if (window.ArcadaRanks && window.ArcadaRanks.GAME_THRESHOLDS) {
@@ -1231,15 +1240,53 @@
     return prof;
   }
 
+  const ONE_V_ONE_UNIT_RE = /^(chess|checkers|pong|air-hockey)(?:-(?:easy|medium|hard))?$/;
+
+  function normalizeScoreUnit(gameId, unit) {
+    if (ONE_V_ONE_UNIT_RE.test(String(gameId || '').trim().toLowerCase())) return 'vict';
+    return unit || 'pts';
+  }
+
+  async function ensureActiveAuthSession() {
+    if (!state.configured || !client) return null;
+    try {
+      const { data: sData } = await client.auth.getSession();
+      let sess = sData && sData.session ? sData.session : null;
+      if (sess && sess.expires_at) {
+        const remainingMs = Number(sess.expires_at) * 1000 - Date.now();
+        if (remainingMs < 120 * 1000 && sess.refresh_token) {
+          const { data: refData } = await client.auth.refreshSession();
+          if (refData && refData.session) sess = refData.session;
+        }
+      }
+      if (sess && sess.user) {
+        state.user = sess.user;
+        state.isGuest = false;
+        return sess;
+      }
+      if (state.user) {
+        const { data: refData } = await client.auth.refreshSession();
+        if (refData && refData.session && refData.session.user) {
+          state.user = refData.session.user;
+          state.isGuest = false;
+          return refData.session;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   async function startGameSession(gameId) {
     await init();
-    if (!state.configured || !client || !state.user) return null;
+    if (!state.configured || !client) return null;
+    const activeSess = await ensureActiveAuthSession();
+    if (!activeSess || !state.user) return null;
     const cleanGid = String(gameId || '').trim();
     if (!/^[a-z0-9-]{2,40}$/.test(cleanGid)) return null;
     try {
       const { data, error } = await client.rpc('start_signed_game_session', { p_game_id: cleanGid });
       if (error || !data || data.error || !data.session_id || !data.session_token) {
-        console.error('[Arcada Score]', cleanGid, error || (data && (data.error || data)) || 'invalid_session_response');
+        console.error('[Arcada Score]', cleanGid, 0, error || (data && (data.error || data)) || 'invalid_session_response');
         return null;
       }
       return {
@@ -1247,62 +1294,93 @@
         session_token: data.session_token ? String(data.session_token) : null
       };
     } catch (err) {
-      console.error('[Arcada Score]', cleanGid, err);
+      console.error('[Arcada Score]', cleanGid, 0, err);
       return null;
     }
   }
 
   async function submitScore(gameId, score, sessionInfo = null, isFinal = false, telemetry = null) {
     await init();
-    if (!state.configured || !client || !state.user) {
-      return { saved: false, reason: 'guest' };
-    }
     const cleanGid = String(gameId || '').trim();
     const cleanScore = Math.round(Number(score));
+    if (!state.configured || !client) {
+      return { saved: false, reason: 'guest' };
+    }
+    const activeSess = await ensureActiveAuthSession();
+    if (!activeSess || !state.user) {
+      console.error('[Arcada Score]', cleanGid, cleanScore, 'no_active_session');
+      return { saved: false, reason: 'guest' };
+    }
     if (!cleanGid || !Number.isFinite(cleanScore) || cleanScore <= 0) {
       return { saved: false, reason: 'invalid' };
     }
-    const { session_id: sid, session_token: token } = sessionInfo || {};
-    if (!/^[0-9a-f-]{36}$/i.test(sid || '') || !/^[0-9a-f]{32,128}$/i.test(token || '')) {
-      console.error('[Arcada Score]', cleanGid, 'signed_session_required');
-      return { saved: false, reason: 'signed_session_required' };
+    let sid = sessionInfo && sessionInfo.session_id ? String(sessionInfo.session_id) : '';
+    let token = sessionInfo && sessionInfo.session_token ? String(sessionInfo.session_token) : '';
+    const hasValidSession = /^[0-9a-f-]{36}$/i.test(sid) && /^[0-9a-f]{32,128}$/i.test(token);
+    if (!hasValidSession) {
+      const fresh = await startGameSession(cleanGid);
+      if (fresh && fresh.session_id && fresh.session_token) {
+        sid = fresh.session_id;
+        token = fresh.session_token;
+      }
     }
+    const finalValidSession = /^[0-9a-f-]{36}$/i.test(sid) && /^[0-9a-f]{32,128}$/i.test(token);
     try {
-      let { data, error } = await client.rpc('submit_score', {
-        p_game_id: cleanGid,
-        p_score: cleanScore,
-        p_session_id: sid,
-        p_session_token: token,
-        p_is_final: Boolean(isFinal),
-        p_telemetry: telemetry && typeof telemetry === 'object' ? telemetry : null
-      });
-      // Compatibilité rétroactive si la migration SQL Vague 1B n'est pas encore exécutée
-      if (error && (error.code === 'PGRST202' || /p_telemetry|function.*submit_score/i.test(error.message || ''))) {
+      let data = null;
+      let error = null;
+      if (finalValidSession) {
         ({ data, error } = await client.rpc('submit_score', {
           p_game_id: cleanGid,
           p_score: cleanScore,
           p_session_id: sid,
           p_session_token: token,
-          p_is_final: Boolean(isFinal)
+          p_is_final: Boolean(isFinal),
+          p_telemetry: telemetry && typeof telemetry === 'object' ? telemetry : null
         }));
+        // Compatibilité rétroactive si la signature à 6 paramètres n'est pas encore déployée
+        if (error && (error.code === 'PGRST202' || /p_telemetry|function.*submit_score/i.test(error.message || ''))) {
+          ({ data, error } = await client.rpc('submit_score', {
+            p_game_id: cleanGid,
+            p_score: cleanScore,
+            p_session_id: sid,
+            p_session_token: token,
+            p_is_final: Boolean(isFinal)
+          }));
+        }
+      } else {
+        // Secours si start_signed_game_session indisponible : tente submit_score directement
+        ({ data, error } = await client.rpc('submit_score', {
+          p_game_id: cleanGid,
+          p_score: cleanScore,
+          p_session_id: null,
+          p_session_token: null,
+          p_is_final: Boolean(isFinal),
+          p_telemetry: telemetry && typeof telemetry === 'object' ? telemetry : null
+        }));
+        if (error && (error.code === 'PGRST202' || /p_telemetry|function.*submit_score/i.test(error.message || ''))) {
+          ({ data, error } = await client.rpc('submit_score', {
+            p_game_id: cleanGid,
+            p_score: cleanScore
+          }));
+        }
       }
       if (error) {
-        console.error('[Arcada Score]', cleanGid, error);
-        return { saved: false, reason: error.message || 'rpc_error', isRpcError: true };
+        console.error('[Arcada Score]', cleanGid, cleanScore, error);
+        return { saved: false, reason: error.message || 'rpc_error', isRpcError: true, error };
       }
       if (data && data.saved === false && !data.checkpoint) {
         const silentReasons = new Set(['cooldown', 'too_fast', 'guest']);
         if (data.error || (data.reason && !silentReasons.has(data.reason))) {
-          console.error('[Arcada Score]', cleanGid, data.error || data);
+          console.error('[Arcada Score]', cleanGid, cleanScore, data.error || data);
         }
       }
       if (data && (data.saved || data.is_new_best)) {
         invalidateLeaderboardCache(cleanGid);
       }
-      return data || { saved: false };
+      return data || { saved: false, reason: 'empty_response' };
     } catch (err) {
-      console.error('[Arcada Score]', cleanGid, err);
-      return { saved: false, reason: (err && err.message) || 'network_error', isRpcError: true };
+      console.error('[Arcada Score]', cleanGid, cleanScore, err);
+      return { saved: false, reason: (err && err.message) || 'network_error', isRpcError: true, error: err };
     }
   }
 
@@ -1471,6 +1549,7 @@
       const isVoidTie = gameId === 'horror-terminal' && Number(r.best_score) >= 25;
       return {
         ...r,
+        score_unit: normalizeScoreUnit(gameId, r.score_unit),
         rank: isVoidTie ? 1 : Number(r.rank || (idx + 1)),
         is_tie_first: isVoidTie
       };
@@ -1603,7 +1682,7 @@
         entry.scoresList.push({
           game_id: gameId,
           best_score: bestVal,
-          score_unit: m.score_unit || 'pts',
+          score_unit: normalizeScoreUnit(gameId, m.score_unit),
           sort_order: m.sort_order || 'desc',
           pts: calc.pts,
           perfPts: calc.perfPts,
@@ -1715,7 +1794,10 @@
       profile: data.profile,
       global: match && match.games_played > 0 ? match : null,
       total_ranked: globalRows.length,
-      scores: data.scores || []
+      scores: (data.scores || []).map((s) => ({
+        ...s,
+        score_unit: normalizeScoreUnit(s.game_id, s.score_unit)
+      }))
     };
   }
 
@@ -2081,7 +2163,7 @@
     if (unit === 'm') return `${formatted} m`;
     if (unit === 'niv') return `Niv. ${formatted}`;
     if (unit === 'série') return `${formatted} mots`;
-    if (unit === 'vict') return `${formatted} vict.`;
+    if (unit === 'vict') return `${formatted} ${n > 1 ? 'victoires' : 'victoire'}`;
     if (unit === 'codes') return `${formatted} ${n > 1 ? 'codes' : 'code'}`;
     return `${formatted} pts`;
   }

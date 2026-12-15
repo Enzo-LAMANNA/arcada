@@ -73,7 +73,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=47"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -118,10 +118,21 @@
       c: Math.random() < 0.3 ? '#38bdf8' : (Math.random() < 0.5 ? '#c4b5fd' : '#e2e8f0')
     }));
 
+    const UFO_SPRITE = [
+      '....111111....',
+      '..1111111111..',
+      '.111111111111.',
+      '11.11.11.11.11',
+      '11111111111111',
+      '..111....111..',
+      '...1......1...'
+    ];
+    const UFO_REWARDS = [100, 150, 200, 250];
+
     const DIFFS = {
-      easy: { alienBase: 44, shootBase: 1.25, bulletSpd: 260 },
-      medium: { alienBase: 58, shootBase: 0.9, bulletSpd: 330 },
-      hard: { alienBase: 76, shootBase: 0.56, bulletSpd: 420 }
+      easy: { alienBase: 30, shootBase: 1.55, bulletSpd: 210 },
+      medium: { alienBase: 36, shootBase: 1.38, bulletSpd: 230 },
+      hard: { alienBase: 42, shootBase: 1.26, bulletSpd: 245 }
     };
     let diff = 'hard';
     let mouseDown = false;
@@ -136,8 +147,12 @@
     let animFrame = 0;
     let shootTimer = 0;
     let shake = 0;
+    let ufo = null;
+    let ufoTimer = 14;
+    let ufoRewardIdx = 0;
+    let popups = [];
 
-    const player = { x: W / 2 - 24, y: H - 46, w: 48, h: 24, speed: 410, cooldown: 0, invuln: 0 };
+    const player = { x: W / 2 - 24, y: H - 46, w: 48, h: 24, speed: 430, cooldown: 0, invuln: 0 };
     let bullets = [];
     let enemyBullets = [];
     let aliens = [];
@@ -171,24 +186,30 @@
     function createWave() {
       aliens = [];
       const colors = ['#ff1b7c', '#a855f7', '#06b6d4', '#6ee71b'];
+      const rowPoints = [30, 20, 20, 10];
       for (let r = 0; r < 4; r++) {
         for (let c = 0; c < 10; c++) {
           aliens.push({
             x: 84 + c * 66,
-            y: 54 + r * 44,
+            y: 58 + r * 42,
             w: 33,
             h: 24,
             alive: true,
             type: r === 0 ? 0 : (r < 3 ? 1 : 2),
             color: colors[r],
-            points: (4 - r) * 15
+            points: rowPoints[r]
           });
         }
       }
       alienDir = 1;
-      alienSpeed = DIFFS[diff].alienBase + (wave - 1) * 16;
+      alienSpeed = DIFFS[diff].alienBase + Math.min(64, (wave - 1) * 7.5);
       bullets = [];
       enemyBullets = [];
+      shootTimer = 0.6;
+    }
+
+    function addPopup(text, x, y, color = '#facc15') {
+      popups.push({ text, x, y, color, life: 1.0, maxLife: 1.0 });
     }
 
     function explode(x, y, color, count = 16) {
@@ -215,6 +236,10 @@
       paused = false;
       shake = 0;
       particles = [];
+      popups = [];
+      ufo = null;
+      ufoTimer = 14 + Math.random() * 5;
+      ufoRewardIdx = 0;
       player.x = W / 2 - player.w / 2;
       player.invuln = 0;
       scoreEl.textContent = '0';
@@ -264,8 +289,38 @@
         pt.life -= dt;
         if (pt.life <= 0) particles.splice(i, 1);
       }
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const pp = popups[i];
+        pp.y -= 28 * dt;
+        pp.life -= dt;
+        if (pp.life <= 0) popups.splice(i, 1);
+      }
 
       if (!running || paused || gameOver) return;
+
+      // Soucoupe bonus UFO
+      if (!ufo) {
+        ufoTimer -= dt;
+        if (ufoTimer <= 0) {
+          const fromLeft = Math.random() < 0.5;
+          const spd = 135 + Math.min(80, (wave - 1) * 8);
+          ufo = {
+            x: fromLeft ? -48 : W + 6,
+            y: 18,
+            w: 42,
+            h: 21,
+            vx: fromLeft ? spd : -spd,
+            points: UFO_REWARDS[ufoRewardIdx % UFO_REWARDS.length]
+          };
+          ufoRewardIdx++;
+          ufoTimer = 16 + Math.random() * 7;
+        }
+      } else {
+        ufo.x += ufo.vx * dt;
+        if (ufo.x < -64 || ufo.x > W + 64) {
+          ufo = null;
+        }
+      }
 
       animTimer += dt;
       if (animTimer >= 0.32) {
@@ -303,6 +358,16 @@
         }
         if (removed) continue;
 
+        if (ufo && hitBox(b, ufo)) {
+          score += ufo.points;
+          scoreEl.textContent = score;
+          addPopup(`+${ufo.points}`, ufo.x + ufo.w / 2, ufo.y + 10, '#facc15');
+          explode(ufo.x + ufo.w / 2, ufo.y + ufo.h / 2, '#ef4444', 24);
+          ufo = null;
+          bullets.splice(i, 1);
+          continue;
+        }
+
         for (const a of aliens) {
           if (a.alive && hitBox(b, a)) {
             a.alive = false;
@@ -318,13 +383,17 @@
       // Aliens
       const alive = aliens.filter(a => a.alive);
       if (alive.length === 0) {
+        const waveBonus = 100;
+        score += waveBonus;
+        scoreEl.textContent = score;
+        addPopup(`VAGUE ${wave} +${waveBonus}`, W / 2, H / 2 - 40, '#6ee71b');
         wave++;
         waveEl.textContent = wave;
         createWave();
         return;
       }
 
-      const speedMult = 1 + (40 - alive.length) * 0.045;
+      const speedMult = 1 + (40 - alive.length) * 0.028;
       let hitWall = false;
       for (const a of alive) {
         a.x += alienDir * alienSpeed * speedMult * dt;
@@ -332,8 +401,9 @@
       }
       if (hitWall) {
         alienDir *= -1;
+        const dropStep = wave <= 2 ? 14 : (wave <= 4 ? 16 : 18);
         for (const a of alive) {
-          a.y += 18;
+          a.y += dropStep;
           if (a.y + a.h >= player.y - 6) {
             endGame('INVASION RÉUSSIE...');
             return;
@@ -341,18 +411,21 @@
         }
       }
 
-      // Tirs ennemis
+      // Tirs ennemis (progressifs d'une vague à l'autre)
       shootTimer += dt;
-      const shootInterval = Math.max(0.24, DIFFS[diff].shootBase - wave * 0.07);
+      const shootInterval = Math.max(0.42, DIFFS[diff].shootBase - (wave - 1) * 0.08);
       if (shootTimer >= shootInterval) {
         shootTimer = 0;
         const shooter = alive[Math.floor(Math.random() * alive.length)];
         enemyBullets.push({ x: shooter.x + shooter.w / 2 - 2, y: shooter.y + shooter.h, w: 4, h: 14 });
       }
 
+      const curEnemyBulletSpd = DIFFS[diff].bulletSpd + Math.min(145, (wave - 1) * 18);
+      const playerDodgeBox = { x: player.x + 7, y: player.y + 6, w: player.w - 14, h: player.h - 8 };
+
       for (let i = enemyBullets.length - 1; i >= 0; i--) {
         const b = enemyBullets[i];
-        b.y += DIFFS[diff].bulletSpd * dt;
+        b.y += curEnemyBulletSpd * dt;
         if (b.y > H + 10) { enemyBullets.splice(i, 1); continue; }
 
         let hitBunker = false;
@@ -368,11 +441,11 @@
         }
         if (hitBunker) continue;
 
-        if (player.invuln <= 0 && hitBox(b, player)) {
+        if (player.invuln <= 0 && hitBox(b, playerDodgeBox)) {
           enemyBullets.splice(i, 1);
           lives--;
           livesEl.textContent = lives;
-          player.invuln = 1.2;
+          player.invuln = 1.5;
           shake = 0.25;
           explode(player.x + player.w / 2, player.y + player.h / 2, '#facc15', 24);
           if (lives <= 0) {
@@ -450,6 +523,15 @@
         ctx.fillRect(bk.x, bk.y, bk.w, bk.h);
       }
 
+      // Soucoupe bonus UFO
+      if (ufo) {
+        drawSprite(UFO_SPRITE, ufo.x, ufo.y, 3, '#ef4444');
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(Math.round(ufo.x + 9), Math.round(ufo.y + 9), 6, 3);
+        ctx.fillRect(Math.round(ufo.x + 21), Math.round(ufo.y + 9), 6, 3);
+        ctx.fillRect(Math.round(ufo.x + 33), Math.round(ufo.y + 9), 3, 3);
+      }
+
       // Aliens animés
       for (const a of aliens) {
         if (!a.alive) continue;
@@ -479,6 +561,20 @@
         ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
       }
       ctx.globalAlpha = 1;
+
+      // Popups score (UFO / fin de vague)
+      if (popups.length) {
+        ctx.font = '700 13px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        for (const pp of popups) {
+          ctx.globalAlpha = Math.max(0, Math.min(1, pp.life / pp.maxLife));
+          ctx.fillStyle = '#050816';
+          ctx.fillText(pp.text, Math.round(pp.x) + 2, Math.round(pp.y) + 2);
+          ctx.fillStyle = pp.color;
+          ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
+        }
+        ctx.globalAlpha = 1;
+      }
       ctx.restore();
     }
 
