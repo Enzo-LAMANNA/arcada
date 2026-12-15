@@ -1239,9 +1239,7 @@
     try {
       const { data, error } = await client.rpc('start_signed_game_session', { p_game_id: cleanGid });
       if (error || !data || data.error || !data.session_id || !data.session_token) {
-        if (error || (data && data.error)) {
-          console.error('[Arcada Score]', cleanGid, error || data.error);
-        }
+        console.error('[Arcada Score]', cleanGid, error || (data && (data.error || data)) || 'invalid_session_response');
         return null;
       }
       return {
@@ -1259,43 +1257,53 @@
     if (!state.configured || !client || !state.user) {
       return { saved: false, reason: 'guest' };
     }
+    const cleanGid = String(gameId || '').trim();
     const cleanScore = Math.round(Number(score));
-    if (!Number.isFinite(cleanScore) || cleanScore <= 0) {
+    if (!cleanGid || !Number.isFinite(cleanScore) || cleanScore <= 0) {
       return { saved: false, reason: 'invalid' };
     }
     const { session_id: sid, session_token: token } = sessionInfo || {};
     if (!/^[0-9a-f-]{36}$/i.test(sid || '') || !/^[0-9a-f]{32,128}$/i.test(token || '')) {
+      console.error('[Arcada Score]', cleanGid, 'signed_session_required');
       return { saved: false, reason: 'signed_session_required' };
     }
-    let { data, error } = await client.rpc('submit_score', {
-      p_game_id: String(gameId),
-      p_score: cleanScore,
-      p_session_id: sid,
-      p_session_token: token,
-      p_is_final: Boolean(isFinal),
-      p_telemetry: telemetry && typeof telemetry === 'object' ? telemetry : null
-    });
-    // Compatibilité rétroactive si la migration SQL Vague 1B n'est pas encore exécutée
-    if (error && (error.code === 'PGRST202' || /p_telemetry|function.*submit_score/i.test(error.message || ''))) {
-      ({ data, error } = await client.rpc('submit_score', {
-        p_game_id: String(gameId),
+    try {
+      let { data, error } = await client.rpc('submit_score', {
+        p_game_id: cleanGid,
         p_score: cleanScore,
         p_session_id: sid,
         p_session_token: token,
-        p_is_final: Boolean(isFinal)
-      }));
+        p_is_final: Boolean(isFinal),
+        p_telemetry: telemetry && typeof telemetry === 'object' ? telemetry : null
+      });
+      // Compatibilité rétroactive si la migration SQL Vague 1B n'est pas encore exécutée
+      if (error && (error.code === 'PGRST202' || /p_telemetry|function.*submit_score/i.test(error.message || ''))) {
+        ({ data, error } = await client.rpc('submit_score', {
+          p_game_id: cleanGid,
+          p_score: cleanScore,
+          p_session_id: sid,
+          p_session_token: token,
+          p_is_final: Boolean(isFinal)
+        }));
+      }
+      if (error) {
+        console.error('[Arcada Score]', cleanGid, error);
+        return { saved: false, reason: error.message || 'rpc_error', isRpcError: true };
+      }
+      if (data && data.saved === false && !data.checkpoint) {
+        const silentReasons = new Set(['cooldown', 'too_fast', 'guest']);
+        if (data.error || (data.reason && !silentReasons.has(data.reason))) {
+          console.error('[Arcada Score]', cleanGid, data.error || data);
+        }
+      }
+      if (data && (data.saved || data.is_new_best)) {
+        invalidateLeaderboardCache(cleanGid);
+      }
+      return data || { saved: false };
+    } catch (err) {
+      console.error('[Arcada Score]', cleanGid, err);
+      return { saved: false, reason: (err && err.message) || 'network_error', isRpcError: true };
     }
-    if (error) {
-      console.error('[Arcada Score]', gameId, error);
-      return { saved: false, reason: error.message, isRpcError: true };
-    }
-    if (data && data.saved === false && data.error) {
-      console.error('[Arcada Score]', gameId, data.error);
-    }
-    if (data && (data.saved || data.is_new_best)) {
-      invalidateLeaderboardCache(gameId);
-    }
-    return data || { saved: false };
   }
 
   async function getMyBestScore(gameId) {
