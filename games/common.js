@@ -303,7 +303,10 @@
     'critter-clash': 8000,
     'ring-rush': 8000,
     'steel-commando': 8000,
-    'jet-blitz': 8000
+    'jet-blitz': 8000,
+    'last-slash': 8000,
+    'no-more': 8000,
+    'pord-shift': 8000
   };
 
   // Blocage strict en phase capture de tout événement clavier/souris/tactile synthétique (!ev.isTrusted)

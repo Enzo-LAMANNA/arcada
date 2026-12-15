@@ -675,6 +675,169 @@
       ctx.font = '700 13px Silkscreen, monospace';
       ctx.fillStyle = '#050816'; ctx.fillText('JET BLITZ', 13, 181);
       ctx.fillStyle = '#bae6fd'; ctx.fillText('JET BLITZ', 12, 180);
+      return;
+    }
+
+    if (gameId === 'last-slash') {
+      // Blood-moon night fortress + bamboo silhouettes + Ronin + cyan katana arc + deflected arrow
+      const sky = ['#0b0614', '#260b1c', '#4c1125', '#6b1426'];
+      sky.forEach((col, i) => px(0, i * 36, W, 37, col));
+      pxEll(248, 54, 34, 34, 'rgba(225,29,72,0.28)');
+      pxEll(248, 54, 24, 24, '#fda4af');
+      pxEll(240, 48, 6, 5, '#e11d48');
+      // Bamboo stalks & pagoda silhouette
+      [22, 46, 286, 304].forEach((bx) => {
+        px(bx, 10, 6, 136, '#140c1a');
+        px(bx + 1, 10, 2, 136, '#2e1a36');
+      });
+      px(176, 86, 108, 60, '#140a18');
+      px(166, 80, 128, 8, '#2b132b');
+      px(186, 70, 88, 10, '#3d1936');
+      // Wooden bridge deck
+      px(0, 144, W, 3, '#050711');
+      px(0, 147, W, 43, '#273244');
+      for (let x = 0; x < W; x += 32) px(x, 147, 2, 43, '#111724');
+      // Cyan katana crescent arc
+      for (let s = 0; s <= 12; s++) {
+        const ang = -1.15 + (s / 12) * 2.1;
+        const ax = Math.round(138 + Math.cos(ang) * 44);
+        const ay = Math.round(112 + Math.sin(ang) * 32);
+        px(ax - 4, ay - 4, 8, 8, '#06b6d4');
+        px(ax - 2, ay - 2, 4, 4, '#e0f2fe');
+      }
+      // Ronin player sprite
+      pxEll(102, 146, 18, 5, 'rgba(5,7,18,0.6)');
+      drawMat([
+        '...KKKKKKKK...',
+        '.KKhhHHHHddKK.',
+        'KddddddddddddK',
+        '.KKKKKKKKKKKK.',
+        '...KDDSSWSDK..',
+        'KKrrRRRRRRRK..',
+        '.KKLLBBBBBBK..',
+        '..KLBBYWWWWWK.',
+        '..KDBBGGGGGGK.',
+        '..KDDDBBBBDDK.',
+        '...KDDK..KDDK.',
+        '...KWWK..KWWK.',
+        '...KKKK..KKKK.'
+      ], { K: '#070914', h: '#fde68a', H: '#d97706', d: '#92400e', D: '#111836', S: '#fed7aa', W: '#ffffff', R: '#ef4444', r: '#b91c1c', L: '#3b4e8f', B: '#1e2959', Y: '#facc15', G: '#94a3b8' }, 76, 94, 4);
+      // Enemy armored samurai right
+      pxEll(232, 146, 18, 5, 'rgba(5,7,18,0.6)');
+      drawMat([
+        '..KYY....YYK..',
+        '...KYYKKYYK...',
+        '..KRRRRRRRRK..',
+        '..KRRDWWDDRK..',
+        '.KRRYYRRYYRRK.',
+        '.KRRRRRRRRRRK.',
+        '..KDDDDDDDDK..',
+        '...KDDK.KDDK..',
+        '...KKKK.KKKK..'
+      ], { K: '#070914', Y: '#facc15', R: '#dc2626', D: '#1f2937', W: '#ffffff' }, 208, 108, 4);
+      // Deflected golden spark
+      px(178, 102, 18, 4, '#facc15');
+      px(184, 96, 4, 16, '#fef08a');
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('LAST SLASH', 13, 181);
+      ctx.fillStyle = '#fecaca'; ctx.fillText('LAST SLASH', 12, 180);
+      return;
+    }
+
+    if (gameId === 'no-more') {
+      // Neo-noir top-down room + tiled floor + cover blocks + red laser sight + operative + crosshair
+      px(0, 0, W, H, '#0c0714');
+      for (let y = 14; y < H - 14; y += 22) {
+        for (let x = 14; x < W - 14; x += 22) {
+          px(x, y, 22, 22, ((x + y) / 22) % 2 === 0 ? '#1b1229' : '#160e22');
+          px(x, y, 22, 1, '#281b3d');
+        }
+      }
+      // Neon wall trim
+      px(14, 14, W - 28, 3, '#f43f5e');
+      px(14, H - 17, W - 28, 3, '#22d3ee');
+      // Cover blocks with 2.5D depth
+      [[48, 40, 56, 30], [218, 112, 58, 30]].forEach(([ox, oy, ow, oh]) => {
+        px(ox + 4, oy + 5, ow, oh, 'rgba(4,6,14,0.6)');
+        px(ox - 2, oy - 2, ow + 4, oh + 4, '#050711');
+        px(ox, oy, ow, oh, '#1b0e26');
+        px(ox + 2, oy + 2, ow - 4, oh - 9, '#3b1f47');
+        px(ox + 4, oy + 4, ow - 8, 2, '#f43f5e');
+      });
+      // Red telegraphed sniper laser line
+      for (let s = 0; s < 14; s++) {
+        px(236 - s * 10, 56 + s * 4, 5, 2, '#f43f5e');
+      }
+      // Operative player (left-center) + cyan muzzle pulse
+      pxEll(92, 130, 14, 5, 'rgba(4,6,14,0.6)');
+      drawMat([
+        '...KKKKKK...',
+        '..KHHHHHHK..',
+        '.KHSCCWWSHK.',
+        '..KCCCCCCK..',
+        '.KLLMMMMLLK.',
+        'KLMMRRRRMMDK',
+        '.KDDMMMMDDK.',
+        '..KDDK.KDDK.',
+        '..KKKK.KKKK.'
+      ], { K: '#050711', H: '#0f172a', S: '#fed7aa', C: '#22d3ee', W: '#ffffff', L: '#64748b', M: '#334155', D: '#1e293b', R: '#f43f5e' }, 72, 92, 4);
+      // Cyan bullet streak
+      pxEll(144, 102, 5, 5, '#050711'); pxEll(144, 102, 3, 3, '#22d3ee');
+      pxEll(172, 92, 5, 5, '#050711'); pxEll(172, 92, 3, 3, '#22d3ee');
+      // Enemy sniper top-right
+      pxEll(248, 72, 13, 5, 'rgba(4,6,14,0.6)');
+      drawMat([
+        '...KKKKKK...',
+        '..KLMMMMDK..',
+        '.KLDKRRWKDK.',
+        '.KLMMMMMMDK.',
+        '.KMGRRRRGMDK',
+        '..KDDMMDDK..',
+        '..KDDKKDDK..'
+      ], { K: '#050711', L: '#94a3b8', M: '#475569', D: '#1e293b', R: '#ef4444', W: '#ffffff', G: '#334155' }, 228, 42, 4);
+      // Crisp pixel crosshair
+      const rx = 204, ry = 82;
+      px(rx - 1, ry - 11, 2, 6, '#ffffff'); px(rx - 1, ry + 5, 2, 6, '#ffffff');
+      px(rx - 11, ry - 1, 6, 2, '#ffffff'); px(rx + 5, ry - 1, 6, 2, '#ffffff');
+      px(rx - 1, ry - 1, 2, 2, '#f43f5e');
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('NO MORE', 13, 181);
+      ctx.fillStyle = '#fecdd3'; ctx.fillText('NO MORE', 12, 180);
+      return;
+    }
+
+    if (gameId === 'pord-shift') {
+      // Orbital sci-fi station + dual Cyan/Amber phase platforms + laser barrier + portal + cyber runner
+      const sky = ['#060c1f', '#0d1b38', '#15294a'];
+      sky.forEach((col, i) => px(0, i * 64, W, 65, col));
+      [[24, 24], [62, 42], [118, 22], [186, 38], [268, 26], [294, 58]].forEach(([sx, sy]) => px(sx, sy, 2, 2, '#f8fafc'));
+      pxEll(256, 48, 26, 26, '#1e40af');
+      pxEll(248, 42, 12, 10, '#60a5fa');
+      // Cyan solid platform (left) & Amber phase platform (right)
+      px(18, 134, 124, 16, '#051520'); px(20, 136, 120, 12, '#0891b2'); px(20, 134, 120, 4, '#a5f3fc');
+      px(178, 114, 122, 16, '#1c0c04'); px(180, 116, 118, 12, '#d97706'); px(180, 114, 118, 4, '#fef08a');
+      // Amber laser beam on left + Cyan portal on right
+      px(122, 54, 12, 8, '#334155'); px(122, 126, 12, 8, '#334155');
+      px(125, 62, 6, 64, '#f59e0b'); px(127, 62, 2, 64, '#fef9c3');
+      pxEll(264, 86, 11, 20, '#050816'); pxEll(264, 86, 8, 17, '#22d3ee'); pxEll(264, 86, 4, 11, '#e0f2fe');
+      // Energy core
+      px(198, 86, 10, 10, '#050816'); px(200, 88, 6, 6, '#facc15'); px(201, 89, 2, 2, '#ffffff');
+      // Cyber runner mid-leap shifting Cyan -> Amber
+      pxEll(76, 134, 12, 4, 'rgba(4,6,14,0.55)');
+      drawMat([
+        '...KKKKKK...',
+        '..KLMMMMDK..',
+        '.KLMKCCWWCK.',
+        '..KKMKKKKK..',
+        'KKccKLMDDK..',
+        '.KK.KLCCDK..',
+        '....KDDMDK..',
+        '...KCCK.KCK.',
+        '...KKKK.KKK.'
+      ], { K: '#050816', L: '#cbd5e1', M: '#475569', D: '#1e293b', C: '#22d3ee', c: '#a5f3fc', W: '#ffffff' }, 54, 96, 4);
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('PORD SHIFT', 13, 181);
+      ctx.fillStyle = '#67e8f9'; ctx.fillText('PORD SHIFT', 12, 180);
     }
   };
 })();

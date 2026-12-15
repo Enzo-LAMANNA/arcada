@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Pord Shift — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.6rem;
+      padding: 4px 12px;
+      border: 2px solid #22d3ee;
+      background: rgba(34, 211, 238, 0.14);
+      color: #a5f3fc;
+      letter-spacing: 0.06em;
+    }
+    .hearts-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .phase-pill {
+      display: inline-block;
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border: 2px solid #22d3ee;
+      background: rgba(34, 211, 238, 0.16);
+      color: #67e8f9;
+      min-width: 96px;
+      text-align: center;
+    }
+    .phase-pill.is-amber {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde047;
+    }
+    #pordCanvas {
+      cursor: pointer;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PORD SHIFT</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PORD SHIFT</h1>
+      <p>Catégorie PLATEFORME — Runner sci-fi 16-bit à double phase dimensionnelle Cyan / Ambre et portails</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" id="scoreEl" style="color:#facc15;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">PHASE ACTIVE</span>
+        <span class="phase-pill" id="phaseEl">CYAN</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NOYAUX</span>
+        <span class="hud-value" id="coresEl" style="color:#a5f3fc;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <div class="hearts-row" id="heartsEl"></div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" id="bestEl" style="color:#6ee71b;">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="pordCanvas" width="880" height="500"></canvas>
+
+      <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">RUNNER DE PHASE 16-BIT</span>
+        <h2 class="overlay-title" id="overlayTitle">PORD SHIFT</h2>
+        <p class="overlay-sub" id="overlaySub">Bascule entre la PHASE CYAN et la PHASE AMBRE (Espace, Clic gauche ou E) ! Les plateformes et portails de ta phase sont solides, tandis que les lasers de l'autre phase deviennent traversables.</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>SAUT / PLACEMENT :</strong> Z / Haut + Q D / Flèches</span>
+      <span><strong>SHIFT DE PHASE :</strong> Espace, Clic gauche ou E / X / Shift</span>
+      <span><strong>PAUSE :</strong> Entrée ou Échap</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=44"></script>
+  <script>
+  (function () {
+    const canvas = document.getElementById('pordCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const phaseEl = document.getElementById('phaseEl');
+    const coresEl = document.getElementById('coresEl');
+    const heartsEl = document.getElementById('heartsEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayBadge = document.getElementById('overlayBadge');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    // ==================== PIXEL ART ENGINE ====================
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      return { c, g };
+    }
+
+    function compileSprite(rows, pal) {
+      const h = rows.length;
+      const w = rows[0].length;
+      const { c, g } = makeCanvas(w, h);
+      for (let y = 0; y < h; y++) {
+        const r = rows[y];
+        for (let x = 0; x < w; x++) {
+          const ch = r[x];
+          if (!ch || ch === '.' || ch === ' ') continue;
+          const col = pal[ch];
+          if (!col) continue;
+          g.fillStyle = col;
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    function pxEllipse(g, cx, cy, rx, ry, col) {
+      g.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx));
+      const ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy++) {
+        const t = dy / ryi;
+        const span = Math.floor(rxi * Math.sqrt(Math.max(0, 1 - t * t)));
+        g.fillRect(Math.round(cx - span), Math.round(cy + dy), span * 2 + 1, 1);
+      }
+    }
+
+    function makeHeartSvg(full) {
+      const col = full ? '#22d3ee' : '#283159';
+      const hi = full ? '#a5f3fc' : '#394478';
+      const dark = full ? '#0e7490' : '#161c38';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '17'); svg.setAttribute('height', '16');
+      svg.setAttribute('viewBox', '0 0 11 10'); svg.setAttribute('shape-rendering', 'crispEdges');
+      const rects = [
+        [2,0,2,1,'#090d22'],[7,0,2,1,'#090d22'],[1,1,1,1,'#090d22'],[4,1,3,1,'#090d22'],[9,1,1,1,'#090d22'],
+        [0,2,1,3,'#090d22'],[10,2,1,3,'#090d22'],[1,5,1,1,'#090d22'],[9,5,1,1,'#090d22'],
+        [2,6,1,1,'#090d22'],[8,6,1,1,'#090d22'],[3,7,1,1,'#090d22'],[7,7,1,1,'#090d22'],
+        [4,8,1,1,'#090d22'],[6,8,1,1,'#090d22'],[5,9,1,1,'#090d22'],
+        [2,1,2,1,col],[7,1,2,1,col],[1,2,9,3,col],[2,5,7,1,col],[3,6,5,1,dark],[4,7,3,1,dark],[5,8,1,1,dark],
+        [2,2,2,1,hi],[2,3,1,1,'#ffffff']
+      ];
+      rects.forEach(([x, y, w, h, f]) => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', w); r.setAttribute('height', h);
+        r.setAttribute('fill', f); svg.appendChild(r);
+      });
+      return svg;
+    }
+
+    // ==================== 24x26 CYBER RUNNER SPRITES (CYAN & AMBER) ====================
+    const RUN_F0 = [
+      '.........KKKKKKKK.......',
+      '.......KKLLLLMMMMK......',
+      '......KLLMMMMMMMDDK.....',
+      '.....KLMMKPPPPWWPPK.....',
+      '.....KLMMKPPWWPPPPK.....',
+      '......KKMMKKKKKKKK......',
+      '....KKPPKLLMMMMDDK......',
+      '..KKppppKLLMMMMDDDK.....',
+      '.KppPPKKKLLMPPMMDDDK....',
+      '..KKKK..KLLMPPMMDDDK....',
+      '........KDDMMMMMDDDK....',
+      '.......KDDMMKKMMDDK.....',
+      '......KDDDK....KDDDK....',
+      '.....KPPPK......KPPPK...',
+      '....KDDDDK......KDDDK...',
+      '....KKKKK........KKKK...'
+    ];
+    const RUN_F1 = [
+      '........................',
+      '.........KKKKKKKK.......',
+      '.......KKLLLLMMMMK......',
+      '......KLLMMMMMMMDDK.....',
+      '.....KLMMKPPPPWWPPK.....',
+      '.....KLMMKPPWWPPPPK.....',
+      '......KKMMKKKKKKKK......',
+      '...KKPPPKLLMMMMDDK......',
+      '.KKppPPPKLLMMMMDDDK.....',
+      '.KppKKKKKLLMPPMMDDDK....',
+      '..KK....KLLMPPMMDDDK....',
+      '........KDDMMMMMDDDK....',
+      '........KDDMMMMDDK......',
+      '.........KDDDKDDK.......',
+      '.........KPPPKPPK.......',
+      '........KDDDDKDDDK......'
+    ];
+    const RUN_JUMP = [
+      '.........KKKKKKKK.......',
+      '.......KKLLLLMMMMK......',
+      '......KLLMMMMMMMDDK.....',
+      '.....KLMMKPPPPWWPPK.....',
+      '.....KLMMKPPWWPPPPK.....',
+      '......KKMMKKKKKKKK......',
+      '.....KKPKLLMMMMDDK......',
+      '...KKpppKLLMMMMDDDK.....',
+      '..KppPKKKLLMPPMMDDDK....',
+      '.KppKK..KLLMPPMMDDDK....',
+      '..KK....KDDMMMMMDDK.....',
+      '.......KDDMMKKMMDDDK....',
+      '......KPPPK....KPPPK....',
+      '......KKKK.....KDDDK....',
+      '...............KKKKK....',
+      '........................'
+    ];
+
+    const CYAN_PAL = { K: '#050816', L: '#cbd5e1', M: '#475569', D: '#1e293b', P: '#22d3ee', p: '#a5f3fc', W: '#ffffff' };
+    const AMBER_PAL = { K: '#120804', L: '#fde68a', M: '#92400e', D: '#451a03', P: '#f59e0b', p: '#fef08a', W: '#ffffff' };
+
+    const SPR_RUNNER = {
+      cyan: {
+        run: [compileSprite(RUN_F0, CYAN_PAL), compileSprite(RUN_F1, CYAN_PAL)],
+        jump: compileSprite(RUN_JUMP, CYAN_PAL)
+      },
+      amber: {
+        run: [compileSprite(RUN_F0, AMBER_PAL), compileSprite(RUN_F1, AMBER_PAL)],
+        jump: compileSprite(RUN_JUMP, AMBER_PAL)
+      }
+    };
+
+    // Energy Core Sprite (12x12)
+    function buildCoreSprite(hi, mid, dark) {
+      return compileSprite([
+        '.....KK.....',
+        '....KHHK....',
+        '...KHHMMK...',
+        '..KHHWMMMK..',
+        '.KHHWWMMMMK.',
+        'KHHWWMMMMMDK',
+        'KHHMMMMMMMDK',
+        '.KMMMMMMMDK.',
+        '..KMMMMMDK..',
+        '...KMMMDK...',
+        '....KDDK....',
+        '.....KK.....'
+      ], { K: '#060914', W: '#ffffff', H: hi, M: mid, D: dark });
+    }
+    const SPR_CORE = {
+      neutral: buildCoreSprite('#e2e8f0', '#a855f7', '#581c87'),
+      cyan: buildCoreSprite('#a5f3fc', '#22d3ee', '#0e7490'),
+      amber: buildCoreSprite('#fef08a', '#f59e0b', '#b45309')
+    };
+
+    // ==================== 3 SCI-FI BIOMES (SMOOTH 3s RGB LERP & ANCHORED WORLD SCENERY) ====================
+    function hexToRgb(hex) {
+      const h = hex.replace('#', '');
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    function lerpRgb(a, b, t) {
+      return `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+    }
+
+    const BIOMES = [
+      {
+        id: 'orbital',
+        name: 'STATION ORBITALE',
+        accent: '#38bdf8',
+        bgTop: hexToRgb('#060c1f'),
+        bgMid: hexToRgb('#0d1b38'),
+        bgBot: hexToRgb('#15294a'),
+        ribDark: hexToRgb('#0b162b'),
+        ribMid: hexToRgb('#1a2e4f'),
+        ribGlow: hexToRgb('#38bdf8'),
+        planetCol: hexToRgb('#1e40af'),
+        planetHi: hexToRgb('#60a5fa')
+      },
+      {
+        id: 'reactor',
+        name: 'REACTEUR QUANTIQUE',
+        accent: '#a855f7',
+        bgTop: hexToRgb('#120824'),
+        bgMid: hexToRgb('#241042'),
+        bgBot: hexToRgb('#38165e'),
+        ribDark: hexToRgb('#160a2b'),
+        ribMid: hexToRgb('#2d1654'),
+        ribGlow: hexToRgb('#c084fc'),
+        planetCol: hexToRgb('#6d28d9'),
+        planetHi: hexToRgb('#e9d5ff')
+      },
+      {
+        id: 'void',
+        name: 'VIDE STELLAIRE',
+        accent: '#22d3ee',
+        bgTop: hexToRgb('#04070f'),
+        bgMid: hexToRgb('#091321'),
+        bgBot: hexToRgb('#102330'),
+        ribDark: hexToRgb('#07101c'),
+        ribMid: hexToRgb('#122538'),
+        ribGlow: hexToRgb('#2dd4bf'),
+        planetCol: hexToRgb('#0f766e'),
+        planetHi: hexToRgb('#5eead4')
+      }
+    ];
+
+    function makeRng(seedInit) {
+      let s = seedInit;
+      return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    }
+    const bgRng = makeRng(5150);
+    const STARS = Array.from({ length: 64 }, () => ({
+      x: Math.round(bgRng() * 1200),
+      y: Math.round(16 + bgRng() * (H - 40)),
+      layer: bgRng() < 0.45 ? 0.12 : 0.28,
+      size: bgRng() < 0.25 ? 2 : 1,
+      phase: bgRng() * 6.28
+    }));
+    const STATION_RIBS = Array.from({ length: 8 }, (_, i) => ({
+      worldX: i * 220,
+      hasWindow: i % 2 === 0
+    }));
+
+    // ==================== 14 HANDCRAFTED MATHEMATICALLY PASSABLE SEGMENTS ====================
+    // Every segment starts at x=0, ends at x=len, with clean neutral entry/exit decks around y=370
+    const SEGMENTS = [
+      // Tier 1 (0-30s onboarding)
+      {
+        tier: 1, len: 520,
+        platforms: [
+          { x: 0, y: 370, w: 220, h: 24, phase: 'neutral' },
+          { x: 265, y: 345, w: 120, h: 20, phase: 'neutral' },
+          { x: 420, y: 370, w: 100, h: 24, phase: 'neutral' }
+        ],
+        lasers: [], portals: [],
+        cores: [{ x: 140, y: 332, phase: 'neutral' }, { x: 300, y: 306, phase: 'neutral' }, { x: 350, y: 306, phase: 'neutral' }]
+      },
+      {
+        tier: 1, len: 560,
+        platforms: [
+          { x: 0, y: 370, w: 140, h: 24, phase: 'neutral' },
+          { x: 175, y: 350, w: 220, h: 22, phase: 'cyan' },
+          { x: 430, y: 370, w: 130, h: 24, phase: 'neutral' }
+        ],
+        lasers: [], portals: [],
+        cores: [{ x: 235, y: 312, phase: 'cyan' }, { x: 285, y: 312, phase: 'cyan' }, { x: 335, y: 312, phase: 'cyan' }]
+      },
+      {
+        tier: 1, len: 560,
+        platforms: [
+          { x: 0, y: 370, w: 140, h: 24, phase: 'neutral' },
+          { x: 175, y: 350, w: 220, h: 22, phase: 'amber' },
+          { x: 430, y: 370, w: 130, h: 24, phase: 'neutral' }
+        ],
+        lasers: [], portals: [],
+        cores: [{ x: 235, y: 312, phase: 'amber' }, { x: 285, y: 312, phase: 'amber' }, { x: 335, y: 312, phase: 'amber' }]
+      },
+      {
+        tier: 1, len: 580,
+        platforms: [
+          { x: 0, y: 370, w: 580, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 290, y: 245, h: 125, phase: 'cyan' } // Shift to Amber to pass safely!
+        ],
+        portals: [],
+        cores: [{ x: 220, y: 334, phase: 'amber' }, { x: 360, y: 334, phase: 'amber' }]
+      },
+      // Tier 2 (Mid-game phase weaving & portals)
+      {
+        tier: 2, len: 680,
+        platforms: [
+          { x: 0, y: 370, w: 120, h: 24, phase: 'neutral' },
+          { x: 165, y: 335, w: 125, h: 20, phase: 'cyan' },
+          { x: 335, y: 295, w: 125, h: 20, phase: 'amber' },
+          { x: 505, y: 345, w: 175, h: 24, phase: 'neutral' }
+        ],
+        lasers: [], portals: [],
+        cores: [{ x: 225, y: 296, phase: 'cyan' }, { x: 395, y: 256, phase: 'amber' }, { x: 560, y: 308, phase: 'neutral' }]
+      },
+      {
+        tier: 2, len: 700,
+        platforms: [
+          { x: 0, y: 370, w: 700, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 220, y: 245, h: 125, phase: 'cyan' },
+          { x: 470, y: 245, h: 125, phase: 'amber' }
+        ],
+        portals: [],
+        cores: [{ x: 220, y: 330, phase: 'amber' }, { x: 345, y: 330, phase: 'neutral' }, { x: 470, y: 330, phase: 'cyan' }]
+      },
+      {
+        tier: 2, len: 720,
+        platforms: [
+          { x: 0, y: 370, w: 130, h: 24, phase: 'neutral' },
+          // Lower Cyan route
+          { x: 165, y: 370, w: 390, h: 22, phase: 'cyan' },
+          // Upper Amber bonus route
+          { x: 195, y: 255, w: 330, h: 20, phase: 'amber' },
+          { x: 590, y: 370, w: 130, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 360, y: 290, h: 80, phase: 'amber' } // Safe on Cyan low route
+        ],
+        portals: [],
+        cores: [
+          { x: 270, y: 218, phase: 'amber' }, { x: 345, y: 218, phase: 'amber' }, { x: 420, y: 218, phase: 'amber' },
+          { x: 360, y: 334, phase: 'cyan' }
+        ]
+      },
+      {
+        tier: 2, len: 700,
+        platforms: [
+          { x: 0, y: 370, w: 230, h: 24, phase: 'neutral' },
+          { x: 220, y: 210, w: 300, h: 20, phase: 'amber' },
+          { x: 560, y: 370, w: 140, h: 24, phase: 'neutral' }
+        ],
+        lasers: [],
+        portals: [
+          { x: 185, y: 336, toX: 255, toY: 174, phase: 'cyan' }
+        ],
+        cores: [{ x: 315, y: 172, phase: 'amber' }, { x: 385, y: 172, phase: 'amber' }, { x: 455, y: 172, phase: 'amber' }]
+      },
+      {
+        tier: 2, len: 720,
+        platforms: [
+          { x: 0, y: 370, w: 120, h: 24, phase: 'neutral' },
+          { x: 155, y: 330, w: 140, h: 20, phase: 'amber' },
+          { x: 345, y: 330, w: 140, h: 20, phase: 'cyan' },
+          { x: 540, y: 370, w: 180, h: 24, phase: 'neutral' }
+        ],
+        lasers: [], portals: [],
+        cores: [{ x: 225, y: 290, phase: 'amber' }, { x: 415, y: 290, phase: 'cyan' }]
+      },
+      // Tier 3 (Advanced fast phase-shifts & twin portals)
+      {
+        tier: 3, len: 780,
+        platforms: [
+          { x: 0, y: 370, w: 120, h: 24, phase: 'neutral' },
+          { x: 165, y: 355, w: 115, h: 20, phase: 'cyan' },
+          { x: 325, y: 320, w: 115, h: 20, phase: 'amber' },
+          { x: 485, y: 285, w: 115, h: 20, phase: 'cyan' },
+          { x: 645, y: 370, w: 135, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 382, y: 215, h: 105, phase: 'cyan' } // Player is Amber on this pad -> passes right through!
+        ],
+        portals: [],
+        cores: [{ x: 220, y: 316, phase: 'cyan' }, { x: 382, y: 280, phase: 'amber' }, { x: 542, y: 245, phase: 'cyan' }]
+      },
+      {
+        tier: 3, len: 800,
+        platforms: [
+          { x: 0, y: 370, w: 220, h: 24, phase: 'neutral' },
+          { x: 210, y: 200, w: 250, h: 20, phase: 'cyan' },
+          { x: 450, y: 370, w: 350, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 335, y: 105, h: 95, phase: 'amber' },
+          { x: 620, y: 250, h: 120, phase: 'cyan' }
+        ],
+        portals: [
+          { x: 175, y: 336, toX: 240, toY: 164, phase: 'neutral' },
+          { x: 430, y: 166, toX: 485, toY: 334, phase: 'cyan' }
+        ],
+        cores: [{ x: 300, y: 162, phase: 'cyan' }, { x: 370, y: 162, phase: 'cyan' }, { x: 620, y: 330, phase: 'amber' }]
+      },
+      {
+        tier: 3, len: 780,
+        platforms: [
+          { x: 0, y: 370, w: 780, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 190, y: 245, h: 125, phase: 'amber' },
+          { x: 390, y: 245, h: 125, phase: 'cyan' },
+          { x: 590, y: 245, h: 125, phase: 'amber' }
+        ],
+        portals: [],
+        cores: [{ x: 190, y: 330, phase: 'cyan' }, { x: 390, y: 330, phase: 'amber' }, { x: 590, y: 330, phase: 'cyan' }]
+      },
+      {
+        tier: 3, len: 760,
+        platforms: [
+          { x: 0, y: 370, w: 130, h: 24, phase: 'neutral' },
+          { x: 180, y: 320, w: 150, h: 20, phase: 'amber' },
+          { x: 390, y: 265, w: 160, h: 20, phase: 'cyan' },
+          { x: 605, y: 370, w: 155, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 358, y: 200, h: 145, phase: 'amber' } // Shift to Cyan mid-jump to pass laser & land on Cyan!
+        ],
+        portals: [],
+        cores: [{ x: 255, y: 280, phase: 'amber' }, { x: 470, y: 225, phase: 'cyan' }]
+      },
+      {
+        tier: 3, len: 800,
+        platforms: [
+          { x: 0, y: 370, w: 200, h: 24, phase: 'neutral' },
+          { x: 245, y: 365, w: 130, h: 20, phase: 'cyan' },
+          { x: 420, y: 365, w: 130, h: 20, phase: 'amber' },
+          { x: 600, y: 370, w: 200, h: 24, phase: 'neutral' }
+        ],
+        lasers: [
+          { x: 310, y: 250, h: 115, phase: 'amber' },
+          { x: 485, y: 250, h: 115, phase: 'cyan' }
+        ],
+        portals: [],
+        cores: [{ x: 310, y: 325, phase: 'cyan' }, { x: 485, y: 325, phase: 'amber' }, { x: 690, y: 330, phase: 'neutral' }]
+      }
+    ];
+
+    // ==================== GAME STATE ====================
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let score = 0;
+    let distScoreAcc = 0;
+    let coresCollected = 0;
+    let hp = 3;
+    const MAX_HP = 3;
+    let phase = 'cyan'; // 'cyan' | 'amber'
+    let worldScroll = 0;
+    let scrollSpeed = 235;
+    let elapsedRun = 0;
+    let animClock = 0;
+    let lastTime = 0;
+    let shakeTime = 0;
+    let shakeAmp = 0;
+    let bannerText = '';
+    let bannerCol = '#38bdf8';
+    let bannerTimer = 0;
+    let shiftRingTimer = 0;
+
+    // Smooth biome transitions (3.0s)
+    const BIOME_TRANS_DUR = 3.0;
+    let prevBiomeIdx = 0;
+    let currBiomeIdx = 0;
+    let biomeTrans = 1;
+    let lastSegIdx = -1;
+    let nextSpawnX = 0;
+
+    const player = {
+      x: 200,
+      y: 344,
+      vy: 0,
+      w: 20,
+      h: 28,
+      grounded: true,
+      coyote: 0,
+      jumpBuf: 0,
+      invuln: 0,
+      portalCd: 0,
+      walkAnim: 0
+    };
+
+    let platforms = [];
+    let lasers = [];
+    let portals = [];
+    let cores = [];
+    let particles = [];
+    let floatingTexts = [];
+
+    const keys = Object.create(null);
+
+    function readBest() {
+      return Math.max(0, parseInt(localStorage.getItem('arcada_pord_shift_best') || '0', 10) || 0);
+    }
+    function saveBest(v) {
+      if (v > readBest()) {
+        try { localStorage.setItem('arcada_pord_shift_best', String(v)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(v, readBest()));
+    }
+    function playSfx(kind) {
+      if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
+        try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
+      }
+    }
+    function renderHearts() {
+      heartsEl.innerHTML = '';
+      for (let i = 0; i < MAX_HP; i++) heartsEl.appendChild(makeHeartSvg(i < hp));
+    }
+    function syncPhaseUI() {
+      phaseEl.textContent = phase === 'cyan' ? 'CYAN' : 'AMBRE';
+      phaseEl.classList.toggle('is-amber', phase === 'amber');
+    }
+    function addScore(pts, immediate = false) {
+      if (pts <= 0) return;
+      score += Math.round(pts);
+      scoreEl.textContent = String(score);
+      saveBest(score);
+      window.dispatchEvent(new CustomEvent('arcada-score-update', { detail: { score, immediate } }));
+    }
+    function addFloatingText(x, y, text, col) {
+      floatingTexts.push({ x, y, text, col, life: 0.85, maxLife: 0.85 });
+    }
+    function showBanner(text, col, dur = 2.0) {
+      bannerText = text;
+      bannerCol = col;
+      bannerTimer = dur;
+    }
+    function triggerShake(amp, dur) {
+      shakeAmp = Math.max(shakeAmp, amp);
+      shakeTime = Math.max(shakeTime, dur);
+    }
+    function spawnParticles(x, y, col, count, speed = 155) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = speed * (0.3 + Math.random() * 0.85);
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          life: 0.2 + Math.random() * 0.24,
+          maxLife: 0.44,
+          size: Math.random() < 0.35 ? 5 : 3,
+          col
+        });
+      }
+    }
+
+    // ==================== SEGMENT STREAMER ====================
+    function appendSegment(seg) {
+      const ox = nextSpawnX;
+      for (let i = 0; i < seg.platforms.length; i++) {
+        const p = seg.platforms[i];
+        platforms.push({ x: ox + p.x, y: p.y, w: p.w, h: p.h, phase: p.phase });
+      }
+      for (let i = 0; i < seg.lasers.length; i++) {
+        const l = seg.lasers[i];
+        lasers.push({ x: ox + l.x, y: l.y, h: l.h, phase: l.phase });
+      }
+      for (let i = 0; i < seg.portals.length; i++) {
+        const pt = seg.portals[i];
+        portals.push({ x: ox + pt.x, y: pt.y, toX: ox + pt.toX, toY: pt.toY, phase: pt.phase });
+      }
+      for (let i = 0; i < seg.cores.length; i++) {
+        const c = seg.cores[i];
+        cores.push({ x: ox + c.x, y: c.y, phase: c.phase, taken: false, anim: i * 0.8 });
+      }
+      nextSpawnX += seg.len;
+    }
+
+    function pickNextSegment() {
+      const maxTier = elapsedRun < 24 ? 1 : (elapsedRun < 55 ? 2 : 3);
+      const pool = [];
+      for (let i = 0; i < SEGMENTS.length; i++) {
+        if (SEGMENTS[i].tier <= maxTier) pool.push(i);
+      }
+      let chosen = pool[0] || 0;
+      let attempts = 0;
+      while (attempts < 100) {
+        attempts++;
+        const cand = pool[Math.floor(Math.random() * pool.length)];
+        if (cand !== lastSegIdx || pool.length <= 1) {
+          chosen = cand;
+          break;
+        }
+      }
+      lastSegIdx = chosen;
+      return SEGMENTS[chosen % SEGMENTS.length];
+    }
+
+    function ensureSegmentsAhead() {
+      let guard = 0;
+      while (nextSpawnX - worldScroll < W + 620 && guard < 100) {
+        guard++;
+        appendSegment(pickNextSegment());
+      }
+    }
+
+    // ==================== PLAYER ACTIONS ====================
+    function togglePhase() {
+      if (!running || paused || gameOver) return;
+      phase = phase === 'cyan' ? 'amber' : 'cyan';
+      syncPhaseUI();
+      shiftRingTimer = 0.24;
+      spawnParticles(player.x, player.y, phase === 'cyan' ? '#22d3ee' : '#f59e0b', 9, 130);
+      playSfx('blip');
+    }
+
+    function triggerJumpRequest() {
+      if (!running || paused || gameOver) return;
+      player.jumpBuf = 0.12;
+    }
+
+    function hurtPlayer(fromVoid = false) {
+      if (!fromVoid && player.invuln > 0) return;
+      if (gameOver) return;
+      hp--;
+      renderHearts();
+      player.invuln = 1.45;
+      triggerShake(7, 0.24);
+      spawnParticles(player.x, player.y, '#f43f5e', 16, 200);
+      playSfx('hurt');
+
+      if (hp <= 0) {
+        running = false;
+        gameOver = true;
+        saveBest(score);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        overlayBadge.textContent = `${BIOMES[currBiomeIdx % BIOMES.length].name} — ${coresCollected} NOYAUX`;
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS.`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        playSfx('gameover');
+        return;
+      }
+
+      if (fromVoid) {
+        // Emergency rescue onto safe high hover above next platform so player never loops in void
+        player.y = 175;
+        player.vy = -80;
+        let rescuePlat = null;
+        for (let i = 0; i < platforms.length; i++) {
+          const p = platforms[i];
+          if (!p) continue;
+          const sx = p.x - worldScroll;
+          if (sx + p.w > player.x + 20 && sx < W - 80) {
+            rescuePlat = p;
+            break;
+          }
+        }
+        if (rescuePlat) {
+          if (rescuePlat.phase === 'cyan' || rescuePlat.phase === 'amber') {
+            phase = rescuePlat.phase;
+            syncPhaseUI();
+          }
+          player.y = rescuePlat.y - player.h * 0.5 - 32;
+        }
+        addFloatingText(player.x, player.y - 24, 'RECALIBRATION !', '#fde047');
+      }
+    }
+
+    // ==================== RESET & UPDATE ====================
+    function resetGame(showTitle) {
+      running = !showTitle;
+      paused = false;
+      gameOver = false;
+      score = 0;
+      distScoreAcc = 0;
+      coresCollected = 0;
+      hp = MAX_HP;
+      phase = 'cyan';
+      worldScroll = 0;
+      scrollSpeed = 235;
+      elapsedRun = 0;
+      shakeTime = 0;
+      shakeAmp = 0;
+      shiftRingTimer = 0;
+      prevBiomeIdx = 0;
+      currBiomeIdx = 0;
+      biomeTrans = 1;
+      lastSegIdx = -1;
+
+      platforms = [];
+      lasers = [];
+      portals = [];
+      cores = [];
+      particles = [];
+      floatingTexts = [];
+
+      // Safe neutral starting runway
+      platforms.push({ x: -80, y: 370, w: 620, h: 24, phase: 'neutral' });
+      nextSpawnX = 540;
+      ensureSegmentsAhead();
+
+      player.x = 200;
+      player.y = 370 - player.h * 0.5;
+      player.vy = 0;
+      player.grounded = true;
+      player.coyote = 0.1;
+      player.jumpBuf = 0;
+      player.invuln = 0.7;
+      player.portalCd = 0;
+      player.walkAnim = 0;
+
+      scoreEl.textContent = '0';
+      coresEl.textContent = '0';
+      bestEl.textContent = String(readBest());
+      syncPhaseUI();
+      renderHearts();
+      btnPause.textContent = 'PAUSE';
+
+      if (showTitle) {
+        overlayBadge.textContent = 'RUNNER DE PHASE 16-BIT';
+        overlayTitle.textContent = 'PORD SHIFT';
+        overlaySub.textContent = 'Bascule entre la PHASE CYAN et la PHASE AMBRE (Espace, Clic gauche ou E) ! Les plateformes et portails de ta phase sont solides, tandis que les lasers de l\'autre phase deviennent traversables.';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+        showBanner('STATION ORBITALE', '#38bdf8', 2.0);
+        playSfx('start');
+      }
+    }
+
+    function update(dt) {
+      elapsedRun += dt;
+      if (biomeTrans < 1) biomeTrans = Math.min(1, biomeTrans + dt / BIOME_TRANS_DUR);
+      if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+      if (shiftRingTimer > 0) shiftRingTimer = Math.max(0, shiftRingTimer - dt);
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+        if (shakeTime === 0) shakeAmp = 0;
+      }
+
+      // Smooth speed ramp-up & biome cycling every 2500 world px
+      scrollSpeed = Math.min(385, 235 + elapsedRun * 2.1);
+      const dxScroll = scrollSpeed * dt;
+      worldScroll += dxScroll;
+      distScoreAcc += dxScroll * 0.11;
+      if (distScoreAcc >= 5) {
+        const add = Math.floor(distScoreAcc);
+        distScoreAcc -= add;
+        addScore(add);
+      }
+
+      const targetBiome = Math.floor(worldScroll / 2500) % BIOMES.length;
+      if (targetBiome !== currBiomeIdx) {
+        prevBiomeIdx = currBiomeIdx;
+        currBiomeIdx = targetBiome;
+        biomeTrans = 0;
+        showBanner(BIOMES[currBiomeIdx].name, BIOMES[currBiomeIdx].accent, 2.5);
+      }
+
+      ensureSegmentsAhead();
+
+      // Player horizontal control inside screen
+      if (keys.left) player.x -= 210 * dt;
+      if (keys.right) player.x += 210 * dt;
+      player.x = Math.max(90, Math.min(W - 180, player.x));
+
+      if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+      if (player.portalCd > 0) player.portalCd = Math.max(0, player.portalCd - dt);
+      if (player.coyote > 0) player.coyote = Math.max(0, player.coyote - dt);
+      if (player.jumpBuf > 0) player.jumpBuf = Math.max(0, player.jumpBuf - dt);
+
+      // Jump with coyote time & jump buffer
+      if (player.jumpBuf > 0 && player.coyote > 0) {
+        player.vy = -545;
+        player.grounded = false;
+        player.coyote = 0;
+        player.jumpBuf = 0;
+        spawnParticles(player.x, player.y + player.h * 0.5, phase === 'cyan' ? '#22d3ee' : '#f59e0b', 6, 110);
+        playSfx('jump');
+      }
+      // Variable jump height if player releases Up early
+      if (!keys.up && player.vy < -220) {
+        player.vy += 1200 * dt;
+      }
+
+      const prevBottom = player.y + player.h * 0.5;
+      player.vy = Math.min(720, player.vy + 1460 * dt);
+      player.y += player.vy * dt;
+      const newBottom = player.y + player.h * 0.5;
+
+      // Platform landing check (only solid if neutral OR matching current phase)
+      player.grounded = false;
+      const pLeft = player.x - player.w * 0.42;
+      const pRight = player.x + player.w * 0.42;
+      for (let i = 0; i < platforms.length; i++) {
+        const pl = platforms[i];
+        if (!pl) continue;
+        if (pl.phase !== 'neutral' && pl.phase !== phase) continue;
+        const sx = pl.x - worldScroll;
+        if (pRight > sx + 2 && pLeft < sx + pl.w - 2) {
+          if (player.vy >= 0 && prevBottom <= pl.y + 10 && newBottom >= pl.y) {
+            player.y = pl.y - player.h * 0.5;
+            player.vy = 0;
+            player.grounded = true;
+            player.coyote = 0.11;
+            break;
+          }
+        }
+      }
+      if (player.grounded) player.walkAnim += dt * (scrollSpeed / 26);
+
+      // Check vertical warp portals (active if neutral or matching current phase)
+      if (player.portalCd <= 0) {
+        for (let i = 0; i < portals.length; i++) {
+          const pt = portals[i];
+          if (!pt) continue;
+          if (pt.phase !== 'neutral' && pt.phase !== phase) continue;
+          const sx = pt.x - worldScroll;
+          if (Math.abs(player.x - sx) < 22 && Math.abs(player.y - pt.y) < 30) {
+            const destSx = pt.toX - worldScroll;
+            player.x = Math.max(90, Math.min(W - 140, destSx));
+            player.y = pt.toY;
+            player.vy = -150;
+            player.portalCd = 0.42;
+            player.coyote = 0.12;
+            addScore(50);
+            addFloatingText(player.x, player.y - 24, 'WARP +50', '#c084fc');
+            spawnParticles(sx, pt.y, '#c084fc', 10, 150);
+            spawnParticles(player.x, player.y, '#a5f3fc', 12, 160);
+            playSfx('coin');
+            break;
+          }
+        }
+      }
+
+      // Check active phase lasers (lethal ONLY when laser.phase === current phase!)
+      for (let i = 0; i < lasers.length; i++) {
+        const ls = lasers[i];
+        if (!ls) continue;
+        if (ls.phase !== phase) continue;
+        const sx = ls.x - worldScroll;
+        if (Math.abs(player.x - sx) < 11 && (player.y + player.h * 0.36) > ls.y && (player.y - player.h * 0.36) < (ls.y + ls.h)) {
+          hurtPlayer(false);
+          break;
+        }
+      }
+
+      // Collect energy cores
+      for (let i = 0; i < cores.length; i++) {
+        const cr = cores[i];
+        if (!cr || cr.taken) continue;
+        cr.anim += dt * 5;
+        const sx = cr.x - worldScroll;
+        if (Math.abs(player.x - sx) < 22 && Math.abs(player.y - cr.y) < 24) {
+          cr.taken = true;
+          coresCollected++;
+          coresEl.textContent = String(coresCollected);
+          const matched = cr.phase === 'neutral' || cr.phase === phase;
+          const pts = matched ? 75 : 40;
+          addScore(pts);
+          addFloatingText(sx, cr.y - 16, `+${pts}`, cr.phase === 'amber' ? '#fde047' : '#67e8f9');
+          spawnParticles(sx, cr.y, cr.phase === 'amber' ? '#f59e0b' : '#22d3ee', 8, 130);
+          playSfx('coin');
+        }
+      }
+
+      // Void fall check
+      if (player.y > H + 38) {
+        hurtPlayer(true);
+      }
+
+      // Prune off-screen world entities safely
+      const cutoff = worldScroll - 220;
+      while (platforms.length > 0 && (platforms[0].x + platforms[0].w) < cutoff) platforms.shift();
+      while (lasers.length > 0 && lasers[0].x < cutoff) lasers.shift();
+      while (portals.length > 0 && portals[0].toX < cutoff) portals.shift();
+      while (cores.length > 0 && cores[0].x < cutoff) cores.shift();
+
+      // Update FX
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        if (!p) continue;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        if (!ft) continue;
+        ft.y -= 30 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+    }
+
+    // ==================== RENDER ====================
+    function renderBackground() {
+      const b0 = BIOMES[prevBiomeIdx % BIOMES.length];
+      const b1 = BIOMES[currBiomeIdx % BIOMES.length];
+      const t = biomeTrans;
+
+      ctx.fillStyle = lerpRgb(b0.bgTop, b1.bgTop, t);
+      ctx.fillRect(0, 0, W, 170);
+      ctx.fillStyle = lerpRgb(b0.bgMid, b1.bgMid, t);
+      ctx.fillRect(0, 170, W, 170);
+      ctx.fillStyle = lerpRgb(b0.bgBot, b1.bgBot, t);
+      ctx.fillRect(0, 340, W, H - 340);
+
+      // Anchored parallax starfield
+      for (let i = 0; i < STARS.length; i++) {
+        const s = STARS[i];
+        const sx = ((s.x - worldScroll * s.layer) % 1200 + 1200) % 1200;
+        if (sx > W) continue;
+        const a = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(animClock * 2.5 + s.phase));
+        ctx.fillStyle = `rgba(248,250,252,${a.toFixed(2)})`;
+        ctx.fillRect(Math.round(sx), s.y, s.size, s.size);
+      }
+
+      // Distant ringed planet (anchored slow parallax)
+      const px0 = Math.round(((690 - worldScroll * 0.03) % 1100 + 1100) % 1100 - 80);
+      const py0 = 112;
+      pxEllipse(ctx, px0, py0, 46, 46, lerpRgb(b0.planetCol, b1.planetCol, t));
+      pxEllipse(ctx, px0 - 12, py0 - 10, 22, 18, lerpRgb(b0.planetHi, b1.planetHi, t));
+      ctx.fillStyle = lerpRgb(b0.ribGlow, b1.ribGlow, t);
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(px0 - 74, py0 + 4, 148, 4);
+      ctx.globalAlpha = 1;
+
+      // Anchored parallax space station architectural ribs
+      const ribDark = lerpRgb(b0.ribDark, b1.ribDark, t);
+      const ribMid = lerpRgb(b0.ribMid, b1.ribMid, t);
+      const ribGlow = lerpRgb(b0.ribGlow, b1.ribGlow, t);
+      const span = 8 * 220;
+      for (let i = 0; i < STATION_RIBS.length; i++) {
+        const r = STATION_RIBS[i];
+        const sx = Math.round(((r.worldX - worldScroll * 0.35) % span + span) % span - 120);
+        if (sx < -80 || sx > W + 40) continue;
+        ctx.fillStyle = ribDark;
+        ctx.fillRect(sx, 0, 34, H);
+        ctx.fillStyle = ribMid;
+        ctx.fillRect(sx + 4, 0, 22, H);
+        ctx.fillStyle = ribGlow;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(sx + 13, 0, 4, H);
+        ctx.globalAlpha = 1;
+        if (r.hasWindow) {
+          ctx.fillStyle = ribDark;
+          ctx.fillRect(sx + 44, 62, 130, 12);
+          ctx.fillRect(sx + 44, H - 72, 130, 12);
+        }
+      }
+    }
+
+    function render() {
+      ctx.save();
+      if (shakeTime > 0 && shakeAmp > 0) {
+        ctx.translate(Math.round((Math.random() - 0.5) * shakeAmp * 2), Math.round((Math.random() - 0.5) * shakeAmp * 2));
+      }
+
+      renderBackground();
+
+      // 1. Platforms (solid vs ghosted phase outline)
+      for (let i = 0; i < platforms.length; i++) {
+        const pl = platforms[i];
+        if (!pl) continue;
+        const sx = Math.round(pl.x - worldScroll);
+        if (sx + pl.w < -20 || sx > W + 20) continue;
+
+        const isNeutral = pl.phase === 'neutral';
+        const isSolid = isNeutral || pl.phase === phase;
+        const pal = isNeutral
+          ? { out: '#070a18', top: '#94a3b8', main: '#334155', dark: '#1e293b', trim: '#cbd5e1' }
+          : (pl.phase === 'cyan'
+            ? { out: '#051520', top: '#a5f3fc', main: '#0891b2', dark: '#164e63', trim: '#22d3ee' }
+            : { out: '#1c0c04', top: '#fef08a', main: '#d97706', dark: '#78350f', trim: '#f59e0b' });
+
+        if (isSolid) {
+          ctx.fillStyle = pal.out;
+          ctx.fillRect(sx - 2, pl.y - 2, pl.w + 4, pl.h + 4);
+          ctx.fillStyle = pal.dark;
+          ctx.fillRect(sx, pl.y, pl.w, pl.h);
+          ctx.fillStyle = pal.main;
+          ctx.fillRect(sx + 2, pl.y + 2, pl.w - 4, pl.h - 6);
+          ctx.fillStyle = pal.top;
+          ctx.fillRect(sx, pl.y, pl.w, 4);
+          // Tech panel rivets
+          ctx.fillStyle = pal.out;
+          for (let rx = sx + 16; rx < sx + pl.w - 12; rx += 32) {
+            ctx.fillRect(rx, pl.y + 8, 4, 4);
+          }
+        } else {
+          // Non-solid holographic dotted frame (super readable)
+          ctx.save();
+          ctx.globalAlpha = 0.34;
+          ctx.fillStyle = pal.trim;
+          for (let rx = sx; rx < sx + pl.w; rx += 12) {
+            ctx.fillRect(rx, pl.y, Math.min(7, sx + pl.w - rx), 2);
+            ctx.fillRect(rx, pl.y + pl.h - 2, Math.min(7, sx + pl.w - rx), 2);
+          }
+          ctx.fillRect(sx, pl.y, 2, pl.h);
+          ctx.fillRect(sx + pl.w - 2, pl.y, 2, pl.h);
+          ctx.restore();
+        }
+      }
+
+      // 2. Portals (vertical paired warp gates)
+      for (let i = 0; i < portals.length; i++) {
+        const pt = portals[i];
+        if (!pt) continue;
+        const sx = Math.round(pt.x - worldScroll);
+        const ex = Math.round(pt.toX - worldScroll);
+        if (ex < -40 && sx < -40) continue;
+        if (sx > W + 40 && ex > W + 40) continue;
+
+        const isActive = pt.phase === 'neutral' || pt.phase === phase;
+        const col = pt.phase === 'cyan' ? '#22d3ee' : (pt.phase === 'amber' ? '#f59e0b' : '#c084fc');
+        const hi = pt.phase === 'cyan' ? '#e0f2fe' : (pt.phase === 'amber' ? '#fef08a' : '#f3e8ff');
+
+        // Dotted vertical link indicator
+        ctx.save();
+        ctx.globalAlpha = isActive ? 0.35 : 0.14;
+        ctx.fillStyle = col;
+        for (let s = 1; s < 10; s++) {
+          const f = s / 10;
+          ctx.fillRect(Math.round(sx + (ex - sx) * f) - 1, Math.round(pt.y + (pt.toY - pt.y) * f) - 1, 3, 3);
+        }
+        ctx.restore();
+
+        // Draw entry & exit portal ovals
+        [[sx, pt.y, true], [ex, pt.toY, false]].forEach(([gx, gy, isEntry]) => {
+          ctx.save();
+          ctx.globalAlpha = isActive ? 1 : 0.3;
+          const pulse = Math.round(Math.sin(animClock * 8) * 2);
+          pxEllipse(ctx, gx, gy, 13 + pulse, 24, '#050816');
+          pxEllipse(ctx, gx, gy, 10 + pulse, 21, col);
+          pxEllipse(ctx, gx, gy, 5, 14, isEntry ? hi : '#090d22');
+          ctx.restore();
+        });
+      }
+
+      // 3. Laser Barriers
+      for (let i = 0; i < lasers.length; i++) {
+        const ls = lasers[i];
+        if (!ls) continue;
+        const sx = Math.round(ls.x - worldScroll);
+        if (sx < -24 || sx > W + 24) continue;
+        const active = ls.phase === phase;
+        const col = ls.phase === 'cyan' ? '#22d3ee' : '#f59e0b';
+        const core = ls.phase === 'cyan' ? '#e0f2fe' : '#fef9c3';
+
+        // Emitter caps top & bottom
+        ctx.fillStyle = '#050816';
+        ctx.fillRect(sx - 9, ls.y - 6, 18, 10);
+        ctx.fillRect(sx - 9, ls.y + ls.h - 4, 18, 10);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(sx - 7, ls.y - 4, 14, 6);
+        ctx.fillRect(sx - 7, ls.y + ls.h - 2, 14, 6);
+        ctx.fillStyle = col;
+        ctx.fillRect(sx - 4, ls.y - 2, 8, 2);
+        ctx.fillRect(sx - 4, ls.y + ls.h, 8, 2);
+
+        if (active) {
+          // Solid lethal glowing pixel beam
+          ctx.fillStyle = 'rgba(5,8,22,0.75)';
+          ctx.fillRect(sx - 6, ls.y + 4, 12, ls.h - 8);
+          ctx.fillStyle = col;
+          ctx.fillRect(sx - 4, ls.y + 4, 8, ls.h - 8);
+          ctx.fillStyle = core;
+          const flick = Math.floor(animClock * 24) % 2 === 0 ? 4 : 2;
+          ctx.fillRect(sx - flick / 2, ls.y + 4, flick, ls.h - 8);
+        } else {
+          // Safe pass-through dashed beam
+          ctx.save();
+          ctx.globalAlpha = 0.28;
+          ctx.fillStyle = col;
+          for (let ly = ls.y + 8; ly < ls.y + ls.h - 6; ly += 14) {
+            ctx.fillRect(sx - 1, ly, 2, 6);
+          }
+          ctx.restore();
+        }
+      }
+
+      // 4. Energy Cores
+      for (let i = 0; i < cores.length; i++) {
+        const cr = cores[i];
+        if (!cr || cr.taken) continue;
+        const sx = Math.round(cr.x - worldScroll);
+        if (sx < -20 || sx > W + 20) continue;
+        const bob = Math.round(Math.sin(cr.anim) * 4);
+        const spr = SPR_CORE[cr.phase] || SPR_CORE.neutral;
+        ctx.drawImage(spr, sx - 12, Math.round(cr.y - 12 + bob), 24, 24);
+      }
+
+      // 5. Player subtle phase-shift ring (zero blinding flash)
+      if (shiftRingTimer > 0) {
+        const p = 1 - (shiftRingTimer / 0.24);
+        const r = 14 + p * 28;
+        ctx.save();
+        ctx.globalAlpha = (1 - p) * 0.7;
+        ctx.fillStyle = phase === 'cyan' ? '#22d3ee' : '#f59e0b';
+        for (let a = 0; a < 16; a++) {
+          const ang = (a / 16) * Math.PI * 2;
+          ctx.fillRect(Math.round(player.x + Math.cos(ang) * r) - 1, Math.round(player.y + Math.sin(ang) * r) - 1, 3, 3);
+        }
+        ctx.restore();
+      }
+
+      // 6. Player sprite & shadow
+      if (player.grounded) {
+        pxEllipse(ctx, player.x, player.y + player.h * 0.5 + 1, 13, 4, 'rgba(4,6,14,0.58)');
+      }
+      const hideBlink = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
+      if (!hideBlink) {
+        const set = SPR_RUNNER[phase];
+        const spr = player.grounded ? set.run[Math.floor(player.walkAnim) % 2] : set.jump;
+        ctx.drawImage(spr, Math.round(player.x - 20), Math.round(player.y - 20), 40, 34);
+      }
+
+      // 7. Particles
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (!p) continue;
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = '#050816';
+        ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), p.size + 2, p.size + 2);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // 8. Floating texts
+      ctx.font = '700 11px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < floatingTexts.length; i++) {
+        const ft = floatingTexts[i];
+        if (!ft) continue;
+        ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.fillStyle = '#050816';
+        ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
+        ctx.fillStyle = ft.col;
+        ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      }
+      ctx.globalAlpha = 1;
+
+      // 9. Discreet phase strip at bottom-left of canvas + zone banner
+      ctx.fillStyle = '#050816';
+      ctx.fillRect(14, H - 30, 126, 20);
+      ctx.fillStyle = phase === 'cyan' ? '#22d3ee' : '#f59e0b';
+      ctx.fillRect(16, H - 28, 122, 16);
+      ctx.fillStyle = '#050816';
+      ctx.font = '700 10px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(phase === 'cyan' ? 'PHASE : CYAN' : 'PHASE : AMBRE', 77, H - 16);
+
+      if (bannerTimer > 0 && bannerText) {
+        ctx.font = '700 18px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#050816';
+        ctx.fillText(bannerText, W / 2 + 2, 56);
+        ctx.fillStyle = bannerCol;
+        ctx.fillText(bannerText, W / 2, 54);
+      }
+
+      ctx.restore();
+    }
+
+    function tick(ts) {
+      try {
+        if (!lastTime) lastTime = ts;
+        const dt = Math.min(0.033, Math.max(0.001, (ts - lastTime) / 1000));
+        lastTime = ts;
+        animClock += dt;
+        if (running && !paused && !gameOver) {
+          update(dt);
+        }
+        render();
+      } finally {
+        requestAnimationFrame(tick);
+      }
+    }
+
+    // ==================== UNIFIED CONTROLS ====================
+    function setKey(e, down) {
+      const k = (e.key || '').toLowerCase();
+      const c = e.code;
+      if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
+      if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
+      if (c === 'ArrowUp' || c === 'KeyW' || k === 'z' || k === 'w') keys.up = down;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const k = (e.key || '').toLowerCase();
+      const c = e.code;
+      setKey(e, true);
+
+      if (!overlay.classList.contains('hidden')) {
+        if (c === 'Space') { e.preventDefault(); resetGame(false); }
+        return;
+      }
+
+      if (c === 'ArrowUp' || c === 'KeyW' || k === 'z' || k === 'w') {
+        e.preventDefault();
+        if (!e.repeat) triggerJumpRequest();
+      } else if (c === 'Space' || c === 'KeyE' || c === 'KeyX' || c === 'ShiftLeft' || c === 'ShiftRight') {
+        e.preventDefault();
+        if (!e.repeat) togglePhase();
+      } else if (c === 'KeyP' && running && !gameOver) {
+        togglePause();
+      }
+    });
+    window.addEventListener('keyup', (e) => setKey(e, false));
+    window.addEventListener('blur', () => { keys.left = keys.right = keys.up = false; });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!running || paused || gameOver || !overlay.classList.contains('hidden')) return;
+      togglePhase();
+    });
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+    }
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(false));
+    btnStart.addEventListener('click', () => resetGame(false));
+
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const cb = Math.max(0, Math.round(Number((ev.detail || {}).best) || 0));
+      if (cb > readBest()) {
+        try { localStorage.setItem('arcada_pord_shift_best', String(cb)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(cb, readBest()));
+    });
+
+    resetGame(true);
+    requestAnimationFrame(tick);
+  })();
+  </script>
+</body>
+</html>

@@ -153,6 +153,26 @@ window.ARCADA_GAMES = [
     defaultRating: 4.9,
     description: 'Shoot\'em up aérien vertical 16-bit au-dessus des océans, porte-avions et canyons avec Bombe Nova et boss célestes.'
   },
+  {
+    id: 'last-slash',
+    name: 'Last Slash',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/last-slash/index.html',
+    defaultRating: 4.9,
+    description: 'Action sabre samouraï 16-bit : tranche les ninjas, renvoie les projectiles en Parade Parfaite et fonce au Dash éclair.'
+  },
+  {
+    id: 'no-more',
+    name: 'NO MORE',
+    genre: 'action',
+    genreLabel: 'ACTION',
+    accent: 'pink',
+    url: 'games/no-more/index.html',
+    defaultRating: 4.9,
+    description: 'Action-survie top-down néo-noir 16-bit : visée 360°, couvertures, lasers télégraphiés et dash rechargé par élimination.'
+  },
 
   // AVENTURE
   {
@@ -368,6 +388,16 @@ window.ARCADA_GAMES = [
     url: 'games/dino-runner/index.html',
     defaultRating: 4.8,
     description: 'Cours dans le désert pixel art, saute les cactus et évite les ptérodactyles.'
+  },
+  {
+    id: 'pord-shift',
+    name: 'Pord Shift',
+    genre: 'plateforme',
+    genreLabel: 'PLATEFORME',
+    accent: 'yellow',
+    url: 'games/pord-shift/index.html',
+    defaultRating: 4.9,
+    description: 'Plateformer-runner sci-fi 16-bit : bascule entre Phase Cyan et Phase Ambre en plein saut pour traverser lasers et portails.'
   },
 
   // RPG

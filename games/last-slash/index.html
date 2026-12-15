@@ -1,0 +1,1967 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Last Slash — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=20">
+  <style>
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.6rem;
+      padding: 4px 12px;
+      border: 2px solid #ef4444;
+      background: rgba(239, 68, 68, 0.16);
+      color: #fecaca;
+      letter-spacing: 0.06em;
+    }
+    .hearts-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .dash-bar-wrap {
+      width: 96px;
+      height: 10px;
+      background: #0b1024;
+      border: 2px solid #33417a;
+      padding: 1px;
+    }
+    .dash-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #06b6d4, #67e8f9);
+      transition: width 0.06s linear;
+    }
+    #slashCanvas {
+      cursor: crosshair;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ LAST SLASH</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>LAST SLASH</h1>
+      <p>Catégorie ACTION — Sabre samouraï 16-bit, parades parfaites de projectiles et dash éclair</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnPause" class="ctrl-btn">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value" id="scoreEl" style="color:#facc15;">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">COMBO</span>
+        <span class="hud-value" id="comboEl" style="color:#38bdf8;">x1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VAGUE</span>
+        <span class="hud-value" id="waveEl" style="color:#ff1b7c;">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">DASH</span>
+        <div class="dash-bar-wrap"><div class="dash-bar-fill" id="dashBarFill"></div></div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VIES</span>
+        <div class="hearts-row" id="heartsEl"></div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" id="bestEl" style="color:#6ee71b;">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="slashCanvas" width="880" height="500"></canvas>
+
+      <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">ACTION SABRE 16-BIT</span>
+        <h2 class="overlay-title" id="overlayTitle">LAST SLASH</h2>
+        <p class="overlay-sub" id="overlaySub">Tranche les ninjas (Clic gauche ou E / X / Shift), renvoie les flèches au bon moment pour une Parade Parfaite et traverse les samouraïs blindés avec le Dash (Espace) !</p>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>DÉPLACER / SAUT :</strong> Q D / Z ou Flèches</span>
+      <span><strong>SABRE / PARADE :</strong> Clic gauche ou E / X / Shift</span>
+      <span><strong>DASH ÉCLAIR :</strong> Espace</span>
+      <span><strong>PAUSE :</strong> Entrée ou Échap</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=44"></script>
+  <script>
+  (function () {
+    const canvas = document.getElementById('slashCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const GROUND_Y = 412;
+    const STAGE_LEFT = 42;
+    const STAGE_RIGHT = W - 42;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const comboEl = document.getElementById('comboEl');
+    const waveEl = document.getElementById('waveEl');
+    const dashBarFill = document.getElementById('dashBarFill');
+    const heartsEl = document.getElementById('heartsEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayBadge = document.getElementById('overlayBadge');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    // ==================== PIXEL ART ENGINE (OFFSCREEN SPRITES) ====================
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      return { c, g };
+    }
+
+    function compileSprite(rows, pal, flipX = false) {
+      const h = rows.length;
+      const w = rows[0].length;
+      const { c, g } = makeCanvas(w, h);
+      for (let y = 0; y < h; y++) {
+        const r = rows[y];
+        for (let x = 0; x < w; x++) {
+          const ch = r[x];
+          if (!ch || ch === '.' || ch === ' ') continue;
+          const col = pal[ch];
+          if (!col) continue;
+          g.fillStyle = col;
+          g.fillRect(flipX ? (w - 1 - x) : x, y, 1, 1);
+        }
+      }
+      return c;
+    }
+
+    function compilePair(rows, pal) {
+      return { R: compileSprite(rows, pal, false), L: compileSprite(rows, pal, true) };
+    }
+
+    function pxEllipse(g, cx, cy, rx, ry, col) {
+      g.fillStyle = col;
+      const rxi = Math.max(1, Math.round(rx));
+      const ryi = Math.max(1, Math.round(ry));
+      for (let dy = -ryi; dy <= ryi; dy++) {
+        const t = dy / ryi;
+        const span = Math.floor(rxi * Math.sqrt(Math.max(0, 1 - t * t)));
+        g.fillRect(Math.round(cx - span), Math.round(cy + dy), span * 2 + 1, 1);
+      }
+    }
+
+    function makeHeartSvg(full) {
+      const col = full ? '#ef4444' : '#283159';
+      const hi = full ? '#fca5a5' : '#394478';
+      const dark = full ? '#991b1b' : '#161c38';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '17'); svg.setAttribute('height', '16');
+      svg.setAttribute('viewBox', '0 0 11 10'); svg.setAttribute('shape-rendering', 'crispEdges');
+      const rects = [
+        [2,0,2,1,'#090d22'],[7,0,2,1,'#090d22'],[1,1,1,1,'#090d22'],[4,1,3,1,'#090d22'],[9,1,1,1,'#090d22'],
+        [0,2,1,3,'#090d22'],[10,2,1,3,'#090d22'],[1,5,1,1,'#090d22'],[9,5,1,1,'#090d22'],
+        [2,6,1,1,'#090d22'],[8,6,1,1,'#090d22'],[3,7,1,1,'#090d22'],[7,7,1,1,'#090d22'],
+        [4,8,1,1,'#090d22'],[6,8,1,1,'#090d22'],[5,9,1,1,'#090d22'],
+        [2,1,2,1,col],[7,1,2,1,col],[1,2,9,3,col],[2,5,7,1,col],[3,6,5,1,dark],[4,7,3,1,dark],[5,8,1,1,dark],
+        [2,2,2,1,hi],[2,3,1,1,'#ffffff']
+      ];
+      rects.forEach(([x, y, w, h, f]) => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', w); r.setAttribute('height', h);
+        r.setAttribute('fill', f); svg.appendChild(r);
+      });
+      return svg;
+    }
+
+    // ==================== 28x28 RONIN PLAYER SPRITES (MULTI-FRAME) ====================
+    const RONIN_PAL = {
+      K: '#070914', // 1px dark outline
+      h: '#fde68a', // kasa hat highlight
+      H: '#d97706', // kasa hat mid
+      d: '#92400e', // kasa hat shadow
+      R: '#ef4444', // crimson scarf
+      r: '#b91c1c', // scarf dark
+      l: '#fca5a5', // scarf highlight
+      C: '#38bdf8', // cyan trim
+      B: '#1e2959', // indigo haori mid
+      L: '#3b4e8f', // haori highlight
+      D: '#111836', // haori deep shadow
+      S: '#fed7aa', // skin
+      W: '#f8fafc', // blade gleam / wraps
+      G: '#94a3b8', // blade steel
+      Y: '#facc15'  // tsuba gold
+    };
+
+    const RONIN_IDLE_0 = [
+      '..........KKKKKKKK..........',
+      '.......KKKhhHHHHddKKK.......',
+      '.....KKhhhHHHHHHHHdddKK.....',
+      '...KKhhHHHHHHHHHHHHHdddKK...',
+      '..KddddddddddddddddddddddK..',
+      '...KKKKKKKKKKKKKKKKKKKKKK...',
+      '........KDDSSWWSSDK.........',
+      '........KDDSSSSSSDK.........',
+      '......KKllRRRRRRRRK.........',
+      '....KKrrRRRRRrrRRRK.........',
+      '...KrrK.KLLBBBBBBBDK........',
+      '...KK..KLLBBBBBBBBBKK.......',
+      '......KLLBBBBYBBBBBDDK......',
+      '......KLBBBGGYWWWWWWGWK.....',
+      '......KDBBGGGYGGGGGGWWK.....',
+      '......KDBBBCCYBBBBBBDDK.....',
+      '......KDBBBBBBBBBBBBDDK.....',
+      '.....KDDDBBBBBBBBBBBDDDK....',
+      '.....KDDDBBBDKDBBBBBDDDK....',
+      '.....KKKKKKKK.KKKKKKKKKK....',
+      '.......KDDDK...KDDDK........',
+      '.......KWWWK...KWWWK........',
+      '.......KDDDK...KDDDK........',
+      '......KDDDDK...KDDDDK.......',
+      '......KKKKKK...KKKKKK.......',
+      '............................'
+    ];
+
+    const RONIN_IDLE_1 = [
+      '............................',
+      '..........KKKKKKKK..........',
+      '.......KKKhhHHHHddKKK.......',
+      '.....KKhhhHHHHHHHHdddKK.....',
+      '...KKhhHHHHHHHHHHHHHdddKK...',
+      '..KddddddddddddddddddddddK..',
+      '...KKKKKKKKKKKKKKKKKKKKKK...',
+      '........KDDSSWWSSDK.........',
+      '........KDDSSSSSSDK.........',
+      '.....KKlllRRRRRRRRK.........',
+      '...KKrrrRRRRRrrRRRK.........',
+      '..KrrKK.KLLBBBBBBBDK........',
+      '......KKLBBBBBBBBBBKK.......',
+      '......KLLBBBBYBBBBBDDK......',
+      '......KLBBBGGYWWWWWWGWK.....',
+      '......KDBBGGGYGGGGGGWWK.....',
+      '......KDBBBCCYBBBBBBDDK.....',
+      '.....KDDDBBBBBBBBBBBDDDK....',
+      '.....KDDDBBBDKDBBBBBDDDK....',
+      '.....KKKKKKKK.KKKKKKKKKK....',
+      '.......KDDDK...KDDDK........',
+      '.......KWWWK...KWWWK........',
+      '.......KDDDK...KDDDK........',
+      '......KDDDDK...KDDDDK.......',
+      '......KKKKKK...KKKKKK.......',
+      '............................'
+    ];
+
+    const RONIN_RUN_0 = [
+      '...........KKKKKKKK.........',
+      '........KKKhhHHHHddKKK......',
+      '......KKhhhHHHHHHHHdddKK....',
+      '....KKhhHHHHHHHHHHHHHdddKK..',
+      '...KddddddddddddddddddddddK.',
+      '....KKKKKKKKKKKKKKKKKKKKKK..',
+      '.........KDDSSWWSSDK........',
+      '....KKK..KDDSSSSSSDK........',
+      '..KKlllKKRRRRRRRRRK.........',
+      '.KrrrRRRRRRRRrrRRRK.........',
+      '..KKKK.KLLBBBBBBBBBDK.......',
+      '......KLLBBBBBBBBBBBKK......',
+      '.....KLLBBBBYBBBBBBDDK......',
+      '....KWWGGGGGYBBBBBBDDK......',
+      '....KGGGGGGGYBBCCBBDDK......',
+      '.....KKKDBBBBBBBBBBDDK......',
+      '.......KDDDBBBBBBBBDDDK.....',
+      '......KDDDBBDKKDBBBBDDDK....',
+      '.....KDDDK..K..KDDDDKKK.....',
+      '....KWWWK.......KWWWK.......',
+      '....KDDK.........KDDDK......',
+      '...KDDDK..........KDDDK.....',
+      '...KKKK............KKKK.....',
+      '............................',
+      '............................',
+      '............................'
+    ];
+
+    const RONIN_RUN_1 = [
+      '............................',
+      '...........KKKKKKKK.........',
+      '........KKKhhHHHHddKKK......',
+      '......KKhhhHHHHHHHHdddKK....',
+      '....KKhhHHHHHHHHHHHHHdddKK..',
+      '...KddddddddddddddddddddddK.',
+      '....KKKKKKKKKKKKKKKKKKKKKK..',
+      '.........KDDSSWWSSDK........',
+      '...KKK...KDDSSSSSSDK........',
+      '.KKlllKKKRRRRRRRRRK.........',
+      'KrrrRRRRRRRRRrrRRRK.........',
+      '.KKKK..KLLBBBBBBBBBDK.......',
+      '.......KLLBBBBBBBBBBKK......',
+      '......KLLBBBBYBBBBBDDK......',
+      '.....KWWGGGGGYBBBBBDDK......',
+      '.....KGGGGGGGYBCCBBDDK......',
+      '......KKKDBBBBBBBBBDDK......',
+      '........KDDDBBBBBBDDDK......',
+      '........KDDDBBBBBDDDK.......',
+      '.........KDDDK.KDDDK........',
+      '.........KWWWK.KWWWK........',
+      '........KDDDDK..KDDDK.......',
+      '........KKKKK...KKKKK.......',
+      '............................',
+      '............................',
+      '............................'
+    ];
+
+    const RONIN_SLASH = [
+      '...........KKKKKKKK.........',
+      '........KKKhhHHHHddKKK......',
+      '......KKhhhHHHHHHHHdddKK....',
+      '....KKhhHHHHHHHHHHHHHdddKK..',
+      '...KddddddddddddddddddddddK.',
+      '....KKKKKKKKKKKKKKKKKKKKKK..',
+      '.........KDDSSWWSSDK........',
+      '...KK....KDDSSSSSSDK........',
+      '.KKllKKKKRRRRRRRRRK....KK...',
+      'KrrRRRRRRRRRRrrRRRK...KWWK..',
+      '.KKK...KLLBBBBBBBBBK.KWWGK..',
+      '......KLLBBBBBBBBBBKKWWGK...',
+      '......KLBBBBBBBBBBYYWWGK....',
+      '......KDBBBBBBBBCCYYWGK.....',
+      '......KDBBBBBBBBBBBBKK......',
+      '.....KDDDBBBBBBBBBBBDDK.....',
+      '.....KDDDBBBDKKDBBBBDDDK....',
+      '.....KKKKKKK....KKKKKKKK....',
+      '......KDDDK......KDDDK......',
+      '.....KWWWK........KWWWK.....',
+      '.....KDDDK........KDDDK.....',
+      '....KDDDDK........KDDDDK....',
+      '....KKKKKK........KKKKKK....',
+      '............................',
+      '............................',
+      '............................'
+    ];
+
+    const RONIN_DASH = [
+      '............................',
+      '............................',
+      '..............KKKKKKKK......',
+      '...........KKKhhHHHHddKKK...',
+      '.........KKhhhHHHHHHHHdddKK.',
+      '.......KKhhHHHHHHHHHHHHHddK.',
+      '......KddddddddddddddddddddK',
+      '.......KKKKKKKKKKKKKKKKKKKK.',
+      '.KKKK....KDDSSWWSSDK........',
+      'KlllKKKKKRRRRRRRRRDK........',
+      'KrrrRRRRRRRRrrRRRRKK........',
+      '.KKKKKLLBBBBBBBBBBBKK.......',
+      '....KLLBBBBBBCCBBBBBDDK.....',
+      '...KWWGGGGGGYBBBBBBBBDDK....',
+      '...KGGGGGGGGYBBBBBBBBDDK....',
+      '....KKKDDDDDBBBBBBBDDDDK....',
+      '......KDDDK..KKKKKDDDK......',
+      '.....KWWWK.......KWWWK......',
+      '....KDDDDK........KDDDK.....',
+      '....KKKKK.........KKKKK.....',
+      '............................',
+      '............................',
+      '............................',
+      '............................',
+      '............................',
+      '............................'
+    ];
+
+    const SPR_RONIN = {
+      idle: [compilePair(RONIN_IDLE_0, RONIN_PAL), compilePair(RONIN_IDLE_1, RONIN_PAL)],
+      run: [compilePair(RONIN_RUN_0, RONIN_PAL), compilePair(RONIN_RUN_1, RONIN_PAL)],
+      slash: compilePair(RONIN_SLASH, RONIN_PAL),
+      dash: compilePair(RONIN_DASH, RONIN_PAL)
+    };
+
+    // ==================== ENEMY SPRITES (24x24 to 32x32) ====================
+    // 1. Ninja (24x24)
+    const NINJA_PAL = { K: '#060712', L: '#6366f1', M: '#3730a3', D: '#1e1b4b', R: '#ef4444', r: '#991b1b', S: '#fed7aa', W: '#ffffff', G: '#cbd5e1' };
+    const SPR_NINJA = [
+      compilePair([
+        '.......KKKKKKKK.........',
+        '.....KKLLMMMMDDKK.......',
+        '....KLMMMMMMMMMMDK......',
+        '...KRRRRRRRRRRRRRRK.....',
+        '.KKrKMMSSSSSSSSMMDK.....',
+        'KrrKKMSSWKSSWKSSMDK.....',
+        '.KK.KMMSSSSSSSSMMDK.....',
+        '....KDDMMMMMMMMMDDK.....',
+        '...KLLMMMRRRRMMMDDK.....',
+        '..KLLMMMMMMMMMMMMDDK....',
+        '..KDDMMKMMMMMMKMMGGWK...',
+        '...KKKKKMMMMMMKGGWWWK...',
+        '.....KDDMMMMMMDDKKK.....',
+        '.....KDDMMKKMMDDK.......',
+        '.....KDDDK..KDDDK.......',
+        '....KWWWK....KWWWK......',
+        '....KDDDK....KDDDK......',
+        '...KDDDDK....KDDDDK.....',
+        '...KKKKKK....KKKKKK.....',
+        '........................'
+      ], NINJA_PAL),
+      compilePair([
+        '........................',
+        '.......KKKKKKKK.........',
+        '.....KKLLMMMMDDKK.......',
+        '....KLMMMMMMMMMMDK......',
+        '...KRRRRRRRRRRRRRRK.....',
+        '..KrKMMSSSSSSSSMMDK.....',
+        '.KrKKMSSWKSSWKSSMDK.....',
+        '....KMMSSSSSSSSMMDK.....',
+        '....KDDMMMMMMMMMDDK.....',
+        '...KLLMMMRRRRMMMDDK.....',
+        '..KLLMMMMMMMMMMMMDDK....',
+        '..KDDMMKMMMMMMKMMGGWK...',
+        '...KKKKKMMMMMMKGGWWWK...',
+        '.....KDDMMMMMMDDKKK.....',
+        '......KDDMKKMDDK........',
+        '......KDDK..KDDK........',
+        '.....KWWK....KWWK.......',
+        '.....KDDK....KDDK.......',
+        '.....KKKK....KKKK.......',
+        '........................'
+      ], NINJA_PAL)
+    ];
+
+    // 2. Archer (24x24)
+    const ARCHER_PAL = { K: '#080a14', H: '#92400e', h: '#f59e0b', D: '#1f2937', M: '#374151', L: '#6b7280', A: '#facc15', B: '#b45309', W: '#e2e8f0', S: '#fed7aa', R: '#dc2626' };
+    const SPR_ARCHER = [
+      compilePair([
+        '......KKKKKKKK..........',
+        '....KKhhHHHHHHKK........',
+        '..KKhhHHHHHHHHHHKK......',
+        '.KHHHHHHHHHHHHHHHHK.....',
+        '..KKKKKKKKKKKKKKKK......',
+        '.....KMMSSSSSSMK...KK...',
+        '.....KMSSWKSSWMK..KBBK..',
+        '.....KMMSSSSSSMK..KBWK..',
+        '....KLLMMMMMMMMDK.KBWK..',
+        '...KLLMMMRRRRMMDK.KBWK..',
+        '...KLMMMMMMMMMMDK.KBWK..',
+        '...KDMKKKKKKKKAAAKBWWK..',
+        '...KDMMMMMMMMMAAAAWWWK..',
+        '....KDDMMMMMMMMDK.KBWK..',
+        '....KDDMMKKKKMMDK.KBWK..',
+        '.....KDDDK..KDDDK.KBBK..',
+        '.....KMMMK..KMMMK..KK...',
+        '.....KDDDK..KDDDK.......',
+        '....KDDDDK..KDDDDK......',
+        '....KKKKKK..KKKKKK......'
+      ], ARCHER_PAL),
+      compilePair([
+        '......KKKKKKKK..........',
+        '....KKhhHHHHHHKK........',
+        '..KKhhHHHHHHHHHHKK......',
+        '.KHHHHHHHHHHHHHHHHK.....',
+        '..KKKKKKKKKKKKKKKK......',
+        '.....KMMSSSSSSMK....KK..',
+        '.....KMSSWKSSWMK...KBBK.',
+        '.....KMMSSSSSSMK...KBWK.',
+        '....KLLMMMMMMMMDK..KBWK.',
+        '...KLLMMMRRRRMMDK..KBWK.',
+        '...KLMMMMMMMMMMDK.KBAWK.',
+        '...KDMKKKKKKKAAAAABWWWK.',
+        '...KDMMMMMMMMAAAAABWWWK.',
+        '....KDDMMMMMMMMDK.KBAWK.',
+        '....KDDMMKKKKMMDK..KBWK.',
+        '.....KDDDK..KDDDK..KBBK.',
+        '.....KMMMK..KMMMK...KK..',
+        '.....KDDDK..KDDDK.......',
+        '....KDDDDK..KDDDDK......',
+        '....KKKKKK..KKKKKK......'
+      ], ARCHER_PAL)
+    ];
+
+    // 3. Armored Samurai (28x28)
+    const SAM_PAL = { K: '#08060f', Y: '#facc15', y: '#fef08a', R: '#dc2626', r: '#991b1b', l: '#f87171', D: '#1f2937', M: '#475569', L: '#94a3b8', W: '#ffffff', C: '#38bdf8' };
+    const SPR_SAMURAI = [
+      compilePair([
+        '.....KK............KK.......',
+        '....KyyK..........KyyK......',
+        '.....KYYK..KKKK..KYYK.......',
+        '......KYYKKllllKKYYK........',
+        '.......KKRRRRRRRRKK.........',
+        '......KllRRRRRRRRrrK........',
+        '.....KRRRRDDDDDDRRRRK.......',
+        '.....KrrRDWDRRDWDRrrK.......',
+        '......KKKDDDDDDDDKKK........',
+        '....KKllRRRRRRRRRRrrKK......',
+        '...KllRRYYRRRRRRYYRRrrK.....',
+        '...KRRRRRRRRRRRRRRRRrrK.....',
+        '..KllRRKRRRRYYRRRRKRRrrK....',
+        '..KRRRRKRRLLWWLLRRKRRrrK.KK.',
+        '..KrrRRKRRRRYYRRRRKRRrrKKWWK',
+        '...KKKKKllRRRRRRrrKKKKKWWLK.',
+        '....KllRRRRRRRRRRRRrrKWWLK..',
+        '....KrrRRYYRRRRYYRRrrKWWK...',
+        '....KDDDDDDRRRRDDDDDDYYK....',
+        '.....KDDDDK....KDDDDKKK.....',
+        '.....KMMMMK....KMMMMK.......',
+        '.....KrrRRK....KrrRRK.......',
+        '....KDDDDDK....KDDDDDK......',
+        '....KKKKKKK....KKKKKKK......'
+      ], SAM_PAL),
+      compilePair([
+        '............................',
+        '.....KK............KK.......',
+        '....KyyK..........KyyK......',
+        '.....KYYK..KKKK..KYYK.......',
+        '......KYYKKllllKKYYK........',
+        '.......KKRRRRRRRRKK.........',
+        '......KllRRRRRRRRrrK........',
+        '.....KRRRRDDDDDDRRRRK.......',
+        '.....KrrRDWDRRDWDRrrK.......',
+        '......KKKDDDDDDDDKKK........',
+        '....KKllRRRRRRRRRRrrKK......',
+        '...KllRRYYRRRRRRYYRRrrK.....',
+        '...KRRRRRRRRRRRRRRRRrrK..KK.',
+        '..KllRRKRRRRYYRRRRKRRrrKKWWK',
+        '..KRRRRKRRLLWWLLRRKRRrrKWWLK',
+        '..KrrRRKRRRRYYRRRRKRRrrKWLK.',
+        '...KKKKKllRRRRRRrrKKKKKWWK..',
+        '....KllRRRRRRRRRRRRrrKYYK...',
+        '....KrrRRYYRRRRYYRRrrKKK....',
+        '....KDDDDDDRRRRDDDDDDK......',
+        '.....KDDDDK....KDDDDK.......',
+        '.....KMMMMK....KMMMMK.......',
+        '.....KrrRRK....KrrRRK.......',
+        '....KDDDDDK....KDDDDDK......'
+      ], SAM_PAL)
+    ];
+
+    // 4. Mini-Boss Shogun Ronin (32x30)
+    const BOSS_PAL = { K: '#05040d', P: '#a855f7', p: '#e9d5ff', D: '#1e1b4b', M: '#312e81', R: '#e11d48', r: '#881337', Y: '#facc15', y: '#fef08a', W: '#ffffff', C: '#f43f5e' };
+    const SPR_BOSS = [
+      compilePair([
+        '......KK..............KK........',
+        '.....KyyK............KyyK.......',
+        '......KYYK....KK....KYYK........',
+        '.......KYYK..KyyK..KYYK.........',
+        '........KYYKKYYYYKKYYK..........',
+        '.......KKDDDDDDDDDDDDKK.........',
+        '......KMMDDDDDDDDDDDDDDK........',
+        '.....KMMDDDDRRRRRRDDDDDDK.......',
+        '.....KDDDDDRWDRRDWRDDDDDK.......',
+        '......KKKKDDDDDDDDDDKKKK........',
+        '....KKRRRRRRRRRRRRRRRRrrKK......',
+        '...KRRRRRYYRRRRRRRRYYRRRrrK.....',
+        '..KRRRRDDDDDDDDDDDDDDDDRRrrK....',
+        '..KrrDDKDDDDYYYYDDDDKDDrrK.KK...',
+        '.KMMDDDKKDDYYWWYYDDKKDDDMKKppK..',
+        '.KMMDDDDKDDDYYYYDDDKDDDDDKpPPK..',
+        '.KDDDDDDKDDDDDDDDDDKDDDDKpPPK...',
+        '..KKKKKKRRRRRRRRRRRRKKKKpPPK....',
+        '....KRRRRDDDDDDDDDDRRRRpPPK.....',
+        '...KrrRRDDDYYDDYYDDDRRYYKK......',
+        '...KDDDDDDDDDDDDDDDDDDKK........',
+        '....KDDDDDDKKKKDDDDDDK..........',
+        '.....KDDDDK....KDDDDK...........',
+        '.....KMMMMK....KMMMMK...........',
+        '.....KRRRRK....KRRRRK...........',
+        '....KDDDDDK....KDDDDDK..........',
+        '....KKKKKKK....KKKKKKK..........'
+      ], BOSS_PAL),
+      compilePair([
+        '................................',
+        '......KK..............KK........',
+        '.....KyyK............KyyK.......',
+        '......KYYK....KK....KYYK........',
+        '.......KYYK..KyyK..KYYK.........',
+        '........KYYKKYYYYKKYYK..........',
+        '.......KKDDDDDDDDDDDDKK.........',
+        '......KMMDDDDDDDDDDDDDDK........',
+        '.....KMMDDDDRRRRRRDDDDDDK.......',
+        '.....KDDDDDRWDRRDWRDDDDDK.......',
+        '......KKKKDDDDDDDDDDKKKK........',
+        '....KKRRRRRRRRRRRRRRRRrrKK......',
+        '...KRRRRRYYRRRRRRRRYYRRRrrK.KK..',
+        '..KRRRRDDDDDDDDDDDDDDDDRRrrKppK.',
+        '..KrrDDKDDDDYYYYDDDDKDDrrKKpPPK.',
+        '.KMMDDDKKDDYYWWYYDDKKDDDMKpPPK..',
+        '.KMMDDDDKDDDYYYYDDDKDDDDKpPPK...',
+        '.KDDDDDDKDDDDDDDDDDKDDDDYYKK....',
+        '..KKKKKKRRRRRRRRRRRRKKKKKK......',
+        '....KRRRRDDDDDDDDDDRRRRK........',
+        '...KrrRRDDDYYDDYYDDDRRrrK.......',
+        '...KDDDDDDDDDDDDDDDDDDDDK.......',
+        '....KDDDDDDKKKKDDDDDDK..........',
+        '.....KDDDDK....KDDDDK...........',
+        '.....KMMMMK....KMMMMK...........',
+        '.....KRRRRK....KRRRRK...........',
+        '....KDDDDDK....KDDDDDK..........'
+      ], BOSS_PAL)
+    ];
+
+    // ==================== 3 BIOMES WITH SMOOTH 3s RGB LERP & FIXED WORLD SCENERY ====================
+    function hexToRgb(hex) {
+      const h = hex.replace('#', '');
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    function lerpRgb(a, b, t) {
+      return `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+    }
+
+    const BIOMES = [
+      {
+        id: 'bamboo',
+        name: 'BAMBOUSERAIE SOUS LA PLUIE',
+        accent: '#38bdf8',
+        skyTop: hexToRgb('#07131f'),
+        skyMid: hexToRgb('#0f273b'),
+        skyBot: hexToRgb('#1a3d4d'),
+        moonCol: hexToRgb('#e0f2fe'),
+        moonGlow: hexToRgb('#38bdf8'),
+        hillFar: hexToRgb('#0c2130'),
+        hillNear: hexToRgb('#0b1b24'),
+        propDark: hexToRgb('#0d2b24'),
+        propMid: hexToRgb('#164a38'),
+        propHi: hexToRgb('#257354'),
+        floorTop: hexToRgb('#364958'),
+        floorMain: hexToRgb('#1f2c38'),
+        floorDark: hexToRgb('#111822'),
+        lampCol: hexToRgb('#fde047')
+      },
+      {
+        id: 'bridge',
+        name: 'PONT DU TEMPLE AU CREPUSCULE',
+        accent: '#fb923c',
+        skyTop: hexToRgb('#1a1033'),
+        skyMid: hexToRgb('#592247'),
+        skyBot: hexToRgb('#b5463c'),
+        moonCol: hexToRgb('#fef08a'),
+        moonGlow: hexToRgb('#fb923c'),
+        hillFar: hexToRgb('#381838'),
+        hillNear: hexToRgb('#241026'),
+        propDark: hexToRgb('#4a121b'),
+        propMid: hexToRgb('#8a1c26'),
+        propHi: hexToRgb('#c92a35'),
+        floorTop: hexToRgb('#6e362c'),
+        floorMain: hexToRgb('#4a221d'),
+        floorDark: hexToRgb('#261011'),
+        lampCol: hexToRgb('#fbbf24')
+      },
+      {
+        id: 'fortress',
+        name: 'TOITS DE LA FORTERESSE — LUNE ROUGE',
+        accent: '#f43f5e',
+        skyTop: hexToRgb('#120612'),
+        skyMid: hexToRgb('#380d1e'),
+        skyBot: hexToRgb('#6b1426'),
+        moonCol: hexToRgb('#fda4af'),
+        moonGlow: hexToRgb('#e11d48'),
+        hillFar: hexToRgb('#260b1a'),
+        hillNear: hexToRgb('#180712'),
+        propDark: hexToRgb('#1c1426'),
+        propMid: hexToRgb('#2e233d'),
+        propHi: hexToRgb('#4c3c61'),
+        floorTop: hexToRgb('#475569'),
+        floorMain: hexToRgb('#273244'),
+        floorDark: hexToRgb('#111724'),
+        lampCol: hexToRgb('#fb7185')
+      }
+    ];
+
+    // Deterministic anchored world scenery (seeded once, zero per-frame random)
+    function makeRng(seedInit) {
+      let s = seedInit;
+      return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    }
+    const bgRng = makeRng(7331);
+    const STARS = Array.from({ length: 42 }, () => ({
+      x: Math.round(bgRng() * W),
+      y: Math.round(14 + bgRng() * 190),
+      size: bgRng() < 0.25 ? 2 : 1,
+      phase: bgRng() * 6.28
+    }));
+    const BAMBOO_STALKS = Array.from({ length: 18 }, (_, i) => ({
+      x: Math.round(24 + i * 50 + (bgRng() - 0.5) * 20),
+      w: bgRng() < 0.45 ? 10 : 7,
+      topY: Math.round(45 + bgRng() * 70),
+      segH: Math.round(42 + bgRng() * 18),
+      leafSide: i % 2 === 0 ? 1 : -1
+    }));
+    const LANTERNS = [110, 310, 570, 770];
+    const WEATHER_DROPS = Array.from({ length: 46 }, (_, i) => ({
+      x: (i * 47 + 13) % W,
+      y: (i * 83 + 29) % GROUND_Y,
+      speed: 280 + (i % 5) * 45,
+      len: 10 + (i % 3) * 4,
+      phase: i * 0.7
+    }));
+    const ROOF_SILHOUETTES = [
+      { x: 40, y: 242, w: 170, h: 170 },
+      { x: 265, y: 214, w: 140, h: 198 },
+      { x: 485, y: 226, w: 160, h: 186 },
+      { x: 700, y: 248, w: 150, h: 164 }
+    ];
+
+    // ==================== GAME STATE ====================
+    let running = false;
+    let paused = false;
+    let gameOver = false;
+    let score = 0;
+    let combo = 1;
+    let comboTimer = 0;
+    let wave = 1;
+    let waveToSpawn = 0;
+    let waveSpawnTimer = 0;
+    let waveClearDelay = 0;
+    let hp = 4;
+    const MAX_HP = 4;
+    let elapsedRun = 0;
+    let animClock = 0;
+    let lastTime = 0;
+    let hitStopTimer = 0;
+    let shakeTime = 0;
+    let shakeAmp = 0;
+    let bannerText = '';
+    let bannerCol = '#facc15';
+    let bannerTimer = 0;
+
+    // Smooth biome transition (3.0 seconds)
+    const BIOME_TRANS_DUR = 3.0;
+    let prevBiomeIdx = 0;
+    let currBiomeIdx = 0;
+    let biomeTrans = 1;
+
+    const player = {
+      x: W * 0.5,
+      y: GROUND_Y,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      grounded: true,
+      slashTimer: 0,
+      slashCd: 0,
+      slashDir: 1,
+      slashHitIds: new Set(),
+      dashTimer: 0,
+      dashCd: 0,
+      dashDir: 1,
+      invuln: 0,
+      walkAnim: 0
+    };
+
+    let nextEnemyId = 1;
+    let enemies = [];
+    let projectiles = [];
+    let particles = [];
+    let afterimages = [];
+    let floatingTexts = [];
+    let pendingWaveAdvance = false;
+
+    const keys = Object.create(null);
+
+    function readBest() {
+      return Math.max(0, parseInt(localStorage.getItem('arcada_last_slash_best') || '0', 10) || 0);
+    }
+    function saveBest(v) {
+      if (v > readBest()) {
+        try { localStorage.setItem('arcada_last_slash_best', String(v)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(v, readBest()));
+    }
+    function playSfx(kind) {
+      if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
+        try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
+      }
+    }
+    function renderHearts() {
+      heartsEl.innerHTML = '';
+      for (let i = 0; i < MAX_HP; i++) heartsEl.appendChild(makeHeartSvg(i < hp));
+    }
+    function addScore(pts, immediate = false) {
+      if (pts <= 0) return;
+      score += Math.round(pts);
+      scoreEl.textContent = String(score);
+      saveBest(score);
+      window.dispatchEvent(new CustomEvent('arcada-score-update', { detail: { score, immediate } }));
+    }
+    function addFloatingText(x, y, text, col) {
+      floatingTexts.push({ x, y, text, col, life: 0.95, maxLife: 0.95 });
+    }
+    function showBanner(text, col, dur = 1.6) {
+      bannerText = text;
+      bannerCol = col;
+      bannerTimer = dur;
+    }
+    function triggerShake(amp, dur) {
+      shakeAmp = Math.max(shakeAmp, amp);
+      shakeTime = Math.max(shakeTime, dur);
+    }
+    function spawnParticles(x, y, col, count, speed = 190) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = speed * (0.3 + Math.random() * 0.85);
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 35,
+          life: 0.22 + Math.random() * 0.26,
+          maxLife: 0.48,
+          size: Math.random() < 0.35 ? 5 : 3,
+          col
+        });
+      }
+    }
+
+    // ==================== WAVE & ENEMY SPAWNER ====================
+    function startWave(wNum) {
+      wave = wNum;
+      waveEl.textContent = String(wave);
+      const targetBiome = Math.floor((wave - 1) / 3) % BIOMES.length;
+      if (targetBiome !== currBiomeIdx) {
+        prevBiomeIdx = currBiomeIdx;
+        currBiomeIdx = targetBiome;
+        biomeTrans = 0;
+        showBanner(BIOMES[currBiomeIdx].name, BIOMES[currBiomeIdx].accent, 2.4);
+      } else if (wave % 5 === 0) {
+        showBanner(`VAGUE ${wave} — MINI-BOSS SHOGUN`, '#f43f5e', 2.2);
+      } else {
+        showBanner(`VAGUE ${wave}`, '#38bdf8', 1.3);
+      }
+
+      if (wave % 5 === 0) {
+        // Boss wave: Boss + small support
+        waveToSpawn = Math.min(5, 2 + Math.floor(wave / 5));
+        spawnEnemy('boss');
+      } else {
+        waveToSpawn = Math.min(18, 3 + Math.floor(wave * 1.45));
+      }
+      waveSpawnTimer = 0.45;
+    }
+
+    function pickEnemyType() {
+      // First 30 seconds accessible: ninjas first, then archers, then armored samurai
+      if (wave === 1 || elapsedRun < 14) return 'ninja';
+      if (wave === 2 || elapsedRun < 28) return Math.random() < 0.65 ? 'ninja' : 'archer';
+      const r = Math.random();
+      const samChance = Math.min(0.32, 0.14 + wave * 0.02);
+      const archChance = Math.min(0.34, 0.24 + wave * 0.01);
+      if (r < samChance) return 'samurai';
+      if (r < samChance + archChance) return 'archer';
+      return 'ninja';
+    }
+
+    function spawnEnemy(forcedType = null) {
+      const type = forcedType || pickEnemyType();
+      const fromLeft = Math.random() < 0.5;
+      const sx = fromLeft ? STAGE_LEFT - 16 : STAGE_RIGHT + 16;
+      const spdScale = 1 + Math.min(0.55, (wave - 1) * 0.04);
+
+      if (type === 'boss') {
+        const bHp = 10 + Math.floor(wave / 5) * 4;
+        enemies.push({
+          id: nextEnemyId++,
+          type: 'boss',
+          x: fromLeft ? STAGE_LEFT + 30 : STAGE_RIGHT - 30,
+          y: GROUND_Y,
+          vx: 0, vy: 0,
+          facing: fromLeft ? 1 : -1,
+          hp: bHp, maxHp: bHp,
+          speed: 118 * spdScale,
+          w: 64, h: 60, rx: 22, ry: 26,
+          state: 'approach',
+          stateTimer: 1.1,
+          attackCd: 1.6,
+          telegraph: 0,
+          telegraphKind: 'dash',
+          flash: 0,
+          stagger: 0,
+          anim: 0,
+          scoreVal: 800
+        });
+        return;
+      }
+
+      if (type === 'ninja') {
+        enemies.push({
+          id: nextEnemyId++,
+          type: 'ninja',
+          x: sx, y: GROUND_Y, vx: 0, vy: 0,
+          facing: fromLeft ? 1 : -1,
+          hp: 1, maxHp: 1,
+          speed: (125 + Math.random() * 25) * spdScale,
+          w: 48, h: 48, rx: 14, ry: 20,
+          state: 'approach',
+          stateTimer: 0,
+          attackCd: 0.7 + Math.random() * 0.5,
+          telegraph: 0,
+          flash: 0,
+          stagger: 0,
+          anim: Math.random() * 4,
+          scoreVal: 100
+        });
+      } else if (type === 'archer') {
+        enemies.push({
+          id: nextEnemyId++,
+          type: 'archer',
+          x: sx, y: GROUND_Y, vx: 0, vy: 0,
+          facing: fromLeft ? 1 : -1,
+          hp: 2, maxHp: 2,
+          speed: 86 * spdScale,
+          w: 48, h: 48, rx: 14, ry: 20,
+          state: 'approach',
+          stateTimer: 0,
+          attackCd: 1.3 + Math.random() * 0.8,
+          telegraph: 0,
+          aimY: GROUND_Y - 26,
+          flash: 0,
+          stagger: 0,
+          anim: Math.random() * 4,
+          scoreVal: 140
+        });
+      } else {
+        // Armored Samurai with frontal guard
+        enemies.push({
+          id: nextEnemyId++,
+          type: 'samurai',
+          x: sx, y: GROUND_Y, vx: 0, vy: 0,
+          facing: fromLeft ? 1 : -1,
+          hp: 3, maxHp: 3,
+          guard: 3,
+          speed: 82 * spdScale,
+          w: 56, h: 56, rx: 17, ry: 22,
+          state: 'approach',
+          stateTimer: 0,
+          attackCd: 1.1 + Math.random() * 0.6,
+          telegraph: 0,
+          flash: 0,
+          stagger: 0,
+          anim: Math.random() * 4,
+          scoreVal: 220
+        });
+      }
+    }
+
+    // ==================== PLAYER ACTIONS ====================
+    function triggerSlash(dirOverride = 0) {
+      if (!running || paused || gameOver || player.slashCd > 0) return;
+      if (dirOverride !== 0) player.facing = dirOverride;
+      player.slashDir = player.facing;
+      player.slashTimer = 0.16;
+      player.slashCd = 0.24;
+      player.slashHitIds.clear();
+      // Slight forward step for crisp gamefeel
+      player.vx += player.slashDir * 95;
+      playSfx('shoot');
+    }
+
+    function triggerDash() {
+      if (!running || paused || gameOver || player.dashCd > 0 || player.dashTimer > 0) return;
+      let dir = player.facing;
+      if (keys.left && !keys.right) dir = -1;
+      else if (keys.right && !keys.left) dir = 1;
+      player.facing = dir;
+      player.dashDir = dir;
+      player.dashTimer = 0.19;
+      player.dashCd = 1.15;
+      player.invuln = Math.max(player.invuln, 0.24);
+      player.vy = Math.min(player.vy, 0);
+      spawnParticles(player.x, player.y - 22, '#38bdf8', 10, 170);
+      playSfx('jump');
+    }
+
+    function hurtPlayer(fromX) {
+      if (player.invuln > 0 || gameOver) return;
+      hp--;
+      combo = 1;
+      comboTimer = 0;
+      comboEl.textContent = 'x1';
+      renderHearts();
+      player.invuln = 1.4;
+      player.vx = (player.x >= fromX ? 1 : -1) * 230;
+      player.vy = -210;
+      player.grounded = false;
+      triggerShake(7, 0.24);
+      spawnParticles(player.x, player.y - 24, '#ef4444', 16, 210);
+      playSfx('hurt');
+
+      if (hp <= 0) {
+        running = false;
+        gameOver = true;
+        saveBest(score);
+        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score } }));
+        overlayBadge.textContent = `VAGUE ${wave} — ${BIOMES[currBiomeIdx % BIOMES.length].name}`;
+        overlayTitle.textContent = 'GAME OVER';
+        overlaySub.textContent = `Score final : ${score} PTS — Record : ${readBest()} PTS.`;
+        btnStart.textContent = 'REJOUER';
+        overlay.classList.remove('hidden');
+        playSfx('gameover');
+      }
+    }
+
+    function killEnemy(e, idx, bonusLabel = null) {
+      const gained = Math.round(e.scoreVal * combo);
+      combo = Math.min(12, combo + 1);
+      comboTimer = 4.2;
+      comboEl.textContent = `x${combo}`;
+      addScore(gained);
+      addFloatingText(e.x, e.y - 44, bonusLabel ? `${bonusLabel} +${gained}` : `+${gained}`, e.type === 'boss' ? '#facc15' : '#67e8f9');
+      spawnParticles(e.x, e.y - 24, e.type === 'boss' ? '#facc15' : '#f43f5e', e.type === 'boss' ? 30 : 14, 230);
+      if (e.type === 'boss') {
+        triggerShake(8, 0.3);
+        if (hp < MAX_HP) {
+          hp++;
+          renderHearts();
+          addFloatingText(player.x, player.y - 60, '+1 VIE', '#4ade80');
+        }
+      } else {
+        triggerShake(3, 0.09);
+      }
+      enemies.splice(idx, 1);
+      playSfx('hit');
+    }
+
+    // ==================== RESET & UPDATE ====================
+    function resetGame(showTitle) {
+      running = !showTitle;
+      paused = false;
+      gameOver = false;
+      score = 0;
+      combo = 1;
+      comboTimer = 0;
+      wave = 1;
+      hp = MAX_HP;
+      elapsedRun = 0;
+      hitStopTimer = 0;
+      shakeTime = 0;
+      shakeAmp = 0;
+      prevBiomeIdx = 0;
+      currBiomeIdx = 0;
+      biomeTrans = 1;
+      pendingWaveAdvance = false;
+      waveClearDelay = 0;
+
+      player.x = W * 0.5;
+      player.y = GROUND_Y;
+      player.vx = 0;
+      player.vy = 0;
+      player.facing = 1;
+      player.grounded = true;
+      player.slashTimer = 0;
+      player.slashCd = 0;
+      player.dashTimer = 0;
+      player.dashCd = 0;
+      player.invuln = 0.8;
+      player.walkAnim = 0;
+
+      enemies = [];
+      projectiles = [];
+      particles = [];
+      afterimages = [];
+      floatingTexts = [];
+
+      scoreEl.textContent = '0';
+      comboEl.textContent = 'x1';
+      waveEl.textContent = '1';
+      dashBarFill.style.width = '100%';
+      bestEl.textContent = String(readBest());
+      renderHearts();
+      btnPause.textContent = 'PAUSE';
+
+      if (showTitle) {
+        overlayBadge.textContent = 'ACTION SABRE 16-BIT';
+        overlayTitle.textContent = 'LAST SLASH';
+        overlaySub.textContent = 'Tranche les ninjas (Clic gauche ou E / X / Shift), renvoie les flèches au bon moment pour une Parade Parfaite et traverse les samouraïs blindés avec le Dash (Espace) !';
+        btnStart.textContent = 'LANCER LA PARTIE';
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+        startWave(1);
+        playSfx('start');
+      }
+    }
+
+    function update(rawDt) {
+      if (biomeTrans < 1) biomeTrans = Math.min(1, biomeTrans + rawDt / BIOME_TRANS_DUR);
+      if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - rawDt);
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - rawDt);
+        if (shakeTime === 0) shakeAmp = 0;
+      }
+
+      // Brief 80ms hit-stop slow-motion on Perfect Parry
+      let dt = rawDt;
+      if (hitStopTimer > 0) {
+        hitStopTimer = Math.max(0, hitStopTimer - rawDt);
+        dt = rawDt * 0.14;
+      }
+
+      elapsedRun += dt;
+      if (combo > 1) {
+        comboTimer -= dt;
+        if (comboTimer <= 0) {
+          combo = 1;
+          comboEl.textContent = 'x1';
+        }
+      }
+
+      // Update weather
+      for (let i = 0; i < WEATHER_DROPS.length; i++) {
+        const d = WEATHER_DROPS[i];
+        if (!d) continue;
+        const b = BIOMES[currBiomeIdx % BIOMES.length];
+        if (b.id === 'bamboo') {
+          d.x -= d.speed * 0.25 * dt;
+          d.y += d.speed * dt;
+          if (d.y > GROUND_Y) { d.y = -10; d.x = (d.x + W) % W; }
+          if (d.x < 0) d.x += W;
+        } else if (b.id === 'bridge') {
+          d.x -= 36 * dt;
+          d.y += (34 + Math.sin(animClock * 2 + d.phase) * 14) * dt;
+          if (d.y > GROUND_Y) { d.y = -6; d.x = (d.x + W) % W; }
+          if (d.x < 0) d.x += W;
+        } else {
+          d.x += Math.sin(animClock * 2 + d.phase) * 24 * dt;
+          d.y -= 42 * dt;
+          if (d.y < 10) { d.y = GROUND_Y - 12; d.x = (d.x + 173) % W; }
+        }
+      }
+
+      // Player timers
+      if (player.slashTimer > 0) player.slashTimer = Math.max(0, player.slashTimer - dt);
+      if (player.slashCd > 0) player.slashCd = Math.max(0, player.slashCd - dt);
+      if (player.dashCd > 0) player.dashCd = Math.max(0, player.dashCd - dt);
+      if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+      dashBarFill.style.width = `${Math.round((1 - player.dashCd / 1.15) * 100)}%`;
+
+      // Player movement
+      if (player.dashTimer > 0) {
+        player.dashTimer = Math.max(0, player.dashTimer - dt);
+        player.vx = player.dashDir * 680;
+        player.vy = 0;
+        if (Math.random() < 0.7) {
+          afterimages.push({ x: player.x, y: player.y, facing: player.facing, life: 0.2, maxLife: 0.2 });
+        }
+      } else {
+        let dir = 0;
+        if (keys.left) dir -= 1;
+        if (keys.right) dir += 1;
+        if (dir !== 0) {
+          player.facing = dir;
+          player.vx += (dir * 295 - player.vx) * Math.min(1, dt * 18);
+          player.walkAnim += dt * 10;
+        } else {
+          player.vx *= Math.pow(0.76, dt * 60);
+        }
+        if (keys.up && player.grounded) {
+          player.vy = -510;
+          player.grounded = false;
+          spawnParticles(player.x, GROUND_Y, '#94a3b8', 5, 90);
+          playSfx('jump');
+        }
+        if (keys.down && !player.grounded) {
+          player.vy += 1200 * dt;
+        }
+        player.vy += 1320 * dt;
+      }
+
+      player.x += player.vx * dt;
+      player.y += player.vy * dt;
+      if (player.y >= GROUND_Y) {
+        player.y = GROUND_Y;
+        player.vy = 0;
+        player.grounded = true;
+      }
+      player.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, player.x));
+
+      // Slash active hit detection (enemies + projectile parry)
+      if (player.slashTimer > 0) {
+        const reach = 74;
+        const arcCx = player.x + player.slashDir * 36;
+        const arcCy = player.y - 28;
+
+        // 1. Deflect enemy projectiles
+        for (let i = 0; i < projectiles.length; i++) {
+          const pr = projectiles[i];
+          if (!pr || pr.reflected) continue;
+          if (Math.abs(pr.x - arcCx) <= 50 && Math.abs(pr.y - arcCy) <= 44) {
+            pr.reflected = true;
+            pr.vx = -pr.vx * 1.65;
+            pr.vy = -pr.vy * 0.4;
+            pr.life = 2.0;
+            hitStopTimer = 0.08; // 80ms slow-motion Perfect Parry
+            triggerShake(5, 0.14);
+            combo = Math.min(12, combo + 1);
+            comboTimer = 4.5;
+            comboEl.textContent = `x${combo}`;
+            addScore(150);
+            addFloatingText(pr.x, pr.y - 18, 'PARADE PARFAITE +150', '#facc15');
+            spawnParticles(pr.x, pr.y, '#facc15', 14, 240);
+            playSfx('coin');
+          }
+        }
+
+        // 2. Strike enemies
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (!e || player.slashHitIds.has(e.id)) continue;
+          const dx = e.x - player.x;
+          const dy = (e.y - 24) - arcCy;
+          const inFront = (dx * player.slashDir) >= -14 && Math.abs(dx) <= reach + e.rx;
+          if (inFront && Math.abs(dy) <= 44 + e.ry) {
+            player.slashHitIds.add(e.id);
+
+            // Check clash parry on telegraphed melee strike
+            if (e.telegraph > 0 && e.telegraph < 0.25 && (e.type === 'ninja' || e.type === 'samurai' || e.type === 'boss')) {
+              e.telegraph = 0;
+              e.stagger = 0.9;
+              e.hp -= 2;
+              e.flash = 0.18;
+              e.vx = player.slashDir * 220;
+              hitStopTimer = 0.08;
+              addScore(150);
+              addFloatingText(e.x, e.y - 52, 'CONTRE +150', '#facc15');
+              spawnParticles(e.x, e.y - 26, '#facc15', 14, 230);
+              playSfx('coin');
+              if (e.hp <= 0) killEnemy(e, i, 'CONTRE');
+              continue;
+            }
+
+            // Armored Samurai frontal guard check
+            const hitFromBehind = (player.x - e.x) * e.facing < 0;
+            if (e.type === 'samurai' && e.guard > 0 && !hitFromBehind && e.stagger <= 0) {
+              e.guard--;
+              e.vx = player.slashDir * 140;
+              e.flash = 0.12;
+              spawnParticles(e.x + e.facing * 14, e.y - 28, '#38bdf8', 10, 170);
+              if (e.guard <= 0) {
+                e.stagger = 1.2;
+                addFloatingText(e.x, e.y - 54, 'GARDE BRISEE !', '#facc15');
+                playSfx('coin');
+              } else {
+                addFloatingText(e.x, e.y - 54, 'BLOQUE (DASH DOS)', '#94a3c4');
+                playSfx('blip');
+              }
+              continue;
+            }
+
+            const dmg = (e.type === 'samurai' && hitFromBehind) ? 3 : 1;
+            e.hp -= dmg;
+            e.flash = 0.16;
+            e.vx = player.slashDir * (e.type === 'boss' ? 95 : 190);
+            spawnParticles(e.x, e.y - 26, '#f8fafc', 8, 170);
+            if (e.hp <= 0) {
+              killEnemy(e, i, (e.type === 'samurai' && hitFromBehind) ? 'DOS' : null);
+            } else {
+              playSfx('hit');
+            }
+          }
+        }
+      }
+
+      // Spawn enemies for current wave
+      if (waveToSpawn > 0) {
+        waveSpawnTimer -= dt;
+        const maxOnScreen = Math.min(7, 2 + Math.floor(wave * 0.65));
+        if (waveSpawnTimer <= 0 && enemies.length < maxOnScreen) {
+          spawnEnemy();
+          waveToSpawn--;
+          waveSpawnTimer = Math.max(0.65, 1.85 - wave * 0.08);
+        }
+      } else if (enemies.length === 0 && !pendingWaveAdvance) {
+        pendingWaveAdvance = true;
+        waveClearDelay = 1.35;
+      }
+
+      if (pendingWaveAdvance) {
+        waveClearDelay -= dt;
+        if (waveClearDelay <= 0) {
+          pendingWaveAdvance = false;
+          startWave(wave + 1);
+          return;
+        }
+      }
+
+      // Update enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (!e) continue;
+        e.anim += dt * 6;
+        if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
+        if (e.stagger > 0) {
+          e.stagger = Math.max(0, e.stagger - dt);
+          e.vx *= Math.pow(0.84, dt * 60);
+          e.x = Math.max(STAGE_LEFT - 10, Math.min(STAGE_RIGHT + 10, e.x + e.vx * dt));
+          continue;
+        }
+
+        const dx = player.x - e.x;
+        const dist = Math.abs(dx);
+        const dirToP = dx >= 0 ? 1 : -1;
+        if (e.telegraph <= 0) e.facing = dirToP;
+        if (e.attackCd > 0) e.attackCd -= dt;
+
+        if (e.type === 'ninja') {
+          if (e.telegraph > 0) {
+            e.telegraph -= dt;
+            e.vx *= 0.85;
+            if (e.telegraph <= 0) {
+              e.vx = e.facing * 430;
+              e.state = 'lunge';
+              e.stateTimer = 0.24;
+              e.attackCd = 1.35;
+            }
+          } else if (e.state === 'lunge') {
+            e.stateTimer -= dt;
+            if (e.stateTimer <= 0) e.state = 'approach';
+          } else {
+            if (dist < 115 && e.attackCd <= 0) {
+              e.telegraph = 0.42;
+              e.vx = 0;
+            } else {
+              e.vx += (dirToP * e.speed - e.vx) * Math.min(1, dt * 8);
+            }
+          }
+        } else if (e.type === 'archer') {
+          const desired = 280;
+          if (e.telegraph > 0) {
+            e.telegraph -= dt;
+            e.vx *= 0.82;
+            if (e.telegraph <= 0) {
+              const spd = 340 + Math.min(100, wave * 8);
+              projectiles.push({
+                x: e.x + e.facing * 20,
+                y: e.y - 26,
+                vx: e.facing * spd,
+                vy: 0,
+                reflected: false,
+                col: '#facc15',
+                life: 3.0
+              });
+              e.attackCd = Math.max(1.4, 2.3 - wave * 0.06);
+              playSfx('shoot');
+            }
+          } else {
+            if (dist < 170) e.vx += (-dirToP * e.speed * 0.85 - e.vx) * Math.min(1, dt * 6);
+            else if (dist > desired + 45) e.vx += (dirToP * e.speed - e.vx) * Math.min(1, dt * 6);
+            else e.vx *= 0.85;
+
+            if (dist < 440 && e.attackCd <= 0 && e.x > STAGE_LEFT + 10 && e.x < STAGE_RIGHT - 10) {
+              e.telegraph = 0.68;
+              e.facing = dirToP;
+            }
+          }
+        } else if (e.type === 'samurai') {
+          if (e.telegraph > 0) {
+            e.telegraph -= dt;
+            e.vx *= 0.85;
+            if (e.telegraph <= 0) {
+              e.vx = e.facing * 310;
+              e.state = 'cleave';
+              e.stateTimer = 0.22;
+              e.attackCd = 1.6;
+            }
+          } else if (e.state === 'cleave') {
+            e.stateTimer -= dt;
+            if (e.stateTimer <= 0) e.state = 'approach';
+          } else {
+            if (dist < 88 && e.attackCd <= 0) {
+              e.telegraph = 0.56;
+              e.vx = 0;
+            } else {
+              e.vx += (dirToP * e.speed - e.vx) * Math.min(1, dt * 6);
+            }
+          }
+        } else if (e.type === 'boss') {
+          if (e.telegraph > 0) {
+            e.telegraph -= dt;
+            e.vx *= 0.84;
+            if (e.telegraph <= 0) {
+              if (e.telegraphKind === 'dash') {
+                e.vx = e.facing * 520;
+                e.state = 'bossDash';
+                e.stateTimer = 0.3;
+                e.attackCd = 1.5;
+              } else {
+                // Triple energy blades (all deflectable!)
+                [-0.14, 0, 0.14].forEach((angOff) => {
+                  const baseSpd = 355;
+                  projectiles.push({
+                    x: e.x + e.facing * 24,
+                    y: e.y - 30,
+                    vx: Math.cos(angOff) * baseSpd * e.facing,
+                    vy: Math.sin(angOff) * baseSpd * 0.55,
+                    reflected: false,
+                    col: '#f43f5e',
+                    life: 3.0
+                  });
+                });
+                e.attackCd = 1.9;
+                playSfx('shoot');
+              }
+            }
+          } else if (e.state === 'bossDash') {
+            e.stateTimer -= dt;
+            if (e.stateTimer <= 0) e.state = 'approach';
+          } else {
+            e.vx += (dirToP * e.speed - e.vx) * Math.min(1, dt * 6);
+            if (e.attackCd <= 0) {
+              e.facing = dirToP;
+              e.telegraphKind = (dist < 220 && Math.random() < 0.55) ? 'dash' : 'fan';
+              e.telegraph = 0.62;
+            }
+          }
+        }
+
+        e.x += e.vx * dt;
+        e.x = Math.max(STAGE_LEFT - 24, Math.min(STAGE_RIGHT + 24, e.x));
+
+        // Enemy contact damage to player (forgiving hitbox)
+        const hitX = Math.abs(e.x - player.x) < (e.rx + 9);
+        const hitY = Math.abs((e.y - 24) - (player.y - 24)) < (e.ry + 12);
+        if (hitX && hitY && player.dashTimer <= 0) {
+          hurtPlayer(e.x);
+        }
+      }
+
+      // Update projectiles
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const pr = projectiles[i];
+        if (!pr) continue;
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        pr.life -= dt;
+
+        if (pr.x < -30 || pr.x > W + 30 || pr.y < 0 || pr.y > GROUND_Y + 6 || pr.life <= 0) {
+          projectiles.splice(i, 1);
+          continue;
+        }
+
+        if (pr.reflected) {
+          let hitAny = false;
+          for (let ei = enemies.length - 1; ei >= 0; ei--) {
+            const e = enemies[ei];
+            if (!e) continue;
+            if (Math.abs(pr.x - e.x) < e.rx + 12 && Math.abs(pr.y - (e.y - 26)) < e.ry + 12) {
+              e.hp -= 3;
+              e.flash = 0.18;
+              e.stagger = 0.5;
+              spawnParticles(pr.x, pr.y, '#facc15', 12, 200);
+              if (e.hp <= 0) killEnemy(e, ei, 'RENVOI');
+              else playSfx('hit');
+              hitAny = true;
+              break;
+            }
+          }
+          if (hitAny) projectiles.splice(i, 1);
+        } else {
+          if (player.dashTimer <= 0 && Math.abs(pr.x - player.x) < 12 && Math.abs(pr.y - (player.y - 24)) < 17) {
+            hurtPlayer(pr.x);
+            projectiles.splice(i, 1);
+          }
+        }
+      }
+
+      // Update FX
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        if (!p) continue;
+        p.x += p.vx * rawDt;
+        p.y += p.vy * rawDt;
+        p.vy += 320 * rawDt;
+        p.life -= rawDt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = afterimages.length - 1; i >= 0; i--) {
+        const a = afterimages[i];
+        if (!a) continue;
+        a.life -= rawDt;
+        if (a.life <= 0) afterimages.splice(i, 1);
+      }
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        if (!ft) continue;
+        ft.y -= 34 * rawDt;
+        ft.life -= rawDt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+    }
+
+    // ==================== RENDER (100% CRISP PIXEL ART) ====================
+    function renderBackground() {
+      const b0 = BIOMES[prevBiomeIdx % BIOMES.length];
+      const b1 = BIOMES[currBiomeIdx % BIOMES.length];
+      const t = biomeTrans;
+
+      // Sky gradient bands
+      const skyTop = lerpRgb(b0.skyTop, b1.skyTop, t);
+      const skyMid = lerpRgb(b0.skyMid, b1.skyMid, t);
+      const skyBot = lerpRgb(b0.skyBot, b1.skyBot, t);
+      ctx.fillStyle = skyTop; ctx.fillRect(0, 0, W, 140);
+      ctx.fillStyle = skyMid; ctx.fillRect(0, 140, W, 130);
+      ctx.fillStyle = skyBot; ctx.fillRect(0, 270, W, GROUND_Y - 270);
+
+      // Anchored stars
+      for (let i = 0; i < STARS.length; i++) {
+        const s = STARS[i];
+        const a = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(animClock * 2.2 + s.phase));
+        ctx.fillStyle = `rgba(248,250,252,${a.toFixed(2)})`;
+        ctx.fillRect(s.x, s.y, s.size, s.size);
+      }
+
+      // Moon (pixelated circle with craters)
+      const moonX = 710, moonY = 98;
+      ctx.globalAlpha = 0.2;
+      pxEllipse(ctx, moonX, moonY, 58, 58, lerpRgb(b0.moonGlow, b1.moonGlow, t));
+      ctx.globalAlpha = 1;
+      pxEllipse(ctx, moonX, moonY, 40, 40, lerpRgb(b0.moonCol, b1.moonCol, t));
+      ctx.globalAlpha = 0.16;
+      pxEllipse(ctx, moonX - 12, moonY - 8, 9, 8, '#090b1c');
+      pxEllipse(ctx, moonX + 14, moonY + 10, 11, 9, '#090b1c');
+      ctx.globalAlpha = 1;
+
+      // Far stepped mountains (deterministic)
+      ctx.fillStyle = lerpRgb(b0.hillFar, b1.hillFar, t);
+      for (let x = 0; x < W; x += 16) {
+        const mh = Math.round(78 + Math.sin(x * 0.011 + 1.2) * 38 + Math.cos(x * 0.027) * 18);
+        ctx.fillRect(x, GROUND_Y - mh, 16, mh);
+      }
+      ctx.fillStyle = lerpRgb(b0.hillNear, b1.hillNear, t);
+      for (let x = 0; x < W; x += 16) {
+        const mh = Math.round(42 + Math.sin(x * 0.019 + 3.4) * 20);
+        ctx.fillRect(x, GROUND_Y - mh, 16, mh);
+      }
+
+      // Biome-specific anchored props (crossfade smoothly)
+      const pDark = lerpRgb(b0.propDark, b1.propDark, t);
+      const pMid = lerpRgb(b0.propMid, b1.propMid, t);
+      const pHi = lerpRgb(b0.propHi, b1.propHi, t);
+      const lamp = lerpRgb(b0.lampCol, b1.lampCol, t);
+
+      if (b1.id === 'bamboo' || (t < 1 && b0.id === 'bamboo')) {
+        const alpha = b1.id === 'bamboo' ? t : (1 - t);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        for (let i = 0; i < BAMBOO_STALKS.length; i++) {
+          const st = BAMBOO_STALKS[i];
+          ctx.fillStyle = pDark;
+          ctx.fillRect(st.x - 1, st.topY, st.w + 2, GROUND_Y - st.topY);
+          ctx.fillStyle = pMid;
+          ctx.fillRect(st.x, st.topY, st.w, GROUND_Y - st.topY);
+          ctx.fillStyle = pHi;
+          ctx.fillRect(st.x + 1, st.topY, 2, GROUND_Y - st.topY);
+          for (let ny = st.topY + 24; ny < GROUND_Y - 12; ny += st.segH) {
+            ctx.fillStyle = pDark;
+            ctx.fillRect(st.x - 1, ny, st.w + 2, 2);
+            // Bamboo leaf cluster
+            ctx.fillStyle = pHi;
+            ctx.fillRect(st.x + (st.leafSide > 0 ? st.w : -12), ny - 4, 12, 3);
+            ctx.fillRect(st.x + (st.leafSide > 0 ? st.w + 4 : -16), ny - 1, 10, 2);
+          }
+        }
+        ctx.restore();
+      }
+
+      if (b1.id === 'bridge' || (t < 1 && b0.id === 'bridge')) {
+        const alpha = b1.id === 'bridge' ? t : (1 - t);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        // Torii gate center silhouette + bridge crimson railing
+        ctx.fillStyle = pDark;
+        ctx.fillRect(360, 175, 160, 16);
+        ctx.fillRect(374, 202, 132, 10);
+        ctx.fillRect(386, 190, 14, GROUND_Y - 190);
+        ctx.fillRect(480, 190, 14, GROUND_Y - 190);
+        ctx.fillStyle = pMid;
+        ctx.fillRect(364, 177, 152, 10);
+        ctx.fillRect(388, 192, 10, GROUND_Y - 192);
+        ctx.fillRect(482, 192, 10, GROUND_Y - 192);
+        // Railing across stage
+        ctx.fillStyle = pDark;
+        ctx.fillRect(0, GROUND_Y - 48, W, 8);
+        ctx.fillStyle = pHi;
+        ctx.fillRect(0, GROUND_Y - 46, W, 4);
+        for (let x = 20; x < W; x += 88) {
+          ctx.fillStyle = pMid;
+          ctx.fillRect(x, GROUND_Y - 56, 12, 56);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 2, GROUND_Y - 58, 8, 4);
+        }
+        ctx.restore();
+      }
+
+      if (b1.id === 'fortress' || (t < 1 && b0.id === 'fortress')) {
+        const alpha = b1.id === 'fortress' ? t : (1 - t);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        for (let i = 0; i < ROOF_SILHOUETTES.length; i++) {
+          const rf = ROOF_SILHOUETTES[i];
+          ctx.fillStyle = pDark;
+          ctx.fillRect(rf.x, rf.y + 18, rf.w, rf.h);
+          // Stepped pagoda eaves
+          ctx.fillStyle = pMid;
+          ctx.fillRect(rf.x - 12, rf.y + 12, rf.w + 24, 10);
+          ctx.fillRect(rf.x + 12, rf.y, rf.w - 24, 14);
+          ctx.fillStyle = pHi;
+          ctx.fillRect(rf.x - 10, rf.y + 12, rf.w + 20, 3);
+          // Warm lit castle windows
+          ctx.fillStyle = lamp;
+          ctx.fillRect(rf.x + 28, rf.y + 42, 14, 18);
+          ctx.fillRect(rf.x + rf.w - 42, rf.y + 42, 14, 18);
+        }
+        ctx.restore();
+      }
+
+      // Stone / wooden lanterns along floor
+      for (let i = 0; i < LANTERNS.length; i++) {
+        const lx = LANTERNS[i];
+        const glowR = 24 + Math.sin(animClock * 4 + i) * 3;
+        ctx.globalAlpha = 0.16;
+        pxEllipse(ctx, lx, GROUND_Y - 42, glowR, glowR, lamp);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#0a0e1a';
+        ctx.fillRect(lx - 5, GROUND_Y - 36, 10, 36);
+        ctx.fillRect(lx - 10, GROUND_Y - 52, 20, 18);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(lx - 3, GROUND_Y - 34, 6, 34);
+        ctx.fillStyle = lamp;
+        ctx.fillRect(lx - 6, GROUND_Y - 48, 12, 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(lx - 2, GROUND_Y - 46, 4, 5);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(lx - 12, GROUND_Y - 56, 24, 5);
+      }
+
+      // Ground deck (detailed tiles + planks)
+      const fTop = lerpRgb(b0.floorTop, b1.floorTop, t);
+      const fMain = lerpRgb(b0.floorMain, b1.floorMain, t);
+      const fDark = lerpRgb(b0.floorDark, b1.floorDark, t);
+      ctx.fillStyle = '#070914';
+      ctx.fillRect(0, GROUND_Y - 2, W, 3);
+      ctx.fillStyle = fTop;
+      ctx.fillRect(0, GROUND_Y + 1, W, 10);
+      ctx.fillStyle = fMain;
+      ctx.fillRect(0, GROUND_Y + 11, W, H - GROUND_Y - 11);
+      for (let x = 0; x < W; x += 44) {
+        ctx.fillStyle = fDark;
+        ctx.fillRect(x, GROUND_Y + 1, 2, H - GROUND_Y);
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x + 2, GROUND_Y + 3, 40, 2);
+      }
+      ctx.fillStyle = fDark;
+      ctx.fillRect(0, GROUND_Y + 36, W, 3);
+      ctx.fillRect(0, GROUND_Y + 66, W, 3);
+
+      // Ambient weather (rain / maple petals / embers)
+      const activeB = BIOMES[currBiomeIdx % BIOMES.length];
+      for (let i = 0; i < WEATHER_DROPS.length; i++) {
+        const d = WEATHER_DROPS[i];
+        if (activeB.id === 'bamboo') {
+          ctx.fillStyle = 'rgba(186,230,253,0.42)';
+          ctx.fillRect(Math.round(d.x), Math.round(d.y), 1, d.len);
+        } else if (activeB.id === 'bridge') {
+          ctx.fillStyle = 'rgba(251,146,60,0.72)';
+          ctx.fillRect(Math.round(d.x), Math.round(d.y), 4, 3);
+        } else {
+          ctx.fillStyle = 'rgba(251,113,133,0.75)';
+          ctx.fillRect(Math.round(d.x), Math.round(d.y), 3, 3);
+        }
+      }
+    }
+
+    function render() {
+      ctx.save();
+      if (shakeTime > 0 && shakeAmp > 0) {
+        ctx.translate(Math.round((Math.random() - 0.5) * shakeAmp * 2), Math.round((Math.random() - 0.5) * shakeAmp * 2));
+      }
+
+      renderBackground();
+
+      // Dash afterimages
+      for (let i = 0; i < afterimages.length; i++) {
+        const a = afterimages[i];
+        ctx.save();
+        ctx.globalAlpha = (a.life / a.maxLife) * 0.45;
+        const spr = a.facing >= 0 ? SPR_RONIN.dash.R : SPR_RONIN.dash.L;
+        ctx.drawImage(spr, Math.round(a.x - 28), Math.round(a.y - 52), 56, 52);
+        ctx.restore();
+      }
+
+      // Enemies
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (!e) continue;
+        // Ground shadow
+        pxEllipse(ctx, e.x, GROUND_Y + 3, e.rx + 4, 5, 'rgba(5,7,18,0.58)');
+
+        // Telegraph indicator before attack
+        if (e.telegraph > 0) {
+          const pulse = Math.sin(animClock * 28) > 0;
+          if (e.type === 'archer') {
+            // Dotted aim line
+            ctx.fillStyle = pulse ? '#facc15' : '#ef4444';
+            for (let step = 20; step < 360; step += 18) {
+              ctx.fillRect(Math.round(e.x + e.facing * step), Math.round(e.y - 26), 8, 2);
+            }
+          }
+          // Exclamation / strike glint above enemy head
+          const ix = Math.round(e.x);
+          const iy = Math.round(e.y - e.h - 14);
+          ctx.fillStyle = '#070914';
+          ctx.fillRect(ix - 4, iy - 12, 8, 12);
+          ctx.fillRect(ix - 4, iy + 2, 8, 6);
+          ctx.fillStyle = pulse ? '#facc15' : '#ef4444';
+          ctx.fillRect(ix - 2, iy - 10, 4, 8);
+          ctx.fillRect(ix - 2, iy + 4, 4, 2);
+        }
+
+        const fi = Math.floor(e.anim) % 2;
+        let sprSet = SPR_NINJA;
+        if (e.type === 'archer') sprSet = SPR_ARCHER;
+        else if (e.type === 'samurai') sprSet = SPR_SAMURAI;
+        else if (e.type === 'boss') sprSet = SPR_BOSS;
+        const spr = e.facing >= 0 ? sprSet[fi].R : sprSet[fi].L;
+
+        ctx.save();
+        if (e.flash > 0) ctx.globalAlpha = 0.65;
+        ctx.drawImage(spr, Math.round(e.x - e.w * 0.5), Math.round(e.y - e.h), e.w, e.h);
+        ctx.restore();
+
+        // Frontal guard aura on Armored Samurai
+        if (e.type === 'samurai' && e.guard > 0 && e.stagger <= 0) {
+          const gx = Math.round(e.x + e.facing * 22);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(gx - 2, Math.round(e.y - 44), 4, 30);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(gx - 1, Math.round(e.y - 40), 2, 22);
+        }
+
+        // Mini HP bar for multi-HP enemies
+        if (e.maxHp > 1 && e.type !== 'boss') {
+          const bw = 34;
+          const bx = Math.round(e.x - bw / 2);
+          const by = Math.round(e.y - e.h - 8);
+          ctx.fillStyle = '#070914';
+          ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(bx, by, Math.round(bw * Math.max(0, e.hp / e.maxHp)), 4);
+        }
+      }
+
+      // Boss HP bar at top of canvas
+      const boss = enemies.find((e) => e && e.type === 'boss');
+      if (boss) {
+        const bw = 320, bx = Math.round((W - bw) / 2), by = 18;
+        ctx.fillStyle = '#070914';
+        ctx.fillRect(bx - 3, by - 3, bw + 6, 18);
+        ctx.fillStyle = '#26101f';
+        ctx.fillRect(bx, by, bw, 12);
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(bx, by, Math.round(bw * Math.max(0, boss.hp / boss.maxHp)), 12);
+        ctx.fillStyle = '#fda4af';
+        ctx.fillRect(bx, by, Math.round(bw * Math.max(0, boss.hp / boss.maxHp)), 3);
+        ctx.font = '700 10px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText('SHOGUN RONIN', W / 2, by + 24);
+      }
+
+      // Player ground shadow
+      const airRatio = Math.max(0.45, 1 - (GROUND_Y - player.y) / 180);
+      pxEllipse(ctx, player.x, GROUND_Y + 3, 18 * airRatio, 5 * airRatio, 'rgba(5,7,18,0.6)');
+
+      // Player sprite
+      const blinkHide = player.invuln > 0 && player.dashTimer <= 0 && Math.floor(animClock * 18) % 2 === 0;
+      if (!blinkHide) {
+        let pPair;
+        if (player.dashTimer > 0) pPair = SPR_RONIN.dash;
+        else if (player.slashTimer > 0) pPair = SPR_RONIN.slash;
+        else if (Math.abs(player.vx) > 35 && player.grounded) pPair = SPR_RONIN.run[Math.floor(player.walkAnim) % 2];
+        else pPair = SPR_RONIN.idle[Math.floor(animClock * 3) % 2];
+        const pSpr = player.facing >= 0 ? pPair.R : pPair.L;
+        ctx.drawImage(pSpr, Math.round(player.x - 28), Math.round(player.y - 52), 56, 52);
+      }
+
+      // Luminous pixel katana crescent slash arc
+      if (player.slashTimer > 0) {
+        const prog = 1 - (player.slashTimer / 0.16);
+        const cx = Math.round(player.x + player.slashDir * 24);
+        const cy = Math.round(player.y - 28);
+        const rad = 52;
+        const startA = player.slashDir > 0 ? (-1.25 + prog * 0.4) : (Math.PI + 1.25 - prog * 0.4);
+        const endA = player.slashDir > 0 ? (0.95 + prog * 0.35) : (Math.PI - 0.95 - prog * 0.35);
+        const steps = 16;
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const ang = startA + (endA - startA) * frac;
+          const ax = Math.round(cx + Math.cos(ang) * rad);
+          const ay = Math.round(cy + Math.sin(ang) * (rad * 0.72));
+          const sz = Math.round(4 + Math.sin(frac * Math.PI) * 6);
+          ctx.fillStyle = '#06b6d4';
+          ctx.fillRect(ax - sz, ay - sz, sz * 2, sz * 2);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(ax - Math.max(1, sz - 2), ay - Math.max(1, sz - 2), Math.max(2, (sz - 2) * 2), Math.max(2, (sz - 2) * 2));
+        }
+      }
+
+      // Projectiles (pixel arrows / deflected energy bolts)
+      for (let i = 0; i < projectiles.length; i++) {
+        const pr = projectiles[i];
+        if (!pr) continue;
+        const dir = pr.vx >= 0 ? 1 : -1;
+        const px0 = Math.round(pr.x), py0 = Math.round(pr.y);
+        ctx.fillStyle = '#070914';
+        ctx.fillRect(px0 - 12, py0 - 4, 24, 8);
+        ctx.fillStyle = pr.reflected ? '#38bdf8' : pr.col;
+        ctx.fillRect(px0 - 10, py0 - 2, 20, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px0 + (dir > 0 ? 4 : -10), py0 - 1, 6, 2);
+      }
+
+      // Particles
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (!p) continue;
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = '#070914';
+        ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 1), p.size + 2, p.size + 2);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // Floating texts
+      ctx.font = '700 12px Silkscreen, monospace';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < floatingTexts.length; i++) {
+        const ft = floatingTexts[i];
+        if (!ft) continue;
+        ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.fillStyle = '#070914';
+        ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
+        ctx.fillStyle = ft.col;
+        ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      }
+      ctx.globalAlpha = 1;
+
+      // Banner
+      if (bannerTimer > 0 && bannerText) {
+        ctx.font = '700 18px Silkscreen, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#050816';
+        ctx.fillText(bannerText, W / 2 + 2, 66);
+        ctx.fillStyle = bannerCol;
+        ctx.fillText(bannerText, W / 2, 64);
+      }
+
+      ctx.restore();
+    }
+
+    function tick(ts) {
+      try {
+        if (!lastTime) lastTime = ts;
+        const dt = Math.min(0.033, Math.max(0.001, (ts - lastTime) / 1000));
+        lastTime = ts;
+        animClock += dt;
+        if (running && !paused && !gameOver) {
+          update(dt);
+        }
+        render();
+      } finally {
+        requestAnimationFrame(tick);
+      }
+    }
+
+    // ==================== UNIFIED CONTROLS ====================
+    function setKey(e, down) {
+      const k = (e.key || '').toLowerCase();
+      const c = e.code;
+      if (c === 'ArrowLeft' || c === 'KeyA' || k === 'q' || k === 'a') keys.left = down;
+      if (c === 'ArrowRight' || c === 'KeyD' || k === 'd') keys.right = down;
+      if (c === 'ArrowUp' || c === 'KeyW' || k === 'z' || k === 'w') keys.up = down;
+      if (c === 'ArrowDown' || c === 'KeyS' || k === 's') keys.down = down;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      setKey(e, true);
+      if (!overlay.classList.contains('hidden')) {
+        if (e.code === 'Space') { e.preventDefault(); resetGame(false); }
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) triggerDash();
+      } else if (e.code === 'KeyE' || e.code === 'KeyX' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        e.preventDefault();
+        if (!e.repeat) triggerSlash(0);
+      } else if (e.code === 'KeyP' && running && !gameOver) {
+        togglePause();
+      }
+    });
+    window.addEventListener('keyup', (e) => setKey(e, false));
+    window.addEventListener('blur', () => { keys.left = keys.right = keys.up = keys.down = false; });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!running || paused || gameOver || !overlay.classList.contains('hidden')) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0) {
+        const cx = (e.clientX - rect.left) * (W / rect.width);
+        triggerSlash(cx >= player.x ? 1 : -1);
+      } else {
+        triggerSlash(0);
+      }
+    });
+
+    function togglePause() {
+      if (!running || gameOver) return;
+      paused = !paused;
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+    }
+    btnPause.addEventListener('click', togglePause);
+    btnRestart.addEventListener('click', () => resetGame(false));
+    btnStart.addEventListener('click', () => resetGame(false));
+
+    window.addEventListener('arcada-cloud-best', (ev) => {
+      const cb = Math.max(0, Math.round(Number((ev.detail || {}).best) || 0));
+      if (cb > readBest()) {
+        try { localStorage.setItem('arcada_last_slash_best', String(cb)); } catch (_) {}
+      }
+      bestEl.textContent = String(Math.max(cb, readBest()));
+    });
+
+    resetGame(true);
+    requestAnimationFrame(tick);
+  })();
+  </script>
+</body>
+</html>
