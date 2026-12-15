@@ -593,7 +593,7 @@
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=28`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=29`); } catch (_) {}
       }
       // Assure la compatibilité des seuils de rang pour les variantes de difficulté (chess/checkers/sudoku/pong/air-hockey)
       if (window.ArcadaRanks && window.ArcadaRanks.GAME_THRESHOLDS) {
@@ -607,7 +607,7 @@
         });
       }
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=7`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
         loadScriptOnce(`${root}js/chat.js?v=10`).catch(() => {});
@@ -850,6 +850,7 @@
     state.profile = null;
     state.isGuest = true;
     currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+    closeAdminModal();
     syncBanOverlay();
     notify();
   }
@@ -899,6 +900,34 @@
     return Number(data || 0);
   }
 
+  async function adminResetUserPassword(targetUsername, newPassword) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+
+    const cleanUser = String(targetUsername || '').trim();
+    const cleanPass = String(newPassword || '');
+    if (!cleanUser) throw new Error('Sélectionne ou saisis un pseudo.');
+    if (cleanPass.length < 8) throw new Error('Mot de passe trop court (8 caractères minimum).');
+
+    const { data, error } = await client.rpc('admin_reset_user_password', {
+      p_target_username: cleanUser,
+      p_new_password: cleanPass
+    });
+
+    if (error) {
+      if (error.code === 'PGRST202' || /admin_reset_user_password/i.test(error.message || '')) {
+        throw new Error('Fonction SQL admin_reset_user_password absente sur Supabase (exécute le script SQL RPC).');
+      }
+      throw new Error(error.message || 'Impossible de modifier le mot de passe.');
+    }
+
+    if (!data || data.ok !== true) {
+      throw new Error((data && data.error) || 'Impossible de modifier le mot de passe.');
+    }
+    return { ok: true, username: data.username || cleanUser };
+  }
+
   async function deleteOwnAccount(currentPassword, confirmPhrase) {
     await init();
     requireConfigured();
@@ -936,6 +965,7 @@
     state.profile = null;
     state.isGuest = true;
     currentBanStatus = { banned: false, ban_type: 'none', ban_until: null, ban_reason: '' };
+    closeAdminModal();
     syncBanOverlay();
     notify();
     return { ok: true };
@@ -946,36 +976,42 @@
     requireConfigured();
 
     const cleanUser = String(username || '').trim();
-    const cleanCode = String(recoveryCode || '').trim().toUpperCase();
+    const cleanCode = String(recoveryCode || '').replace(/\s+/g, '').toUpperCase();
     const cleanPass = String(newPassword || '');
 
     if (!USERNAME_RE.test(cleanUser)) throw new Error('Pseudo invalide.');
-    if (cleanCode.length < 16) throw new Error('Code de secours invalide (ex. ARC-XXXX-XXXX-XXXX).');
-    if (cleanPass.length < 8) throw new Error('Le nouveau mot de passe doit faire au moins 8 caractères.');
+    if (cleanCode.length < 12) throw new Error('Code de secours invalide.');
+    if (cleanPass.length < 8) throw new Error('Mot de passe trop court (8 caractères minimum).');
 
-    const cfg = window.ARCADA_SUPABASE_CONFIG;
-    const reqHeaders = {
-      'Content-Type': 'application/json',
-      'apikey': cfg.anonKey
-    };
-    if (!cfg.anonKey.startsWith('sb_publishable_')) {
-      reqHeaders['Authorization'] = `Bearer ${cfg.anonKey}`;
-    }
-    const res = await fetch(`${cfg.url.replace(/\/$/, '')}/functions/v1/reset-password`, {
-      method: 'POST',
-      headers: reqHeaders,
-      body: JSON.stringify({
-        username: cleanUser,
-        recoveryCode: cleanCode,
-        newPassword: cleanPass
-      })
+    const { data, error } = await client.rpc('reset_password_with_recovery_code', {
+      p_username: cleanUser,
+      p_recovery_code: cleanCode,
+      p_new_password: cleanPass
     });
 
-    const json = await res.json().catch(() => ({ ok: false, error: 'Réponse serveur invalide.' }));
-    if (!res.ok || !json.ok) {
-      throw new Error(json.error || 'Échec de la réinitialisation.');
+    if (error) {
+      if (error.code === 'PGRST202' || /reset_password_with_recovery_code/i.test(error.message || '')) {
+        throw new Error('Fonction SQL reset_password_with_recovery_code absente sur Supabase (exécute le script SQL RPC).');
+      }
+      throw new Error(error.message || 'Échec de la réinitialisation du mot de passe.');
     }
-    return json;
+
+    if (!data || data.ok !== true) {
+      const reason = data && data.reason;
+      if (reason === 'locked') {
+        throw new Error((data && data.error) || 'Trop de tentatives. Réessaie dans 15 minutes.');
+      }
+      if (reason === 'password_too_short') {
+        throw new Error((data && data.error) || 'Mot de passe trop court (8 caractères minimum).');
+      }
+      throw new Error((data && data.error) || 'Code de secours invalide.');
+    }
+
+    return {
+      ok: true,
+      username: data.username || cleanUser,
+      newRecoveryCode: data.new_recovery_code || null
+    };
   }
 
   async function regenerateRecoveryCode() {
@@ -2125,63 +2161,80 @@
       return f;
     }
 
-    function showRecoverySuccess(code, headingText) {
+    function showRecoverySuccess(code, headingText, opts = {}) {
       tabs.style.display = 'none';
       body.innerHTML = '';
 
       const box = document.createElement('div');
       box.className = 'arc-form';
 
-      const warn = document.createElement('div');
-      warn.className = 'arc-alert arc-alert-warn';
-      warn.textContent = headingText;
+      if (opts && opts.isPasswordReset) {
+        const okBanner = document.createElement('div');
+        okBanner.className = 'arc-alert arc-alert-success';
+        okBanner.textContent = 'Mot de passe mis à jour avec succès !';
+        box.appendChild(okBanner);
+      }
 
-      const codeBox = document.createElement('div');
-      codeBox.className = 'recovery-code-box';
-      codeBox.textContent = code;
+      if (code) {
+        const warn = document.createElement('div');
+        warn.className = 'arc-alert arc-alert-warn';
+        warn.textContent = headingText;
 
-      const row = document.createElement('div');
-      row.className = 'arc-row-actions';
+        const codeBox = document.createElement('div');
+        codeBox.className = 'recovery-code-box';
+        codeBox.textContent = code;
 
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'arc-btn arc-btn-cyan';
-      copyBtn.textContent = 'COPIER LE CODE';
-      copyBtn.addEventListener('click', () => {
-        navigator.clipboard?.writeText(code).catch(() => {});
-        copyBtn.textContent = 'COPIÉ';
-      });
+        const row = document.createElement('div');
+        row.className = 'arc-row-actions';
 
-      const dlBtn = document.createElement('button');
-      dlBtn.type = 'button';
-      dlBtn.className = 'arc-btn';
-      dlBtn.textContent = 'TÉLÉCHARGER (.TXT)';
-      dlBtn.addEventListener('click', () => {
-        const blob = new Blob([
-          `Code de secours Arcada (à conserver en lieu sûr)\nCode : ${code}\nDate : ${new Date().toLocaleString('fr-FR')}\n`
-        ], { type: 'text/plain;charset=utf-8' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'arcada-code-secours.txt';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      });
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'arc-btn arc-btn-cyan';
+        copyBtn.textContent = 'COPIER LE CODE';
+        copyBtn.addEventListener('click', () => {
+          navigator.clipboard?.writeText(code).catch(() => {});
+          copyBtn.textContent = 'COPIÉ';
+        });
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'arc-btn';
+        dlBtn.textContent = 'TÉLÉCHARGER (.TXT)';
+        dlBtn.addEventListener('click', () => {
+          const blob = new Blob([
+            `Code de secours Arcada (à conserver en lieu sûr)\nCode : ${code}\nDate : ${new Date().toLocaleString('fr-FR')}\n`
+          ], { type: 'text/plain;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'arcada-code-secours.txt';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        });
+
+        row.append(copyBtn, dlBtn);
+        box.append(warn, codeBox, row);
+      }
 
       const doneBtn = document.createElement('button');
       doneBtn.type = 'button';
       doneBtn.className = 'arc-btn arc-btn-green';
-      doneBtn.textContent = 'J\'AI BIEN NOTÉ MON CODE';
+      doneBtn.textContent = (opts && opts.isPasswordReset)
+        ? 'SE CONNECTER MAINTENANT'
+        : 'J\'AI BIEN NOTÉ MON CODE';
       doneBtn.addEventListener('click', () => {
         tabs.style.display = '';
-        closeAuthModal();
+        if (opts && opts.isPasswordReset) {
+          renderTab('login', opts.username || '');
+        } else {
+          closeAuthModal();
+        }
       });
 
-      row.append(copyBtn, dlBtn);
-      box.append(warn, codeBox, row, doneBtn);
+      box.appendChild(doneBtn);
       body.appendChild(box);
     }
 
-    function renderTab(tabId) {
+    function renderTab(tabId, prefillUsername = '') {
       tabs.style.display = tabId === 'reset' ? 'none' : '';
       Object.entries(tabBtns).forEach(([id, btn]) => {
         btn.classList.toggle('active', id === tabId);
@@ -2203,6 +2256,7 @@
       if (tabId === 'login') {
         const uIn = document.createElement('input');
         uIn.className = 'arc-input'; uIn.placeholder = 'Ton pseudo'; uIn.required = true; uIn.autocomplete = 'username';
+        if (prefillUsername) uIn.value = String(prefillUsername);
         const pIn = document.createElement('input');
         pIn.type = 'password'; pIn.className = 'arc-input'; pIn.placeholder = '••••••••'; pIn.required = true; pIn.autocomplete = 'current-password';
         const submit = document.createElement('button');
@@ -2382,7 +2436,8 @@
             const res = await resetPasswordWithCode(uIn.value, cIn.value, pIn.value);
             showRecoverySuccess(
               res.newRecoveryCode,
-              'MOT DE PASSE MIS À JOUR ! Voici ton NOUVEAU code de secours (l\'ancien est désactivé). Note-le avant de fermer.'
+              'Voici ton NOUVEAU code de secours (l\'ancien est désactivé). Note-le avant de te reconnecter.',
+              { isPasswordReset: true, username: res.username || uIn.value.trim() }
             );
           } catch (err) {
             const al = document.createElement('div');
@@ -2390,7 +2445,7 @@
             al.textContent = err.message;
             msgBox.appendChild(al);
           } finally {
-            submit.disabled = false; submit.textContent = 'RÉINITIALISER';
+            submit.disabled = false; submit.textContent = 'RÉINITIALISER MON MOT DE PASSE';
           }
         });
       }
@@ -2411,6 +2466,272 @@
 
   function closeAuthModal() {
     if (modalEl) modalEl.backdrop.classList.add('hidden');
+  }
+
+  // ==================== PANNEAU DE CONFIGURATION ADMIN (STRICTEMENT intakk_ii) ====================
+  let adminModalEl = null;
+
+  function closeAdminModal() {
+    if (adminModalEl) adminModalEl.backdrop.classList.add('hidden');
+  }
+
+  function ensureAdminModal() {
+    if (!isCurrentUserAdmin()) return null;
+    if (adminModalEl) return adminModalEl;
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'arc-modal-backdrop hidden';
+    backdrop.id = 'arcAdminModal';
+
+    const modal = document.createElement('div');
+    modal.className = 'arc-modal arc-admin-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Panneau de configuration Admin');
+
+    const head = document.createElement('div');
+    head.className = 'arc-modal-head';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'arc-admin-head-wrap';
+    const title = document.createElement('h2');
+    title.className = 'arc-modal-title';
+    title.textContent = 'CONFIGURATION ADMIN';
+    const subTag = document.createElement('span');
+    subTag.className = 'arc-admin-head-tag';
+    subTag.textContent = 'COMPTE : INTAKK_II';
+    titleWrap.append(title, subTag);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'arc-modal-close';
+    closeBtn.textContent = 'X';
+    closeBtn.setAttribute('aria-label', 'Fermer le panneau Admin');
+    closeBtn.addEventListener('click', closeAdminModal);
+    head.append(titleWrap, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'arc-form arc-admin-body';
+
+    const secTitle = document.createElement('div');
+    secTitle.className = 'arc-admin-section-title';
+    secTitle.textContent = 'MODIFIER LE MOT DE PASSE D\'UN JOUEUR';
+
+    const uField = document.createElement('div');
+    uField.className = 'arc-field';
+    const uLbl = document.createElement('label');
+    uLbl.textContent = 'RECHERCHER OU SÉLECTIONNER UN PSEUDO';
+    const uIn = document.createElement('input');
+    uIn.type = 'text';
+    uIn.className = 'arc-input';
+    uIn.placeholder = 'Tape un pseudo...';
+    uIn.autocomplete = 'off';
+
+    const listBox = document.createElement('div');
+    listBox.className = 'arc-admin-player-list';
+    listBox.setAttribute('role', 'listbox');
+    listBox.setAttribute('aria-label', 'Liste des joueurs');
+    uField.append(uLbl, uIn, listBox);
+
+    const pField = document.createElement('div');
+    pField.className = 'arc-field';
+    const pLbl = document.createElement('label');
+    pLbl.textContent = 'NOUVEAU MOT DE PASSE (MIN. 8 CARACTÈRES)';
+    const pRow = document.createElement('div');
+    pRow.className = 'arc-admin-pass-row';
+    const pIn = document.createElement('input');
+    pIn.type = 'password';
+    pIn.className = 'arc-input';
+    pIn.placeholder = 'Nouveau mot de passe...';
+    pIn.minLength = 8;
+    pIn.autocomplete = 'new-password';
+    const toggleVisBtn = document.createElement('button');
+    toggleVisBtn.type = 'button';
+    toggleVisBtn.className = 'arc-btn arc-admin-vis-btn';
+    toggleVisBtn.textContent = 'VOIR';
+    toggleVisBtn.addEventListener('click', () => {
+      const show = pIn.type === 'password';
+      pIn.type = show ? 'text' : 'password';
+      toggleVisBtn.textContent = show ? 'MASQUER' : 'VOIR';
+    });
+    pRow.append(pIn, toggleVisBtn);
+    pField.append(pLbl, pRow);
+
+    const confirmBox = document.createElement('div');
+    confirmBox.className = 'arc-admin-confirm-box hidden';
+    const confirmText = document.createElement('p');
+    confirmText.className = 'arc-admin-confirm-text';
+    const confirmRow = document.createElement('div');
+    confirmRow.className = 'arc-row-actions';
+    const confirmYesBtn = document.createElement('button');
+    confirmYesBtn.type = 'button';
+    confirmYesBtn.className = 'arc-btn arc-btn-primary';
+    confirmYesBtn.textContent = 'CONFIRMER LA MODIFICATION';
+    const confirmNoBtn = document.createElement('button');
+    confirmNoBtn.type = 'button';
+    confirmNoBtn.className = 'arc-btn';
+    confirmNoBtn.textContent = 'ANNULER';
+    confirmRow.append(confirmYesBtn, confirmNoBtn);
+    confirmBox.append(confirmText, confirmRow);
+
+    const msgBox = document.createElement('div');
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'arc-btn arc-btn-cyan';
+    submitBtn.textContent = 'CHANGER LE MOT DE PASSE';
+
+    body.append(secTitle, uField, pField, confirmBox, msgBox, submitBtn);
+    modal.append(head, body);
+    backdrop.appendChild(modal);
+
+    let cachedPlayers = [];
+    let pendingTarget = null;
+    let pendingPass = null;
+
+    function resetConfirmation() {
+      pendingTarget = null;
+      pendingPass = null;
+      confirmBox.classList.add('hidden');
+      submitBtn.classList.remove('hidden');
+    }
+
+    function showAdminMsg(type, text) {
+      msgBox.innerHTML = '';
+      const al = document.createElement('div');
+      al.className = `arc-alert ${type === 'ok' ? 'arc-alert-success' : 'arc-alert-error'}`;
+      al.textContent = text;
+      msgBox.appendChild(al);
+    }
+
+    function renderPlayersList(filterText) {
+      listBox.innerHTML = '';
+      const q = String(filterText || '').trim().toLowerCase();
+      const filtered = q
+        ? cachedPlayers.filter((p) => String(p.username || '').toLowerCase().includes(q))
+        : cachedPlayers;
+      const shown = filtered.slice(0, 60);
+
+      if (!shown.length) {
+        const emp = document.createElement('div');
+        emp.className = 'arc-admin-player-empty';
+        emp.textContent = cachedPlayers.length ? 'Aucun joueur correspondant.' : 'Chargement des joueurs...';
+        listBox.appendChild(emp);
+        return;
+      }
+
+      const exactLow = q;
+      const frag = document.createDocumentFragment();
+      shown.forEach((p) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'arc-admin-player-item' + (String(p.username || '').toLowerCase() === exactLow ? ' is-selected' : '');
+        item.setAttribute('role', 'option');
+        item.textContent = p.username;
+        item.addEventListener('click', () => {
+          uIn.value = p.username;
+          resetConfirmation();
+          renderPlayersList(p.username);
+          pIn.focus();
+        });
+        frag.appendChild(item);
+      });
+      listBox.appendChild(frag);
+    }
+
+    uIn.addEventListener('input', () => {
+      resetConfirmation();
+      renderPlayersList(uIn.value);
+    });
+    pIn.addEventListener('input', resetConfirmation);
+
+    submitBtn.addEventListener('click', () => {
+      msgBox.innerHTML = '';
+      if (!isCurrentUserAdmin()) {
+        showAdminMsg('err', 'Accès administrateur requis.');
+        return;
+      }
+      const target = String(uIn.value || '').trim();
+      const pass = String(pIn.value || '');
+      if (!target) {
+        showAdminMsg('err', 'Sélectionne ou saisis le pseudo du joueur.');
+        uIn.focus();
+        return;
+      }
+      if (pass.length < 8) {
+        showAdminMsg('err', 'Mot de passe trop court (8 caractères minimum).');
+        pIn.focus();
+        return;
+      }
+      pendingTarget = target;
+      pendingPass = pass;
+      confirmText.textContent = `Confirmer le changement de mot de passe pour ${target} ?`;
+      confirmBox.classList.remove('hidden');
+      submitBtn.classList.add('hidden');
+    });
+
+    confirmNoBtn.addEventListener('click', () => {
+      resetConfirmation();
+    });
+
+    confirmYesBtn.addEventListener('click', async () => {
+      if (!pendingTarget || !pendingPass) return;
+      msgBox.innerHTML = '';
+      confirmYesBtn.disabled = true;
+      confirmNoBtn.disabled = true;
+      confirmYesBtn.textContent = 'MISE À JOUR...';
+      try {
+        const res = await adminResetUserPassword(pendingTarget, pendingPass);
+        const finalName = res.username || pendingTarget;
+        pIn.value = '';
+        pIn.type = 'password';
+        toggleVisBtn.textContent = 'VOIR';
+        resetConfirmation();
+        showAdminMsg('ok', `Mot de passe de ${finalName} mis à jour`);
+      } catch (err) {
+        resetConfirmation();
+        showAdminMsg('err', err.message || 'Impossible de modifier le mot de passe.');
+      } finally {
+        confirmYesBtn.disabled = false;
+        confirmNoBtn.disabled = false;
+        confirmYesBtn.textContent = 'CONFIRMER LA MODIFICATION';
+      }
+    });
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeAdminModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && adminModalEl && !adminModalEl.backdrop.classList.contains('hidden')) {
+        closeAdminModal();
+      }
+    });
+
+    document.body.appendChild(backdrop);
+
+    async function refreshPlayers() {
+      msgBox.innerHTML = '';
+      resetConfirmation();
+      renderPlayersList(uIn.value);
+      try {
+        const list = await getAllPlayersBasic(true);
+        cachedPlayers = Array.isArray(list) ? list : [];
+        renderPlayersList(uIn.value);
+      } catch (_) {}
+    }
+
+    adminModalEl = { backdrop, refreshPlayers, uIn, pIn };
+    return adminModalEl;
+  }
+
+  function openAdminModal() {
+    init().then(() => {
+      if (!isCurrentUserAdmin()) return;
+      const m = ensureAdminModal();
+      if (!m) return;
+      m.backdrop.classList.remove('hidden');
+      m.refreshPlayers();
+      m.uIn.focus();
+    });
   }
 
   function renderNavbarAccount(container, options = {}) {
@@ -2455,7 +2776,19 @@
               : null;
             if (tier && tier.id && tier.id !== 'unranked') {
               navRankSlot.textContent = '';
-              navRankSlot.title = `Rang mondial : ${tier.name}`;
+              let tipTxt = `Rang mondial : ${tier.name}`;
+              const thresholds = window.ArcadaRanks.GLOBAL_THRESHOLDS || [];
+              const tiersAll = window.ArcadaRanks.GLOBAL_TIERS || window.ArcadaRanks.TIERS || [];
+              const curIdx = tiersAll.findIndex((t) => t.id === tier.id);
+              if (curIdx > 0 && curIdx < thresholds.length && me) {
+                const nextTier = tiersAll[curIdx + 1];
+                const nextThr = thresholds[curIdx];
+                if (nextTier && nextThr) {
+                  const extraReq = nextTier.id === 'arcadien' ? ' & 10x #1' : '';
+                  tipTxt += ` (${Number(me.global_score || 0).toLocaleString('fr-FR')} / ${Number(nextThr).toLocaleString('fr-FR')} pts vers ${nextTier.name}${extraReq})`;
+                }
+              }
+              navRankSlot.title = tipTxt;
               navRankSlot.appendChild(window.ArcadaRanks.createTierIconEl(tier, 15));
               navRankSlot.classList.add('is-loaded', `tier-${tier.id}`);
             }
@@ -2491,7 +2824,18 @@
           '</svg>';
         logoutBtn.addEventListener('click', () => signOut());
 
-        container.append(arcoinsPill, pill, logoutBtn);
+        if (isCurrentUserAdmin()) {
+          const adminBtn = document.createElement('button');
+          adminBtn.type = 'button';
+          adminBtn.className = 'arc-btn arc-btn-admin-nav';
+          adminBtn.textContent = 'ADMIN';
+          adminBtn.title = 'Panneau de configuration Admin';
+          adminBtn.setAttribute('aria-label', 'Ouvrir le panneau de configuration Admin');
+          adminBtn.addEventListener('click', () => openAdminModal());
+          container.append(arcoinsPill, pill, adminBtn, logoutBtn);
+        } else {
+          container.append(arcoinsPill, pill, logoutBtn);
+        }
         syncNotifDotsInDOM();
       } else {
         const guestTag = document.createElement('span');
@@ -3153,6 +3497,7 @@
     adminSetBan,
     adminDeleteScore,
     adminResetUserScores,
+    adminResetUserPassword,
     getMyBestScore,
     getMyAllScores,
     getTotalPlayers,
@@ -3212,6 +3557,8 @@
     createAvatarEl,
     openAuthModal,
     closeAuthModal,
+    openAdminModal,
+    closeAdminModal,
     renderNavbarAccount
   });
 })();

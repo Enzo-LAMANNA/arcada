@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=22">
-  <link rel="stylesheet" href="css/account.css?v=30">
+  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="css/account.css?v=31">
 </head>
 <body>
   <header class="navbar">
@@ -78,9 +78,9 @@
   <script src="config/supabase-config.js?v=6"></script>
   <script src="js/pixel-icons.js?v=5"></script>
   <script src="js/countries.js?v=8"></script>
-  <script src="js/ranks.js?v=28"></script>
-  <script src="js/achievements.js?v=7"></script>
-  <script src="js/arcada-auth.js?v=42"></script>
+  <script src="js/ranks.js?v=29"></script>
+  <script src="js/achievements.js?v=8"></script>
+  <script src="js/arcada-auth.js?v=43"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Grand Stade (en 8)',  url: 'games/rc-racing/index.html?track=stade8' },
@@ -624,6 +624,24 @@
       cardTrophies.el.addEventListener('click', () => { window.location.href = 'succes.html'; });
       statsRow.append(cardRank.el, cardTier.el, cardScore.el, cardPlays.el, cardTrophies.el);
 
+      const globalProgCard = document.createElement('section');
+      globalProgCard.className = 'panel-card global-rank-progress-card';
+      const gpHead = document.createElement('div');
+      gpHead.className = 'global-rank-progress-head';
+      const gpLabel = document.createElement('span');
+      gpLabel.className = 'global-rank-progress-label';
+      gpLabel.textContent = 'PROGRESSION RANG MONDIAL';
+      const gpMeta = document.createElement('span');
+      gpMeta.className = 'global-rank-progress-meta';
+      gpMeta.textContent = 'Chargement...';
+      gpHead.append(gpLabel, gpMeta);
+      const gpTrack = document.createElement('div');
+      gpTrack.className = 'global-rank-progress-track';
+      const gpFill = document.createElement('div');
+      gpFill.className = 'global-rank-progress-fill';
+      gpTrack.appendChild(gpFill);
+      globalProgCard.append(gpHead, gpTrack);
+
       // ==================== BOÎTE NOTIFICATIONS (MP & @MENTIONS) ====================
       const notifPanel = document.createElement('section');
       notifPanel.className = 'panel-card';
@@ -752,7 +770,7 @@
       scBody.style.color = '#94a3c4';
       scoresPanel.append(scTitle, scHint, scBody);
 
-      rightCol.append(statsRow, bestGameSlot, notifPanel, scoresPanel);
+      rightCol.append(statsRow, globalProgCard, bestGameSlot, notifPanel, scoresPanel);
       grid.append(leftCol, rightCol);
       profileRoot.appendChild(grid);
 
@@ -767,23 +785,43 @@
       if (cardData && cardData.global) {
         const rNum = cardData.global.rank;
         const tot = cardData.total_ranked || rNum;
+        const gScore = Number(cardData.global.global_score || 0);
+        const gGames = Number(cardData.global.games_played || 0);
+        const gFirsts = Number(cardData.global.first_places || 0);
+        const curTier = window.ArcadaRanks.getGlobalTier(gScore, gGames, gFirsts);
         cardRank.val.textContent = `${rNum === 1 ? '1ER' : rNum + 'E'} / ${tot}`;
         cardTier.val.innerHTML = '';
-        cardTier.val.appendChild(
-          window.ArcadaRanks.createBadgeEl(
-            window.ArcadaRanks.getGlobalTier(cardData.global.global_score, cardData.global.games_played, cardData.global.first_places)
-          )
-        );
+        cardTier.val.appendChild(window.ArcadaRanks.createBadgeEl(curTier));
         cardScore.val.style.color = '#facc15';
-        cardScore.val.textContent = `${Number(cardData.global.global_score || 0).toLocaleString('fr-FR')} PTS`;
+        cardScore.val.textContent = `${gScore.toLocaleString('fr-FR')} PTS`;
         cardPlays.val.style.color = '#4ade80';
         cardPlays.val.textContent = Number(cardData.global.total_plays || 0).toLocaleString('fr-FR');
+
+        const thrs = window.ArcadaRanks.GLOBAL_THRESHOLDS || [];
+        const tiersAll = window.ArcadaRanks.GLOBAL_TIERS || window.ArcadaRanks.TIERS || [];
+        const curIdx = tiersAll.findIndex((t) => t.id === curTier.id);
+        if (curTier.id === 'arcadien') {
+          gpFill.style.width = '100%';
+          gpMeta.textContent = `RANG MAXIMUM ARCADIEN ATTEINT (${gScore.toLocaleString('fr-FR')} PTS • ${gFirsts}× #1)`;
+        } else {
+          const nextIdx = Math.max(0, Math.min(thrs.length - 1, curIdx));
+          const prevThr = nextIdx > 0 ? thrs[nextIdx - 1] : 0;
+          const nextThr = thrs[nextIdx] || 1000000;
+          const nextTier = tiersAll[nextIdx + 1] || tiersAll[tiersAll.length - 1];
+          const frac = Math.max(0, Math.min(1, (gScore - prevThr) / Math.max(1, nextThr - prevThr)));
+          gpFill.style.width = `${Math.round(frac * 100)}%`;
+          const extraReq = nextTier && nextTier.id === 'arcadien' ? ` & ${gFirsts}/10× #1` : '';
+          gpMeta.textContent = `${gScore.toLocaleString('fr-FR')} / ${Number(nextThr).toLocaleString('fr-FR')} PTS → ${nextTier ? nextTier.name.toUpperCase() : ''}${extraReq}`;
+        }
       } else {
         cardRank.val.textContent = '—';
         cardTier.val.innerHTML = '';
         cardTier.val.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.TIERS[0]));
         cardScore.val.textContent = '0 PTS';
         cardPlays.val.textContent = '0';
+        const firstThr = (window.ArcadaRanks.GLOBAL_THRESHOLDS && window.ArcadaRanks.GLOBAL_THRESHOLDS[0]) || 5000;
+        gpFill.style.width = '0%';
+        gpMeta.textContent = `0 / ${Number(firstThr).toLocaleString('fr-FR')} PTS → BRONZE`;
       }
 
       if (window.ArcadaAchievements && typeof window.ArcadaAchievements.evaluatePlayer === 'function') {

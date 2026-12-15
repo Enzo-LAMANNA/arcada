@@ -1933,7 +1933,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=30';
+  accCss.href = '../../css/account.css?v=31';
   document.head.appendChild(accCss);
 
   // Chargement des modules Vague 1B (Audio modulaire, Paramètres Engrenage & Manette Gamepad API + Tactile)
@@ -2403,7 +2403,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=42&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=43&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));

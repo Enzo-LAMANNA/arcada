@@ -210,7 +210,7 @@
       category: 'general',
       iconId: 'ach-bolt',
       title: 'Dieu de la Borne',
-      desc: 'Atteindre le rang Arcadien au Classement Mondial (600 000+ PTS & 10× #1).',
+      desc: 'Atteindre le rang Arcadien au Classement Mondial (1 000 000+ PTS & 10× #1).',
       check: (c) => c.globalTierOrder >= 8
     },
 

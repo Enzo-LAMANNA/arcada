@@ -12,7 +12,7 @@
     { id: 'arcadien', name: 'Arcadien',   icon: 'VIII',iconId: 'tier-arcadien',color: '#FFFFFF', bg: 'linear-gradient(90deg, #22d3ee, #ff2a85, #facc15, #10b981, #8b5cf6, #22d3ee)', border: '#67e8f9' }
   ];
 
-  // Même ordre de 8 rangs pour le Classement Mondial (Arcadien = rang ultime à 600 000+ PTS & 10x #1)
+  // Même ordre de 8 rangs pour le Classement Mondial (Arcadien = rang ultime à 1 000 000+ PTS & 10x #1)
   const GLOBAL_TIERS = TIERS;
 
   // Barème Mondial : 100 000 PTS max par jeu (60 000 Performance vs WR + 40 000 Rang) × Coeff. Popularité (N/5)
@@ -23,7 +23,7 @@
   const DECAY_FACTOR = 0.85;
 
   // Seuils des 8 Rangs Mondiaux [Bronze, Argent, Or, Diamant, Émeraude, Champion, Apex, Arcadien (+10x #1)]
-  const GLOBAL_THRESHOLDS = [5000, 50000, 120000, 200000, 300000, 420000, 520000, 600000];
+  const GLOBAL_THRESHOLDS = [5000, 50000, 120000, 200000, 300000, 420000, 520000, 1000000];
   const GLOBAL_RANK_LABELS = [
     '5 000+ pts',
     '50 000+ pts',
@@ -32,7 +32,7 @@
     '300 000+ pts',
     '420 000+ pts',
     '520 000+ pts',
-    '600 000+ & 10× #1'
+    '1 000 000+ & 10× #1'
   ];
 
   // 42 classements recalibrés selon la mécanique réelle de chaque jeu (8 paliers : Bronze -> Arcadien)
@@ -170,7 +170,7 @@
     return Math.round(sum);
   }
 
-  // Rang Mondial parmi les 8 rangs (Arcadien = 600 000+ PTS ET 10x #1)
+  // Rang Mondial parmi les 8 rangs (Arcadien = 1 000 000+ PTS ET 10x #1)
   function getGlobalTier(globalScore, gamesPlayed = 1, firstPlaces = 0) {
     const sc = Number(globalScore || 0);
     const gp = Number(gamesPlayed || 0);
