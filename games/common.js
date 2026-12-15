@@ -345,9 +345,9 @@
   window.addEventListener('touchstart', guardAndTrackInput, { capture: true });
   window.addEventListener('touchend', guardAndTrackInput, { capture: true });
   window.addEventListener('click', guardAndTrackInput, { capture: true });
-  // Rafraîchit la présence humaine sur mouvement souris réel (ex: Air Hockey joué uniquement à la souris)
+  // Rafraîchit la présence humaine sur mouvement souris réel (ex: Air Hockey / Pointer Lock)
   let lastPointerMovePing = 0;
-  window.addEventListener('pointermove', (ev) => {
+  function pingTrustedMouseMove(ev) {
     if (!ev || ev.isTrusted !== true) return;
     const now = Date.now();
     if (now - lastPointerMovePing >= 2000) {
@@ -355,7 +355,9 @@
       lastTrustedInputAt = now;
       if (trustedInputCount < 1) trustedInputCount = 1;
     }
-  }, { capture: true, passive: true });
+  }
+  window.addEventListener('pointermove', pingTrustedMouseMove, { capture: true, passive: true });
+  document.addEventListener('mousemove', pingTrustedMouseMove, { capture: true, passive: true });
 
   // Empêche globalement tout défilement/latence navigateur sur les 4 flèches directionnelles dans tous les jeux
   window.addEventListener('keydown', (ev) => {
@@ -1503,6 +1505,9 @@
 
   function openSmartPause() {
     if (smartPauseOpen || gameSlug === 'horror-terminal') return;
+    if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
     if (window.ArcadaAudio) window.ArcadaAudio.playSfx('pause');
     if (!isDuoChild) captureAndSaveNow(true);
     const bp = document.getElementById('btnPause');
@@ -2846,6 +2851,283 @@
       handleStartPauseKey();
     }
   });
+
+  // ==================== CONFINEMENT SOURIS (POINTER LOCK + FALLBACK CLAMPÉ) ====================
+  (function initArcadaPointerLock() {
+    const BLOCKED_SLUGS = new Set(['sketch-rush', 'chess']);
+
+    function safeExitPointerLock() {
+      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        try { document.exitPointerLock(); } catch (_) {}
+      }
+    }
+
+    function isAnyModalOpen() {
+      if (smartPauseOpen) return true;
+      const authM = document.getElementById('arcAuthModal');
+      if (authM && !authM.classList.contains('hidden')) return true;
+      const setM = document.getElementById('arcSettingsModal');
+      if (setM && !setM.classList.contains('hidden')) return true;
+      return false;
+    }
+
+    function createPixelCursorEl(accentColor) {
+      const wrap = document.createElement('div');
+      wrap.className = 'arc-px-virtual-cursor';
+      wrap.style.cssText = 'position:fixed;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;pointer-events:none;z-index:9999;display:none;image-rendering:pixelated;';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '16');
+      svg.setAttribute('height', '16');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('shape-rendering', 'crispEdges');
+      svg.setAttribute('aria-hidden', 'true');
+      const col = accentColor || '#38bdf8';
+      const rects = [
+        [6, 0, 4, 6, '#050816'], [6, 10, 4, 6, '#050816'],
+        [0, 6, 6, 4, '#050816'], [10, 6, 6, 4, '#050816'],
+        [6, 6, 4, 4, '#050816'],
+        [7, 1, 2, 4, '#ffffff'], [7, 11, 2, 4, '#ffffff'],
+        [1, 7, 4, 2, '#ffffff'], [11, 7, 4, 2, '#ffffff'],
+        [7, 7, 2, 2, col]
+      ];
+      rects.forEach(([rx, ry, rw, rh, fill]) => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('x', String(rx));
+        r.setAttribute('y', String(ry));
+        r.setAttribute('width', String(rw));
+        r.setAttribute('height', String(rh));
+        r.setAttribute('fill', fill);
+        svg.appendChild(r);
+      });
+      wrap.appendChild(svg);
+      document.body.appendChild(wrap);
+      return wrap;
+    }
+
+    window.ArcadaPointerLock = {
+      exit: safeExitPointerLock,
+      attach(canvas, opts = {}) {
+        if (!canvas) return null;
+        const allowLock = !BLOCKED_SLUGS.has(gameSlug) && opts.lockOnClick !== false;
+        const isActiveFn = typeof opts.isActive === 'function'
+          ? opts.isActive
+          : () => !isGameOverlayVisible();
+        const onMove = typeof opts.onMove === 'function' ? opts.onMove : null;
+        const onDown = typeof opts.onDown === 'function' ? opts.onDown : null;
+        const onUp = typeof opts.onUp === 'function' ? opts.onUp : null;
+        const onLockChange = typeof opts.onLockChange === 'function' ? opts.onLockChange : null;
+        const showCursor = Boolean(opts.showCursor);
+        const cursorColor = opts.cursorColor || '#38bdf8';
+
+        let vx = canvas.width * 0.5;
+        let vy = canvas.height * 0.5;
+        let locked = false;
+        let watchRaf = 0;
+        let cursorEl = showCursor ? createPixelCursorEl(cursorColor) : null;
+
+        function clampPos(nx, ny) {
+          vx = Math.max(0, Math.min(canvas.width, nx));
+          vy = Math.max(0, Math.min(canvas.height, ny));
+        }
+
+        function isGameActive() {
+          if (isAnyModalOpen()) return false;
+          try { return Boolean(isActiveFn()); } catch (_) { return false; }
+        }
+
+        function updateCursorOverlay() {
+          if (!cursorEl) return;
+          if (!locked || !isGameActive()) {
+            cursorEl.style.display = 'none';
+            return;
+          }
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) {
+            cursorEl.style.display = 'none';
+            return;
+          }
+          const sx = rect.left + (vx / canvas.width) * rect.width;
+          const sy = rect.top + (vy / canvas.height) * rect.height;
+          cursorEl.style.left = `${Math.round(sx)}px`;
+          cursorEl.style.top = `${Math.round(sy)}px`;
+          cursorEl.style.display = 'block';
+        }
+
+        function clientToCanvas(clientX, clientY) {
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          const sx = canvas.width / rect.width;
+          const sy = canvas.height / rect.height;
+          return {
+            x: Math.max(0, Math.min(canvas.width, (clientX - rect.left) * sx)),
+            y: Math.max(0, Math.min(canvas.height, (clientY - rect.top) * sy))
+          };
+        }
+
+        function stopWatcher() {
+          if (watchRaf) {
+            cancelAnimationFrame(watchRaf);
+            watchRaf = 0;
+          }
+        }
+
+        function startWatcher() {
+          if (watchRaf) return;
+          const step = () => {
+            if (!locked) {
+              watchRaf = 0;
+              return;
+            }
+            if (!isGameActive() || document.hidden) {
+              safeExitPointerLock();
+              watchRaf = 0;
+              return;
+            }
+            updateCursorOverlay();
+            watchRaf = requestAnimationFrame(step);
+          };
+          watchRaf = requestAnimationFrame(step);
+        }
+
+        function requestLock() {
+          if (!allowLock || !isGameActive() || document.pointerLockElement === canvas) return;
+          if (typeof canvas.requestPointerLock !== 'function') return;
+          try {
+            const res = canvas.requestPointerLock();
+            if (res && typeof res.catch === 'function') res.catch(() => {});
+          } catch (_) {}
+        }
+
+        function handleLockChange() {
+          const nowLocked = document.pointerLockElement === canvas;
+          if (nowLocked === locked) return;
+          locked = nowLocked;
+          if (locked) {
+            if (!isGameActive()) {
+              safeExitPointerLock();
+              locked = false;
+            } else {
+              startWatcher();
+              updateCursorOverlay();
+            }
+          } else {
+            stopWatcher();
+            if (cursorEl) cursorEl.style.display = 'none';
+          }
+          if (onLockChange) onLockChange(locked);
+        }
+
+        function handleLockedMouseMove(e) {
+          if (!locked || document.pointerLockElement !== canvas) return;
+          if (!isGameActive()) {
+            safeExitPointerLock();
+            return;
+          }
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+          const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+          const rawDx = Math.max(-240, Math.min(240, Number(e.movementX) || 0));
+          const rawDy = Math.max(-240, Math.min(240, Number(e.movementY) || 0));
+          const dx = rawDx * scaleX;
+          const dy = rawDy * scaleY;
+          clampPos(vx + dx, vy + dy);
+          updateCursorOverlay();
+          if (onMove) onMove(vx, vy, { locked: true, dx, dy, event: e });
+        }
+
+        function handleWindowPointerMove(e) {
+          if (locked) return;
+          if (!isGameActive()) return;
+          const pt = clientToCanvas(e.clientX, e.clientY);
+          if (!pt) return;
+          const dx = pt.x - vx;
+          const dy = pt.y - vy;
+          clampPos(pt.x, pt.y);
+          if (onMove) onMove(vx, vy, { locked: false, dx, dy, event: e });
+        }
+
+        function handleCanvasPointerDown(e) {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          if (!isGameActive()) return;
+          if (!locked) {
+            const pt = clientToCanvas(e.clientX, e.clientY);
+            if (pt) {
+              clampPos(pt.x, pt.y);
+              if (onMove) onMove(vx, vy, { locked: false, dx: 0, dy: 0, event: e });
+            }
+            if (e.pointerType === 'mouse' && allowLock) {
+              requestLock();
+            }
+          }
+          if (onDown) onDown(vx, vy, e);
+        }
+
+        function handleWindowPointerUp(e) {
+          if (onUp) onUp(vx, vy, e);
+        }
+
+        function handleGameOverOrBlur() {
+          if (locked) safeExitPointerLock();
+        }
+
+        document.addEventListener('pointerlockchange', handleLockChange);
+        document.addEventListener('mousemove', handleLockedMouseMove);
+        window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
+        canvas.addEventListener('pointerdown', handleCanvasPointerDown);
+        window.addEventListener('pointerup', handleWindowPointerUp);
+        window.addEventListener('arcada-game-over', handleGameOverOrBlur);
+        window.addEventListener('blur', handleGameOverOrBlur);
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && locked) safeExitPointerLock();
+        });
+
+        return {
+          getPos: () => ({ x: vx, y: vy }),
+          setPos: (nx, ny) => { clampPos(nx, ny); updateCursorOverlay(); },
+          isLocked: () => locked,
+          lock: requestLock,
+          unlock: safeExitPointerLock,
+          sync: () => {
+            if (locked && !isGameActive()) safeExitPointerLock();
+            updateCursorOverlay();
+          },
+          drawCursor(ctx) {
+            if (!ctx || !locked || !isGameActive()) return;
+            const cx = Math.round(vx);
+            const cy = Math.round(vy);
+            ctx.fillStyle = '#050816';
+            ctx.fillRect(cx - 2, cy - 9, 4, 6);
+            ctx.fillRect(cx - 2, cy + 3, 4, 6);
+            ctx.fillRect(cx - 9, cy - 2, 6, 4);
+            ctx.fillRect(cx + 3, cy - 2, 6, 4);
+            ctx.fillRect(cx - 2, cy - 2, 4, 4);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(cx - 1, cy - 8, 2, 4);
+            ctx.fillRect(cx - 1, cy + 4, 2, 4);
+            ctx.fillRect(cx - 8, cy - 1, 4, 2);
+            ctx.fillRect(cx + 4, cy - 1, 4, 2);
+            ctx.fillStyle = cursorColor;
+            ctx.fillRect(cx - 1, cy - 1, 2, 2);
+          },
+          destroy() {
+            stopWatcher();
+            if (locked) safeExitPointerLock();
+            document.removeEventListener('pointerlockchange', handleLockChange);
+            document.removeEventListener('mousemove', handleLockedMouseMove);
+            window.removeEventListener('pointermove', handleWindowPointerMove);
+            canvas.removeEventListener('pointerdown', handleCanvasPointerDown);
+            window.removeEventListener('pointerup', handleWindowPointerUp);
+            window.removeEventListener('arcada-game-over', handleGameOverOrBlur);
+            window.removeEventListener('blur', handleGameOverOrBlur);
+            if (cursorEl) {
+              cursorEl.remove();
+              cursorEl = null;
+            }
+          }
+        };
+      }
+    };
+  })();
 
   // Empêcher un bouton cliqué de capturer Espace / Entrée (zéro perte de touche après LANCER / REJOUER)
   document.addEventListener('click', (e) => {

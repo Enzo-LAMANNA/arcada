@@ -483,7 +483,7 @@
           <div class="sr-box-head" style="padding:6px 8px 4px;border-bottom:2px solid #243366;margin:0;">TCHAT DEVINETTES</div>
           <div class="sr-chat-log" id="srChatLog"></div>
           <form class="sr-chat-form" id="srChatForm" autocomplete="off">
-            <input type="text" class="sr-chat-input" id="srChatInput" maxlength="40" placeholder="Tape ta réponse...">
+            <input type="text" class="sr-chat-input" id="srChatInput" maxlength="48" placeholder="Tape ta réponse...">
             <button type="submit" class="sr-chat-send">OK</button>
           </form>
         </div>
@@ -535,25 +535,67 @@
         { name: 'Beige', hex: '#f0cfa0' },
         { name: 'Or', hex: '#c99700' }
       ];
-      const WORDS = [
-        'FUSEE', 'CHATEAU', 'DRAGON', 'PIZZA', 'ROBOT', 'POULET', 'COURONNE', 'GUITARE',
-        'VOLCAN', 'FANTOME', 'VOITURE', 'PINGOUIN', 'SABRE', 'ETOILE', 'CACTUS', 'CHAMPIGNON',
-        'REQUIN', 'TORTUE', 'ARCADE', 'NUAGE', 'SOLEIL', 'LUNE', 'BATEAU', 'AVION',
-        'TRAIN', 'MAISON', 'ARBRE', 'FLEUR', 'POMME', 'BANANE', 'GATEAU', 'GLACE',
-        'CHIEN', 'CHAT', 'LION', 'ELEPHANT', 'ARAIGNEE', 'PAPILLON', 'ABEILLE', 'SERPENT',
-        'CRABE', 'PIEUVRE', 'BALEINE', 'HIBOU', 'RENARD', 'DINOSAURE', 'LICORNE', 'PIRATE',
-        'NINJA', 'CHEVALIER', 'SORCIER', 'ALIEN', 'MONSTRE', 'TRESOR', 'CLE', 'EPEE',
-        'BOUCLIER', 'ARC', 'BOMBE', 'DIAMANT', 'COEUR', 'COURIR', 'MANETTE', 'CASQUE',
-        'TELEPHONE', 'ORDINATEUR', 'HORLOGE', 'BOUGIE', 'LAMPE', 'LIVRE', 'CRAYON', 'CIRE',
-        'PARAPLUIE', 'LUNETTES', 'CHAPEAU', 'COURONNER', 'BALLON', 'VELO', 'SKATE', 'TROTTINETTE',
-        'MONTAGNE', 'PLAGE', 'ILE', 'PHARE', 'PONT', 'IGLOO', 'TENTE', 'FEU'
+      function normalizeWord(raw) {
+        return String(raw || '')
+          .trim()
+          .toUpperCase()
+          .replace(/Œ/g, 'OE')
+          .replace(/Æ/g, 'AE')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^A-Z0-9]/g, '');
+      }
+
+      const RAW_WORDS = [
+        // Dictionnaire initial
+        'Fusée', 'Château', 'Dragon', 'Pizza', 'Robot', 'Poulet', 'Couronne', 'Guitare',
+        'Volcan', 'Fantôme', 'Voiture', 'Pingouin', 'Sabre', 'Étoile', 'Cactus', 'Champignon',
+        'Requin', 'Tortue', 'Arcade', 'Nuage', 'Soleil', 'Lune', 'Bateau', 'Avion',
+        'Train', 'Maison', 'Arbre', 'Fleur', 'Pomme', 'Banane', 'Gâteau', 'Glace',
+        'Chien', 'Chat', 'Lion', 'Éléphant', 'Araignée', 'Papillon', 'Abeille', 'Serpent',
+        'Crabe', 'Pieuvre', 'Baleine', 'Hibou', 'Renard', 'Dinosaure', 'Licorne', 'Pirate',
+        'Ninja', 'Chevalier', 'Sorcier', 'Alien', 'Monstre', 'Trésor', 'Clé', 'Épée',
+        'Bouclier', 'Arc', 'Bombe', 'Diamant', 'Cœur', 'Courir', 'Manette', 'Casque',
+        'Téléphone', 'Ordinateur', 'Horloge', 'Bougie', 'Lampe', 'Livre', 'Crayon', 'Cire',
+        'Parapluie', 'Lunettes', 'Chapeau', 'Couronner', 'Ballon', 'Vélo', 'Skate', 'Trottinette',
+        'Montagne', 'Plage', 'Île', 'Phare', 'Pont', 'Igloo', 'Tente', 'Feu',
+        // Objets & Nature complexes
+        'Tournesol', 'Caméléon', 'Montgolfière', 'Sous-marin', 'Microscope', 'Télescope',
+        'Labyrinthe', 'Catapulte', 'Squelette', 'Épouvantail', 'Sablier', 'Boussole',
+        'Accordéon', 'Tronçonneuse', 'Hippocampe', 'Ornithorynque', 'Scorpion', 'Méduse',
+        'Pieuvre', 'Chauve-souris', 'Hérisson', 'Paon', 'Flamant rose', 'Escargot',
+        'Mante religieuse', 'Scarabée', 'Trampoline', 'Toboggan', 'Balançoire', 'Parapluie',
+        'Parachute', 'Tyrolienne', 'Ascenseur', 'Escalator', 'Gratte-ciel', 'Phare',
+        'Moulin à vent', 'Pyramide', 'Colisée', 'Tour Eiffel', 'Igloo', 'Volcan',
+        'Tornade', 'Arc-en-ciel', 'Distributeur automatique',
+        // Mots compliqués, pièges & concepts
+        'Éclipse', 'Gravité', 'Électricité', 'Wifi', 'Bluetooth', 'Algorithme',
+        'Panne de courant', 'Embouteillage', 'Cauchemar', 'Somnambule', 'Téléportation',
+        'Invisibilité', 'Voyage dans le temps', 'Trou noir', 'Aurore boréale', 'Mirage',
+        'Avalanche', 'Tremblement de terre', 'Tsunami', 'Éruption', 'Sable mouvant',
+        'Effet domino', 'Échec et mat', 'Hors-jeu', 'Coup de foudre', 'Vertige',
+        'Insomnie', 'Nostalgie', 'Jalousie', 'Équilibre', 'Camouflage', 'Contagion',
+        'Évolution', 'Photosynthèse', 'Écosystème', 'Recyclage', 'Pollution', 'Surcharge',
+        'Court-circuit', 'Piratage', 'Mot de passe', 'Pare-feu', 'Fibre optique',
+        'Bug informatique', 'Écran bleu',
+        // Personnages, métiers & fantastique
+        'Funambule', 'Jongleur', 'Ventriloque', 'Pickpocket', 'Astronaute', 'Scaphandrier',
+        'Archéologue', 'Forgeron', 'Apiculteur', 'Bûcheron', 'Pompier', 'Chirurgien',
+        'Détective', 'Magicien', 'Vampire', 'Loup-garou', 'Minotaure', 'Centaure',
+        'Phénix', 'Kraken', 'Yéti', 'Zombie', 'Cyborg', 'Extraterrestre',
+        'Soucoupe volante', 'Sabre laser', 'Portail dimensionnel', 'Coffre au trésor',
+        'Carte au trésor', 'Île déserte', 'Bateau pirate', 'Château hanté',
+        'Laboratoire secret', 'Machine à remonter le temps', 'Chevalier'
       ];
-      const DISPLAY_WORDS = {
-        FUSEE: 'FUSÉE', CHATEAU: 'CHÂTEAU', FANTOME: 'FANTÔME', ETOILE: 'ÉTOILE',
-        GATEAU: 'GÂTEAU', ELEPHANT: 'ÉLÉPHANT', ARAIGNEE: 'ARAIGNÉE', EPEE: 'ÉPÉE',
-        TRESOR: 'TRÉSOR', CLE: 'CLÉ', ILE: 'ÎLE', VELO: 'VÉLO', COEUR: 'CŒUR',
-        TELEPHONE: 'TÉLÉPHONE'
-      };
+
+      const WORDS = [];
+      const DISPLAY_WORDS = {};
+      RAW_WORDS.forEach((raw) => {
+        const norm = normalizeWord(raw);
+        if (!norm || DISPLAY_WORDS[norm]) return;
+        WORDS.push(norm);
+        DISPLAY_WORDS[norm] = String(raw).trim().toUpperCase();
+      });
 
       const canvas = document.getElementById('sketchCanvas');
       const ctx = canvas.getContext('2d');
@@ -623,15 +665,6 @@
       let choiceCountdown = 0;
       let currentChoices = [];
       let lastFrameTs = 0;
-
-      function normalizeWord(raw) {
-        return String(raw || '')
-          .trim()
-          .toUpperCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^A-Z0-9]/g, '');
-      }
 
       function levenshtein(a, b) {
         const m = a.length, n = b.length;
@@ -948,13 +981,52 @@
           : (foundOrder.includes(selfKey) ? 'Tu as deja trouve !' : 'Tape ta reponse...');
       }
 
-      function pickThreeWords() {
-        const pool = [...WORDS];
-        for (let i = pool.length - 1; i > 0; i--) {
+      // Pioche mélangée anti-répétition (Fisher-Yates Shuffle Bag côté hôte)
+      let wordBag = [];
+
+      function refillWordBag(excludeSet = null) {
+        const fresh = [...WORDS];
+        for (let i = fresh.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
-          [pool[i], pool[j]] = [pool[j], pool[i]];
+          [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
         }
-        return pool.slice(0, 3);
+        if (excludeSet && excludeSet.size > 0) {
+          const deferred = [];
+          const ready = [];
+          for (let i = 0; i < fresh.length; i++) {
+            if (excludeSet.has(fresh[i])) deferred.push(fresh[i]);
+            else ready.push(fresh[i]);
+          }
+          wordBag = [...deferred, ...ready];
+        } else {
+          wordBag = fresh;
+        }
+      }
+
+      function drawWordFromBag(excludeSet) {
+        if (wordBag.length === 0) refillWordBag(excludeSet);
+        for (let i = wordBag.length - 1; i >= 0; i--) {
+          const candidate = wordBag[i];
+          if (!excludeSet || !excludeSet.has(candidate)) {
+            wordBag.splice(i, 1);
+            return candidate;
+          }
+        }
+        refillWordBag(excludeSet);
+        return wordBag.pop() || WORDS[0];
+      }
+
+      function pickThreeWords() {
+        const picked = [];
+        const pickedSet = new Set();
+        for (let i = 0; i < 3; i++) {
+          const w = drawWordFromBag(pickedSet);
+          if (w && !pickedSet.has(w)) {
+            pickedSet.add(w);
+            picked.push(w);
+          }
+        }
+        return picked;
       }
 
       function buildTurnQueue() {
@@ -1430,7 +1502,7 @@
             if ((nextSec === 25 || nextSec === 10) && currentWordDisplay.length >= 4) {
               const hiddenIdx = [];
               for (let i = 0; i < currentWordDisplay.length; i++) {
-                if (!revealedIndices.has(i) && currentWordDisplay[i] !== ' ') hiddenIdx.push(i);
+                if (!revealedIndices.has(i) && currentWordDisplay[i] !== ' ' && currentWordDisplay[i] !== '-') hiddenIdx.push(i);
               }
               if (hiddenIdx.length > 1) {
                 const pick = hiddenIdx[(turnIndex * 7 + nextSec) % hiddenIdx.length];

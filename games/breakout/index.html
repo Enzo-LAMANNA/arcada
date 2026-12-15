@@ -77,7 +77,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=36"></script>
+  <script src="../common.js?v=43"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -430,12 +430,25 @@
       requestAnimationFrame(loop);
     }
 
-    canvas.addEventListener('mousemove', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = ((e.clientX - rect.left) / rect.width) * W;
-      paddle.x = Math.max(10, Math.min(W - paddle.w - 10, mx - paddle.w / 2));
-    });
-    canvas.addEventListener('mousedown', (e) => { if (e.button === 0) launchStuckBalls(); });
+    if (window.ArcadaPointerLock) {
+      window.ArcadaPointerLock.attach(canvas, {
+        isActive: () => running && !paused && !gameOver && overlay.classList.contains('hidden'),
+        showCursor: false,
+        onMove: (x) => {
+          paddle.x = Math.max(10, Math.min(W - paddle.w - 10, x - paddle.w / 2));
+        },
+        onDown: () => launchStuckBalls()
+      });
+    } else {
+      window.addEventListener('pointermove', (e) => {
+        if (!running || paused || gameOver) return;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
+        const mx = Math.max(0, Math.min(W, ((e.clientX - rect.left) / rect.width) * W));
+        paddle.x = Math.max(10, Math.min(W - paddle.w - 10, mx - paddle.w / 2));
+      }, { passive: true });
+      canvas.addEventListener('mousedown', (e) => { if (e.button === 0) launchStuckBalls(); });
+    }
 
     let lastHorizDir = 0;
     window.addEventListener('keydown', (e) => {

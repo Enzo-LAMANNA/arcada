@@ -164,7 +164,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=41"></script>
+  <script src="../common.js?v=43"></script>
   <script>
   (function () {
     const canvas = document.getElementById('hockeyCanvas');
@@ -1477,26 +1477,39 @@
       setDirKey(e, false);
     });
 
-    function updateMousePos(clientX, clientY) {
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const scaleX = canvas.width / rect.width;
-      const scaleY = canvas.height / rect.height;
-      mouseX = (clientX - rect.left) * scaleX;
-      mouseY = (clientY - rect.top) * scaleY;
+    function setVirtualMouse(x, y) {
+      mouseX = Math.max(0, Math.min(canvas.width, x));
+      mouseY = Math.max(0, Math.min(canvas.height, y));
       mouseActive = true;
     }
 
-    canvas.addEventListener('pointermove', (e) => {
-      if (!running || paused || gameOver) return;
-      updateMousePos(e.clientX, e.clientY);
-    });
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (!running || paused || gameOver) return;
-      updateMousePos(e.clientX, e.clientY);
-      triggerBoost();
-    });
+    if (window.ArcadaPointerLock) {
+      window.ArcadaPointerLock.attach(canvas, {
+        isActive: () => running && !paused && !gameOver && overlay.classList.contains('hidden'),
+        showCursor: false,
+        onMove: (x, y) => setVirtualMouse(x, y),
+        onDown: (x, y) => {
+          setVirtualMouse(x, y);
+          triggerBoost();
+        }
+      });
+    } else {
+      function updateMousePos(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        setVirtualMouse((clientX - rect.left) * (canvas.width / rect.width), (clientY - rect.top) * (canvas.height / rect.height));
+      }
+      window.addEventListener('pointermove', (e) => {
+        if (!running || paused || gameOver) return;
+        updateMousePos(e.clientX, e.clientY);
+      }, { passive: true });
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (!running || paused || gameOver) return;
+        updateMousePos(e.clientX, e.clientY);
+        triggerBoost();
+      });
+    }
 
     function togglePause() {
       if (!running || gameOver) return;

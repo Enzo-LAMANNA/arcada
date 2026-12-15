@@ -79,7 +79,7 @@
 
   <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
 
-  <script src="../common.js?v=36"></script>
+  <script src="../common.js?v=43"></script>
   <script>
     (() => {
       'use strict';
@@ -3090,14 +3090,28 @@
         heldKeys.clear();
       });
 
-      canvas.addEventListener('mousemove', (e) => {
-        const pt = getCanvasPoint(e.clientX, e.clientY);
-        hoverDest = computeMouseDirection(pt.x, pt.y);
-      });
-
-      canvas.addEventListener('mouseleave', () => {
-        hoverDest = null;
-      });
+      if (window.ArcadaPointerLock) {
+        window.ArcadaPointerLock.attach(canvas, {
+          isActive: () => gameState !== 'title' && gameState !== 'gameover' && !paused && overlay.classList.contains('hidden'),
+          showCursor: true,
+          cursorColor: '#facc15',
+          onMove: (x, y) => {
+            hoverDest = computeMouseDirection(x, y);
+          },
+          onDown: (x, y) => {
+            const dest = computeMouseDirection(x, y);
+            if (dest && dest.dirKey) startQbertJump(dest.dirKey);
+          }
+        });
+      } else {
+        canvas.addEventListener('mousemove', (e) => {
+          const pt = getCanvasPoint(e.clientX, e.clientY);
+          hoverDest = computeMouseDirection(pt.x, pt.y);
+        });
+        canvas.addEventListener('mouseleave', () => {
+          hoverDest = null;
+        });
+      }
 
       canvas.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
@@ -3109,10 +3123,12 @@
           togglePause();
           return;
         }
-        const pt = getCanvasPoint(e.clientX, e.clientY);
-        const dest = computeMouseDirection(pt.x, pt.y);
-        if (dest && dest.dirKey) {
-          startQbertJump(dest.dirKey);
+        if (!window.ArcadaPointerLock) {
+          const pt = getCanvasPoint(e.clientX, e.clientY);
+          const dest = computeMouseDirection(pt.x, pt.y);
+          if (dest && dest.dirKey) {
+            startQbertJump(dest.dirKey);
+          }
         }
       });
 

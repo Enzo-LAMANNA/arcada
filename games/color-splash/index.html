@@ -113,7 +113,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=41"></script>
+  <script src="../common.js?v=43"></script>
   <script>
   (function () {
     const canvas = document.getElementById('splashCanvas');
@@ -1786,30 +1786,43 @@
     });
     window.addEventListener('keyup', (e) => setDirKey(e, false));
 
-    function updateMouse(clientX, clientY) {
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const scaleX = canvas.width / rect.width;
-      const scaleY = canvas.height / rect.height;
-      mouseCanvasX = (clientX - rect.left) * scaleX;
-      mouseCanvasY = (clientY - rect.top) * scaleY;
+    function setVirtualMouse(x, y) {
+      mouseCanvasX = Math.max(0, Math.min(canvas.width, x));
+      mouseCanvasY = Math.max(0, Math.min(canvas.height, y));
       usingMouseAim = true;
       mouseInsideCanvas = true;
       updateAimFromMouse();
     }
-    canvas.addEventListener('pointermove', (e) => updateMouse(e.clientX, e.clientY));
-    canvas.addEventListener('pointerenter', (e) => {
-      mouseInsideCanvas = true;
-      updateMouse(e.clientX, e.clientY);
-    });
-    canvas.addEventListener('pointerleave', () => { mouseInsideCanvas = false; });
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      updateMouse(e.clientX, e.clientY);
-      mouseDown = true;
-      firePaint();
-    });
-    window.addEventListener('pointerup', () => { mouseDown = false; });
+    if (window.ArcadaPointerLock) {
+      window.ArcadaPointerLock.attach(canvas, {
+        isActive: () => running && !paused && !gameOver && overlay.classList.contains('hidden'),
+        showCursor: false,
+        onMove: (x, y) => setVirtualMouse(x, y),
+        onDown: (x, y) => {
+          setVirtualMouse(x, y);
+          mouseDown = true;
+          firePaint();
+        },
+        onUp: () => { mouseDown = false; }
+      });
+    } else {
+      function updateMouse(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        setVirtualMouse((clientX - rect.left) * (canvas.width / rect.width), (clientY - rect.top) * (canvas.height / rect.height));
+      }
+      window.addEventListener('pointermove', (e) => {
+        if (!running || paused || gameOver) return;
+        updateMouse(e.clientX, e.clientY);
+      }, { passive: true });
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        updateMouse(e.clientX, e.clientY);
+        mouseDown = true;
+        firePaint();
+      });
+      window.addEventListener('pointerup', () => { mouseDown = false; });
+    }
     window.addEventListener('blur', () => {
       mouseDown = false;
       keys.up = keys.down = keys.left = keys.right = keys.shoot = false;

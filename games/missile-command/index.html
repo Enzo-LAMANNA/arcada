@@ -86,7 +86,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=36"></script>
+  <script src="../common.js?v=43"></script>
   <script>
     (function () {
       'use strict';
@@ -2794,29 +2794,43 @@
       }
 
       // ==================== ÉVÉNEMENTS CLAVIER, SOURIS & UI ====================
-      function getCanvasPos(e) {
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = rect.width > 0 ? W / rect.width : 1;
-        const scaleY = rect.height > 0 ? H / rect.height : 1;
-        return {
-          x: (e.clientX - rect.left) * scaleX,
-          y: (e.clientY - rect.top) * scaleY
-        };
+      function setAimClamped(x, y) {
+        aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, x));
+        aimY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, y));
       }
 
-      canvas.addEventListener('mousemove', (e) => {
-        const pos = getCanvasPos(e);
-        aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, pos.x));
-        aimY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, pos.y));
-      });
-
-      canvas.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return;
-        const pos = getCanvasPos(e);
-        aimX = Math.max(AIM_MIN_X, Math.min(AIM_MAX_X, pos.x));
-        aimY = Math.max(AIM_MIN_Y, Math.min(AIM_MAX_Y, pos.y));
-        fireAt(aimX, aimY);
-      });
+      if (window.ArcadaPointerLock) {
+        window.ArcadaPointerLock.attach(canvas, {
+          isActive: () => running && !paused && !gameOver && (state === 'playing' || state === 'waveIntro') && overlay.classList.contains('hidden'),
+          showCursor: false,
+          onMove: (x, y) => setAimClamped(x, y),
+          onDown: (x, y) => {
+            setAimClamped(x, y);
+            fireAt(aimX, aimY);
+          }
+        });
+      } else {
+        function getCanvasPos(e) {
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = rect.width > 0 ? W / rect.width : 1;
+          const scaleY = rect.height > 0 ? H / rect.height : 1;
+          return {
+            x: Math.max(0, Math.min(W, (e.clientX - rect.left) * scaleX)),
+            y: Math.max(0, Math.min(H, (e.clientY - rect.top) * scaleY))
+          };
+        }
+        window.addEventListener('pointermove', (e) => {
+          if (!running || paused || gameOver) return;
+          const pos = getCanvasPos(e);
+          setAimClamped(pos.x, pos.y);
+        }, { passive: true });
+        canvas.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          const pos = getCanvasPos(e);
+          setAimClamped(pos.x, pos.y);
+          fireAt(aimX, aimY);
+        });
+      }
 
       let lastHorizDir = 0;
       let lastVertDir = 0;
