@@ -385,6 +385,7 @@
   async function fetchOwnProfile(uid, userObj = null) {
     if (!client || !uid) return null;
     const selectAttempts = [
+      'id, username, avatar_url, bio, country_code, arcoins, global_score, cumulative_points, avatar_config, created_at, updated_at',
       'id, username, avatar_url, bio, country_code, arcoins, global_score, avatar_config, created_at, updated_at',
       'id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at, updated_at',
       'id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at',
@@ -421,6 +422,7 @@
           country_code: String(meta.country_code || 'FR').toUpperCase(),
           arcoins: 0,
           global_score: 0,
+          cumulative_points: 0,
           created_at: (u && u.created_at) || null,
           updated_at: null
         };
@@ -431,7 +433,8 @@
       ...data,
       avatar_config: (data.avatar_config && typeof data.avatar_config === 'object') ? data.avatar_config : null,
       arcoins: Number(data.arcoins || 0),
-      global_score: Number(data.global_score || 0)
+      global_score: Number(data.global_score || 0),
+      cumulative_points: Number(data.cumulative_points || 0)
     };
   }
 
@@ -585,12 +588,17 @@
     ov.appendChild(box);
   }
 
-  const SOLO_TIER_POINTS_V3 = Object.freeze([200, 500, 1000, 1800, 3000, 5000, 8000, 12000]);
-  const ONE_V_ONE_THRESHOLDS_V3 = Object.freeze([0, 8, 15, 25, 40, 60, 85, 120]);
-  const ONE_V_ONE_MULTIPLIERS_V3 = Object.freeze([0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.8, 2.0]);
-  const ONE_V_ONE_BASE_POINTS_V3 = Object.freeze({ win: 500, draw: 300, loss: 100 });
+  // Double Moteur V4 :
+  // Moteur 1 (Capital Record par jeu actif) : 1 000 -> 20 000 pts selon le meilleur rang atteint
+  // Moteur 2 (Gain cumulatif par partie valide >= 15 s) : Solo +50..+600 pts ; 1v1 Victoire 200x / Égalité 100x / Défaite 0
+  const RECORD_CAPITAL_POINTS_V4 = Object.freeze([1000, 2500, 4500, 7000, 10000, 13000, 16000, 20000]);
+  const SOLO_TIER_POINTS_V4 = Object.freeze([50, 100, 175, 250, 325, 400, 500, 600]);
+  const ONE_V_ONE_THRESHOLDS_V4 = Object.freeze([1, 3, 6, 10, 15, 22, 35, 50]);
+  const ONE_V_ONE_MULTIPLIERS_V4 = Object.freeze([0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.8, 2.0]);
+  const ONE_V_ONE_BASE_POINTS_V4 = Object.freeze({ win: 200, draw: 100, loss: 0 });
   const ONE_V_ONE_BASE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey']);
   const ONE_V_ONE_ONLINE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey', 'snake']);
+  const REWORK_EXCLUDED_GAMES = new Set(['turbo-dash', 'dungeon-rpg', 'dungeon-quest', 'rc-racing']);
 
   function normalizeBase1v1GameId(gameId) {
     const clean = String(gameId || '').trim().toLowerCase();
@@ -603,17 +611,21 @@
     return ONE_V_ONE_BASE_GAMES.has(normalizeBase1v1GameId(gameId));
   }
 
+  function isReworkExcludedGame(gameId) {
+    return REWORK_EXCLUDED_GAMES.has(String(gameId || '').trim().toLowerCase());
+  }
+
   function patchArcadaRanksRuntime() {
     const orig = window.ArcadaRanks;
-    if (!orig || orig.__arcCumulativeV3) return;
+    if (!orig || orig.__arcDoubleEngineV4) return;
 
     const nextThresholds = Object.assign({}, orig.GAME_THRESHOLDS || {});
     // Paliers recalibrés : Pac-Man & 2048 -> Arcadien à 25 000
     nextThresholds['pacman'] = { asc: false, t: [1500, 3500, 6000, 9500, 13500, 17500, 21500, 25000] };
     nextThresholds['2048'] = { asc: false, t: [1000, 2500, 5000, 8500, 12500, 16500, 20500, 25000] };
 
-    // Paliers 1v1 basés uniquement sur le nombre total de parties jouées sur le jeu
-    const oneVOneCfg = { asc: false, is1v1: true, t: ONE_V_ONE_THRESHOLDS_V3.slice() };
+    // Paliers 1v1 basés uniquement sur le nombre total de victoires sur le jeu
+    const oneVOneCfg = { asc: false, is1v1: true, t: ONE_V_ONE_THRESHOLDS_V4.slice() };
     ['chess', 'checkers', 'pong', 'air-hockey'].forEach((baseId) => {
       nextThresholds[baseId] = oneVOneCfg;
       ['easy', 'medium', 'hard'].forEach((d) => {
@@ -639,70 +651,98 @@
 
     const tiersAll = Array.isArray(orig.TIERS) ? orig.TIERS : [];
     const globalTiersAll = Array.isArray(orig.GLOBAL_TIERS) ? orig.GLOBAL_TIERS : tiersAll;
+    const unrankedTier = tiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
 
-    function get1v1RankInfo(matchesPlayed) {
-      const m = Math.max(0, Math.floor(Number(matchesPlayed) || 0));
-      let idx = 0;
-      for (let i = ONE_V_ONE_THRESHOLDS_V3.length - 1; i >= 0; i--) {
-        if (m >= ONE_V_ONE_THRESHOLDS_V3[i]) {
+    function get1v1RankInfo(winsCount) {
+      const w = Math.max(0, Math.floor(Number(winsCount) || 0));
+      let idx = -1;
+      for (let i = ONE_V_ONE_THRESHOLDS_V4.length - 1; i >= 0; i--) {
+        if (w >= ONE_V_ONE_THRESHOLDS_V4[i]) {
           idx = i;
           break;
         }
       }
+      if (idx < 0) {
+        return {
+          tier: unrankedTier,
+          index: -1,
+          multiplier: ONE_V_ONE_MULTIPLIERS_V4[0],
+          recordCapital: 0,
+          minWins: 0,
+          nextWins: ONE_V_ONE_THRESHOLDS_V4[0],
+          minMatches: 0,
+          nextMatches: ONE_V_ONE_THRESHOLDS_V4[0],
+          nextTier: tiersAll[1] || null
+        };
+      }
       const tier = tiersAll[idx + 1] || { id: 'bronze', name: 'Bronze', color: '#C47B47', icon: '' };
+      const nxt = idx + 1 < ONE_V_ONE_THRESHOLDS_V4.length ? ONE_V_ONE_THRESHOLDS_V4[idx + 1] : null;
       return {
         tier,
         index: idx,
-        multiplier: ONE_V_ONE_MULTIPLIERS_V3[idx],
-        minMatches: ONE_V_ONE_THRESHOLDS_V3[idx],
-        nextMatches: idx + 1 < ONE_V_ONE_THRESHOLDS_V3.length ? ONE_V_ONE_THRESHOLDS_V3[idx + 1] : null,
-        nextTier: idx + 1 < ONE_V_ONE_THRESHOLDS_V3.length ? (tiersAll[idx + 2] || null) : null
+        multiplier: ONE_V_ONE_MULTIPLIERS_V4[idx],
+        recordCapital: RECORD_CAPITAL_POINTS_V4[idx],
+        minWins: ONE_V_ONE_THRESHOLDS_V4[idx],
+        nextWins: nxt,
+        minMatches: ONE_V_ONE_THRESHOLDS_V4[idx],
+        nextMatches: nxt,
+        nextTier: idx + 1 < ONE_V_ONE_THRESHOLDS_V4.length ? (tiersAll[idx + 2] || null) : null
       };
     }
 
     function getGameTierPatched(gameId, scoreVal) {
       const cleanId = String(gameId || '').trim().toLowerCase();
       if (is1v1RankedGame(cleanId)) {
-        if (scoreVal === null || scoreVal === undefined || Number(scoreVal) < 0) {
-          return tiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
+        if (scoreVal === null || scoreVal === undefined || Number(scoreVal) <= 0) {
+          return unrankedTier;
         }
         return get1v1RankInfo(scoreVal).tier;
       }
       const cfg = nextThresholds[cleanId] || nextThresholds[normalizeBase1v1GameId(cleanId)];
       const num = Number(scoreVal);
       if (!cfg || !Array.isArray(cfg.t) || !Number.isFinite(num) || num <= 0) {
-        return tiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
+        return unrankedTier;
       }
       if (cfg.asc) {
         for (let i = cfg.t.length - 1; i >= 0; i--) {
-          if (num <= cfg.t[i]) return tiersAll[i + 1] || tiersAll[0];
+          if (num <= cfg.t[i]) return tiersAll[i + 1] || unrankedTier;
         }
-        return tiersAll[1] || tiersAll[0];
+        return tiersAll[1] || unrankedTier;
       }
       for (let i = cfg.t.length - 1; i >= 0; i--) {
-        if (num >= cfg.t[i]) return tiersAll[i + 1] || tiersAll[0];
+        if (num >= cfg.t[i]) return tiersAll[i + 1] || unrankedTier;
       }
-      return tiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
+      return unrankedTier;
     }
 
     function getSoloTierReward(gameId, scoreVal) {
       const tier = getGameTierPatched(gameId, scoreVal);
       const idx = tiersAll.findIndex((t) => t && tier && t.id === tier.id);
-      if (idx <= 0 || idx > SOLO_TIER_POINTS_V3.length) {
-        return { tier, index: -1, points: 0 };
+      if (idx <= 0 || idx > SOLO_TIER_POINTS_V4.length) {
+        return { tier, index: -1, points: 0, recordCapital: 0 };
       }
       return {
         tier,
         index: idx - 1,
-        points: SOLO_TIER_POINTS_V3[idx - 1]
+        points: SOLO_TIER_POINTS_V4[idx - 1],
+        recordCapital: RECORD_CAPITAL_POINTS_V4[idx - 1]
       };
+    }
+
+    function getRecordCapital(gameId, scoreVal) {
+      const cleanId = String(gameId || '').trim().toLowerCase();
+      if (!cleanId || isReworkExcludedGame(cleanId)) return 0;
+      if (is1v1RankedGame(cleanId)) {
+        return get1v1RankInfo(scoreVal).recordCapital;
+      }
+      return getSoloTierReward(cleanId, scoreVal).recordCapital;
     }
 
     // Rang Mondial : Arcadien s'obtient UNIQUEMENT avec 1 000 000+ PTS (condition 10x #1 supprimée)
     function getGlobalTierPatched(globalScore) {
       const score = Number(globalScore || 0);
       if (!Number.isFinite(score) || score <= 0) {
-        return globalTiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
+        return globalTiersAll[0] || unrankedTier;
       }
       if (score >= 1000000) {
         return globalTiersAll[8] || globalTiersAll[globalTiersAll.length - 1];
@@ -712,23 +752,28 @@
           return globalTiersAll[i + 1] || globalTiersAll[0];
         }
       }
-      return globalTiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
+      return globalTiersAll[0] || unrankedTier;
     }
 
     window.ArcadaRanks = Object.freeze({
       ...orig,
+      __arcDoubleEngineV4: true,
       __arcCumulativeV3: true,
       GAME_THRESHOLDS: nextThresholds,
-      TIER_POINTS: SOLO_TIER_POINTS_V3,
-      SOLO_TIER_POINTS: SOLO_TIER_POINTS_V3,
-      ONE_V_ONE_THRESHOLDS: ONE_V_ONE_THRESHOLDS_V3,
-      ONE_V_ONE_MULTIPLIERS: ONE_V_ONE_MULTIPLIERS_V3,
-      ONE_V_ONE_BASE_POINTS: ONE_V_ONE_BASE_POINTS_V3,
+      RECORD_CAPITAL_POINTS: RECORD_CAPITAL_POINTS_V4,
+      TIER_POINTS: RECORD_CAPITAL_POINTS_V4,
+      SOLO_TIER_POINTS: SOLO_TIER_POINTS_V4,
+      ONE_V_ONE_THRESHOLDS: ONE_V_ONE_THRESHOLDS_V4,
+      ONE_V_ONE_MULTIPLIERS: ONE_V_ONE_MULTIPLIERS_V4,
+      ONE_V_ONE_BASE_POINTS: ONE_V_ONE_BASE_POINTS_V4,
+      REWORK_EXCLUDED_GAMES,
       GLOBAL_THRESHOLDS: baseGlobalThr,
       GLOBAL_RANK_LABELS: nextGlobalLabels,
       is1v1Game: is1v1RankedGame,
+      isReworkGame: isReworkExcludedGame,
       get1v1RankInfo,
       getSoloTierReward,
+      getRecordCapital,
       getGameTier: getGameTierPatched,
       getGlobalTier: getGlobalTierPatched
     });
@@ -1459,8 +1504,8 @@
       console.error('[Arcada Score]', cleanGid, cleanScore, 'no_active_session');
       return { saved: false, reason: 'guest' };
     }
-    if (!cleanGid || !Number.isFinite(cleanScore) || cleanScore <= 0) {
-      return { saved: false, reason: 'invalid' };
+    if (!cleanGid || isReworkExcludedGame(cleanGid) || !Number.isFinite(cleanScore) || cleanScore <= 0) {
+      return { saved: false, reason: isReworkExcludedGame(cleanGid) ? 'rework_game' : 'invalid' };
     }
     let sid = sessionInfo && sessionInfo.session_id ? String(sessionInfo.session_id) : '';
     let token = sessionInfo && sessionInfo.session_token ? String(sessionInfo.session_token) : '';
@@ -1544,10 +1589,13 @@
           console.error('[Arcada Score]', cleanGid, cleanScore, data.error || data);
         }
       }
-      if (data && typeof data.global_score === 'number' && state.profile) {
-        state.profile = { ...state.profile, global_score: Number(data.global_score) };
+      if (data && state.profile) {
+        const nextProf = { ...state.profile };
+        if (typeof data.global_score === 'number') nextProf.global_score = Number(data.global_score);
+        if (typeof data.cumulative_points === 'number') nextProf.cumulative_points = Number(data.cumulative_points);
+        state.profile = nextProf;
       }
-      if (data && (data.saved || data.is_new_best || data.global_awarded)) {
+      if (data && (data.saved || data.is_new_best || data.global_awarded || Number(data.record_pts_added) > 0)) {
         invalidateLeaderboardCache(cleanGid);
       }
       return data || { saved: false, reason: 'empty_response' };
@@ -1584,8 +1632,11 @@
         return { ok: false, reason: error.message || 'rpc_error', isRpcError: true };
       }
       if (data && data.ok) {
-        if (typeof data.global_score === 'number' && state.profile) {
-          state.profile = { ...state.profile, global_score: Number(data.global_score) };
+        if (state.profile) {
+          const nextProf = { ...state.profile };
+          if (typeof data.global_score === 'number') nextProf.global_score = Number(data.global_score);
+          if (typeof data.cumulative_points === 'number') nextProf.cumulative_points = Number(data.cumulative_points);
+          state.profile = nextProf;
         }
         invalidateLeaderboardCache();
         return data;
@@ -1597,20 +1648,37 @@
     }
   }
 
-  async function getMy1v1Matches(gameId) {
+  async function getMy1v1Wins(gameId) {
     await init();
     if (!state.configured || !client || !state.user) return 0;
     const baseGid = normalizeBase1v1GameId(gameId);
+    let statWins = 0;
+    let scoreWinsSum = 0;
     try {
-      const { data, error } = await client
-        .from('user_1v1_stats')
-        .select('matches_played')
-        .eq('user_id', state.user.id)
-        .eq('game_id', baseGid)
-        .maybeSingle();
-      if (!error && data) return Math.max(0, Number(data.matches_played || 0));
+      const variants = [baseGid, `${baseGid}-easy`, `${baseGid}-medium`, `${baseGid}-hard`];
+      const [stRes, scRes] = await Promise.all([
+        client
+          .from('user_1v1_stats')
+          .select('wins')
+          .eq('user_id', state.user.id)
+          .eq('game_id', baseGid)
+          .maybeSingle(),
+        client
+          .from('scores')
+          .select('best_score')
+          .eq('user_id', state.user.id)
+          .in('game_id', variants)
+      ]);
+      if (!stRes.error && stRes.data) statWins = Math.max(0, Number(stRes.data.wins || 0));
+      if (!scRes.error && Array.isArray(scRes.data)) {
+        scoreWinsSum = scRes.data.reduce((acc, row) => acc + Math.max(0, Number(row.best_score || 0)), 0);
+      }
     } catch (_) {}
-    return 0;
+    return Math.max(statWins, scoreWinsSum);
+  }
+
+  async function getMy1v1Matches(gameId) {
+    return getMy1v1Wins(gameId);
   }
 
   async function getMyBestScore(gameId) {
@@ -1791,15 +1859,19 @@
     return rows;
   }
 
-  // Classement mondial cumulatif V3 :
-  // - Score Mondial stocké sur profiles.global_score (cumulé à la fin de chaque partie valide >= 15 s)
-  // - Jeux Solo : palier atteint pendant la partie -> Bronze +200 .. Arcadien +12 000 pts
-  // - Jeux 1v1 (Local & Online) : Victoire 500 / Égalité 300 / Défaite 100 x multiplicateur de rang 1v1 (x0.5..x2.0)
-  // - Rang Mondial Arcadien : uniquement 1 000 000+ PTS au Score Mondial (sans condition 10x #1)
+  // Classement mondial Double Moteur V4 :
+  // - Moteur 1 (Capital Record par jeu actif) : 1 000 -> 20 000 pts (hors jeux en rework : dungeon-rpg, turbo-dash)
+  //   • Solo : basé sur le meilleur score / chrono du jeu
+  //   • 1v1 (Local & Online) : basé uniquement sur le nombre total de victoires (1, 3, 6, 10, 15, 22, 35, 50)
+  // - Moteur 2 (Cumul de parties valides >= 15 s) : profiles.cumulative_points
+  //   • Solo : +50..+600 pts selon le palier de la partie
+  //   • 1v1 : Victoire 200x / Égalité 100x / Défaite 0 pt
+  // - Score Mondial Total = Moteur 1 + Moteur 2
+  // - Rang Mondial Arcadien : uniquement 1 000 000+ PTS (sans condition 10x #1)
   async function getGlobalLeaderboard(limit = 200, force = false) {
     await init();
     if (!state.configured || !client) return [];
-    const cacheKey = `global_${limit}_${isCurrentUserAdmin() ? 'adm' : 'pub'}`;
+    const cacheKey = `global_v4_${limit}_${isCurrentUserAdmin() ? 'adm' : 'pub'}`;
     if (!force) {
       const cached = readLbCache(cacheKey);
       if (cached) return cached;
@@ -1807,10 +1879,13 @@
 
     const profilesPromise = client
       .from('profiles')
-      .select('id, username, avatar_url, country_code, bio, global_score, created_at')
+      .select('id, username, avatar_url, country_code, bio, cumulative_points, global_score, created_at')
       .then((res) => {
-        if (res.error && /global_score|42703|column|permission/i.test(`${res.error.code || ''} ${res.error.message || ''}`)) {
-          return client.from('profiles').select('id, username, avatar_url, country_code, bio, created_at').then((fb) => ({ ...fb, _noGlobalCol: true }));
+        if (res.error && /cumulative_points|global_score|42703|column|permission/i.test(`${res.error.code || ''} ${res.error.message || ''}`)) {
+          return client
+            .from('profiles')
+            .select('id, username, avatar_url, country_code, bio, created_at')
+            .then((fb) => ({ ...fb, _noCumulativeCol: true }));
         }
         return res;
       });
@@ -1844,7 +1919,7 @@
     const [profRes, scoreRes, metaRes, exclRes, bansRes, stats1v1Res] = await Promise.all(reqs);
 
     if (profRes.error || scoreRes.error) return [];
-    const hasGlobalScoreCol = !profRes._noGlobalCol;
+    const hasCumulativeCol = !profRes._noCumulativeCol;
     const excludedIds = new Set((exclRes && Array.isArray(exclRes.data) ? exclRes.data : []).map((x) => x.user_id));
     const adminBanMap = new Map((bansRes && Array.isArray(bansRes.data) ? bansRes.data : []).map((b) => [b.user_id, b]));
 
@@ -1879,14 +1954,21 @@
     foundersLoaded = true;
 
     const byGame = new Map();
+    const local1v1WinsByUser = new Map(); // uid -> { baseGame -> sum(best_score) }
     for (const s of scores) {
       const m = metaMap.get(s.game_id);
       if (m && !m.is_ranked) continue;
-      if (s.game_id === 'rc-racing') continue;
+      if (isReworkExcludedGame(s.game_id)) continue;
       if (!profMap.has(s.user_id)) continue;
       if (Number(s.best_score) <= 0) continue;
       if (!byGame.has(s.game_id)) byGame.set(s.game_id, []);
       byGame.get(s.game_id).push(s);
+      if (is1v1RankedGame(s.game_id)) {
+        const uid = String(s.user_id);
+        const baseG = normalizeBase1v1GameId(s.game_id);
+        if (!local1v1WinsByUser.has(uid)) local1v1WinsByUser.set(uid, {});
+        local1v1WinsByUser.get(uid)[baseG] = (local1v1WinsByUser.get(uid)[baseG] || 0) + Math.max(0, Number(s.best_score || 0));
+      }
     }
 
     const userAgg = new Map();
@@ -1910,26 +1992,29 @@
         const isVoidTieFirst = gameId === 'horror-terminal' && bestVal >= 25;
         const pos = isVoidTieFirst ? 1 : (idx + 1);
         const playsCount = Math.max(1, Number(s.plays_count ?? s.submissions_count ?? 1));
+        const uid = String(s.user_id);
 
-        let gamePerMatchPts = 0;
-        let fallbackTotalPts = 0;
-        let matches1v1 = 0;
+        let gameCapitalPts = 0;
+        let gameRunPts = 0;
+        let wins1v1 = 0;
         let mult1v1 = 0.5;
         if (is1v1) {
-          const u1v1 = oneVOneByUser.get(String(s.user_id));
-          matches1v1 = (u1v1 && u1v1[base1v1]) ? u1v1[base1v1].matches_played : Math.max(playsCount, bestVal);
+          const u1v1 = oneVOneByUser.get(uid);
+          const statWins = (u1v1 && u1v1[base1v1]) ? u1v1[base1v1].wins : 0;
+          const locWins = (local1v1WinsByUser.get(uid) && local1v1WinsByUser.get(uid)[base1v1]) || 0;
+          wins1v1 = Math.max(statWins, locWins);
           const rInfo = window.ArcadaRanks && window.ArcadaRanks.get1v1RankInfo
-            ? window.ArcadaRanks.get1v1RankInfo(matches1v1)
-            : { multiplier: 0.5 };
+            ? window.ArcadaRanks.get1v1RankInfo(wins1v1)
+            : { multiplier: 0.5, recordCapital: 0 };
           mult1v1 = rInfo.multiplier;
-          gamePerMatchPts = Math.round(500 * mult1v1);
-          fallbackTotalPts = Math.round(500 * mult1v1 * Math.min(100, Math.max(1, bestVal)));
+          gameCapitalPts = Number(rInfo.recordCapital || 0);
+          gameRunPts = Math.round(200 * mult1v1);
         } else {
           const rew = window.ArcadaRanks && window.ArcadaRanks.getSoloTierReward
             ? window.ArcadaRanks.getSoloTierReward(gameId, bestVal)
-            : { points: 0 };
-          gamePerMatchPts = Number(rew.points || 0);
-          fallbackTotalPts = gamePerMatchPts * Math.min(100, playsCount);
+            : { points: 0, recordCapital: 0 };
+          gameCapitalPts = Number(rew.recordCapital || 0);
+          gameRunPts = Number(rew.points || 0);
         }
 
         if (!userAgg.has(s.user_id)) {
@@ -1938,7 +2023,7 @@
             gamesPlayed: 0,
             firstPlaces: 0,
             podiums: 0,
-            fallbackGlobal: 0,
+            soloCapitalSum: 0,
             latestDate: s.updated_at,
             perGamePts: {},
             scoresList: []
@@ -1947,13 +2032,18 @@
         const entry = userAgg.get(s.user_id);
         entry.totalPlays += playsCount;
         entry.gamesPlayed += 1;
-        entry.fallbackGlobal += fallbackTotalPts;
+        if (!is1v1) {
+          entry.soloCapitalSum += gameCapitalPts;
+        }
         if (n >= 2 && pos === 1) entry.firstPlaces += 1;
         if (n >= 2 && pos <= 3) entry.podiums += 1;
         entry.perGamePts[gameId] = {
-          pts: gamePerMatchPts,
+          pts: gameCapitalPts,
+          recordCapital: gameCapitalPts,
+          runPts: gameRunPts,
           is1v1,
-          matchesPlayed: is1v1 ? matches1v1 : playsCount,
+          wins: is1v1 ? wins1v1 : null,
+          matchesPlayed: is1v1 ? wins1v1 : playsCount,
           multiplier: is1v1 ? mult1v1 : null,
           wrScore,
           playsCount,
@@ -1965,9 +2055,12 @@
           best_score: bestVal,
           score_unit: normalizeScoreUnit(gameId, m.score_unit),
           sort_order: m.sort_order || 'desc',
-          pts: gamePerMatchPts,
+          pts: gameCapitalPts,
+          record_capital: gameCapitalPts,
+          run_pts: gameRunPts,
           is1v1,
-          matches_played: is1v1 ? matches1v1 : playsCount,
+          wins: is1v1 ? wins1v1 : null,
+          matches_played: is1v1 ? wins1v1 : playsCount,
           multiplier: is1v1 ? mult1v1 : null,
           wrScore,
           plays_count: playsCount,
@@ -1983,15 +2076,35 @@
 
     const ranked = [];
     for (const p of profiles) {
+      const uid = String(p.id);
       const agg = userAgg.get(p.id);
       const fRank = founderMap.get(p.id) || null;
       const banInfo = adminBanMap.get(p.id) || null;
-      const u1v1Stats = oneVOneByUser.get(String(p.id)) || {};
-      const extra1v1Plays = oneVOneTotalMatchesByUser.get(String(p.id)) || 0;
-      const dbGlobalScore = hasGlobalScoreCol ? Math.max(0, Math.round(Number(p.global_score || 0))) : 0;
-      const effectiveGlobal = hasGlobalScoreCol
-        ? dbGlobalScore
-        : (agg ? Math.round(agg.fallbackGlobal) : 0);
+      const u1v1Stats = oneVOneByUser.get(uid) || {};
+      const uLocal1v1 = local1v1WinsByUser.get(uid) || {};
+      const extra1v1Plays = oneVOneTotalMatchesByUser.get(uid) || 0;
+
+      // Moteur 1 — Capital Record sur les jeux 1v1 actifs (1 capital fixe par jeu de base, selon victoires totales Local + Online)
+      let oneVOneCapitalSum = 0;
+      let oneVOneActiveGames = 0;
+      ONE_V_ONE_BASE_GAMES.forEach((baseG) => {
+        const stWins = (u1v1Stats[baseG] && u1v1Stats[baseG].wins) || 0;
+        const locWins = uLocal1v1[baseG] || 0;
+        const totWins = Math.max(stWins, locWins);
+        if (totWins > 0) {
+          oneVOneActiveGames++;
+          const rInfo = window.ArcadaRanks && window.ArcadaRanks.get1v1RankInfo
+            ? window.ArcadaRanks.get1v1RankInfo(totWins)
+            : { recordCapital: 0 };
+          oneVOneCapitalSum += Number(rInfo.recordCapital || 0);
+        }
+      });
+
+      const recordCapitalTotal = (agg ? agg.soloCapitalSum : 0) + oneVOneCapitalSum;
+      const cumulativePts = hasCumulativeCol
+        ? Math.max(0, Math.round(Number(p.cumulative_points || 0)))
+        : 0;
+      const effectiveGlobal = recordCapitalTotal + cumulativePts;
 
       if (agg && agg.gamesPlayed > 0) {
         agg.scoresList.sort((a, b) => (b.pts - a.pts) || (a.pos - b.pos) || String(a.game_id).localeCompare(String(b.game_id)));
@@ -2008,6 +2121,8 @@
           total_plays: Math.max(agg.totalPlays, extra1v1Plays),
           first_places: agg.firstPlaces,
           podiums: agg.podiums,
+          record_capital: recordCapitalTotal,
+          cumulative_points: cumulativePts,
           global_score: effectiveGlobal,
           per_game_pts: agg.perGamePts,
           stats_1v1: u1v1Stats,
@@ -2024,10 +2139,12 @@
           created_at: p.created_at,
           founder_rank: fRank,
           ban_info: banInfo,
-          games_played: Object.keys(u1v1Stats).length,
+          games_played: Math.max(oneVOneActiveGames, Object.keys(u1v1Stats).length),
           total_plays: extra1v1Plays,
           first_places: 0,
           podiums: 0,
+          record_capital: recordCapitalTotal,
+          cumulative_points: cumulativePts,
           global_score: effectiveGlobal,
           per_game_pts: {},
           stats_1v1: u1v1Stats,
@@ -2037,7 +2154,7 @@
       }
     }
 
-    // Classement par Score Mondial cumulatif décroissant
+    // Classement par Score Mondial Total décroissant (Moteur 1 + Moteur 2)
     ranked.sort((a, b) => {
       if (b.global_score !== a.global_score) return b.global_score - a.global_score;
       if (b.games_played !== a.games_played) return b.games_played - a.games_played;
@@ -3785,15 +3902,25 @@
   const onlineArcoinAwardedMatches = new Set();
 
   function format1v1RewardMessage(res) {
-    if (!res || !res.ok || !(Number(res.points_added) > 0)) return '';
+    if (!res || !res.ok) return '';
     const outcome = String(res.outcome || 'loss').toLowerCase();
-    const head = outcome === 'win' ? 'VICTOIRE !' : (outcome === 'draw' ? 'EGALITE !' : 'DEFAITE !');
-    const basePts = Number(res.base_pts || (outcome === 'win' ? 500 : (outcome === 'draw' ? 300 : 100)));
+    if (outcome === 'loss') return 'DEFAITE : 0 PT AU MONDIAL';
+    const runPts = Math.max(0, Math.round(Number(res.points_added || 0)));
+    const recPts = Math.max(0, Math.round(Number(res.record_pts_added || 0)));
+    if (recPts > 0) {
+      const newTier = String(res.new_tier_name || res.tier_name || 'BRONZE').toUpperCase();
+      if (runPts > 0) {
+        return `NOUVEAU RECORD ${newTier} ! +${recPts.toLocaleString('fr-FR')} PTS RECORD + ${runPts.toLocaleString('fr-FR')} PTS PARTIE`;
+      }
+      return `NOUVEAU RECORD ${newTier} ! +${recPts.toLocaleString('fr-FR')} PTS RECORD`;
+    }
+    if (runPts <= 0) return '';
+    const head = outcome === 'win' ? 'VICTOIRE !' : 'EGALITE !';
+    const basePts = Number(res.base_pts || (outcome === 'win' ? 200 : 100));
     const mult = Number(res.multiplier || 0.5);
     const multTxt = Number.isInteger(mult) ? `${mult}.0` : String(mult);
     const tierName = String(res.tier_name || 'BRONZE').toUpperCase();
-    const totalPts = Math.round(Number(res.points_added || 0)).toLocaleString('fr-FR');
-    return `${head} ${basePts} x ${multTxt} (RANG ${tierName}) = +${totalPts} PTS AU SCORE MONDIAL`;
+    return `${head} ${basePts} x ${multTxt} (RANG ${tierName}) = +${runPts.toLocaleString('fr-FR')} PTS AU MONDIAL`;
   }
 
   function showGlobalScoreFloatingToast(message) {
@@ -3852,12 +3979,14 @@
         matchId: `online_${cleanMid}`,
         mode: '1v1_online'
       });
-      if (oneVOneResult && oneVOneResult.ok && oneVOneResult.points_added > 0) {
+      if (oneVOneResult && oneVOneResult.ok) {
         const msg = format1v1RewardMessage(oneVOneResult);
-        showGlobalScoreFloatingToast(msg);
-        window.dispatchEvent(new CustomEvent('arcada-global-points-awarded', {
-          detail: { ...oneVOneResult, message: msg, mode: '1v1_online' }
-        }));
+        if (msg) {
+          showGlobalScoreFloatingToast(msg);
+          window.dispatchEvent(new CustomEvent('arcada-global-points-awarded', {
+            detail: { ...oneVOneResult, message: msg, mode: '1v1_online' }
+          }));
+        }
       }
     }
 
@@ -3929,6 +4058,7 @@
     adminResetUserPassword,
     getMyBestScore,
     getMyAllScores,
+    getMy1v1Wins,
     getMy1v1Matches,
     format1v1RewardMessage,
     getTotalPlayers,

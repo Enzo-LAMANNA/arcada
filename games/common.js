@@ -80,7 +80,7 @@
   let runStartedAtMs = Date.now();
   let runHasActivePlay = false;
   let oneVOneMatchAwardedThisRun = false;
-  let oneVOneMatchesCount = 0;
+  let oneVOneWinsCount = 0;
   let onDiffChangeUiHook = null;
   let onRcTrackChangeUiHook = null;
   let activeRcTrackName = 'GRAND STADE (EN 8)';
@@ -103,26 +103,59 @@
     return Math.max(0, Math.floor((Date.now() - runStartedAtMs) / 1000));
   }
 
-  function formatSoloGlobalRewardText(res) {
-    if (!res || !res.global_awarded || !(Number(res.global_pts_added) > 0)) return '';
-    const tierName = String(res.global_tier_name || 'BRONZE').toUpperCase();
-    const pts = Math.round(Number(res.global_pts_added)).toLocaleString('fr-FR');
-    return `PALIER ${tierName} -> +${pts} PTS AU SCORE MONDIAL`;
+  function formatSoloGlobalRewardText(res, targetGid = null) {
+    if (!res) return '';
+    const runPts = res.global_awarded ? Math.max(0, Math.round(Number(res.global_pts_added || 0))) : 0;
+    let recPts = Math.max(0, Math.round(Number(res.record_pts_added || 0)));
+    const gid = targetGid || getEffectiveRankGameId();
+    if (recPts === 0 && res.is_new_best && typeof res.best_score === 'number' && window.ArcadaRanks && typeof window.ArcadaRanks.getRecordCapital === 'function') {
+      const prevCap = window.ArcadaRanks.getRecordCapital(gid, runBaselineBest);
+      const nextCap = window.ArcadaRanks.getRecordCapital(gid, res.best_score);
+      if (nextCap > prevCap) recPts = nextCap - prevCap;
+    }
+    const tierName = String(res.record_tier_name || res.global_tier_name || '').toUpperCase() || (() => {
+      if (window.ArcadaRanks && typeof window.ArcadaRanks.getGameTier === 'function' && typeof res.best_score === 'number') {
+        const t = window.ArcadaRanks.getGameTier(gid, res.best_score);
+        if (t && t.name) return String(t.name).toUpperCase();
+      }
+      return 'BRONZE';
+    })();
+    if (recPts > 0 && runPts > 0) {
+      return `NOUVEAU RECORD ${tierName} ! +${recPts.toLocaleString('fr-FR')} PTS RECORD + ${runPts.toLocaleString('fr-FR')} PTS PARTIE`;
+    }
+    if (recPts > 0) {
+      return `NOUVEAU RECORD ${tierName} ! +${recPts.toLocaleString('fr-FR')} PTS RECORD`;
+    }
+    if (runPts > 0) {
+      const runTier = String(res.global_tier_name || tierName || 'BRONZE').toUpperCase();
+      return `PALIER ${runTier} -> +${runPts.toLocaleString('fr-FR')} PTS AU MONDIAL`;
+    }
+    return '';
   }
 
   function format1v1GlobalRewardText(res) {
     if (window.ArcadaAuth && typeof window.ArcadaAuth.format1v1RewardMessage === 'function') {
       return window.ArcadaAuth.format1v1RewardMessage(res);
     }
-    if (!res || !res.ok || !(Number(res.points_added) > 0)) return '';
+    if (!res || !res.ok) return '';
     const outcome = String(res.outcome || 'loss').toLowerCase();
-    const head = outcome === 'win' ? 'VICTOIRE !' : (outcome === 'draw' ? 'EGALITE !' : 'DEFAITE !');
-    const basePts = Number(res.base_pts || (outcome === 'win' ? 500 : (outcome === 'draw' ? 300 : 100)));
+    if (outcome === 'loss') return 'DEFAITE : 0 PT AU MONDIAL';
+    const runPts = Math.max(0, Math.round(Number(res.points_added || 0)));
+    const recPts = Math.max(0, Math.round(Number(res.record_pts_added || 0)));
+    if (recPts > 0) {
+      const newTier = String(res.new_tier_name || res.tier_name || 'BRONZE').toUpperCase();
+      if (runPts > 0) {
+        return `NOUVEAU RECORD ${newTier} ! +${recPts.toLocaleString('fr-FR')} PTS RECORD + ${runPts.toLocaleString('fr-FR')} PTS PARTIE`;
+      }
+      return `NOUVEAU RECORD ${newTier} ! +${recPts.toLocaleString('fr-FR')} PTS RECORD`;
+    }
+    if (runPts <= 0) return '';
+    const head = outcome === 'win' ? 'VICTOIRE !' : 'EGALITE !';
+    const basePts = Number(res.base_pts || (outcome === 'win' ? 200 : 100));
     const mult = Number(res.multiplier || 0.5);
     const multTxt = Number.isInteger(mult) ? `${mult}.0` : String(mult);
     const tierName = String(res.tier_name || 'BRONZE').toUpperCase();
-    const totalPts = Math.round(Number(res.points_added || 0)).toLocaleString('fr-FR');
-    return `${head} ${basePts} x ${multTxt} (RANG ${tierName}) = +${totalPts} PTS AU SCORE MONDIAL`;
+    return `${head} ${basePts} x ${multTxt} (RANG ${tierName}) = +${runPts.toLocaleString('fr-FR')} PTS AU MONDIAL`;
   }
 
   function getEffectiveRankGameId() {
@@ -482,6 +515,9 @@
   let newRecordToastTimer = null;
   let endSaveStatusEl = null;
   const UNRANKED_GAMES = new Set([
+    'turbo-dash',
+    'dungeon-rpg',
+    'dungeon-quest',
     'sketch-rush',
     'cluck-dash',
     'crown-scramble',
@@ -571,10 +607,10 @@
     newRecordToastEl.classList.add('is-visible');
     if (isRecord && window.ArcadaAudio) window.ArcadaAudio.playSfx('record');
     clearTimeout(newRecordToastTimer);
-    const isLongReward = typeof text === 'string' && text.includes('SCORE MONDIAL');
+    const isLongReward = typeof text === 'string' && (text.includes('MONDIAL') || text.includes('PTS RECORD'));
     newRecordToastTimer = setTimeout(() => {
       if (newRecordToastEl) newRecordToastEl.classList.remove('is-visible');
-    }, isLongReward ? 4200 : (isError ? 3400 : 2600));
+    }, isLongReward ? 4600 : (isError ? 3400 : 2600));
   }
 
   function showNewRecordToast(labelText = 'NOUVEAU RECORD') {
@@ -746,7 +782,7 @@
           const savedBest = (typeof res.best_score === 'number' && res.best_score > 0) ? res.best_score : targetScore;
           trackCloudBest.set(targetGid, savedBest);
           ensureServerSession(targetGid, true);
-          const rewardMsg = formatSoloGlobalRewardText(res);
+          const rewardMsg = formatSoloGlobalRewardText(res, targetGid);
           if (rewardMsg) lastRewardMsgThisRun = rewardMsg;
           if (res.is_new_best) {
             endSaveToastShownThisRun = true;
@@ -820,7 +856,7 @@
             pendingFinalByGameId.delete(targetGid);
             ensureServerSession(targetGid, true);
           }
-          const rewardMsg = !ONE_V_ONE_GAMES.has(gameSlug) ? formatSoloGlobalRewardText(res) : lastRewardMsgThisRun;
+          const rewardMsg = !ONE_V_ONE_GAMES.has(gameSlug) ? formatSoloGlobalRewardText(res, targetGid) : lastRewardMsgThisRun;
           if (rewardMsg) lastRewardMsgThisRun = rewardMsg;
           if (res.is_new_best) {
             const label = rewardMsg || 'NOUVEAU RECORD';
@@ -917,7 +953,7 @@
           if (wasFinal) {
             ensureServerSession(gameSlug, true);
           }
-          const rewardMsg = formatSoloGlobalRewardText(res);
+          const rewardMsg = formatSoloGlobalRewardText(res, gameSlug);
           if (rewardMsg) lastRewardMsgThisRun = rewardMsg;
           if (res.is_new_best) {
             syncBestHudEl(confirmedCloudScore);
@@ -1112,17 +1148,18 @@
         matchId: opts.matchId || `local_${gameSlug}_${Date.now()}`,
         mode: '1v1_local'
       });
-      if (res && res.ok && Number(res.points_added) > 0) {
-        if (typeof res.matches_played === 'number') {
-          oneVOneMatchesCount = Math.max(oneVOneMatchesCount, Number(res.matches_played));
-          if (typeof rankPanelUpdater === 'function') rankPanelUpdater(oneVOneMatchesCount);
+      if (res && res.ok) {
+        if (typeof res.wins === 'number') {
+          oneVOneWinsCount = Math.max(oneVOneWinsCount, Number(res.wins));
+          if (typeof rankPanelUpdater === 'function') rankPanelUpdater(oneVOneWinsCount);
         }
         const msg = format1v1GlobalRewardText(res);
         if (msg) {
           lastRewardMsgThisRun = msg;
           endSaveToastShownThisRun = true;
-          showScoreSavedToast(outcome === 'win' ? 'record' : 'saved', msg);
-          setEndGameSaveStatus(outcome === 'win' ? 'record' : 'saved', msg);
+          const statusKind = outcome === 'win' ? 'record' : 'saved';
+          showScoreSavedToast(statusKind, msg);
+          setEndGameSaveStatus(statusKind, msg);
         }
       }
       return res;
@@ -2437,7 +2474,8 @@
 
     const tiers = window.ArcadaRanks.TIERS.slice(1); // Bronze .. Apex .. Arcadien
     const isOneVOnePanel = ONE_V_ONE_GAMES.has(gameSlug);
-    const tierPts = window.ArcadaRanks.SOLO_TIER_POINTS || window.ArcadaRanks.TIER_POINTS || [200, 500, 1000, 1800, 3000, 5000, 8000, 12000];
+    const capitalPts = window.ArcadaRanks.RECORD_CAPITAL_POINTS || [1000, 2500, 4500, 7000, 10000, 13000, 16000, 20000];
+    const runPts = window.ArcadaRanks.SOLO_TIER_POINTS || [50, 100, 175, 250, 325, 400, 500, 600];
     const oneVOneMults = window.ArcadaRanks.ONE_V_ONE_MULTIPLIERS || [0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.8, 2.0];
     const cardRefs = tiers.map((t, idx) => {
       const thr = cfg.t[idx];
@@ -2467,16 +2505,20 @@
         : (rankId === 'horror-terminal'
           ? (thr === 25 ? '25 / 25' : `${thr} ${thr > 1 ? 'codes' : 'code'}`)
           : (isOneVOnePanel
-            ? (idx === 0 ? '0–7 parties' : `${thr} parties`)
+            ? `${thr} ${thr > 1 ? 'victoires' : 'victoire'}`
             : `${Number(thr).toLocaleString('fr-FR')}+`));
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
+      const capStr = Number(capitalPts[idx] || 0).toLocaleString('fr-FR');
       if (isOneVOnePanel) {
         const m = Number(oneVOneMults[idx] || 0.5);
-        ptsEl.textContent = `x${Number.isInteger(m) ? `${m}.0` : m}`;
+        ptsEl.textContent = `${capStr} (x${Number.isInteger(m) ? `${m}.0` : m})`;
+        ptsEl.title = `Capital Record : ${capStr} PTS • Multiplicateur 1v1 : x${Number.isInteger(m) ? `${m}.0` : m}`;
       } else {
-        ptsEl.textContent = `+${Number(tierPts[idx]).toLocaleString('fr-FR')} PTS`;
+        const rStr = Number(runPts[idx] || 0).toLocaleString('fr-FR');
+        ptsEl.textContent = `${capStr} (+${rStr})`;
+        ptsEl.title = `Capital Record : ${capStr} PTS • +${rStr} PTS par partie valide`;
       }
 
       const chkEl = document.createElement('span');
@@ -2493,7 +2535,7 @@
     let lastRenderedPct = -1;
     let lastRenderedUnlocked = -1;
     rankPanelUpdater = function (scoreVal) {
-      const effectiveVal = isOneVOnePanel ? oneVOneMatchesCount : scoreVal;
+      const effectiveVal = isOneVOnePanel ? oneVOneWinsCount : scoreVal;
       const tier = isOneVOnePanel && window.ArcadaRanks.get1v1RankInfo
         ? window.ArcadaRanks.get1v1RankInfo(effectiveVal).tier
         : window.ArcadaRanks.getGameTier(activeRankGameId, effectiveVal);
@@ -2515,7 +2557,7 @@
         const prevThr = unlockedCount > 0 ? cardRefs[unlockedCount - 1].thr : (cfg.asc ? cfg.t[0] * 1.4 : 0);
         const nxtThr = nextTarget.thr;
         let stepFrac = 0;
-        if (isOneVOnePanel || effectiveVal > 0) {
+        if (effectiveVal > 0) {
           stepFrac = cfg.asc
             ? Math.max(0, Math.min(1, (prevThr - effectiveVal) / Math.max(1, prevThr - nxtThr)))
             : Math.max(0, Math.min(1, (effectiveVal - prevThr) / Math.max(1, nxtThr - prevThr)));
@@ -2562,14 +2604,14 @@
             : (activeRankGameId === 'horror-terminal'
               ? (nxtThr === 25 ? '25 / 25' : `${nxtThr} ${nxtThr > 1 ? 'codes' : 'code'}`)
               : (isOneVOnePanel
-                ? `${nxtThr} parties`
+                ? `${nxtThr} ${nxtThr > 1 ? 'victoires' : 'victoire'}`
                 : `${Number(nxtThr).toLocaleString('fr-FR')}`));
           nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
         }
       }
     };
 
-    rankPanelUpdater(isOneVOnePanel ? oneVOneMatchesCount : liveBestDisplayScore);
+    rankPanelUpdater(isOneVOnePanel ? oneVOneWinsCount : liveBestDisplayScore);
   }
 
   function buildInGameLeaderboardPanel(initialGameId) {
@@ -2793,7 +2835,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=47&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=48&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
@@ -2855,10 +2897,10 @@
         lbBtn.textContent = 'VOIR LE TOP';
         banner.append(txt, lbBtn);
 
-        if (ONE_V_ONE_GAMES.has(gameSlug) && typeof window.ArcadaAuth.getMy1v1Matches === 'function') {
-          window.ArcadaAuth.getMy1v1Matches(gameSlug).then((cnt) => {
-            oneVOneMatchesCount = Math.max(0, Number(cnt || 0));
-            if (typeof rankPanelUpdater === 'function') rankPanelUpdater(oneVOneMatchesCount);
+        if (ONE_V_ONE_GAMES.has(gameSlug) && typeof window.ArcadaAuth.getMy1v1Wins === 'function') {
+          window.ArcadaAuth.getMy1v1Wins(gameSlug).then((cnt) => {
+            oneVOneWinsCount = Math.max(0, Number(cnt || 0));
+            if (typeof rankPanelUpdater === 'function') rankPanelUpdater(oneVOneWinsCount);
           }).catch(() => {});
         }
 
