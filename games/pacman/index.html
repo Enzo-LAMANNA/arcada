@@ -134,7 +134,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=47"></script>
+  <script src="../common.js?v=48"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -817,7 +817,7 @@
       powerEl.textContent = 'OFF';
     }
 
-    function loadMazeLevel(num, showBanner = false, gainedLife = false) {
+    function loadMazeLevel(num, showBanner = false, gainedLife = false, prevClearBonus = 0) {
       levelNum = num;
       levelEl.textContent = levelNum;
       currentTheme = LEVEL_THEMES[(levelNum - 1) % LEVEL_THEMES.length];
@@ -856,7 +856,8 @@
         levelBannerTitle = gainedLife
           ? `NIVEAU ${levelNum} — +1 VIE !`
           : `NIVEAU ${levelNum} — VIES MAX !`;
-        levelBannerSub = `${currentMazeLabel} • FRUIT : ${getLevelFruit().name} (+${getLevelFruit().points})`;
+        const bonusPrefix = prevClearBonus > 0 ? `+${prevClearBonus} BONUS NIVEAU • ` : '';
+        levelBannerSub = `${bonusPrefix}${currentMazeLabel} • FRUIT : ${getLevelFruit().name} (+${getLevelFruit().points})`;
         readyTimer = 0;
       } else {
         levelBannerTimer = 0;
@@ -1403,16 +1404,24 @@
         }
       }
 
-      // Niveau terminé ?
+      // Niveau terminé ? Bonus progressif (+1000 niv. 1, +1500 niv. 2, +2000 niv. 3...)
       if (dotsEaten >= totalDots) {
-        const clearBonus = Math.min(2000, 500 + (levelNum - 1) * 150);
-        addScore(clearBonus, pacPos.x + TILE / 2, pacPos.y + TILE / 2, '#facc15');
+        const clearBonus = Math.min(5000, 1000 + (levelNum - 1) * 500);
+        addScore(clearBonus);
+        popups.push({
+          text: `+${clearBonus} BONUS NIVEAU`,
+          x: Math.max(120, Math.min(canvas.width - 120, pacPos.x + TILE / 2)),
+          y: Math.max(48, pacPos.y + TILE / 2 - 14),
+          life: 1.65,
+          maxLife: 1.65,
+          color: '#facc15'
+        });
         window.dispatchEvent(new CustomEvent('arcada-score-update', { detail: { score: Math.round(score), gameId: 'pacman', immediate: true } }));
         spawnBurst(pacPos.x + TILE / 2, pacPos.y + TILE / 2, '#facc15', 28);
         const gainedLife = lives < MAX_LIVES;
         lives = Math.min(MAX_LIVES, lives + 1);
         livesEl.textContent = String(lives);
-        loadMazeLevel(levelNum + 1, true, gainedLife);
+        loadMazeLevel(levelNum + 1, true, gainedLife, clearBonus);
         return;
       }
 
