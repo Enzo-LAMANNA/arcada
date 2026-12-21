@@ -40,7 +40,7 @@
       transition: width 0.06s linear;
     }
     #slashCanvas {
-      cursor: crosshair;
+      cursor: none;
       touch-action: none;
     }
   </style>
@@ -97,14 +97,14 @@
       <div class="overlay" id="overlay">
         <span class="overlay-badge" id="overlayBadge">ACTION SABRE 16-BIT</span>
         <h2 class="overlay-title" id="overlayTitle">LAST SLASH</h2>
-        <p class="overlay-sub" id="overlaySub">Tranche les ninjas (Clic gauche ou E / X / Shift), renvoie les flèches au bon moment pour une Parade Parfaite et traverse les samouraïs blindés avec le Dash (Espace) !</p>
+        <p class="overlay-sub" id="overlaySub">Oriente la lame avec ta souris et tranche dans la direction du curseur (Clic gauche ou E / X / Shift), renvoie les flèches en Parade Parfaite et traverse les samouraïs blindés avec le Dash (Espace) !</p>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
     </div>
 
     <div class="keys-help">
       <span><strong>DÉPLACER / SAUT :</strong> Q D / Z ou Flèches</span>
-      <span><strong>SABRE / PARADE :</strong> Clic gauche ou E / X / Shift</span>
+      <span><strong>ORIENTER &amp; TRANCHER :</strong> Souris + Clic gauche (ou E / X / Shift)</span>
       <span><strong>DASH ÉCLAIR :</strong> Espace</span>
       <span><strong>PAUSE :</strong> Entrée ou Échap</span>
       <span><strong>PLEIN ÉCRAN :</strong> F</span>
@@ -115,7 +115,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=51"></script>
+  <script src="../common.js?v=52"></script>
   <script>
   (function () {
     const canvas = document.getElementById('slashCanvas');
@@ -917,6 +917,7 @@
       slashTimer: 0,
       slashCd: 0,
       slashDir: 1,
+      slashAngle: 0,
       slashHitIds: new Set(),
       dashTimer: 0,
       dashCd: 0,
@@ -924,6 +925,30 @@
       invuln: 0,
       walkAnim: 0
     };
+
+    // Suivi continu et exact du curseur souris (compatible plein écran)
+    const mouseAim = {
+      active: false,
+      x: W * 0.5 + 110,
+      y: GROUND_Y - 28,
+      angle: 0
+    };
+
+    function angleDiff(a, b) {
+      let d = a - b;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    }
+
+    function updateMouseAimFromClient(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      mouseAim.x = Math.max(0, Math.min(W, (clientX - rect.left) * (W / rect.width)));
+      mouseAim.y = Math.max(0, Math.min(H, (clientY - rect.top) * (H / rect.height)));
+      mouseAim.active = true;
+      mouseAim.angle = Math.atan2(mouseAim.y - (player.y - 28), mouseAim.x - player.x);
+    }
 
     let nextEnemyId = 1;
     let enemies = [];
@@ -1118,15 +1143,27 @@
     }
 
     // ==================== PLAYER ACTIONS ====================
-    function triggerSlash(dirOverride = 0) {
+    function triggerSlash(angleOverride = null) {
       if (!running || paused || gameOver || player.slashCd > 0) return;
-      if (dirOverride !== 0) player.facing = dirOverride;
-      player.slashDir = player.facing;
+      let ang;
+      if (typeof angleOverride === 'number' && Number.isFinite(angleOverride)) {
+        ang = angleOverride;
+      } else if (mouseAim.active) {
+        ang = Math.atan2(mouseAim.y - (player.y - 28), mouseAim.x - player.x);
+      } else {
+        ang = player.facing >= 0 ? 0 : Math.PI;
+      }
+      player.slashAngle = ang;
+      player.slashDir = Math.cos(ang) >= 0 ? 1 : -1;
+      player.facing = player.slashDir;
       player.slashTimer = 0.16;
-      player.slashCd = 0.24;
+      player.slashCd = 0.22;
       player.slashHitIds.clear();
-      // Slight forward step for crisp gamefeel
-      player.vx += player.slashDir * 95;
+      // Pas léger uniquement si le curseur est assez loin (évite de traverser le curseur et d'inverser gauche/droite)
+      const distCursor = mouseAim.active ? Math.hypot(mouseAim.x - player.x, mouseAim.y - (player.y - 28)) : 80;
+      if (distCursor > 44) {
+        player.vx += Math.cos(ang) * 32;
+      }
       playSfx('shoot');
     }
 
@@ -1356,11 +1393,17 @@
         if (keys.left) dir -= 1;
         if (keys.right) dir += 1;
         if (dir !== 0) {
-          player.facing = dir;
+          if (!mouseAim.active) player.facing = dir;
           player.vx += (dir * 295 - player.vx) * Math.min(1, dt * 18);
           player.walkAnim += dt * 10;
         } else {
           player.vx *= Math.pow(0.76, dt * 60);
+        }
+        if (mouseAim.active) {
+          mouseAim.angle = Math.atan2(mouseAim.y - (player.y - 28), mouseAim.x - player.x);
+          if (player.slashTimer <= 0) {
+            player.facing = Math.cos(mouseAim.angle) >= 0 ? 1 : -1;
+          }
         }
         if (keys.up && player.grounded) {
           player.vy = -510;
@@ -1383,20 +1426,28 @@
       }
       player.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, player.x));
 
-      // Slash active hit detection (enemies + projectile parry)
+      // Slash active hit detection (360° orienté dans la direction exacte de la souris : ennemis + parade projectiles)
       if (player.slashTimer > 0) {
-        const reach = 74;
-        const arcCx = player.x + player.slashDir * 36;
-        const arcCy = player.y - 28;
+        const reach = 84;
+        const originX = player.x;
+        const originY = player.y - 28;
+        const sAng = player.slashAngle;
+        const cosA = Math.cos(sAng);
+        const sinA = Math.sin(sAng);
 
-        // 1. Deflect enemy projectiles
+        // 1. Deflect enemy projectiles dans l'arc orienté
         for (let i = 0; i < projectiles.length; i++) {
           const pr = projectiles[i];
           if (!pr || pr.reflected) continue;
-          if (Math.abs(pr.x - arcCx) <= 50 && Math.abs(pr.y - arcCy) <= 44) {
+          const pdx = pr.x - originX;
+          const pdy = pr.y - originY;
+          const pDist = Math.hypot(pdx, pdy);
+          const pAng = Math.atan2(pdy, pdx);
+          if (pDist <= reach + 12 && (pDist <= 28 || Math.abs(angleDiff(pAng, sAng)) <= 1.08)) {
             pr.reflected = true;
-            pr.vx = -pr.vx * 1.65;
-            pr.vy = -pr.vy * 0.4;
+            const spd = Math.max(460, Math.hypot(pr.vx, pr.vy) * 1.6);
+            pr.vx = cosA * spd;
+            pr.vy = sinA * spd;
             pr.life = 2.0;
             hitStopTimer = 0.08; // 80ms slow-motion Perfect Parry
             triggerShake(5, 0.14);
@@ -1410,14 +1461,16 @@
           }
         }
 
-        // 2. Strike enemies
+        // 2. Strike enemies dans l'arc exact de la lame
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
           if (!e || player.slashHitIds.has(e.id)) continue;
-          const dx = e.x - player.x;
-          const dy = (e.y - 24) - arcCy;
-          const inFront = (dx * player.slashDir) >= -14 && Math.abs(dx) <= reach + e.rx;
-          if (inFront && Math.abs(dy) <= 44 + e.ry) {
+          const dx = e.x - originX;
+          const dy = (e.y - 24) - originY;
+          const dist = Math.hypot(dx, dy);
+          const eAng = Math.atan2(dy, dx);
+          const inArc = dist <= (reach + e.rx) && (dist <= 32 || Math.abs(angleDiff(eAng, sAng)) <= 1.05);
+          if (inArc) {
             player.slashHitIds.add(e.id);
 
             // Check clash parry on telegraphed melee strike
@@ -2292,25 +2345,66 @@
         ctx.drawImage(pSpr, Math.round(player.x - 28), Math.round(player.y - 52), 56, 52);
       }
 
-      // Luminous pixel katana crescent slash arc
+      // Indicateur de direction de lame pixel art (suit la souris en continu)
+      if (running && !paused && !gameOver && mouseAim.active) {
+        const ox = Math.round(player.x);
+        const oy = Math.round(player.y - 28);
+        const aimA = mouseAim.angle;
+        const cA = Math.cos(aimA), sA = Math.sin(aimA);
+        // Petit arc/pointillés directionnels autour du samouraï montrant la portée & direction exacte
+        for (let d = 24; d <= 68; d += 11) {
+          const dx = Math.round(ox + cA * d);
+          const dy = Math.round(oy + sA * d);
+          ctx.fillStyle = 'rgba(7, 9, 20, 0.75)';
+          ctx.fillRect(dx - 2, dy - 2, 5, 5);
+          ctx.fillStyle = d >= 56 ? '#facc15' : roninVis.slashCol;
+          ctx.fillRect(dx - 1, dy - 1, 3, 3);
+        }
+        // Viseur croix pixel art net au curseur
+        const mx = Math.round(mouseAim.x);
+        const my = Math.round(mouseAim.y);
+        ctx.fillStyle = '#070914';
+        ctx.fillRect(mx - 10, my - 2, 7, 4);
+        ctx.fillRect(mx + 3, my - 2, 7, 4);
+        ctx.fillRect(mx - 2, my - 10, 4, 7);
+        ctx.fillRect(mx - 2, my + 3, 4, 7);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(mx - 9, my - 1, 5, 2);
+        ctx.fillRect(mx + 4, my - 1, 5, 2);
+        ctx.fillRect(mx - 1, my - 9, 2, 5);
+        ctx.fillRect(mx - 1, my + 4, 2, 5);
+        ctx.fillStyle = roninVis.slashCol;
+        ctx.fillRect(mx - 1, my - 1, 2, 2);
+      }
+
+      // Luminous pixel katana crescent slash arc orienté exactement selon player.slashAngle
       if (player.slashTimer > 0) {
         const prog = 1 - (player.slashTimer / 0.16);
-        const cx = Math.round(player.x + player.slashDir * 24);
-        const cy = Math.round(player.y - 28);
-        const rad = 52;
-        const startA = player.slashDir > 0 ? (-1.25 + prog * 0.4) : (Math.PI + 1.25 - prog * 0.4);
-        const endA = player.slashDir > 0 ? (0.95 + prog * 0.35) : (Math.PI - 0.95 - prog * 0.35);
-        const steps = 16;
+        const ox = Math.round(player.x);
+        const oy = Math.round(player.y - 28);
+        const sAng = player.slashAngle;
+        const rad = 64;
+        const sweep = 1.05;
+        const startA = sAng - sweep + prog * 0.35;
+        const endA = sAng + sweep + prog * 0.25;
+        const steps = 18;
         for (let s = 0; s <= steps; s++) {
           const frac = s / steps;
           const ang = startA + (endA - startA) * frac;
-          const ax = Math.round(cx + Math.cos(ang) * rad);
-          const ay = Math.round(cy + Math.sin(ang) * (rad * 0.72));
+          const ax = Math.round(ox + Math.cos(ang) * rad);
+          const ay = Math.round(oy + Math.sin(ang) * rad);
           const sz = Math.round(4 + Math.sin(frac * Math.PI) * 6);
           ctx.fillStyle = roninVis.slashCol;
           ctx.fillRect(ax - sz, ay - sz, sz * 2, sz * 2);
           ctx.fillStyle = roninVis.slashCore;
           ctx.fillRect(ax - Math.max(1, sz - 2), ay - Math.max(1, sz - 2), Math.max(2, (sz - 2) * 2), Math.max(2, (sz - 2) * 2));
+        }
+        // Trait de lame central dans l'axe exact du curseur
+        for (let d = 16; d <= rad + 8; d += 8) {
+          const bx = Math.round(ox + Math.cos(sAng) * d);
+          const by = Math.round(oy + Math.sin(sAng) * d);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(bx - 2, by - 2, 4, 4);
         }
       }
 
@@ -2406,7 +2500,7 @@
         if (!e.repeat) triggerDash();
       } else if (e.code === 'KeyE' || e.code === 'KeyX' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         e.preventDefault();
-        if (!e.repeat) triggerSlash(0);
+        if (!e.repeat) triggerSlash(null);
       } else if (e.code === 'KeyP' && running && !gameOver) {
         togglePause();
       }
@@ -2414,16 +2508,16 @@
     window.addEventListener('keyup', (e) => setKey(e, false));
     window.addEventListener('blur', () => { keys.left = keys.right = keys.up = keys.down = false; });
 
+    window.addEventListener('pointermove', (e) => {
+      if (!running || paused || gameOver || !overlay.classList.contains('hidden')) return;
+      updateMouseAimFromClient(e.clientX, e.clientY);
+    });
+
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!running || paused || gameOver || !overlay.classList.contains('hidden')) return;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0) {
-        const cx = (e.clientX - rect.left) * (W / rect.width);
-        triggerSlash(cx >= player.x ? 1 : -1);
-      } else {
-        triggerSlash(0);
-      }
+      updateMouseAimFromClient(e.clientX, e.clientY);
+      triggerSlash(mouseAim.angle);
     });
 
     function togglePause() {

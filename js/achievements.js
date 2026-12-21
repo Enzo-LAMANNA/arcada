@@ -741,10 +741,33 @@
     setTimeout(closeNow, 4400);
   }
 
+  const deferredToastQueue = [];
+  let deferredMode = false;
+
+  function isGameCurrentlyRunning() {
+    return deferredMode || Boolean(typeof window !== 'undefined' && window.__arcadaGameActive === true);
+  }
+
   function showToast(trophy) {
     if (!trophy) return;
+    if (isGameCurrentlyRunning()) {
+      if (!deferredToastQueue.some((t) => t && t.id === trophy.id)) {
+        deferredToastQueue.push(trophy);
+      }
+      return;
+    }
     toastQueue.push(trophy);
     pumpToastQueue();
+  }
+
+  function setDeferred(flag) {
+    deferredMode = Boolean(flag);
+    if (!deferredMode && deferredToastQueue.length > 0 && !(typeof window !== 'undefined' && window.__arcadaGameActive === true)) {
+      while (deferredToastQueue.length > 0) {
+        toastQueue.push(deferredToastQueue.shift());
+      }
+      pumpToastQueue();
+    }
   }
 
   function getSeenKey(uid) {
@@ -813,6 +836,7 @@
     createTrophyIconEl,
     evaluatePlayer,
     showToast,
+    setDeferred,
     checkAndNotifyCurrentUser
   });
 })();

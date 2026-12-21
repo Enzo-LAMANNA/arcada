@@ -510,10 +510,38 @@
   let inGameLbRefresher = null;
   let rankRafPending = false;
   let runBaselineBest = 0;
+  let runAccumRecordPts = 0;
+  let runAccumRecordArcoins = 0;
+  let runHadNewRecord = false;
+  let runPendingAchievementsCheck = false;
   let newRecordToastShownThisRun = false;
   let newRecordToastEl = null;
   let newRecordToastTimer = null;
   let endSaveStatusEl = null;
+
+  function resetRunQuietAccumulators(setPlaying = true) {
+    runAccumRecordPts = 0;
+    runAccumRecordArcoins = 0;
+    runHadNewRecord = false;
+    runPendingAchievementsCheck = false;
+    newRecordToastShownThisRun = false;
+    endSaveToastShownThisRun = false;
+    const oldPop = typeof document !== 'undefined' ? document.getElementById('arcEndGamePopup') : null;
+    if (oldPop) oldPop.remove();
+    if (setPlaying) {
+      window.__arcadaGameActive = true;
+      if (window.ArcadaAchievements && typeof window.ArcadaAchievements.setDeferred === 'function') {
+        window.ArcadaAchievements.setDeferred(true);
+      }
+    }
+  }
+
+  function releaseEndGameNotifications() {
+    window.__arcadaGameActive = false;
+    if (window.ArcadaAchievements && typeof window.ArcadaAchievements.setDeferred === 'function') {
+      window.ArcadaAchievements.setDeferred(false);
+    }
+  }
   const UNRANKED_GAMES = new Set([
     'dungeon-rpg',
     'dungeon-quest',
@@ -592,9 +620,12 @@
     isRankUp = false,
     newTier = null,
     isGuest = false,
-    outcomeLabel = null
+    outcomeLabel = null,
+    fromEndGame = true
   } = {}) {
     if (isDuoChild || gameSlug === 'horror-terminal' || typeof document === 'undefined' || !document.body) return;
+    if (!fromEndGame && window.__arcadaGameActive === true) return;
+    releaseEndGameNotifications();
     const now = Date.now();
     if (now - lastEndGamePopupAt < 1200) return;
     lastEndGamePopupAt = now;
@@ -835,9 +866,9 @@
       }
     } else {
       syncBestHudEl(numericVal);
-      if (runBaselineBest > 0 && numericVal > runBaselineBest && !newRecordToastShownThisRun && !isGameOverlayVisible()) {
-        newRecordToastShownThisRun = true;
-        showNewRecordToast('NOUVEAU RECORD');
+      // Enregistrement 100 % silencieux pendant la partie : aucune interruption ni toast mid-game !
+      if (runBaselineBest > 0 && numericVal > runBaselineBest) {
+        runHadNewRecord = true;
       }
       if (numericVal > liveBestDisplayScore) {
         liveBestDisplayScore = numericVal;
@@ -1046,19 +1077,10 @@
           }
           const rewardMsg = !ONE_V_ONE_GAMES.has(gameSlug) ? formatSoloGlobalRewardText(res, targetGid) : lastRewardMsgThisRun;
           if (rewardMsg) lastRewardMsgThisRun = rewardMsg;
+          // Accumulation silencieuse des récompenses en cours de partie (zéro pop-up / toast mid-game)
           if (res.is_new_best) {
-            const label = rewardMsg || 'NOUVEAU RECORD';
-            if (targetGid === getEffectiveRankGameId()) {
-              syncBestHudEl(savedBest);
-              newRecordToastShownThisRun = true;
-              endSaveToastShownThisRun = true;
-              if (!ONE_V_ONE_GAMES.has(gameSlug) || !lastRewardMsgThisRun) {
-                showScoreSavedToast('record', label);
-              }
-            }
-            if (showEndStatus && (!ONE_V_ONE_GAMES.has(gameSlug) || !lastRewardMsgThisRun)) {
-              setEndGameSaveStatus('record', label);
-            }
+            runHadNewRecord = true;
+            if (targetGid === getEffectiveRankGameId()) syncBestHudEl(savedBest);
             const b = document.getElementById('arcCloudBestText');
             const dPart = targetGid.slice(gameSlug.length + 1);
             const dLbl = DIFF_LABELS[dPart] || dPart.toUpperCase();
@@ -1066,27 +1088,33 @@
               ? window.ArcadaAuth.formatScore(savedBest, 'vict', 'desc')
               : Number(savedBest).toLocaleString('fr-FR');
             if (b) b.textContent = `NOUVEAU RECORD (${dLbl}) ENREGISTRE (${fmtBest})`;
-          } else {
-            const label = rewardMsg || 'SCORE ENREGISTRE';
-            if ((wasFinal || showEndStatus) && (!endSaveToastShownThisRun || rewardMsg) && (!ONE_V_ONE_GAMES.has(gameSlug) || !lastRewardMsgThisRun)) {
-              endSaveToastShownThisRun = true;
-              showScoreSavedToast('saved', label);
-            }
-            if (showEndStatus && (!ONE_V_ONE_GAMES.has(gameSlug) || !lastRewardMsgThisRun)) {
-              setEndGameSaveStatus('saved', label);
-            }
           }
+          if (Number(res.record_pts_added || 0) > 0) {
+            runAccumRecordPts = Math.max(runAccumRecordPts, Number(res.record_pts_added || 0));
+          }
+          if (Number(res.arcoins_record_bonus || 0) > 0) {
+            runAccumRecordArcoins += Math.max(0, Number(res.arcoins_record_bonus || 0));
+          }
+          if (res.saved) runPendingAchievementsCheck = true;
           if (typeof inGameLbRefresher === 'function') {
             inGameLbRefresher(targetGid);
           }
           if (wasFinal) {
+            releaseEndGameNotifications();
+            const finalIsRecord = Boolean(res.is_new_best || runHadNewRecord);
+            const label = rewardMsg || (finalIsRecord ? 'NOUVEAU RECORD' : 'SCORE ENREGISTRE');
+            if (!ONE_V_ONE_GAMES.has(gameSlug) || !lastRewardMsgThisRun) {
+              endSaveToastShownThisRun = true;
+              if (showEndStatus) setEndGameSaveStatus(finalIsRecord ? 'record' : 'saved', label);
+            }
+            const bestRunVal = Math.max(targetScore, savedBest || 0);
             const prevTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, runBaselineBest) : null;
-            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, targetScore) : null;
-            const rankedUp = Boolean(res.is_new_best && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
+            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, bestRunVal) : null;
+            const rankedUp = Boolean(finalIsRecord && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
             const acRun = Math.max(0, Number(res.arcoins_added || 0));
-            const acRec = Math.max(0, Number(res.arcoins_record_bonus || 0));
+            const acRec = Math.max(Math.max(0, Number(res.arcoins_record_bonus || 0)), runAccumRecordArcoins);
             const ptsRun = res.global_awarded ? Math.max(0, Number(res.global_pts_added || 0)) : 0;
-            const ptsRec = Math.max(0, Number(res.record_pts_added || 0));
+            const ptsRec = Math.max(Math.max(0, Number(res.record_pts_added || 0)), runAccumRecordPts);
             if (window.ArcadaAuth && typeof window.ArcadaAuth.reportQuestProgress === 'function') {
               window.ArcadaAuth.reportQuestProgress('play', gameSlug, targetScore).catch(() => {});
             }
@@ -1098,14 +1126,16 @@
                 recordPts: ptsRec,
                 arcoinsEarned: acRun,
                 recordArcoins: acRec,
-                isNewRecord: Boolean(res.is_new_best),
+                isNewRecord: finalIsRecord,
                 isRankUp: rankedUp,
-                newTier: nextTierObj
+                newTier: nextTierObj,
+                fromEndGame: true
               });
             }
-          }
-          if (res.saved && window.ArcadaAchievements) {
-            setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
+            if ((res.saved || runPendingAchievementsCheck) && window.ArcadaAchievements) {
+              runPendingAchievementsCheck = false;
+              setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
+            }
           }
         } else if (res && res.reason) {
           if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'unranked_game', 'out_of_bounds', 'invalid', 'guest', 'banned', 'no_profile'].includes(res.reason)) {
@@ -1168,31 +1198,36 @@
           }
           const rewardMsg = formatSoloGlobalRewardText(res, gameSlug);
           if (rewardMsg) lastRewardMsgThisRun = rewardMsg;
+          // En cours de partie (!wasFinal), accumulation 100 % silencieuse : zéro pop-up, zéro toast, zéro pause !
           if (res.is_new_best) {
+            runHadNewRecord = true;
             syncBestHudEl(confirmedCloudScore);
-            newRecordToastShownThisRun = true;
-            endSaveToastShownThisRun = true;
-            const label = rewardMsg || 'NOUVEAU RECORD';
-            showScoreSavedToast('record', label);
-            if (showEndStatus) setEndGameSaveStatus('record', label);
             const b = document.getElementById('arcCloudBestText');
             if (b) b.textContent = `NOUVEAU RECORD MONDIAL PERSO ENREGISTRE (${Number(confirmedCloudScore).toLocaleString('fr-FR')})`;
-          } else {
-            const label = rewardMsg || 'SCORE ENREGISTRE';
-            if ((wasFinal || showEndStatus) && (!endSaveToastShownThisRun || rewardMsg)) {
-              endSaveToastShownThisRun = true;
-              showScoreSavedToast('saved', label);
-            }
-            if (showEndStatus) setEndGameSaveStatus('saved', label);
           }
+          if (Number(res.record_pts_added || 0) > 0) {
+            runAccumRecordPts = Math.max(runAccumRecordPts, Number(res.record_pts_added || 0));
+          }
+          if (Number(res.arcoins_record_bonus || 0) > 0) {
+            runAccumRecordArcoins += Math.max(0, Number(res.arcoins_record_bonus || 0));
+          }
+          if (res.saved) runPendingAchievementsCheck = true;
+
           if (wasFinal) {
+            releaseEndGameNotifications();
+            const finalIsRecord = Boolean(res.is_new_best || runHadNewRecord);
+            const label = rewardMsg || (finalIsRecord ? 'NOUVEAU RECORD' : 'SCORE ENREGISTRE');
+            endSaveToastShownThisRun = true;
+            if (showEndStatus) setEndGameSaveStatus(finalIsRecord ? 'record' : 'saved', label);
+
+            const bestRunVal = Math.max(targetScore, confirmedCloudScore || 0);
             const prevTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(gameSlug, runBaselineBest) : null;
-            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(gameSlug, targetScore) : null;
-            const rankedUp = Boolean(res.is_new_best && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
+            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(gameSlug, bestRunVal) : null;
+            const rankedUp = Boolean(finalIsRecord && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
             const acRun = Math.max(0, Number(res.arcoins_added || 0));
-            const acRec = Math.max(0, Number(res.arcoins_record_bonus || 0));
+            const acRec = Math.max(Math.max(0, Number(res.arcoins_record_bonus || 0)), runAccumRecordArcoins);
             const ptsRun = res.global_awarded ? Math.max(0, Number(res.global_pts_added || 0)) : 0;
-            const ptsRec = Math.max(0, Number(res.record_pts_added || 0));
+            const ptsRec = Math.max(Math.max(0, Number(res.record_pts_added || 0)), runAccumRecordPts);
             if (window.ArcadaAuth && typeof window.ArcadaAuth.reportQuestProgress === 'function') {
               window.ArcadaAuth.reportQuestProgress('play', gameSlug, targetScore).catch(() => {});
             }
@@ -1203,13 +1238,15 @@
               recordPts: ptsRec,
               arcoinsEarned: acRun,
               recordArcoins: acRec,
-              isNewRecord: Boolean(res.is_new_best),
+              isNewRecord: finalIsRecord,
               isRankUp: rankedUp,
-              newTier: nextTierObj
+              newTier: nextTierObj,
+              fromEndGame: true
             });
-          }
-          if (res.saved && window.ArcadaAchievements) {
-            setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
+            if ((res.saved || runPendingAchievementsCheck) && window.ArcadaAchievements) {
+              runPendingAchievementsCheck = false;
+              setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
+            }
           }
         } else if (res && res.reason) {
           if (res.isRpcError || ['rate_limited', 'implausible_jump', 'implausible_rate', 'implausible_step_rate', 'unknown_game', 'unranked_game', 'out_of_bounds', 'invalid', 'guest', 'banned', 'no_profile'].includes(res.reason)) {
@@ -3646,8 +3683,9 @@
           markNewRunStarted();
           resetRunTelemetry();
           runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
-          newRecordToastShownThisRun = false;
-          endSaveToastShownThisRun = false;
+          resetRunQuietAccumulators(true);
+          pendingFinalFlag = false;
+          pendingFinalByGameId.clear();
           lastSubmittedFinalSig = '';
           setEndGameSaveStatus(null, '');
           if (lastObservedScore > 0 && !ONE_V_ONE_GAMES.has(gameSlug)) {
@@ -3666,8 +3704,9 @@
           markNewRunStarted();
           resetRunTelemetry();
           runBaselineBest = Math.max(confirmedCloudScore || 0, liveBestDisplayScore || 0);
-          newRecordToastShownThisRun = false;
-          endSaveToastShownThisRun = false;
+          resetRunQuietAccumulators(true);
+          pendingFinalFlag = false;
+          pendingFinalByGameId.clear();
           lastSubmittedFinalSig = '';
           setEndGameSaveStatus(null, '');
           if (pendingCloudScore === null && pendingByGameId.size === 0) {
@@ -3685,6 +3724,9 @@
           if (isNowHidden && !wasOverlayHidden) {
             wasOverlayHidden = true;
             markNewRunStarted();
+            resetRunQuietAccumulators(true);
+            pendingFinalFlag = false;
+            pendingFinalByGameId.clear();
             setEndGameSaveStatus(null, '');
             return;
           }
