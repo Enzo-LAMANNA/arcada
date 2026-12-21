@@ -4690,12 +4690,24 @@
     c.fillStyle = '#ff1b7c'; c.fillRect(x + 4, y + 4, 2, 2);
   }
 
-  function drawSpeechBubble(c, cx, cy, text) {
-    if (!text) return;
-    // Police sans-sérif lisible préservant fidèlement majuscules ET minuscules (vrais "i" minuscules avec point)
-    c.font = '600 8px "Segoe UI", Tahoma, Verdana, Arial, sans-serif';
+  function drawSpeechBubble(c, worldX, worldY, text, opts = {}) {
+    if (!text || !canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const p = Math.max(2, Math.round(2 * dpr)); // unité pixel nette
+    const sx = Math.round((worldX - cam.x) * cam.scale);
+    const sy = Math.round((worldY - cam.y) * cam.scale);
+    if (sx < -260 * dpr || sx > canvas.width + 260 * dpr || sy < -160 * dpr || sy > canvas.height + 160 * dpr) return;
+
+    c.save();
+    c.imageSmoothingEnabled = false;
+    // Police pixel art du site ("Pixelify Sans") à taille écran native nette : vraies minuscules & vrais "i" avec point, zéro "I" forcé
+    const fontSize = Math.max(12, Math.round(14 * dpr));
+    const lineH = Math.round(fontSize * 1.28);
+    c.font = `500 ${fontSize}px "Pixelify Sans", monospace`;
     c.textBaseline = 'alphabetic';
-    const maxW = 148;
+    c.textAlign = 'center';
+
+    const maxW = Math.round(240 * dpr);
     const words = String(text).split(' ');
     const lines = [];
     let cur = '';
@@ -4711,23 +4723,64 @@
     }
     if (cur && lines.length < 3) lines.push(cur);
 
-    let w = 28;
-    lines.forEach((l) => { w = Math.max(w, Math.ceil(c.measureText(l).width) + 14); });
-    const h = lines.length * 11 + 7;
-    const bx = Math.max(6, Math.min(WORLD_W - w - 6, Math.round(cx - w / 2)));
-    const by = Math.max(6, Math.round(cy) - 42 - h);
+    let textW = Math.round(64 * dpr);
+    for (let i = 0; i < lines.length; i++) {
+      textW = Math.max(textW, Math.ceil(c.measureText(lines[i]).width));
+    }
+    const padX = Math.round(11 * dpr);
+    const padY = Math.round(8 * dpr);
+    const w = Math.ceil((textW + padX * 2) / p) * p;
+    const h = Math.ceil((lines.length * lineH + padY * 2 - Math.round(2 * dpr)) / p) * p;
 
-    c.fillStyle = '#070b18'; c.fillRect(bx - 1, by - 1, w + 2, h + 2);
-    c.fillStyle = '#fefce8'; c.fillRect(bx, by, w, h);
-    const tipX = Math.max(bx + 4, Math.min(bx + w - 6, Math.round(cx)));
-    c.fillStyle = '#070b18'; c.fillRect(tipX - 2, by + h, 5, 3);
-    c.fillStyle = '#fefce8'; c.fillRect(tipX - 1, by + h, 3, 2);
+    const headOffset = Math.round(42 * cam.scale);
+    const margin = Math.round(10 * dpr);
+    const bx = Math.max(margin, Math.min(canvas.width - w - margin, Math.round(sx - w / 2)));
+    const by = Math.max(margin, Math.round(sy - headOffset - h - p * 3));
 
-    c.fillStyle = '#0f172a';
-    c.textAlign = 'center';
-    lines.forEach((l, idx) => {
-      c.fillText(l, Math.round(bx + w / 2), by + 11 + idx * 11);
-    });
+    const borderCol = opts.borderCol || '#22d3ee';
+    const bgCol = opts.bgCol || '#0b1028';
+    const textCol = opts.textCol || '#f8fafc';
+
+    // Ombre portée pixel art stricte (zéro arrondi)
+    c.fillStyle = 'rgba(4, 6, 18, 0.82)';
+    c.fillRect(bx + p, by + p * 2, w + p, h + p);
+
+    // Double cadre carré 100 % pixel art (contour noir extérieur + bordure néon intérieure)
+    c.fillStyle = '#050816';
+    c.fillRect(bx - p * 2, by - p * 2, w + p * 4, h + p * 4);
+    c.fillStyle = borderCol;
+    c.fillRect(bx - p, by - p, w + p * 2, h + p * 2);
+    c.fillStyle = bgCol;
+    c.fillRect(bx, by, w, h);
+
+    // Fin reflet supérieur 16-bit
+    c.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    c.fillRect(bx, by, w, p);
+
+    // Pointe pixel art en escalier 3 marches (zéro arrondi)
+    const tipX = Math.max(bx + p * 4, Math.min(bx + w - p * 4, Math.round(sx / p) * p));
+    c.fillStyle = '#050816';
+    c.fillRect(tipX - p * 3, by + h + p, p * 6, p);
+    c.fillRect(tipX - p * 2, by + h + p * 2, p * 4, p);
+    c.fillRect(tipX - p, by + h + p * 3, p * 2, p);
+    c.fillStyle = borderCol;
+    c.fillRect(tipX - p * 2, by + h + p, p * 4, p);
+    c.fillRect(tipX - p, by + h + p * 2, p * 2, p);
+    c.fillStyle = bgCol;
+    c.fillRect(tipX - p * 2, by + h, p * 4, p);
+    c.fillRect(tipX - p, by + h + p, p * 2, p);
+
+    // Texte pixel art centré avec micro-ombre nette
+    const cxTxt = Math.round(bx + w / 2);
+    const firstBaseY = Math.round(by + padY + fontSize * 0.84);
+    for (let idx = 0; idx < lines.length; idx++) {
+      const ly = firstBaseY + idx * lineH;
+      c.fillStyle = '#050816';
+      c.fillText(lines[idx], cxTxt + Math.round(dpr), ly + Math.round(dpr));
+      c.fillStyle = textCol;
+      c.fillText(lines[idx], cxTxt, ly);
+    }
+    c.restore();
   }
 
   // ==================== PODIUM TOP 3 MONDIAL (ANIMATION PRISMATIQUE + POUSSIN SUR LE 1er) ====================
@@ -6012,20 +6065,6 @@
       ctx.fillRect(Math.round(sp.x), Math.round(sp.y), 2, 2);
     });
 
-    // K. Bulles de tchat des joueurs + bulle spéciale du PNJ Cisco perdu (UNIQUEMENT à proximité du joueur !)
-    const ciscoNpc = VILLAGERS.find((v) => v.kind === 'cisco_lost');
-    if (ciscoNpc && ciscoNpc.bubbleFixed) {
-      const distCisco = Math.hypot(me.x - ciscoNpc.x, me.y - ciscoNpc.y);
-      if (distCisco <= 95) {
-        drawSpeechBubble(ctx, ciscoNpc.x, ciscoNpc.y, ciscoNpc.bubbleFixed);
-      }
-    }
-    remotePlayers.forEach((rp) => {
-      const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
-      if (ns && rp.bubbleText) drawSpeechBubble(ctx, ns.drawX, ns.drawY, rp.bubbleText);
-    });
-    if (me.bubbleText) drawSpeechBubble(ctx, me.x, me.y, me.bubbleText);
-
     // L. Météo Pluie nocturne
     if (weather.rainIntensity > 0.04) {
       const inten = weather.rainIntensity;
@@ -6109,6 +6148,36 @@
           ctx.fillRect(Math.round(px), Math.round(py), pSize, pSize);
         }
       }
+    }
+
+    // N2. Bulles de dialogue 100 % pixel art en résolution écran native nette (Pixelify Sans, zéro flou, vrais "i" minuscules)
+    const ciscoNpc = VILLAGERS.find((v) => v.kind === 'cisco_lost');
+    if (ciscoNpc && ciscoNpc.bubbleFixed) {
+      const distCisco = Math.hypot(me.x - ciscoNpc.x, me.y - ciscoNpc.y);
+      if (distCisco <= 95) {
+        drawSpeechBubble(ctx, ciscoNpc.x, ciscoNpc.y, ciscoNpc.bubbleFixed, {
+          borderCol: '#22d3ee',
+          bgCol: '#0b1028',
+          textCol: '#f8fafc'
+        });
+      }
+    }
+    remotePlayers.forEach((rp) => {
+      const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
+      if (ns && rp.bubbleText) {
+        drawSpeechBubble(ctx, ns.drawX, ns.drawY, rp.bubbleText, {
+          borderCol: '#facc15',
+          bgCol: '#0b1028',
+          textCol: '#fef9c3'
+        });
+      }
+    });
+    if (me.bubbleText) {
+      drawSpeechBubble(ctx, me.x, me.y, me.bubbleText, {
+        borderCol: '#facc15',
+        bgCol: '#0b1028',
+        textCol: '#fef9c3'
+      });
     }
 
     // O. Mini-map pixel art en temps réel
