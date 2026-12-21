@@ -10,13 +10,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=24">
-  <link rel="stylesheet" href="css/account.css?v=32">
+  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="css/account.css?v=33">
 </head>
 <body>
   <header class="navbar">
     <div class="container navbar-inner">
-      <a href="village.html" class="brand" aria-label="Arcada">
+      <a href="index.html" class="brand" aria-label="Arcada">
         <svg class="brand-icon" viewBox="0 0 28 24" fill="none" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect x="3" y="3" width="1" height="1" fill="#67e8f9"/><rect x="24" y="3" width="1" height="1" fill="#facc15"/><rect x="25" y="16" width="1" height="1" fill="#e879f9"/>
           <rect x="10" y="5" width="8" height="12" fill="#0284c7"/><rect x="8" y="6" width="12" height="11" fill="#0284c7"/><rect x="7" y="8" width="14" height="9" fill="#0369a1"/><rect x="6" y="12" width="16" height="5" fill="#1d4ed8"/>
@@ -31,6 +31,7 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
+          <a href="index.html" class="nav-link">LOCAL</a>
           <a href="village.html" class="nav-link">VILLAGE</a>
           <a href="online.html" class="nav-link">ONLINE</a>
           <a href="boutique.html" class="nav-link active">BOUTIQUE</a>
@@ -48,7 +49,7 @@
       <div>
         <h1 style="font-size:1.15rem;color:#fef08a;margin-bottom:4px;">BOUTIQUE &amp; CASIER ARCADA</h1>
         <p style="font-family:'Pixelify Sans','Silkscreen',monospace;font-size:0.86rem;color:#cbd5e1;">
-          Skins pour chaque jeu (Local &amp; Online), couleurs de pseudo, avatars, étiquettes, bannières et thèmes de profil !
+          Auras pixel art visibles partout, couleurs de pseudo, étiquettes, avatars, bannières, thèmes complets de profil et skins pour chaque jeu !
         </p>
       </div>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -64,14 +65,15 @@
 
     <section class="shop-filters-row">
       <div class="shop-cat-pills" id="shopCatPills">
-        <button type="button" class="shop-cat-pill active" data-cat="all">TOUT</button>
-        <button type="button" class="shop-cat-pill" data-cat="game_skin">SKINS DE JEUX</button>
-        <button type="button" class="shop-cat-pill" data-cat="village">VILLAGE (AVATAR)</button>
+        <button type="button" class="shop-cat-pill active" data-cat="all">TOUT (PAR CATÉGORIE)</button>
+        <button type="button" class="shop-cat-pill" data-cat="aura">AURAS</button>
         <button type="button" class="shop-cat-pill" data-cat="name_color">COULEURS PSEUDO</button>
-        <button type="button" class="shop-cat-pill" data-cat="avatar">AVATARS PROFIL</button>
         <button type="button" class="shop-cat-pill" data-cat="title">ÉTIQUETTES</button>
+        <button type="button" class="shop-cat-pill" data-cat="avatar">AVATARS PROFIL</button>
         <button type="button" class="shop-cat-pill" data-cat="banner">BANNIÈRES</button>
         <button type="button" class="shop-cat-pill" data-cat="theme">THÈMES PROFIL</button>
+        <button type="button" class="shop-cat-pill" data-cat="village">VILLAGE (AVATAR)</button>
+        <button type="button" class="shop-cat-pill" data-cat="game_skin">SKINS DE JEUX</button>
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -94,10 +96,10 @@
   <script src="js/pixel-icons.js?v=6"></script>
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=31"></script>
-  <script src="js/arcada-shop.js?v=1"></script>
+  <script src="js/arcada-shop.js?v=3"></script>
   <script src="js/achievements.js?v=9"></script>
-  <script src="js/arcada-auth.js?v=49"></script>
-  <script src="js/friends.js?v=3"></script>
+  <script src="js/arcada-auth.js?v=51"></script>
+  <script src="js/friends.js?v=4"></script>
   <script>
     (function () {
       'use strict';
@@ -199,7 +201,11 @@
 
         const frag = document.createDocumentFragment();
         const rarities = window.ArcadaShop.RARITIES || {};
-        filtered.slice(0, 180).forEach((item) => {
+        const catMeta = (window.ArcadaShop.CATEGORIES || []);
+        const catLabels = new Map(catMeta.map((c) => [c.id, c.label]));
+        const catOrder = catMeta.map((c) => c.id);
+
+        function buildShopCard(item) {
           const isOwned = owned.has(item.id);
           const isEq = isItemEquipped(item);
           const rar = rarities[item.rarity] || { label: 'COMMUN', color: '#94a3b8' };
@@ -219,8 +225,8 @@
           prevWrap.className = 'shop-preview-wrap';
           const cv = document.createElement('canvas');
           cv.className = 'shop-preview-canvas';
-          cv.width = 96;
-          cv.height = 96;
+          cv.width = 128;
+          cv.height = 128;
           window.ArcadaShop.drawItemPreviewCanvas(cv, item);
           prevWrap.appendChild(cv);
 
@@ -314,8 +320,33 @@
 
           foot.append(priceEl, actBtn);
           card.append(prevWrap, rarEl, nameEl, descEl, foot);
-          frag.appendChild(card);
-        });
+          return card;
+        }
+
+        if (activeCat === 'all') {
+          // Affichage rangé par genre / catégorie avec en-têtes clairs
+          const grouped = new Map();
+          filtered.forEach((it) => {
+            if (!grouped.has(it.category)) grouped.set(it.category, []);
+            grouped.get(it.category).push(it);
+          });
+          catOrder.forEach((catId) => {
+            const itemsInCat = grouped.get(catId);
+            if (!itemsInCat || !itemsInCat.length) return;
+            const secHead = document.createElement('div');
+            secHead.className = 'shop-cat-section-head';
+            const h2 = document.createElement('h2');
+            h2.textContent = catLabels.get(catId) || catId.toUpperCase();
+            const cnt = document.createElement('span');
+            cnt.className = 'shop-cat-section-count';
+            cnt.textContent = `${itemsInCat.length} ARTICLE${itemsInCat.length > 1 ? 'S' : ''}`;
+            secHead.append(h2, cnt);
+            frag.appendChild(secHead);
+            itemsInCat.forEach((it) => frag.appendChild(buildShopCard(it)));
+          });
+        } else {
+          filtered.forEach((it) => frag.appendChild(buildShopCard(it)));
+        }
         shopGrid.appendChild(frag);
       }
 

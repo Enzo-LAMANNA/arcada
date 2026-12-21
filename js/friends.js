@@ -485,20 +485,25 @@
       if (snap.accepted.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'arc-friends-empty-box';
+        const pTitle = document.createElement('p');
+        pTitle.style.color = '#f8fafc';
+        pTitle.style.fontWeight = '700';
+        pTitle.style.marginBottom = '6px';
+        pTitle.textContent = 'Vous n\'avez pas encore d\'amis';
         const p = document.createElement('p');
-        p.textContent = 'Aucun ami dans ta liste pour le moment. Utilise l\'onglet "+ AJOUTER" ou clique sur un joueur dans le Village ou le Classement !';
+        p.textContent = 'Recherche un pseudo ci-dessous ou clique sur un joueur dans le Village ou le Classement pour lui envoyer une demande d\'ami !';
         const goSearch = document.createElement('button');
         goSearch.type = 'button';
         goSearch.className = 'arc-btn arc-btn-cyan';
-        goSearch.textContent = '+ RECHERCHER UN JOUEUR';
+        goSearch.textContent = '+ RECHERCHER / AJOUTER UN AMI';
         goSearch.addEventListener('click', () => {
           activeTab = 'search';
           if (!allPlayersCache.length && window.ArcadaAuth && window.ArcadaAuth.getAllPlayersBasic) {
-            window.ArcadaAuth.getAllPlayersBasic().then((list) => { allPlayersCache = list || []; renderModalBody(); });
+            window.ArcadaAuth.getAllPlayersBasic().then((list) => { allPlayersCache = list || []; renderModalBody(); }).catch(() => {});
           }
           renderModalBody();
         });
-        empty.append(p, goSearch);
+        empty.append(pTitle, p, goSearch);
         modalBodyEl.appendChild(empty);
         return;
       }
@@ -660,14 +665,21 @@
     boot();
   }
 
+  function refreshBadge() {
+    syncNavFriendsBadges(getSnapshot());
+  }
+
   window.ArcadaFriends = Object.freeze({
     refresh,
+    refreshBadge,
     getSnapshot,
     getRelation,
     getStatusMeta,
     sendRequest,
     respond,
     createFriendActionButton,
+    open: openFriendsModal,
+    close: closeFriendsModal,
     openFriendsModal,
     closeFriendsModal,
     onChange,

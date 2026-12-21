@@ -10,13 +10,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=24">
-  <link rel="stylesheet" href="css/account.css?v=32">
+  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="css/account.css?v=33">
 </head>
 <body>
   <header class="navbar">
     <div class="container navbar-inner">
-      <a href="village.html" class="brand" aria-label="Arcada">
+      <a href="index.html" class="brand" aria-label="Arcada">
         <svg class="brand-icon" viewBox="0 0 28 24" fill="none" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect x="3" y="3" width="1" height="1" fill="#67e8f9"/><rect x="24" y="3" width="1" height="1" fill="#facc15"/><rect x="25" y="16" width="1" height="1" fill="#e879f9"/>
           <rect x="2" y="13" width="3" height="1" fill="#7c3aed"/><rect x="1" y="14" width="3" height="2" fill="#6d28d9"/><rect x="3" y="12" width="3" height="1" fill="#a855f7"/>
@@ -41,6 +41,7 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
+          <a href="index.html" class="nav-link">LOCAL</a>
           <a href="village.html" class="nav-link">VILLAGE</a>
           <a href="online.html" class="nav-link">ONLINE</a>
           <a href="boutique.html" class="nav-link">BOUTIQUE</a>
@@ -60,6 +61,7 @@
         <p>Personnalise ton avatar (.png / .jpeg), ta biographie, ton drapeau et suis tes rangs sur chaque mini-jeu.</p>
       </div>
       <div class="arc-row-actions">
+        <a href="index.html" class="arc-btn">JEUX LOCAL</a>
         <a href="boutique.html?tab=locker" class="arc-btn arc-btn-cyan">MON CASIER</a>
         <a href="leaderboard.html" class="arc-btn">CLASSEMENT</a>
         <a href="village.html" class="arc-btn">VILLAGE</a>
@@ -79,10 +81,10 @@
   <script src="js/pixel-icons.js?v=6"></script>
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=31"></script>
-  <script src="js/arcada-shop.js?v=1"></script>
+  <script src="js/arcada-shop.js?v=3"></script>
   <script src="js/achievements.js?v=9"></script>
-  <script src="js/arcada-auth.js?v=49"></script>
-  <script src="js/friends.js?v=3"></script>
+  <script src="js/arcada-auth.js?v=51"></script>
+  <script src="js/friends.js?v=4"></script>
   <script>
     const RC_TRACK_ENTRIES = [
       { id: 'rc-racing-stade8',   thumbId: 'rc-racing', genreLabel: 'COURSE', name: 'RC Racing — Grand Stade (en 8)',  url: 'games/rc-racing/index.html?track=stade8' },
@@ -177,6 +179,14 @@
         ? window.ArcadaShop.getItemById(cosInfo.equipped_cosmetics.banner)
         : null;
 
+      // Applique le thème sur ABSOLUMENT TOUT le profil (body + toutes les cartes des 2 colonnes)
+      Array.from(document.body.classList).forEach((cls) => {
+        if (cls.startsWith('arc-profile-theme-')) document.body.classList.remove(cls);
+      });
+      if (themeItem && themeItem.themeClass) {
+        document.body.classList.add(themeItem.themeClass);
+      }
+
       const idCard = document.createElement('section');
       idCard.className = 'panel-card' + (themeItem && themeItem.themeClass ? ` ${themeItem.themeClass}` : '');
 
@@ -240,6 +250,10 @@
         ptChip.appendChild(window.ArcadaIcons.create('clock', 14));
       }
       ptChip.appendChild(document.createTextNode(`TEMPS DE JEU : ${window.ArcadaAuth.formatPlaytime ? window.ArcadaAuth.formatPlaytime(prof.playtime_seconds || 0) : '0 min'}`));
+      const ptSince = document.createElement('span');
+      ptSince.className = 'playtime-since-note';
+      ptSince.textContent = '(comptabilisé depuis le 21/12/2026)';
+      ptChip.appendChild(ptSince);
       metaPills.append(acChip, ptChip);
 
       const joined = document.createElement('p');
@@ -672,6 +686,11 @@
       cardArcoins.val.style.color = '#fde047';
       const cardPlaytime = makeStatCard('TEMPS DE JEU', window.ArcadaAuth.formatPlaytime ? window.ArcadaAuth.formatPlaytime(prof.playtime_seconds || 0) : '0 min');
       cardPlaytime.val.style.color = '#22d3ee';
+      const cardPtSub = document.createElement('span');
+      cardPtSub.className = 'playtime-since-note';
+      cardPtSub.style.marginLeft = '0';
+      cardPtSub.textContent = '(comptabilisé depuis le 21/12/2026)';
+      cardPlaytime.el.appendChild(cardPtSub);
       const cardTrophies = makeStatCard('MES TROPHÉES', '...');
       cardTrophies.el.style.cursor = 'pointer';
       cardTrophies.el.setAttribute('data-tooltip', 'Ouvrir la page Succès & Trophées');
@@ -906,8 +925,8 @@
           return (ib.pts - ia.pts) || (ia.pos - ib.pos);
         });
 
-        // Carte mise en avant : MON JEU LE PLUS MAÎTRISÉ (#1 des performances du joueur)
-        const topScore = scores[0];
+        // Carte mise en avant : MON JEU LE PLUS MAÎTRISÉ (#1 des performances du joueur, en excluant void.exe / horror-terminal)
+        const topScore = scores.find((s) => s.game_id !== 'horror-terminal');
         const topGame = topScore ? gamesById.get(topScore.game_id) : null;
         if (topScore && topGame) {
           const topInfo = perPts[topScore.game_id];

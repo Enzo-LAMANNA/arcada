@@ -1583,10 +1583,10 @@
         <rect x="3" y="15" width="2" height="1" fill="#67e8f9"/><rect x="7" y="13" width="3" height="1" fill="#cffafe"/><rect x="13" y="11" width="3" height="1" fill="#ffffff"/><rect x="19" y="9" width="2" height="1" fill="#e879f9"/>
       </svg>`;
     const link = document.createElement('a');
-    link.href = '../../village.html';
+    link.href = '../../index.html';
     link.className = 'brand';
     link.setAttribute('aria-label', 'Arcada');
-    link.setAttribute('data-tooltip', 'Retour au Village Arcada');
+    link.setAttribute('data-tooltip', 'Retour à l\'accueil Local Arcada');
     link.innerHTML = arcadeLogoSvg + '<div class="brand-text"><span class="brand-name">ARCADA</span><span class="brand-sub">GAME ARCADE</span></div>';
     brandMini.replaceWith(link);
   }
@@ -2581,6 +2581,28 @@
       <rect x="10" y="9" width="5" height="2" fill="currentColor"/>
     </svg>`;
 
+  function fitFullscreenCanvas() {
+    const st = document.querySelector('.game-stage');
+    if (!st) return;
+    if (st.classList.contains('hangman-stage') || st.classList.contains('douane-stage') || st.classList.contains('sudoku-stage') || st.classList.contains('sr-stage')) {
+      return;
+    }
+    const cv = st.querySelector(':scope > canvas');
+    if (!cv) return;
+    if (!isFullscreenActive()) {
+      cv.style.width = '';
+      cv.style.height = '';
+      return;
+    }
+    const rect = st.getBoundingClientRect();
+    const natW = Number(cv.width) || 800;
+    const natH = Number(cv.height) || 600;
+    if (rect.width < 20 || rect.height < 20 || natW <= 0 || natH <= 0) return;
+    const scale = Math.min(rect.width / natW, rect.height / natH);
+    cv.style.width = `${Math.max(1, Math.floor(natW * scale))}px`;
+    cv.style.height = `${Math.max(1, Math.floor(natH * scale))}px`;
+  }
+
   function syncFullscreenUI() {
     const active = isFullscreenActive();
     document.body.classList.toggle('is-fullscreen', active);
@@ -2591,8 +2613,13 @@
     if (fsCtrlBtn) {
       fsCtrlBtn.textContent = active ? 'QUITTER PLEIN ÉCRAN' : 'PLEIN ÉCRAN';
     }
+    fitFullscreenCanvas();
+    requestAnimationFrame(fitFullscreenCanvas);
+    setTimeout(fitFullscreenCanvas, 120);
     try { window.dispatchEvent(new Event('resize')); } catch (_) {}
   }
+
+  window.addEventListener('resize', fitFullscreenCanvas);
 
   function enterFullscreen() {
     document.body.classList.add('arc-fullscreen');
@@ -2754,10 +2781,10 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=32';
+  accCss.href = '../../css/account.css?v=33';
   document.head.appendChild(accCss);
 
-  // Chargement des modules (Audio, Paramètres, Boutique/Skins & Manette Gamepad API + Tactile)
+  // Chargement des modules (Audio, Paramètres, Boutique/Skins, Amis & Manette Gamepad API + Tactile)
   if (!isDuoChild) {
     const audioSc = document.createElement('script');
     audioSc.src = '../../js/arcada-audio.js?v=3';
@@ -2765,9 +2792,14 @@
     document.head.appendChild(audioSc);
 
     const shopSc = document.createElement('script');
-    shopSc.src = '../../js/arcada-shop.js?v=1';
+    shopSc.src = '../../js/arcada-shop.js?v=3';
     shopSc.async = false;
     document.head.appendChild(shopSc);
+
+    const friendsSc = document.createElement('script');
+    friendsSc.src = '../../js/friends.js?v=4';
+    friendsSc.async = false;
+    document.head.appendChild(friendsSc);
 
     const setSc = document.createElement('script');
     setSc.src = '../../js/arcada-settings.js?v=5';
@@ -2780,7 +2812,7 @@
     document.head.appendChild(gpSc);
   }
 
-  // Construire immédiatement la barre de navigation unifiée (5 onglets sans LOCAL)
+  // Construire immédiatement la barre de navigation unifiée (6 onglets : LOCAL + VILLAGE + ONLINE + BOUTIQUE + CLASSEMENT + SUCCÈS)
   let topbarStatusSlot = null;
   let topbarAccSlot = null;
   let topbarLbLink = null;
@@ -2794,9 +2826,14 @@
     navBar.className = 'nav-links';
     navBar.setAttribute('aria-label', 'Navigation principale');
 
+    const localLink = document.createElement('a');
+    localLink.href = '../../index.html';
+    localLink.className = 'nav-link' + (isOnlineMatch ? '' : ' active');
+    localLink.textContent = 'LOCAL';
+
     const villageLink = document.createElement('a');
     villageLink.href = '../../village.html';
-    villageLink.className = 'nav-link' + (isOnlineMatch ? '' : ' active');
+    villageLink.className = 'nav-link';
     villageLink.textContent = 'VILLAGE';
 
     const onlineLink = document.createElement('a');
@@ -2825,7 +2862,7 @@
     succesLink.className = 'nav-link';
     succesLink.textContent = 'SUCCÈS';
 
-    navBar.append(villageLink, onlineLink, shopLink, lbLink, succesLink);
+    navBar.append(localLink, villageLink, onlineLink, shopLink, lbLink, succesLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
@@ -2952,7 +2989,11 @@
     });
 
     panel.append(head, track, grid);
-    stage.insertAdjacentElement('afterend', panel);
+    // Si la scène est dans un conteneur multi-colonnes (ex. .robo-layout de RoBoulon),
+    // placer les rangs EN BAS du conteneur pour garder les commandes bien à droite !
+    const layoutWrap = stage.closest('.robo-layout');
+    const anchorTarget = layoutWrap || stage;
+    anchorTarget.insertAdjacentElement('afterend', panel);
 
     let lastRenderedTierId = null;
     let lastRenderedPct = -1;
@@ -3258,7 +3299,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=49&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=51&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (window.ArcadaSkinEngine && gameSlug) {

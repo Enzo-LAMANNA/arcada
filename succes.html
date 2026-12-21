@@ -10,13 +10,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=24">
-  <link rel="stylesheet" href="css/account.css?v=32">
+  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="css/account.css?v=33">
 </head>
 <body>
   <header class="navbar">
     <div class="container navbar-inner">
-      <a href="village.html" class="brand" aria-label="Arcada">
+      <a href="index.html" class="brand" aria-label="Arcada">
         <svg class="brand-icon" viewBox="0 0 28 24" fill="none" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect x="3" y="3" width="1" height="1" fill="#67e8f9"/><rect x="24" y="3" width="1" height="1" fill="#facc15"/><rect x="25" y="16" width="1" height="1" fill="#e879f9"/>
           <rect x="2" y="13" width="3" height="1" fill="#7c3aed"/><rect x="1" y="14" width="3" height="2" fill="#6d28d9"/><rect x="3" y="12" width="3" height="1" fill="#a855f7"/>
@@ -41,6 +41,7 @@
 
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
+          <a href="index.html" class="nav-link">LOCAL</a>
           <a href="village.html" class="nav-link">VILLAGE</a>
           <a href="online.html" class="nav-link">ONLINE</a>
           <a href="boutique.html" class="nav-link">BOUTIQUE</a>
@@ -59,9 +60,12 @@
         <h1 style="display:inline-flex;align-items:center;gap:10px;"><span id="succesHeroIcon"></span><span>SUCCÈS &amp; TROPHÉES</span></h1>
         <p id="trophyHeroSub">Débloque des succès permanents et remporte des récompenses en Arcoins (AC) sur ton profil et chaque mini-jeu !</p>
       </div>
-      <div style="text-align:right;">
-        <div id="trophyTotalCounter" style="font-size:1.35rem;font-weight:700;color:#facc15;">— / —</div>
-        <div style="font-size:0.58rem;color:#94a3c4;">TROPHÉES DÉBLOQUÉS</div>
+      <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+        <div>
+          <div id="trophyTotalCounter" style="font-size:1.35rem;font-weight:700;color:#facc15;">— / —</div>
+          <div style="font-size:0.58rem;color:#94a3c4;">TROPHÉES DÉBLOQUÉS</div>
+        </div>
+        <button type="button" id="btnClaimAllTrophies" class="arc-btn arc-btn-green" style="display:none;">TOUT RÉCLAMER</button>
       </div>
     </section>
 
@@ -112,10 +116,10 @@
   <script src="js/pixel-icons.js?v=6"></script>
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=31"></script>
-  <script src="js/arcada-shop.js?v=1"></script>
+  <script src="js/arcada-shop.js?v=3"></script>
   <script src="js/achievements.js?v=9"></script>
-  <script src="js/arcada-auth.js?v=49"></script>
-  <script src="js/friends.js?v=3"></script>
+  <script src="js/arcada-auth.js?v=51"></script>
+  <script src="js/friends.js?v=4"></script>
   <script>
     const gamesById = new Map((window.ARCADA_GAMES || []).map((g) => [g.id, g]));
     const trophyTotalCounter = document.getElementById('trophyTotalCounter');
@@ -127,6 +131,7 @@
     const tierFilterBtns = document.getElementById('tierFilterBtns');
     const statusFilterSelect = document.getElementById('statusFilterSelect');
     const trophySearchInput = document.getElementById('trophySearchInput');
+    const btnClaimAllTrophies = document.getElementById('btnClaimAllTrophies');
 
     if (window.ArcadaIcons) {
       const heroIco = document.getElementById('succesHeroIcon');
@@ -193,8 +198,54 @@
       });
     }
 
+    function syncClaimAllButton() {
+      if (!btnClaimAllTrophies) return;
+      const isLogged = Boolean(window.ArcadaAuth && window.ArcadaAuth.getState().user);
+      if (!isLogged || !lastEval || !Array.isArray(lastEval.items)) {
+        btnClaimAllTrophies.style.display = 'none';
+        return;
+      }
+      const claimable = lastEval.items.filter((t) => t.unlocked && !claimedSet.has(t.id));
+      if (claimable.length === 0) {
+        btnClaimAllTrophies.style.display = 'none';
+        return;
+      }
+      const totalAc = claimable.reduce((acc, t) => acc + Math.max(0, Number(t.rewardAc || 150)), 0);
+      btnClaimAllTrophies.style.display = 'inline-flex';
+      btnClaimAllTrophies.disabled = false;
+      btnClaimAllTrophies.textContent = `TOUT RÉCLAMER (${claimable.length}) · +${totalAc.toLocaleString('fr-FR')} AC`;
+    }
+
+    if (btnClaimAllTrophies) {
+      btnClaimAllTrophies.addEventListener('click', async () => {
+        if (!lastEval || !Array.isArray(lastEval.items)) return;
+        const claimable = lastEval.items.filter((t) => t.unlocked && !claimedSet.has(t.id));
+        if (!claimable.length) return;
+        btnClaimAllTrophies.disabled = true;
+        btnClaimAllTrophies.textContent = 'RÉCLAMATION...';
+        try {
+          const payload = claimable.map((t) => ({ id: t.id, amountAc: Math.max(0, Number(t.rewardAc || 150)) }));
+          const res = window.ArcadaAuth.claimAllAchievements
+            ? await window.ArcadaAuth.claimAllAchievements(payload)
+            : null;
+          if (res && res.ok) {
+            (res.claimedIds || claimable.map((t) => t.id)).forEach((id) => claimedSet.add(id));
+          } else {
+            for (const item of payload) {
+              const r = await window.ArcadaAuth.claimAchievementReward(item.id, item.amountAc);
+              if (r && r.ok) claimedSet.add(item.id);
+            }
+          }
+          renderTrophyList();
+        } catch (_) {
+          syncClaimAllButton();
+        }
+      });
+    }
+
     function renderTrophyList() {
       if (!lastEval) return;
+      syncClaimAllButton();
       const q = normalizeStr(trophySearchInput.value.trim());
       const stFilter = statusFilterSelect.value || 'all';
 

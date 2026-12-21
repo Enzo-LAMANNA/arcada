@@ -13,14 +13,27 @@
   });
 
   const CATEGORIES = Object.freeze([
-    { id: 'game_skin',  label: 'SKINS DE JEUX',      short: 'SKINS JEUX' },
-    { id: 'village',    label: 'AVATARS VILLAGE',    short: 'VILLAGE' },
+    { id: 'aura',       label: 'AURAS PIXEL ART',    short: 'AURAS' },
     { id: 'name_color', label: 'COULEURS DE PSEUDO', short: 'COULEURS' },
-    { id: 'avatar',     label: 'AVATARS PROFIL',     short: 'AVATARS' },
     { id: 'title',      label: 'ÉTIQUETTES / TITRES',short: 'TITRES' },
+    { id: 'avatar',     label: 'AVATARS PROFIL',     short: 'AVATARS' },
     { id: 'banner',     label: 'BANNIÈRES PROFIL',   short: 'BANNIÈRES' },
-    { id: 'theme',      label: 'THÈMES DE PROFIL',   short: 'THÈMES' }
+    { id: 'theme',      label: 'THÈMES DE PROFIL',   short: 'THÈMES' },
+    { id: 'village',    label: 'AVATARS VILLAGE',    short: 'VILLAGE' },
+    { id: 'game_skin',  label: 'SKINS DE JEUX',      short: 'SKINS JEUX' }
   ]);
+
+  // ==================== 0. AURAS PIXEL ART (VISIBLES PARTOUT : PROFIL, PSEUDO, CLASSEMENT) ====================
+  const AURA_ITEMS = [
+    { id: 'au_cyan_halo',      category: 'aura', name: 'Halo Cyber Cyan',        desc: 'Anneau néon cyan pixel art pulsant autour de ton pseudo et avatar.',        rarity: 'commun',     price: 900,   auraClass: 'arc-aura-cyan-halo',      colors: ['#22d3ee', '#38bdf8', '#cffafe'], style: 'halo' },
+    { id: 'au_emerald_sparks', category: 'aura', name: 'Orbes Matrix Émeraude',  desc: 'Particules digitales vert néon en orbite pixelisée.',                       rarity: 'commun',     price: 1000,  auraClass: 'arc-aura-emerald-sparks', colors: ['#22c55e', '#4ade80', '#bbf7d0'], style: 'orbs' },
+    { id: 'au_flame_crimson',  category: 'aura', name: 'Flammes Cramoisies',     desc: 'Flammes pixel art ardentes qui crépitent autour de ton identité.',          rarity: 'rare',       price: 2400,  auraClass: 'arc-aura-flame-crimson',  colors: ['#ef4444', '#f97316', '#fde047'], style: 'flames' },
+    { id: 'au_frost_orbit',    category: 'aura', name: 'Orbite Polaire',         desc: 'Éclats de givre et cristaux bleus gravitants autour de ton profil.',        rarity: 'rare',       price: 3200,  auraClass: 'arc-aura-frost-orbit',    colors: ['#38bdf8', '#bae6fd', '#ffffff'], style: 'orbs' },
+    { id: 'au_plasma_orbs',    category: 'aura', name: 'Orbes Plasma Néon',      desc: 'Orbes électriques violet et cyan gravitant en continu.',                    rarity: 'epique',     price: 6200,  auraClass: 'arc-aura-plasma-orbs',    colors: ['#a855f7', '#22d3ee', '#f472b6'], style: 'orbs' },
+    { id: 'au_solar_crown',    category: 'aura', name: 'Halo Solaire Impérial',  desc: 'Rayonnement doré ardent digne des champions d\'Arcada.',                    rarity: 'epique',     price: 8800,  auraClass: 'arc-aura-solar-crown',    colors: ['#facc15', '#f59e0b', '#fef9c3'], style: 'flames' },
+    { id: 'au_void_pulse',     category: 'aura', name: 'Impulsion Néant X',      desc: 'Halo noir néon à décharges cyan et magenta ultra-rares.',                   rarity: 'legendaire', price: 18000, auraClass: 'arc-aura-void-pulse',     colors: ['#090b1a', '#22d3ee', '#ff2a85'], style: 'halo' },
+    { id: 'au_prism_nova',     category: 'aura', name: 'Nova Prismatique',       desc: 'Aura arc-en-ciel légendaire combinant halo, flammes et orbes pixel art.',   rarity: 'legendaire', price: 28000, auraClass: 'arc-aura-prism-nova',     colors: ['#22d3ee', '#ff2a85', '#facc15'], style: 'prism' }
+  ];
 
   // ==================== 1. SKINS VILLAGE DE DÉPART (GRATUITS) + EXCLUSIFS ====================
   const VILLAGE_ITEMS = [
@@ -111,6 +124,7 @@
     { id: 'tt_noctambule',  category: 'title', name: 'NOCTAMBULE',      desc: 'Pour les joueurs qui veillent dans Night City.',        rarity: 'commun',     price: 500,   tagText: 'NOCTAMBULE',      color: '#67e8f9', bg: '#0c1d36' },
     { id: 'tt_retro_fan',   category: 'title', name: '16-BIT LOVER',    desc: 'Passionné d\'arcade authentique.',                      rarity: 'commun',     price: 750,   tagText: '16-BIT LOVER',    color: '#a78bfa', bg: '#1e1342' },
     { id: 'tt_speedrunner', category: 'title', name: 'SPEEDRUNNER',     desc: 'Toujours à la chasse au millième de seconde.',          rarity: 'rare',       price: 1600,  tagText: 'SPEEDRUNNER',     color: '#4ade80', bg: '#0b2919' },
+    { id: 'tt_larper',      category: 'title', name: 'larper',          desc: 'Étiquette culte et décalée de la communauté Arcada.',   rarity: 'rare',       price: 2200,  tagText: 'larper',          color: '#f472b6', bg: '#2c0f38' },
     { id: 'tt_pilote',      category: 'title', name: 'PILOTE NÉON',     desc: 'As du volant sur tous les circuits.',                   rarity: 'rare',       price: 2400,  tagText: 'PILOTE NÉON',     color: '#38bdf8', bg: '#0a203b' },
     { id: 'tt_chasseur',    category: 'title', name: 'CHASSEUR DE WR',  desc: 'Personne n\'est en sécurité face à tes scores.',        rarity: 'rare',       price: 3400,  tagText: 'CHASSEUR DE WR',  color: '#facc15', bg: '#2b1e06' },
     { id: 'tt_ombre',       category: 'title', name: 'OMBRE CYBER',     desc: 'Discret, rapide et implacable.',                        rarity: 'epique',     price: 5500,  tagText: 'OMBRE CYBER',     color: '#f472b6', bg: '#2e0b24' },
@@ -338,12 +352,13 @@
   });
 
   const CATALOG = Object.freeze([
-    ...VILLAGE_ITEMS,
+    ...AURA_ITEMS,
     ...NAME_COLOR_ITEMS,
-    ...AVATAR_ITEMS,
     ...TITLE_ITEMS,
+    ...AVATAR_ITEMS,
     ...BANNER_ITEMS,
     ...THEME_ITEMS,
+    ...VILLAGE_ITEMS,
     ...GAME_SKIN_ITEMS
   ]);
 
@@ -356,6 +371,7 @@
   let ownedIds = new Set(STARTER_ITEM_IDS);
   let equipped = {
     village: 'village_starter_male',
+    aura: null,
     name_color: null,
     avatar: null,
     title: null,
@@ -371,6 +387,7 @@
     const gs = (src.game_skins && typeof src.game_skins === 'object') ? { ...src.game_skins } : {};
     return {
       village: typeof src.village === 'string' && CATALOG_MAP.has(src.village) ? src.village : 'village_starter_male',
+      aura: typeof src.aura === 'string' && CATALOG_MAP.has(src.aura) ? src.aura : null,
       name_color: typeof src.name_color === 'string' && CATALOG_MAP.has(src.name_color) ? src.name_color : null,
       avatar: typeof src.avatar === 'string' && CATALOG_MAP.has(src.avatar) ? src.avatar : null,
       title: typeof src.title === 'string' && CATALOG_MAP.has(src.title) ? src.title : null,
@@ -540,6 +557,57 @@
     ctx.fillRect(w - 14, 11, 2, 2);
     ctx.fillStyle = 'rgba(250,204,21,0.4)';
     ctx.fillRect(w - 22, h - 14, 2, 2);
+
+    if (item.category === 'aura') {
+      const cols = item.colors || ['#22d3ee', '#a855f7', '#ffffff'];
+      const cx = Math.floor(w / 2);
+      const cy = Math.floor(h / 2);
+      const r = Math.floor(Math.min(w, h) * 0.34);
+      // Halo pixel art concentrique
+      ctx.fillStyle = cols[0];
+      ctx.globalAlpha = 0.24;
+      ctx.fillRect(cx - r - 6, cy - r - 6, (r + 6) * 2, (r + 6) * 2);
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = cols[1];
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = cols[0];
+      ctx.lineWidth = 3;
+      ctx.strokeRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.strokeStyle = cols[2];
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - r + 5, cy - r + 5, (r - 5) * 2, (r - 5) * 2);
+
+      if (item.style === 'flames' || item.style === 'prism') {
+        const flamePts = [[-r + 2, -r - 8, 6, 10], [-6, -r - 12, 8, 14], [r - 8, -r - 9, 6, 11], [-r - 7, -4, 7, 10], [r, -4, 7, 10]];
+        flamePts.forEach(([fx, fy, fw, fh], idx) => {
+          ctx.fillStyle = cols[idx % cols.length];
+          ctx.fillRect(cx + fx, cy + fy, fw, fh);
+          ctx.fillStyle = cols[2];
+          ctx.fillRect(cx + fx + 2, cy + fy + 2, Math.max(2, fw - 4), Math.max(2, fh - 5));
+        });
+      }
+      if (item.style === 'orbs' || item.style === 'prism' || item.style === 'halo') {
+        const orbs = [[-r - 8, -r - 4], [r + 2, -r - 6], [-r - 6, r - 2], [r + 2, r + 2], [0, -r - 10], [0, r + 4]];
+        orbs.forEach(([ox, oy], idx) => {
+          ctx.fillStyle = cols[idx % cols.length];
+          ctx.fillRect(cx + ox, cy + oy, 6, 6);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(cx + ox + 2, cy + oy + 2, 2, 2);
+        });
+      }
+      // Silhouette joueur pixel art au centre
+      ctx.fillStyle = '#090d22';
+      ctx.fillRect(cx - 12, cy - 14, 24, 28);
+      ctx.fillStyle = cols[1];
+      ctx.fillRect(cx - 8, cy - 10, 16, 10);
+      ctx.fillStyle = cols[2];
+      ctx.fillRect(cx - 5, cy - 7, 3, 3);
+      ctx.fillRect(cx + 2, cy - 7, 3, 3);
+      ctx.fillStyle = cols[0];
+      ctx.fillRect(cx - 10, cy + 2, 20, 10);
+      return;
+    }
 
     if (item.category === 'name_color') {
       ctx.fillStyle = '#0d1330';

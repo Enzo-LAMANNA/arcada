@@ -1668,11 +1668,47 @@
     const { data, error } = await client.rpc('claim_hourly_quest', { p_slot: Number(slot) });
     if (error) throw new Error(error.message || 'Impossible de récupérer la récompense.');
     if (data && data.ok === false) throw new Error(data.error || 'Quête non terminée ou déjà réclamée.');
-    if (data && typeof data.arcoins === 'number' && state.profile) {
-      state.profile = { ...state.profile, arcoins: Number(data.arcoins) };
+    const nextAc = data && data.arcoins != null ? Number(data.arcoins) : NaN;
+    if (Number.isFinite(nextAc) && state.profile) {
+      state.profile = { ...state.profile, arcoins: nextAc };
       notify();
+    } else if (state.user) {
+      await fetchProfile(state.user.id).catch(() => {});
     }
     return data;
+  }
+
+  async function claimAllHourlyQuests(slotsFallback = null) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connecte-toi pour récupérer tes récompenses.');
+    try {
+      const { data, error } = await client.rpc('claim_all_hourly_quests');
+      if (!error && data && data.ok !== false) {
+        const nextAc = data.arcoins != null ? Number(data.arcoins) : NaN;
+        if (Number.isFinite(nextAc) && state.profile) {
+          state.profile = { ...state.profile, arcoins: nextAc };
+          notify();
+        } else if (state.user) {
+          await fetchProfile(state.user.id).catch(() => {});
+        }
+        return data;
+      }
+    } catch (_) {}
+    // Fallback séquentiel si le RPC batch n'est pas encore déployé
+    const slots = Array.isArray(slotsFallback) && slotsFallback.length ? slotsFallback : [1, 2, 3];
+    let claimedCount = 0;
+    let totalAdded = 0;
+    for (const s of slots) {
+      try {
+        const r = await claimHourlyQuest(s);
+        if (r && r.ok !== false) {
+          claimedCount++;
+          totalAdded += Math.max(0, Number(r.reward_ac || r.added || 0));
+        }
+      } catch (_) {}
+    }
+    return { ok: claimedCount > 0, claimed_count: claimedCount, total_reward_ac: totalAdded, arcoins: state.profile ? Number(state.profile.arcoins || 0) : 0 };
   }
 
   async function claimAchievementReward(achId, amountAc) {
@@ -1683,14 +1719,51 @@
         p_ach_id: String(achId),
         p_amount_ac: Math.max(0, Math.round(Number(amountAc) || 0))
       });
-      if (!error && data && data.ok && typeof data.arcoins === 'number' && state.profile) {
-        state.profile = { ...state.profile, arcoins: Number(data.arcoins) };
+      const nextAc = data && data.arcoins != null ? Number(data.arcoins) : NaN;
+      if (!error && data && data.ok && Number.isFinite(nextAc) && state.profile) {
+        state.profile = { ...state.profile, arcoins: nextAc };
         notify();
       }
       return error ? null : data;
     } catch (_) {
       return null;
     }
+  }
+
+  async function claimAllAchievements(claimsList) {
+    await init();
+    if (!state.configured || !client || !state.user) return { ok: false, claimedIds: [], total_reward_ac: 0 };
+    const clean = (Array.isArray(claimsList) ? claimsList : [])
+      .map((c) => ({ ach_id: String(c.id || c.ach_id || ''), amount_ac: Math.max(0, Math.round(Number(c.amountAc || c.amount_ac || 0))) }))
+      .filter((c) => c.ach_id && c.amount_ac > 0);
+    if (!clean.length) return { ok: false, claimedIds: [], total_reward_ac: 0 };
+    try {
+      const { data, error } = await client.rpc('claim_all_achievements', { p_claims: clean });
+      if (!error && data && data.ok) {
+        const nextAc = data.arcoins != null ? Number(data.arcoins) : NaN;
+        if (Number.isFinite(nextAc) && state.profile) {
+          state.profile = { ...state.profile, arcoins: nextAc };
+          notify();
+        }
+        return {
+          ok: true,
+          claimedIds: Array.isArray(data.claimed_ids) ? data.claimed_ids : clean.map((c) => c.ach_id),
+          total_reward_ac: Number(data.total_reward_ac || 0),
+          arcoins: Number.isFinite(nextAc) ? nextAc : Number(state.profile?.arcoins || 0)
+        };
+      }
+    } catch (_) {}
+    // Fallback séquentiel garanti
+    const claimedIds = [];
+    let totalAdded = 0;
+    for (const c of clean) {
+      const res = await claimAchievementReward(c.ach_id, c.amount_ac);
+      if (res && res.ok) {
+        claimedIds.push(c.ach_id);
+        totalAdded += Math.max(0, Number(res.added || c.amount_ac));
+      }
+    }
+    return { ok: claimedIds.length > 0, claimedIds, total_reward_ac: totalAdded, arcoins: Number(state.profile?.arcoins || 0) };
   }
 
   async function getMyClaimedAchievements() {
@@ -3214,15 +3287,28 @@
     const cos = playerObj && typeof playerObj === 'object' ? getPlayerCosmetics(playerObj) : { equipped_cosmetics: {} };
     const topRank = Number(globalRankOverride) || (uid ? Number(top3UserRankMap.get(uid) || 0) : 0);
 
-    // Nettoie d'anciennes classes
+    // Nettoie d'anciennes classes (couleur pseudo + auras)
     el.classList.remove(
       'arc-name-default', 'arc-name-admin-rainbow',
       'arc-name-top1-rainbow', 'arc-name-top2-red', 'arc-name-top3-violet',
       'arc-nc-prism', 'arc-nc-cyan', 'arc-nc-emerald', 'arc-nc-pink', 'arc-nc-gold',
-      'arc-nc-ice', 'arc-nc-sunset', 'arc-nc-plasma', 'arc-nc-crimson', 'arc-nc-aurora', 'arc-nc-noir-neon'
+      'arc-nc-ice', 'arc-nc-sunset', 'arc-nc-plasma', 'arc-nc-crimson', 'arc-nc-aurora', 'arc-nc-noir-neon',
+      'arc-has-aura',
+      'arc-aura-cyan-halo', 'arc-aura-emerald-sparks', 'arc-aura-flame-crimson',
+      'arc-aura-frost-orbit', 'arc-aura-plasma-orbs', 'arc-aura-solar-crown',
+      'arc-aura-void-pulse', 'arc-aura-prism-nova'
     );
     el.style.color = '';
     el.style.textShadow = '';
+
+    // Applique l'aura équipée (visible partout autour/sur le pseudo par tout le monde)
+    const auraId = cos.equipped_cosmetics && cos.equipped_cosmetics.aura;
+    if (auraId && window.ArcadaShop && typeof window.ArcadaShop.getItemById === 'function') {
+      const auraItem = window.ArcadaShop.getItemById(auraId);
+      if (auraItem && auraItem.auraClass) {
+        el.classList.add('arc-has-aura', auraItem.auraClass);
+      }
+    }
 
     if (isAdmin(username)) {
       el.classList.add('arc-name-admin-rainbow');
@@ -3292,12 +3378,20 @@
     return count > 0 ? frag : null;
   }
 
-  // Rendu sûr d'un avatar (Shop Pixel Avatar équipé OU photo Supabase sécurisée OU initiale)
+  // Rendu sûr d'un avatar (Shop Pixel Avatar équipé OU photo Supabase sécurisée OU initiale) + Aura équipée
   function createAvatarEl(profile, sizeClass = '') {
     const wrap = document.createElement('span');
     wrap.className = `arc-avatar ${sizeClass}`.trim();
 
     const cos = profile && typeof profile === 'object' ? getPlayerCosmetics(profile) : { equipped_cosmetics: {} };
+    const auraId = cos.equipped_cosmetics && cos.equipped_cosmetics.aura;
+    const auraItem = (auraId && window.ArcadaShop && typeof window.ArcadaShop.getItemById === 'function')
+      ? window.ArcadaShop.getItemById(auraId)
+      : null;
+    if (auraItem && auraItem.auraClass) {
+      wrap.classList.add('arc-avatar-aura', auraItem.auraClass);
+    }
+
     const shopAvatarId = cos.equipped_cosmetics && cos.equipped_cosmetics.avatar;
     if (shopAvatarId && window.ArcadaShop && typeof window.ArcadaShop.createShopAvatarSvg === 'function') {
       const svg = window.ArcadaShop.createShopAvatarSvg(shopAvatarId, 36);
@@ -3316,7 +3410,7 @@
       img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
       img.onerror = () => {
-        img.replaceWith(createAvatarEl({ username: profile.username }, sizeClass));
+        img.replaceWith(createAvatarEl({ username: profile.username, equipped_cosmetics: cos.equipped_cosmetics }, sizeClass));
       };
       return img;
     }
@@ -4565,9 +4659,10 @@
         friendsBadge.setAttribute('data-friends-notif-badge', '1');
         friendsBtn.append(friendsLbl, friendsBadge);
         friendsBtn.addEventListener('click', () => {
-          if (window.ArcadaFriends && typeof window.ArcadaFriends.open === 'function') {
-            window.ArcadaFriends.open();
-          }
+          const fr = window.ArcadaFriends;
+          if (!fr) return;
+          if (typeof fr.open === 'function') fr.open('friends');
+          else if (typeof fr.openFriendsModal === 'function') fr.openFriendsModal('friends');
         });
 
         const pill = document.createElement('a');
@@ -5439,7 +5534,9 @@
     getMyHourlyQuests,
     reportQuestProgress,
     claimHourlyQuest,
+    claimAllHourlyQuests,
     claimAchievementReward,
+    claimAllAchievements,
     getMyClaimedAchievements,
     recordPlaytime,
     formatPlaytime,
