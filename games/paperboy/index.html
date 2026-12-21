@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
 </head>
 <body>
   <header class="topbar">
@@ -80,7 +80,7 @@
 
   <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
 
-  <script src="../common.js?v=47"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
       'use strict';
@@ -179,24 +179,40 @@
         },
         hard: {
           label: 'DIFFICILE',
-          baseSpeed: 146,
-          minSpeed: 84,
-          maxSpeed: 245,
+          baseSpeed: 138,
+          minSpeed: 80,
+          maxSpeed: 238,
           latSpeed: 272,
           startLives: 3,
           startPapers: 10,
           bundleCount: 6,
-          trafficInterval: 2.55,
-          hazardScale: 0.95,
-          dogSpeed: 132,
+          trafficInterval: 2.85,
+          hazardScale: 0.92,
+          dogSpeed: 126,
           bonusTime: 18,
           scoreMult: 1.5
         }
       };
 
-      // Progression crescendo douce : Jour 1 très accessible (0.78), montée progressive rue après rue
-      function getDayScale(d) {
-        return Math.min(1.45, 0.78 + Math.max(0, (d || 1) - 1) * 0.09);
+      // Progression crescendo au fil des jours ET de la distance parcourue (Jour 1 accueillant -> montée soutenue)
+      function getDayScale(d, sPos) {
+        const dayBase = 0.70 + Math.max(0, (d || 1) - 1) * 0.11;
+        const distFrac = typeof sPos === 'number'
+          ? clamp((sPos - START_MARGIN) / Math.max(1, STREET_END_S - START_MARGIN), 0, 1)
+          : 0;
+        return Math.min(1.58, dayBase + distFrac * 0.12);
+      }
+
+      function getSkinPal() {
+        if (duoTheme || !window.ArcadaSkinEngine) return null;
+        const sk = window.ArcadaSkinEngine.getEquippedGameSkin('paperboy');
+        const p = sk && (sk.palette || sk);
+        if (!p || !p.primary) return null;
+        return {
+          primary: p.primary,
+          secondary: p.secondary || p.primary,
+          accent: p.accent || '#facc15'
+        };
       }
 
       // ==================== ÉTAT GLOBAL ====================
@@ -250,7 +266,8 @@
         crashTimer: 0,
         crashDir: 1,
         curbHop: 0,
-        lastCurbSide: 0
+        lastCurbSide: 0,
+        edgeScrape: 0
       };
 
       let houses = [];
@@ -1198,7 +1215,7 @@
 
       function generateDay(day) {
         const cfg = DIFF_CONFIG[difficulty];
-        const dayScale = 1 + Math.min(day - 1, 10) * 0.09;
+        const dayScale = getDayScale(day, START_MARGIN);
 
         houses = [];
         props = [];
@@ -1208,7 +1225,7 @@
         thrownPapers = [];
         particles = [];
         popups = [];
-        trafficTimer = 0.8;
+        trafficTimer = day === 1 ? 1.55 : Math.max(0.75, 1.35 - (day - 1) * 0.12);
 
         inBonusCourse = false;
         bonusEndedEarly = false;
@@ -1292,6 +1309,32 @@
               s: lotS + 216
             });
           }
+
+          // Obstacles de bordure gauche (haies taillées + bouches/arbres couvrant l'extrême gauche u minimal)
+          if (i % 2 === 0 || day >= 2) {
+            props.push({
+              kind: 'hedge',
+              u: -18,
+              s: lotS + 196
+            });
+          }
+          if (i % 2 === 1) {
+            props.push({
+              kind: 'edgeTree',
+              u: -22,
+              s: lotS + 98,
+              treeIdx: (i + day) % assets.trees.length
+            });
+          }
+
+          // Bornes / bouches de bordure droite pour empêcher le campement sur le caniveau droit
+          if (i % 2 === 0) {
+            props.push({
+              kind: 'hydrant',
+              u: 280,
+              s: lotS + 128
+            });
+          }
         }
 
         // Arbres avant la 1re maison pour un décor plein dès le départ
@@ -1311,10 +1354,10 @@
           });
         }
 
-        // 3. Générer les obstacles vivants le long de la rue (espacement généreux au début puis crescendo)
-        const dayScaleProg = getDayScale(day);
+        // 3. Générer les obstacles vivants le long de la rue (espacement généreux au Jour 1 puis crescendo marqué)
+        const dayScaleProg = getDayScale(day, START_MARGIN + LOT_LENGTH * 4);
         const hazardTypes = ['dog', 'roadwork', 'pedestrian', 'mower', 'skater', 'backingCar'];
-        const hazardSpacing = Math.max(195, Math.round(410 / (cfg.hazardScale * dayScaleProg)));
+        const hazardSpacing = Math.max(150, Math.round(455 / (cfg.hazardScale * dayScaleProg)));
         let nextHazS = START_MARGIN + 250;
         let lastType = '';
 
@@ -1329,33 +1372,34 @@
           if (type === 'dog') {
             obstacles.push({
               kind: 'dog',
-              u: -22,
+              u: -20,
               s: nextHazS,
-              homeU: -22,
+              homeU: -20,
               state: 'wait', // 'wait' | 'chase' | 'scared'
               anim: rand(0, 6.28),
-              speed: cfg.dogSpeed * Math.min(dayScaleProg, 1.32),
+              speed: cfg.dogSpeed * Math.min(dayScaleProg, 1.42),
               barkTimer: 0,
               coat: Math.random() < 0.5 ? '#92400e' : '#d97706'
             });
           } else if (type === 'roadwork') {
-            // Travaux / bouche d'égout ouverte sur bord du trottoir ou voie de gauche
-            const onRoad = Math.random() < 0.65;
+            // Travaux / bouche d'égout ouverte sur trottoir, voie gauche OU voie droite jusqu'à la bordure
+            const zoneRoll = Math.random();
+            const rwU = zoneRoll < 0.34 ? rand(34, 66) : (zoneRoll < 0.67 ? rand(108, 164) : rand(242, 274));
             obstacles.push({
               kind: 'roadwork',
-              u: onRoad ? rand(106, 154) : rand(40, 66),
+              u: rwU,
               s: nextHazS,
               steamTimer: rand(0, 1)
             });
           } else if (type === 'pedestrian') {
-            const crossing = Math.random() < 0.30;
+            const crossing = Math.random() < 0.34;
             obstacles.push({
               kind: 'pedestrian',
               u: crossing ? 22 : rand(24, 62),
               s: nextHazS,
               crossing,
               dir: crossing ? 1 : (Math.random() < 0.5 ? 1 : -1),
-              speed: (crossing ? rand(34, 54) : rand(26, 42)) * Math.min(dayScaleProg, 1.25),
+              speed: (crossing ? rand(34, 54) : rand(26, 42)) * Math.min(dayScaleProg, 1.35),
               shirt: ['#ec4899', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981'][randInt(0, 4)],
               stunned: 0,
               anim: rand(0, 6.28)
@@ -1363,23 +1407,23 @@
           } else if (type === 'mower') {
             obstacles.push({
               kind: 'mower',
-              u: -8,
+              u: -14,
               s: nextHazS,
-              minU: -34,
-              maxU: 56,
+              minU: -24,
+              maxU: 60,
               dir: 1,
-              speed: rand(40, 62) * Math.min(dayScaleProg, 1.28),
+              speed: rand(40, 62) * Math.min(dayScaleProg, 1.35),
               anim: 0,
               stunned: 0
             });
           } else if (type === 'skater') {
             obstacles.push({
               kind: 'skater',
-              u: rand(34, 130),
+              u: rand(34, 150),
               s: nextHazS + 80,
-              baseU: rand(42, 118),
+              baseU: rand(42, 138),
               phase: rand(0, 6.28),
-              speed: rand(50, 74) * Math.min(dayScaleProg, 1.28),
+              speed: rand(50, 74) * Math.min(dayScaleProg, 1.36),
               stunned: 0,
               shirt: ['#f43f5e', '#22d3ee', '#a3e635'][randInt(0, 2)]
             });
@@ -1403,27 +1447,30 @@
               // Repli propre sur des travaux si aucune allée libre à proximité
               obstacles.push({
                 kind: 'roadwork',
-                u: rand(108, 154),
+                u: Math.random() < 0.5 ? rand(108, 158) : rand(244, 274),
                 s: nextHazS,
                 steamTimer: rand(0, 1)
               });
             }
           }
 
-          nextHazS += hazardSpacing + rand(-25, 65);
+          nextHazS += hazardSpacing + rand(-22, 55);
         }
 
-        // Circulation initiale allégée au Jour 1
-        spawnTrafficCar(START_MARGIN + 760, true);
+        // Circulation initiale allégée au Jour 1 puis plus présente jour après jour
+        spawnTrafficCar(START_MARGIN + 780, true);
         if (day >= 2) {
           spawnTrafficCar(START_MARGIN + 1320, false);
+        }
+        if (day >= 4) {
+          spawnTrafficCar(START_MARGIN + 1860, true);
         }
 
         // 4. Générer le Parcours Bonus BMX (s: STREET_END_S .. DAY_END_S)
         const bonusStart = STREET_END_S + 140;
         // 2 paquets de recharge gratuits à l'entrée et au milieu du parcours bonus
-        bundles.push({ u: 140, s: STREET_END_S + 70, collected: false, pulse: 0 });
-        bundles.push({ u: 140, s: STREET_END_S + 780, collected: false, pulse: 2 });
+        bundles.push({ u: 142, s: STREET_END_S + 70, collected: false, pulse: 0 });
+        bundles.push({ u: 142, s: STREET_END_S + 780, collected: false, pulse: 2 });
 
         // Cibles (bullseyes) à gauche du parcours bonus
         const targetCount = 7;
@@ -1441,10 +1488,10 @@
           });
         }
 
-        // Tremplins + flaques/barrières à sauter ou esquiver
-        const lanes = [44, 142, 240];
+        // Tremplins + flaques/barrières + obstacles de bordure gauche/droite (zéro couloir safe permanent sur les bords !)
+        const lanes = [36, 142, 248];
         for (let r = 0; r < 6; r++) {
-          const rs = bonusStart + r * 210 + 100;
+          const rs = bonusStart + r * 210 + 96;
           const rampLane = lanes[(r + day) % 3];
           bonusItems.push({
             kind: 'ramp',
@@ -1464,6 +1511,17 @@
             u: barLane,
             s: rs + 42
           });
+          // Cônes / chicanes sur les deux bordures extrêmes en quinconce (couvre u=8..42 et u=242..276)
+          bonusItems.push({
+            kind: 'cone',
+            u: 22,
+            s: rs + 114
+          });
+          bonusItems.push({
+            kind: 'cone',
+            u: 262,
+            s: rs + 136
+          });
         }
 
         // Réinitialiser la position du cycliste pour la nouvelle journée
@@ -1471,7 +1529,7 @@
         player.s = 138;
         player.z = 0;
         player.vz = 0;
-        player.speed = cfg.baseSpeed * getDayScale(day);
+        player.speed = cfg.baseSpeed * getDayScale(day, START_MARGIN);
         player.screenDs = 138;
         player.lean = 0;
         player.crashed = false;
@@ -1479,15 +1537,16 @@
         player.invulnTimer = 1.2;
         player.throwAnim = 0;
         player.throwCooldown = 0;
+        player.edgeScrape = 0;
         camS = player.s - player.screenDs;
       }
 
       function spawnTrafficCar(forcedS, forcedOncoming) {
         const cfg = DIFF_CONFIG[difficulty];
-        const dayScale = getDayScale(dayNum);
-        const oncoming = (typeof forcedOncoming === 'boolean') ? forcedOncoming : (Math.random() < 0.56);
-        const laneU = oncoming ? rand(236, 266) : rand(128, 154);
         const spawnS = (typeof forcedS === 'number') ? forcedS : (camS + H + 120);
+        const dayScale = getDayScale(dayNum, spawnS);
+        const oncoming = (typeof forcedOncoming === 'boolean') ? forcedOncoming : (Math.random() < 0.56);
+        const laneU = oncoming ? rand(236, 272) : rand(122, 166);
 
         // Ne pas faire apparaître de voiture dans le parcours bonus ou collée à une autre
         if (spawnS > STREET_END_S - 110) return;
@@ -1726,10 +1785,10 @@
 
         // --- ÉTAT 'playing' ---
         const cfg = DIFF_CONFIG[difficulty];
-        const dayScale = getDayScale(dayNum);
+        const dayScale = getDayScale(dayNum, player.s);
         const cruiseSpd = cfg.baseSpeed * dayScale;
-        const minSpd = cfg.minSpeed * Math.min(dayScale, 1.32);
-        const maxSpd = cfg.maxSpeed * Math.min(dayScale, 1.42);
+        const minSpd = cfg.minSpeed * Math.min(dayScale, 1.38);
+        const maxSpd = cfg.maxSpeed * Math.min(dayScale, 1.48);
 
         if (comboTimer > 0) {
           comboTimer -= dt;
@@ -1826,9 +1885,37 @@
           player.u += latInput * latSpd * dt;
           player.lean += (latInput - player.lean) * Math.min(1, dt * 16);
 
-          const minU = inBonusCourse ? 4 : -34;
-          const maxU = inBonusCourse ? 280 : 292;
+          const minU = inBonusCourse ? 8 : -24;
+          const maxU = inBonusCourse ? 276 : 286;
           player.u = clamp(player.u, minU, maxU);
+
+          // Ralentissement + raclage/collision si le vélo colle aux bordures extrêmes (rue ou BMX)
+          const scrapingEdge = (player.u <= minU + 4) || (player.u >= maxU - 4);
+          if (scrapingEdge && player.z <= 2) {
+            player.speed = Math.min(player.speed, cruiseSpd * 0.58);
+            player.edgeScrape += dt;
+            if (Math.random() < dt * 22) {
+              particles.push({
+                u: player.u + (player.u <= minU + 4 ? -4 : 4),
+                s: player.s - 8,
+                z: 4,
+                vu: (player.u <= minU + 4 ? 1 : -1) * rand(22, 52),
+                vs: -28,
+                vz: rand(30, 68),
+                grav: 260,
+                color: Math.random() < 0.5 ? '#facc15' : '#fb923c',
+                size: 3,
+                life: 0.26,
+                maxLife: 0.26
+              });
+            }
+            if (player.edgeScrape >= 0.75) {
+              player.edgeScrape = 0;
+              crashPlayer('BORDURE !');
+            }
+          } else {
+            player.edgeScrape = Math.max(0, player.edgeScrape - dt * 1.6);
+          }
 
           // Petit rebond réaliste en franchissant le trottoir (u = 82)
           const curbSide = player.u > 82 ? 1 : 0;
@@ -1919,7 +2006,7 @@
           }
         }
 
-        // 4. Décors interactifs (poubelles & bouches incendie — hitboxes indulgentes)
+        // 4. Décors interactifs (poubelles, bouches incendie, haies & arbres de bordure gauche)
         for (const p of props) {
           if (p.kind === 'trashcan') {
             if (p.tipAnim > 0 && p.tipAnim < 1) {
@@ -1933,22 +2020,32 @@
             }
           } else if (p.kind === 'hydrant') {
             if (!player.crashed && player.z < 16 &&
-                Math.abs(player.u - p.u) < 10 && Math.abs(player.s - p.s) < 10) {
+                Math.abs(player.u - p.u) < 12 && Math.abs(player.s - p.s) < 11) {
               crashPlayer('BOUCHE INCENDIE !');
+            }
+          } else if (p.kind === 'hedge') {
+            if (!player.crashed && player.z < 18 &&
+                Math.abs(player.u - p.u) < 16 && Math.abs(player.s - p.s) < 13) {
+              crashPlayer('HAIE !');
+            }
+          } else if (p.kind === 'edgeTree') {
+            if (!player.crashed && player.z < 24 &&
+                Math.abs(player.u - p.u) < 15 && Math.abs(player.s - p.s) < 12) {
+              crashPlayer('ARBRE !');
             }
           }
         }
 
-        // 5. Circulation automobile dynamique (espacée au début, crescendo au fil des jours)
+        // 5. Circulation automobile dynamique (douce au Jour 1, crescendo jour après jour + distance)
         if (!inBonusCourse && player.s < STREET_END_S - 380) {
           trafficTimer -= dt;
           if (trafficTimer <= 0) {
             spawnTrafficCar();
-            trafficTimer = cfg.trafficInterval / Math.min(dayScale * 1.12, 1.55) + rand(-0.2, 0.55);
+            trafficTimer = Math.max(0.75, cfg.trafficInterval / Math.min(dayScale * 1.18, 1.85)) + rand(-0.15, 0.42);
           }
         }
 
-        // 6. Mise à jour et collisions des obstacles (hitboxes joueur indulgentes)
+        // 6. Mise à jour et collisions des obstacles
         for (let i = obstacles.length - 1; i >= 0; i--) {
           const o = obstacles[i];
 
@@ -1959,7 +2056,7 @@
               continue;
             }
             if (!player.crashed && player.z < 26 &&
-                Math.abs(player.u - o.u) < 19 && Math.abs(player.s - (o.s + 30)) < 30) {
+                Math.abs(player.u - o.u) < 25 && Math.abs(player.s - (o.s + 30)) < 32) {
               crashPlayer('VOITURE !');
             }
           } else if (o.kind === 'dog') {
@@ -1970,7 +2067,7 @@
               o.state = 'chase';
               o.barkTimer = 0.85;
             } else if (o.state === 'chase') {
-              const targetU = clamp(player.u, -10, 118);
+              const targetU = clamp(player.u, -24, 155);
               const du = targetU - o.u;
               const ds = player.s - o.s;
               const dist = Math.hypot(du, ds) || 1;
@@ -2087,7 +2184,7 @@
             }
           } else if (item.kind === 'ramp') {
             if (!player.crashed && player.z <= 4 &&
-                Math.abs(player.u - item.u) < 28 && Math.abs(player.s - item.s) < 18) {
+                Math.abs(player.u - item.u) < 30 && Math.abs(player.s - item.s) < 18) {
               player.vz = 265;
               player.z = 5;
               addScore(200, item.u, item.s, 36, 'SAUT !', '#22d3ee');
@@ -2095,13 +2192,18 @@
             }
           } else if (item.kind === 'mud') {
             if (!player.crashed && player.z < 10 &&
-                Math.abs(player.u - item.u) < 19 && Math.abs(player.s - item.s) < 14) {
+                Math.abs(player.u - item.u) < 24 && Math.abs(player.s - item.s) < 15) {
               crashPlayer('FLAQ. DE BOUE !');
             }
           } else if (item.kind === 'barrier') {
             if (!player.crashed && player.z < 24 &&
-                Math.abs(player.u - item.u) < 21 && Math.abs(player.s - item.s) < 11) {
+                Math.abs(player.u - item.u) < 28 && Math.abs(player.s - item.s) < 12) {
               crashPlayer('BARRIÈRE !');
+            }
+          } else if (item.kind === 'cone') {
+            if (!player.crashed && player.z < 16 &&
+                Math.abs(player.u - item.u) < 22 && Math.abs(player.s - item.s) < 12) {
+              crashPlayer('CÔNE BMX !');
             }
           }
         }
@@ -2675,6 +2777,22 @@
           ctx.fillRect(x - 8, y - 15, 3, 4);
           ctx.fillRect(x + 5, y - 15, 3, 4);
           ctx.fillRect(x - 2, y - 23, 4, 2);
+        } else if (pr.kind === 'hedge') {
+          ctx.fillStyle = 'rgba(0,0,0,0.34)';
+          ctx.fillRect(x - 16, y - 3, 32, 7);
+          ctx.fillStyle = '#14532d';
+          ctx.fillRect(x - 15, y - 18, 30, 18);
+          ctx.fillStyle = '#16a34a';
+          ctx.fillRect(x - 13, y - 21, 26, 15);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(x - 10, y - 20, 8, 5);
+          ctx.fillRect(x + 2, y - 18, 7, 4);
+          ctx.fillStyle = '#f43f5e';
+          ctx.fillRect(x - 6, y - 15, 3, 3);
+          ctx.fillRect(x + 5, y - 12, 3, 3);
+        } else if (pr.kind === 'edgeTree') {
+          const sp = assets.trees[pr.treeIdx % assets.trees.length];
+          if (sp) ctx.drawImage(sp.canvas, x - sp.ax, y - sp.ay);
         }
       }
 
@@ -2923,15 +3041,28 @@
           fillPoly(ctx, [[m2.x, m2.y], [m4.x, m4.y], [m3.x, m3.y], [m1.x, m1.y]], '#facc15');
         } else if (item.kind === 'barrier') {
           ctx.fillStyle = 'rgba(0,0,0,0.35)';
-          ctx.fillRect(x - 24, y - 2, 48, 6);
+          ctx.fillRect(x - 28, y - 2, 56, 6);
           ctx.fillStyle = '#475569';
-          ctx.fillRect(x - 20, y - 20, 4, 20);
-          ctx.fillRect(x + 16, y - 20, 4, 20);
+          ctx.fillRect(x - 23, y - 20, 4, 20);
+          ctx.fillRect(x + 19, y - 20, 4, 20);
           ctx.fillStyle = '#ef4444';
-          ctx.fillRect(x - 24, y - 22, 48, 10);
+          ctx.fillRect(x - 28, y - 22, 56, 10);
           ctx.fillStyle = '#ffffff';
-          for (let sx = -18; sx < 20; sx += 12) {
+          for (let sx = -22; sx < 24; sx += 12) {
             ctx.fillRect(x + sx, y - 22, 6, 10);
+          }
+        } else if (item.kind === 'cone') {
+          // Double cône de slalom BMX sur les bordures
+          for (const dx of [-10, 10]) {
+            const cx = x + dx;
+            ctx.fillStyle = 'rgba(0,0,0,0.32)';
+            ctx.fillRect(cx - 7, y - 2, 14, 4);
+            ctx.fillStyle = '#ea580c';
+            ctx.fillRect(cx - 7, y - 4, 14, 4);
+            ctx.fillRect(cx - 5, y - 11, 10, 7);
+            ctx.fillRect(cx - 3, y - 16, 6, 5);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(cx - 4, y - 10, 8, 3);
           }
         } else if (item.kind === 'target') {
           // Cible de tir rouge & blanche montée sur poteau
@@ -2981,9 +3112,10 @@
           Math.round(9 * shScale)
         );
 
-        const capCol = duoTheme === 'blue' ? '#06b6d4' : '#ef4444';
-        const shirtCol = duoTheme === 'blue' ? '#0284c7' : (duoTheme === 'red' ? '#dc2626' : '#f59e0b');
-        const bikeCol = duoTheme === 'blue' ? '#38bdf8' : '#ef4444';
+        const skinPal = getSkinPal();
+        const capCol = skinPal ? skinPal.accent : (duoTheme === 'blue' ? '#06b6d4' : '#ef4444');
+        const shirtCol = skinPal ? skinPal.primary : (duoTheme === 'blue' ? '#0284c7' : (duoTheme === 'red' ? '#dc2626' : '#f59e0b'));
+        const bikeCol = skinPal ? skinPal.secondary : (duoTheme === 'blue' ? '#38bdf8' : '#ef4444');
 
         if (player.crashed) {
           // Animation comique de chute avec roue qui tourne & étoiles !

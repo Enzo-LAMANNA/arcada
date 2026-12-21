@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .hud-hidden {
       display: none !important;
@@ -53,7 +53,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>SNAKE</h1>
-      <p>Catégorie AVENTURE — Arène pixel art rétro, rochers aléatoires, rival IA piégeable et Duel 2 Joueurs</p>
+      <p>Catégorie AVENTURE — Grande arène 30×22 Night City, 5 cartes aléatoires, 5 fruits actifs et Duel 2 Joueurs</p>
     </div>
 
     <div class="controls-bar">
@@ -84,6 +84,10 @@
         <span class="hud-label"><span class="hud-swatch" id="swatchAI"></span>RIVAL IA</span>
         <span class="hud-value" style="color: var(--pink)" id="rivalEl">ACTIF</span>
       </div>
+      <div class="hud-item">
+        <span class="hud-label">CARTE</span>
+        <span class="hud-value" style="color: #a855f7; font-size: 0.72rem;" id="mapNameEl">CLASSIQUE</span>
+      </div>
 
       <!-- HUD Mode 2J (Duel) -->
       <div class="hud-item hud-2p hud-hidden">
@@ -105,10 +109,10 @@
     </div>
 
     <div class="game-stage">
-      <canvas id="gameCanvas" width="800" height="600"></canvas>
+      <canvas id="gameCanvas" width="960" height="720"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">SNAKE</h2>
-        <p class="overlay-sub" id="overlaySub">Récolte les fruits, évite les rochers et coupe la route au serpent rival IA (+50 pts) !</p>
+        <p class="overlay-sub" id="overlaySub">Récolte les 5 fruits actifs, adapte-toi à la carte aléatoire et coupe la route au serpent rival IA (+50 pts) !</p>
         <div class="overlay-legend" id="overlayLegend"></div>
         <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
       </div>
@@ -125,7 +129,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
   <script>
     (function () {
@@ -137,6 +141,7 @@
     const bestEl = document.getElementById('bestEl');
     const lenEl = document.getElementById('lenEl');
     const rivalEl = document.getElementById('rivalEl');
+    const mapNameEl = document.getElementById('mapNameEl');
     const swatch1P = document.getElementById('swatch1P');
     const swatchAI = document.getElementById('swatchAI');
 
@@ -161,8 +166,8 @@
     const btnMode1P = document.getElementById('btnMode1P');
     const btnMode2P = document.getElementById('btnMode2P');
 
-    // Arène rétro 30 x 22 entourée d'une bordure en briques de 1 case (32 x 24 total = 800 x 600)
-    const TILE = 25;
+    // Grande arène 30 x 22 entourée d'une bordure néon/briques de 1 case (32 x 24 total = 960 x 720)
+    const TILE = 30;
     const TOTAL_COLS = 32;
     const TOTAL_ROWS = 24;
     const OFFSET_X = TILE;
@@ -171,8 +176,18 @@
     const ROWS = TOTAL_ROWS - 2; // 22
 
     const BEST_KEY = 'arcada_snake_best';
-    const FRUIT_TYPES = ['apple', 'strawberry', 'cherry', 'banana', 'melon', 'orange', 'grape'];
-    const FRUIT_COUNT = 2;
+    const FRUIT_TYPES = ['apple', 'cherry', 'cyberberry', 'strawberry', 'orange', 'melon', 'grape'];
+    const FRUIT_COUNT = 5;
+
+    const MAP_VARIANTS = [
+      { id: 'classic',   name: 'ARÈNE CLASSIQUE',   accent: '#22d3ee' },
+      { id: 'pillars',   name: 'QUATRE PILIERS',    accent: '#facc15' },
+      { id: 'corridors', name: 'COULOIRS NÉON',     accent: '#ff2a85' },
+      { id: 'cross',     name: 'CROIX CENTRALE',    accent: '#a855f7' },
+      { id: 'labyrinth', name: 'LABYRINTHE OUVERT', accent: '#4ade80' }
+    ];
+    let mapVariantIdx = 0;
+    let lastVariantIdx = -1;
 
     // Paires de palettes pixel art rétro chaleureuses et contrastées sur herbe émeraude
     const COLOR_PAIRS = [
@@ -257,6 +272,50 @@
     let onlineSoloAi = false;
     let onlineAllowAiBot = false;
     let onlineRoundNum = 0;
+    let remoteP1SkinId = null;
+    let remoteP2SkinId = null;
+
+    function getMyEquippedSnakeSkin() {
+      return (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+        ? window.ArcadaSkinEngine.getEquippedGameSkin('snake')
+        : null;
+    }
+
+    function skinObjToSnakePalette(sk, fallback) {
+      if (!sk) return fallback;
+      const p = sk.palette || sk;
+      const primary = p.primary || sk.primary || fallback.body1;
+      const secondary = p.secondary || sk.secondary || fallback.shade;
+      const accent = p.accent || sk.accent || fallback.hi;
+      const glow = p.glow || sk.glow || primary;
+      return {
+        name: sk.name || fallback.name,
+        outline: '#060a18',
+        shade: secondary,
+        head: primary,
+        body1: primary,
+        body2: accent,
+        scale: secondary,
+        hi: '#ffffff',
+        glow,
+        rainbow: Boolean(p.rainbow || sk.rainbow)
+      };
+    }
+
+    function getEffectiveSnakeSkin(side) {
+      const base = side === 'p1' ? skinP1 : skinP2;
+      if (!isOnlineMatch) {
+        if (side === 'p1') return skinObjToSnakePalette(getMyEquippedSnakeSkin(), base);
+        return base;
+      }
+      const isMine = (side === 'p1' && (onlineSoloAi || onlineMySlot === 0)) || (side === 'p2' && !onlineSoloAi && onlineMySlot === 1);
+      if (isMine) return skinObjToSnakePalette(getMyEquippedSnakeSkin(), base);
+      const rid = side === 'p1' ? remoteP1SkinId : remoteP2SkinId;
+      if (rid && window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getSkinById === 'function') {
+        return skinObjToSnakePalette(window.ArcadaSkinEngine.getSkinById(rid), base);
+      }
+      return base;
+    }
 
     function getOnlinePlayerName(idx) {
       if (!onlineSession) return idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2';
@@ -266,6 +325,7 @@
 
     function broadcastSnakeTick(extra = {}) {
       if (!isOnlineMatch || !onlineIsHost || !onlineSession) return;
+      const myHostSkin = getMyEquippedSnakeSkin();
       onlineSession.send('tick', Object.assign({
         p1: p1 ? { body: p1.body, prev: p1.prev, dir: p1.dir, alive: p1.alive } : null,
         p2: p2 ? { body: p2.body, prev: p2.prev, dir: p2.dir, alive: p2.alive } : null,
@@ -275,12 +335,21 @@
         currentStepMs,
         gameOver,
         running,
-        skinIdx: lastPairIdx
+        skinIdx: lastPairIdx,
+        mapVariantIdx,
+        p1Skin: myHostSkin ? myHostSkin.id : null,
+        p2Skin: remoteP2SkinId || null
       }, extra));
     }
 
     function applyOnlineSnakeTick(st) {
       if (!st) return;
+      if (st.p1Skin !== undefined) remoteP1SkinId = st.p1Skin || null;
+      if (st.p2Skin !== undefined && onlineMySlot !== 1) remoteP2SkinId = st.p2Skin || null;
+      if (typeof st.mapVariantIdx === 'number' && MAP_VARIANTS[st.mapVariantIdx]) {
+        mapVariantIdx = st.mapVariantIdx;
+        if (mapNameEl) mapNameEl.textContent = MAP_VARIANTS[mapVariantIdx].name;
+      }
       if (typeof st.skinIdx === 'number' && st.skinIdx >= 0 && st.skinIdx < COLOR_PAIRS.length && st.skinIdx !== lastPairIdx) {
         lastPairIdx = st.skinIdx;
         skinP1 = COLOR_PAIRS[lastPairIdx][0];
@@ -370,11 +439,11 @@
     }
 
     function tileCenterX(gx) {
-      return OFFSET_X + gx * TILE + 12;
+      return OFFSET_X + gx * TILE + Math.floor(TILE / 2);
     }
 
     function tileCenterY(gy) {
-      return OFFSET_Y + gy * TILE + 12;
+      return OFFSET_Y + gy * TILE + Math.floor(TILE / 2);
     }
 
     function drawPixelBorder(x, y, w, h, t, color) {
@@ -446,8 +515,9 @@
     }
 
     function isInSpawnSafeZone(x, y) {
-      if (x >= 2 && x <= 11 && y >= 8 && y <= 14) return true;
-      if (x >= COLS - 12 && x <= COLS - 3 && y >= 8 && y <= 14) return true;
+      // Zone dégagée garantie devant les points de spawn P1 (6,11 -> droite) et P2/IA (COLS-7,11 -> gauche)
+      if (x >= 2 && x <= 13 && y >= 8 && y <= 14) return true;
+      if (x >= COLS - 14 && x <= COLS - 3 && y >= 8 && y <= 14) return true;
       return false;
     }
 
@@ -505,49 +575,128 @@
       return tail === totalFree;
     }
 
-    function generateRocks() {
+    function pickRandomMapVariant() {
+      if (isOnlineMatch && onlineSession) {
+        mapVariantIdx = ((onlineSession.getContext().seed || 0) + onlineRoundNum) % MAP_VARIANTS.length;
+      } else {
+        let idx = Math.floor(Math.random() * MAP_VARIANTS.length);
+        if (idx === lastVariantIdx && MAP_VARIANTS.length > 1) {
+          idx = (idx + 1 + Math.floor(Math.random() * (MAP_VARIANTS.length - 1))) % MAP_VARIANTS.length;
+        }
+        lastVariantIdx = idx;
+        mapVariantIdx = idx;
+      }
+      if (mapNameEl) mapNameEl.textContent = MAP_VARIANTS[mapVariantIdx].name;
+    }
+
+    function tryAddObstacleCells(cellsList) {
+      const added = [];
+      for (const [cx, cy] of cellsList) {
+        if (cx < 1 || cx >= COLS - 1 || cy < 1 || cy >= ROWS - 1) continue;
+        if (isInSpawnSafeZone(cx, cy)) continue;
+        const k = keyOf(cx, cy);
+        if (rockSet.has(k)) continue;
+        rockSet.add(k);
+        added.push({ x: cx, y: cy, variant: (cx * 7 + cy * 13) % 4 });
+      }
+      if (added.length === 0) return false;
+      if (isGridValidWithoutDeadEnds(rockSet)) {
+        for (const r of added) rocks.push(r);
+        return true;
+      }
+      for (const r of added) rockSet.delete(keyOf(r.x, r.y));
+      return false;
+    }
+
+    function generateRocks(forcedVariantIdx = null) {
+      if (typeof forcedVariantIdx === 'number' && MAP_VARIANTS[forcedVariantIdx]) {
+        mapVariantIdx = forcedVariantIdx;
+        if (mapNameEl) mapNameEl.textContent = MAP_VARIANTS[mapVariantIdx].name;
+      } else {
+        pickRandomMapVariant();
+      }
       rocks = [];
       rockSet = new Set();
-      const targetCount = 11 + Math.floor(Math.random() * 6); // 11 à 16 rochers
-      let attempts = 0;
+      const vId = MAP_VARIANTS[mapVariantIdx].id;
 
-      while (rocks.length < targetCount && attempts < 320) {
-        attempts++;
-        const rx = 2 + Math.floor(Math.random() * (COLS - 4));
-        const ry = 2 + Math.floor(Math.random() * (ROWS - 4));
-
-        const makePair = Math.random() < 0.45 && (rocks.length + 2 <= targetCount);
-        const candidates = [{ x: rx, y: ry }];
-        if (makePair) {
-          if (Math.random() < 0.5) candidates.push({ x: rx + 1, y: ry });
-          else candidates.push({ x: rx, y: ry + 1 });
-        }
-
-        let ok = true;
-        for (const c of candidates) {
-          if (c.x < 2 || c.x >= COLS - 2 || c.y < 2 || c.y >= ROWS - 2) { ok = false; break; }
-          if (isInSpawnSafeZone(c.x, c.y) || rockSet.has(keyOf(c.x, c.y))) { ok = false; break; }
-          for (const existing of rocks) {
-            if (Math.abs(existing.x - c.x) <= 1 && Math.abs(existing.y - c.y) <= 1) {
-              ok = false;
+      if (vId === 'pillars') {
+        // 4 Piliers massifs symétriques (2x2) + 2 piliers centraux haut/bas
+        const pillars = [
+          [[6, 4], [7, 4], [6, 5], [7, 5]],
+          [[COLS - 8, 4], [COLS - 7, 4], [COLS - 8, 5], [COLS - 7, 5]],
+          [[6, ROWS - 6], [7, ROWS - 6], [6, ROWS - 5], [7, ROWS - 5]],
+          [[COLS - 8, ROWS - 6], [COLS - 7, ROWS - 6], [COLS - 8, ROWS - 5], [COLS - 7, ROWS - 5]],
+          [[14, 3], [15, 3], [14, 4], [15, 4]],
+          [[14, ROWS - 5], [15, ROWS - 5], [14, ROWS - 4], [15, ROWS - 4]]
+        ];
+        pillars.forEach(p => tryAddObstacleCells(p));
+      } else if (vId === 'corridors') {
+        // Couloirs néon horizontaux symétriques avec larges ouvertures
+        const segs = [
+          [[5, 4], [6, 4], [7, 4], [8, 4], [9, 4], [10, 4]],
+          [[COLS - 11, 4], [COLS - 10, 4], [COLS - 9, 4], [COLS - 8, 4], [COLS - 7, 4], [COLS - 6, 4]],
+          [[5, ROWS - 5], [6, ROWS - 5], [7, ROWS - 5], [8, ROWS - 5], [9, ROWS - 5], [10, ROWS - 5]],
+          [[COLS - 11, ROWS - 5], [COLS - 10, ROWS - 5], [COLS - 9, ROWS - 5], [COLS - 8, ROWS - 5], [COLS - 7, ROWS - 5], [COLS - 6, ROWS - 5]],
+          [[14, 7], [15, 7]],
+          [[14, ROWS - 8], [15, ROWS - 8]]
+        ];
+        segs.forEach(s => tryAddObstacleCells(s));
+      } else if (vId === 'cross') {
+        // Croix centrale ouverte (portails au centre) + 4 balises d'angles
+        const parts = [
+          [[14, 3], [14, 4], [14, 5], [14, 6]],
+          [[15, ROWS - 7], [15, ROWS - 6], [15, ROWS - 5], [15, ROWS - 4]],
+          [[14, 9], [15, 9], [14, 12], [15, 12]],
+          [[4, 4], [5, 4]],
+          [[COLS - 6, 4], [COLS - 5, 4]],
+          [[4, ROWS - 5], [5, ROWS - 5]],
+          [[COLS - 6, ROWS - 5], [COLS - 5, ROWS - 5]]
+        ];
+        parts.forEach(p => tryAddObstacleCells(p));
+      } else if (vId === 'labyrinth') {
+        // Labyrinthe ouvert symétrique (garanti sans cul-de-sac grâce à isGridValidWithoutDeadEnds)
+        const blocks = [
+          [[4, 3], [5, 3], [6, 3], [4, 4]],
+          [[COLS - 7, 3], [COLS - 6, 3], [COLS - 5, 3], [COLS - 5, 4]],
+          [[4, ROWS - 4], [5, ROWS - 4], [6, ROWS - 4], [4, ROWS - 5]],
+          [[COLS - 7, ROWS - 4], [COLS - 6, ROWS - 4], [COLS - 5, ROWS - 4], [COLS - 5, ROWS - 5]],
+          [[10, 5], [11, 5], [12, 5]],
+          [[COLS - 13, 5], [COLS - 12, 5], [COLS - 11, 5]],
+          [[10, ROWS - 6], [11, ROWS - 6], [12, ROWS - 6]],
+          [[COLS - 13, ROWS - 6], [COLS - 12, ROWS - 6], [COLS - 11, ROWS - 6]],
+          [[14, 8], [15, 8]],
+          [[14, 13], [15, 13]]
+        ];
+        blocks.forEach(b => tryAddObstacleCells(b));
+      } else {
+        // Arène Classique : quelques rochers naturels bien espacés
+        const targetCount = 10 + Math.floor(Math.random() * 6);
+        let attempts = 0;
+        while (rocks.length < targetCount && attempts < 300) {
+          attempts++;
+          const rx = 2 + Math.floor(Math.random() * (COLS - 4));
+          const ry = 2 + Math.floor(Math.random() * (ROWS - 4));
+          const makePair = Math.random() < 0.4 && (rocks.length + 2 <= targetCount);
+          const candidates = [[rx, ry]];
+          if (makePair) {
+            if (Math.random() < 0.5) candidates.push([rx + 1, ry]);
+            else candidates.push([rx, ry + 1]);
+          }
+          let nearOther = false;
+          for (const [cx, cy] of candidates) {
+            if (cx < 2 || cx >= COLS - 2 || cy < 2 || cy >= ROWS - 2 || isInSpawnSafeZone(cx, cy)) {
+              nearOther = true;
               break;
             }
+            for (const existing of rocks) {
+              if (Math.abs(existing.x - cx) <= 1 && Math.abs(existing.y - cy) <= 1) {
+                nearOther = true;
+                break;
+              }
+            }
+            if (nearOther) break;
           }
-          if (!ok) break;
-        }
-        if (!ok) continue;
-
-        for (const c of candidates) rockSet.add(keyOf(c.x, c.y));
-        if (isGridValidWithoutDeadEnds(rockSet)) {
-          for (const c of candidates) {
-            rocks.push({
-              x: c.x,
-              y: c.y,
-              variant: (c.x * 7 + c.y * 13) % 4
-            });
-          }
-        } else {
-          for (const c of candidates) rockSet.delete(keyOf(c.x, c.y));
+          if (!nearOther) tryAddObstacleCells(candidates);
         }
       }
     }
@@ -877,16 +1026,20 @@
     }
 
     function updateOverlayLegend() {
+      const mName = MAP_VARIANTS[mapVariantIdx] ? MAP_VARIANTS[mapVariantIdx].name : 'ARÈNE CLASSIQUE';
+      const p1SkinView = getEffectiveSnakeSkin('p1');
+      const p2SkinView = getEffectiveSnakeSkin('p2');
       if (mode === '1p') {
         overlayLegend.innerHTML =
-          `<span><i class="hud-swatch" style="background:${skinP1.head}"></i>TOI (${skinP1.name})</span>` +
-          `<span><i class="hud-swatch" style="background:${skinP2.head}"></i>RIVAL IA (${skinP2.name})</span>` +
-          `<span><i class="hud-swatch" style="background:#7b8499"></i>ROCHERS ALÉATOIRES</span>`;
+          `<span><i class="hud-swatch" style="background:${p1SkinView.head}"></i>TOI (${p1SkinView.name})</span>` +
+          `<span><i class="hud-swatch" style="background:${p2SkinView.head}"></i>RIVAL IA (${p2SkinView.name})</span>` +
+          `<span><i class="hud-swatch" style="background:${MAP_VARIANTS[mapVariantIdx].accent}"></i>${mName}</span>` +
+          `<span><i class="hud-swatch" style="background:#facc15"></i>5 FRUITS ACTIFS</span>`;
       } else {
         overlayLegend.innerHTML =
-          `<span><i class="hud-swatch" style="background:${skinP1.head}"></i>J1 : ZQSD (${skinP1.name})</span>` +
-          `<span><i class="hud-swatch" style="background:${skinP2.head}"></i>J2 : FLÈCHES (${skinP2.name})</span>` +
-          `<span><i class="hud-swatch" style="background:#7b8499"></i>ROCHERS ALÉATOIRES</span>`;
+          `<span><i class="hud-swatch" style="background:${p1SkinView.head}"></i>J1 : ZQSD (${p1SkinView.name})</span>` +
+          `<span><i class="hud-swatch" style="background:${p2SkinView.head}"></i>J2 : FLÈCHES (${p2SkinView.name})</span>` +
+          `<span><i class="hud-swatch" style="background:${MAP_VARIANTS[mapVariantIdx].accent}"></i>${mName}</span>`;
       }
     }
 
@@ -1216,9 +1369,9 @@
         if (mode === '1p') {
           score += pts;
           saveBestIfSolo();
-          addPopup(cx, cy, eaten.gold ? '+30 ★' : '+10', eaten.gold ? '#facc15' : skinP1.hi);
+          addPopup(cx, cy, eaten.gold ? '+30 OR' : '+10', eaten.gold ? '#facc15' : skinP1.hi);
         } else {
-          addPopup(cx, cy, eaten.gold ? 'J1 +2 ★' : 'J1 +1', eaten.gold ? '#facc15' : skinP1.hi);
+          addPopup(cx, cy, eaten.gold ? 'J1 +2 OR' : 'J1 +1', eaten.gold ? '#facc15' : skinP1.hi);
           if (eaten.gold) {
             p1.body.push({ ...p1.body[p1.body.length - 1] });
             p1.prev.push({ ...p1.prev[p1.prev.length - 1] });
@@ -1243,7 +1396,7 @@
           const cx = tileCenterX(eaten.x);
           const cy = tileCenterY(eaten.y);
           if (mode === '2p') {
-            addPopup(cx, cy, eaten.gold ? 'J2 +2 ★' : 'J2 +1', eaten.gold ? '#facc15' : skinP2.hi);
+            addPopup(cx, cy, eaten.gold ? 'J2 +2 OR' : 'J2 +1', eaten.gold ? '#facc15' : skinP2.hi);
             if (eaten.gold) {
               p2.body.push({ ...p2.body[p2.body.length - 1] });
               p2.prev.push({ ...p2.prev[p2.prev.length - 1] });
@@ -1365,33 +1518,33 @@
       ctx.fillRect(x, y, TILE, TILE);
 
       if (isCorner) {
-        // Pierre d'angle sculptée
+        // Pierre d'angle sculptée (30x30)
         drawBrickBlock(x + 1, y + 1, TILE - 2, TILE - 2, true);
         ctx.fillStyle = '#292435';
-        ctx.fillRect(x + 7, y + 7, 11, 11);
+        ctx.fillRect(x + 8, y + 8, 14, 14);
         ctx.fillStyle = '#68607d';
-        ctx.fillRect(x + 8, y + 8, 9, 9);
+        ctx.fillRect(x + 9, y + 9, 12, 12);
         ctx.fillStyle = '#a399ba';
-        ctx.fillRect(x + 9, y + 9, 3, 3);
+        ctx.fillRect(x + 10, y + 10, 4, 4);
         ctx.fillStyle = '#342f42';
-        ctx.fillRect(x + 14, y + 14, 3, 3);
+        ctx.fillRect(x + 16, y + 16, 4, 4);
         return;
       }
 
       const hash = ((gx * 37) ^ (gy * 71)) & 255;
 
       if (gy === 0 || gy === TOTAL_ROWS - 1) {
-        // Briques horizontales en quinconce (2 rangées par case)
+        // Briques horizontales en quinconce (30x30)
         const odd = (gx % 2) === 1;
-        drawBrickBlock(x + 1, y + 1, 23, 10, odd);
-        drawBrickBlock(x + 1, y + 13, 11, 11, !odd);
-        drawBrickBlock(x + 14, y + 13, 10, 11, odd);
+        drawBrickBlock(x + 1, y + 1, 28, 13, odd);
+        drawBrickBlock(x + 1, y + 16, 13, 13, !odd);
+        drawBrickBlock(x + 16, y + 16, 13, 13, odd);
       } else {
-        // Briques verticales en quinconce
+        // Briques verticales en quinconce (30x30)
         const odd = (gy % 2) === 1;
-        drawBrickBlock(x + 1, y + 1, 11, 11, odd);
-        drawBrickBlock(x + 14, y + 1, 10, 11, !odd);
-        drawBrickBlock(x + 1, y + 14, 23, 10, !odd);
+        drawBrickBlock(x + 1, y + 1, 13, 13, odd);
+        drawBrickBlock(x + 16, y + 1, 13, 13, !odd);
+        drawBrickBlock(x + 1, y + 16, 28, 13, !odd);
       }
 
       // Petite fissure ou patine discrète
@@ -1468,36 +1621,36 @@
       const x = OFFSET_X + r.x * TILE;
       const y = OFFSET_Y + r.y * TILE;
 
-      // Ombre portée sur l'herbe
+      // Ombre portée sur l'herbe (30x30)
       ctx.fillStyle = '#091712';
-      ctx.fillRect(x + 4, y + 21, 19, 3);
-      ctx.fillRect(x + 21, y + 6, 3, 17);
+      ctx.fillRect(x + 4, y + TILE - 4, TILE - 6, 3);
+      ctx.fillRect(x + TILE - 4, y + 6, 3, TILE - 8);
 
       // Contour rocheux sombre pixelisé (coins coupés)
       ctx.fillStyle = '#1a1c26';
-      ctx.fillRect(x + 4, y + 2, 17, 21);
-      ctx.fillRect(x + 2, y + 4, 21, 17);
+      ctx.fillRect(x + 4, y + 2, TILE - 8, TILE - 4);
+      ctx.fillRect(x + 2, y + 4, TILE - 4, TILE - 8);
 
       // Base pierre ardoise chaleureuse
       ctx.fillStyle = '#5a6070';
-      ctx.fillRect(x + 5, y + 4, 15, 17);
-      ctx.fillRect(x + 4, y + 5, 17, 15);
+      ctx.fillRect(x + 5, y + 4, TILE - 10, TILE - 8);
+      ctx.fillRect(x + 4, y + 5, TILE - 8, TILE - 10);
 
       // Facette éclairée haut-gauche
       ctx.fillStyle = '#7e869c';
-      ctx.fillRect(x + 5, y + 4, 12, 4);
-      ctx.fillRect(x + 4, y + 5, 4, 10);
+      ctx.fillRect(x + 5, y + 4, TILE - 13, 5);
+      ctx.fillRect(x + 4, y + 5, 5, TILE - 15);
 
       // Arête lumineuse pixel art
       ctx.fillStyle = '#a8b0c7';
-      ctx.fillRect(x + 6, y + 5, 7, 2);
-      ctx.fillRect(x + 5, y + 6, 2, 4);
+      ctx.fillRect(x + 6, y + 5, 9, 2);
+      ctx.fillRect(x + 5, y + 6, 2, 5);
 
       // Ombre bas-droite
       ctx.fillStyle = '#3b3f4d';
-      ctx.fillRect(x + 6, y + 18, 14, 3);
-      ctx.fillRect(x + 17, y + 7, 4, 13);
-      ctx.fillRect(x + 15, y + 16, 4, 4);
+      ctx.fillRect(x + 6, y + TILE - 7, TILE - 11, 3);
+      ctx.fillRect(x + TILE - 8, y + 7, 4, TILE - 12);
+      ctx.fillRect(x + TILE - 10, y + TILE - 9, 5, 5);
 
       // Fissures pixelisées selon la variante
       ctx.fillStyle = '#262936';
@@ -1521,20 +1674,17 @@
         ctx.fillRect(x + 15, y + 9, 2, 2);
       }
 
-      // Petite touffe de mousse pixel art sur le rocher
-      const mx = (r.variant % 2 === 0) ? x + 13 : x + 5;
-      const my = (r.variant < 2) ? y + 3 : y + 16;
-      ctx.fillStyle = '#14532d';
-      ctx.fillRect(mx, my + 1, 7, 3);
-      ctx.fillStyle = '#22c55e';
-      ctx.fillRect(mx + 1, my, 5, 3);
-      ctx.fillStyle = '#86efac';
-      ctx.fillRect(mx + 2, my, 2, 1);
+      const vAccent = (MAP_VARIANTS[mapVariantIdx] && MAP_VARIANTS[mapVariantIdx].accent) || '#22d3ee';
+      // Liseré néon Night City discret sur la pierre d'obstacle
+      ctx.fillStyle = vAccent;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(x + 6, y + 4, TILE - 12, 2);
+      ctx.globalAlpha = 1;
     }
 
     function drawFruit(fruit) {
-      const fx = OFFSET_X + fruit.x * TILE;
-      const baseY = OFFSET_Y + fruit.y * TILE;
+      const fx = OFFSET_X + fruit.x * TILE + Math.floor((TILE - 25) / 2);
+      const baseY = OFFSET_Y + fruit.y * TILE + Math.floor((TILE - 25) / 2);
       const bob = Math.round(Math.sin(animTime * 5 + fruit.phase) * 1.6);
       const fy = baseY + bob;
 
@@ -1654,6 +1804,27 @@
         ctx.fillRect(fx + 13, fy + 13, 6, 6);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(fx + 14, fy + 14, 2, 2);
+      } else if (t === 'cyberberry') {
+        // Baie cyber cyan lumineuse (Night City Lo-Fi)
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.24)';
+        ctx.fillRect(fx + 2, fy + 4, 21, 18);
+        ctx.fillStyle = '#071426';
+        ctx.fillRect(fx + 5, fy + 5, 15, 16);
+        ctx.fillRect(fx + 3, fy + 8, 19, 10);
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(fx + 6, fy + 6, 13, 14);
+        ctx.fillRect(fx + 4, fy + 9, 17, 8);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(fx + 6, fy + 6, 11, 10);
+        ctx.fillStyle = '#a5f3fc';
+        ctx.fillRect(fx + 7, fy + 8, 5, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 8, fy + 8, 2, 2);
+        // Feuilles magenta cyber
+        ctx.fillStyle = '#ff2a85';
+        ctx.fillRect(fx + 9, fy + 2, 7, 3);
+        ctx.fillStyle = '#fbcfe8';
+        ctx.fillRect(fx + 10, fy + 2, 3, 1);
       } else if (t === 'banana') {
         ctx.fillStyle = '#261a05';
         ctx.fillRect(fx + 3, fy + 13, 16, 8);
@@ -1762,12 +1933,22 @@
         }
       }
 
-      // PASS 0 : Ombre portée douce au sol
+      // PASS 0 : Lueur subtile + ombre portée au sol
+      const glowCol = skin.glow || skin.head;
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = glowCol;
+      for (let i = len - 1; i >= 0; i--) {
+        const p = positions[i];
+        ctx.fillRect(p.x - 1, p.y - 1, TILE + 2, TILE + 2);
+      }
+      ctx.restore();
+
       ctx.fillStyle = '#091812';
       for (let i = len - 1; i >= 0; i--) {
         const p = positions[i];
         const isTail = i === len - 1 && len > 2;
-        const pad = isTail ? 6 : (i === 0 ? 2 : 3);
+        const pad = isTail ? 7 : (i === 0 ? 2 : 3);
         ctx.fillRect(p.x + pad + 2, p.y + pad + 3, TILE - pad * 2, TILE - pad * 2);
       }
 
@@ -1780,7 +1961,7 @@
         if (i > 0) {
           const nx = positions[i - 1].x;
           const ny = positions[i - 1].y;
-          const bp = (i === len - 1 && len > 2) ? 4 : 2;
+          const bp = (i === len - 1 && len > 2) ? 5 : 2;
           // Jointure exacte sur le coude en virage à 90° (zéro coupure diagonale / zéro saccade visuelle)
           if (Math.abs(x - nx) > 1 && Math.abs(y - ny) > 1) {
             const pivot = snakeObj.body[i];
@@ -1800,13 +1981,13 @@
           ctx.fillRect(x + 1, y + 2, TILE - 2, TILE - 4);
         } else if (i === len - 1 && len > 2) {
           // Queue effilée en marches de pixels
-          ctx.fillRect(x + 5, y + 5, TILE - 10, TILE - 10);
+          ctx.fillRect(x + 6, y + 6, TILE - 12, TILE - 12);
           if (tailDx !== 0) {
-            const tipX = tailDx > 0 ? x + 17 : x + 3;
-            ctx.fillRect(tipX, y + 8, 5, 9);
+            const tipX = tailDx > 0 ? x + TILE - 9 : x + 3;
+            ctx.fillRect(tipX, y + 9, 6, TILE - 18);
           } else {
-            const tipY = tailDy > 0 ? y + 17 : y + 3;
-            ctx.fillRect(x + 8, tipY, 9, 5);
+            const tipY = tailDy > 0 ? y + TILE - 9 : y + 3;
+            ctx.fillRect(x + 9, tipY, TILE - 18, 6);
           }
         } else {
           ctx.fillRect(x + 3, y + 2, TILE - 6, TILE - 4);
@@ -1814,17 +1995,20 @@
         }
       }
 
-      // PASS 2 : Remplissage en 2 nuances alternées d'écailles + ombre + reflet supérieur
+      // PASS 2 : Remplissage en écailles pixel par pixel dégradées/texturées + crête dorsale + queue effilée
+      const rainbowCols = ['#22d3ee', '#38bdf8', '#a855f7', '#ff2a85', '#facc15', '#4ade80'];
       for (let i = len - 1; i >= 1; i--) {
         const x = positions[i].x;
         const y = positions[i].y;
         const isTail = i === len - 1 && len > 2;
-        const segColor = (i % 2 === 0) ? skin.body1 : skin.body2;
+        const segColor = skin.rainbow
+          ? rainbowCols[(i + Math.floor(animTime * 8)) % rainbowCols.length]
+          : ((i % 2 === 0) ? skin.body1 : skin.body2);
 
         // Pont entre segments (coude propre dans les virages 90°)
         const nx = positions[i - 1].x;
         const ny = positions[i - 1].y;
-        const innerBp = isTail ? 6 : 4;
+        const innerBp = isTail ? 7 : 4;
         ctx.fillStyle = segColor;
         if (Math.abs(x - nx) > 1 && Math.abs(y - ny) > 1) {
           const pivot = snakeObj.body[i];
@@ -1840,35 +2024,38 @@
         if (isTail) {
           // Queue effilée remplie
           ctx.fillStyle = segColor;
-          ctx.fillRect(x + 7, y + 7, TILE - 14, TILE - 14);
+          ctx.fillRect(x + 8, y + 8, TILE - 16, TILE - 16);
           if (tailDx !== 0) {
-            const tipX = tailDx > 0 ? x + 16 : x + 5;
-            ctx.fillRect(tipX, y + 10, 4, 5);
+            const tipX = tailDx > 0 ? x + TILE - 10 : x + 5;
+            ctx.fillRect(tipX, y + 11, 5, TILE - 22);
           } else {
-            const tipY = tailDy > 0 ? y + 16 : y + 5;
-            ctx.fillRect(x + 10, tipY, 5, 4);
+            const tipY = tailDy > 0 ? y + TILE - 10 : y + 5;
+            ctx.fillRect(x + 11, tipY, TILE - 22, 5);
           }
           ctx.fillStyle = skin.hi;
-          ctx.fillRect(x + 8, y + 8, 5, 2);
+          ctx.fillRect(x + 9, y + 9, 5, 2);
         } else {
-          // Segment de corps normal
+          // Segment de corps avec texturage d'écailles losanges pixel art
           ctx.fillStyle = segColor;
           ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
 
-          // Ombre inférieure / droite
+          // Ombre inférieure / droite + biseau sombre
           ctx.fillStyle = skin.shade;
-          ctx.fillRect(x + 5, y + TILE - 6, TILE - 9, 2);
-          ctx.fillRect(x + TILE - 6, y + 5, 2, TILE - 9);
+          ctx.fillRect(x + 5, y + TILE - 7, TILE - 9, 3);
+          ctx.fillRect(x + TILE - 7, y + 5, 3, TILE - 9);
 
-          // Motif d'écaille pixel art au centre
-          ctx.fillStyle = (i % 2 === 0) ? skin.scale : skin.body1;
-          ctx.fillRect(x + 10, y + 10, 5, 5);
+          // Écaille dorsale losange pixel par pixel
+          const midX = x + Math.floor(TILE / 2);
+          const midY = y + Math.floor(TILE / 2);
+          ctx.fillStyle = (i % 2 === 0) ? skin.scale : skin.shade;
+          ctx.fillRect(midX - 4, midY - 2, 8, 4);
+          ctx.fillRect(midX - 2, midY - 4, 4, 8);
           ctx.fillStyle = skin.hi;
-          ctx.fillRect(x + 11, y + 11, 2, 2);
+          ctx.fillRect(midX - 2, midY - 2, 3, 2);
 
-          // Reflet supérieur
+          // Reflet supérieur lumineux
           ctx.fillStyle = skin.hi;
-          ctx.fillRect(x + 5, y + 5, TILE - 12, 2);
+          ctx.fillRect(x + 5, y + 5, TILE - 13, 2);
         }
       }
 
@@ -1898,115 +2085,116 @@
         ctx.fillRect(cx + 1, cy + 1, 3, 3);
       }
 
-      // Langue rouge fourchue qui sort périodiquement
+      // Langue rouge fourchue qui sort périodiquement (centrée sur TILE=30)
+      const halfT = Math.floor(TILE / 2);
       const tongueCycle = (animTime + (isRivalStyle ? 0.65 : 0)) % 1.45;
       if (tongueCycle < 0.38) {
         const extended = tongueCycle > 0.08 && tongueCycle < 0.3;
-        const stemLen = extended ? 6 : 3;
+        const stemLen = extended ? 7 : 4;
         ctx.fillStyle = '#ef4444';
         if (d.x > 0) {
-          ctx.fillRect(hx + TILE - 1, hy + 11, stemLen, 3);
+          ctx.fillRect(hx + TILE - 1, hy + halfT - 2, stemLen, 3);
           if (extended) {
             ctx.fillStyle = '#ff6b81';
-            ctx.fillRect(hx + TILE + 5, hy + 9, 3, 2);
-            ctx.fillRect(hx + TILE + 5, hy + 14, 3, 2);
+            ctx.fillRect(hx + TILE + 6, hy + halfT - 4, 3, 2);
+            ctx.fillRect(hx + TILE + 6, hy + halfT + 1, 3, 2);
           }
         } else if (d.x < 0) {
-          ctx.fillRect(hx + 1 - stemLen, hy + 11, stemLen, 3);
+          ctx.fillRect(hx + 1 - stemLen, hy + halfT - 2, stemLen, 3);
           if (extended) {
             ctx.fillStyle = '#ff6b81';
-            ctx.fillRect(hx - 7, hy + 9, 3, 2);
-            ctx.fillRect(hx - 7, hy + 14, 3, 2);
+            ctx.fillRect(hx - 8, hy + halfT - 4, 3, 2);
+            ctx.fillRect(hx - 8, hy + halfT + 1, 3, 2);
           }
         } else if (d.y > 0) {
-          ctx.fillRect(hx + 11, hy + TILE - 1, 3, stemLen);
+          ctx.fillRect(hx + halfT - 2, hy + TILE - 1, 3, stemLen);
           if (extended) {
             ctx.fillStyle = '#ff6b81';
-            ctx.fillRect(hx + 9, hy + TILE + 5, 2, 3);
-            ctx.fillRect(hx + 14, hy + TILE + 5, 2, 3);
+            ctx.fillRect(hx + halfT - 4, hy + TILE + 6, 2, 3);
+            ctx.fillRect(hx + halfT + 1, hy + TILE + 6, 2, 3);
           }
         } else {
-          ctx.fillRect(hx + 11, hy + 1 - stemLen, 3, stemLen);
+          ctx.fillRect(hx + halfT - 2, hy + 1 - stemLen, 3, stemLen);
           if (extended) {
             ctx.fillStyle = '#ff6b81';
-            ctx.fillRect(hx + 9, hy - 7, 2, 3);
-            ctx.fillRect(hx + 14, hy - 7, 2, 3);
+            ctx.fillRect(hx + halfT - 4, hy - 8, 2, 3);
+            ctx.fillRect(hx + halfT + 1, hy - 8, 2, 3);
           }
         }
       }
 
-      // Grands yeux expressifs + pupilles orientées + narines
+      // Grands yeux expressifs + pupilles orientées + narines (proportionnés à TILE=30)
       const eyeBg = isRivalStyle ? '#fef08a' : '#ffffff';
       const pupilCol = isRivalStyle ? '#b91c1c' : '#090d16';
 
       if (d.x !== 0) {
-        const ex = d.x > 0 ? hx + 11 : hx + 8;
-        const px = d.x > 0 ? ex + 3 : ex;
-        const nxPos = d.x > 0 ? hx + 19 : hx + 4;
+        const ex = d.x > 0 ? hx + 14 : hx + 8;
+        const px = d.x > 0 ? ex + 4 : ex;
+        const nxPos = d.x > 0 ? hx + TILE - 7 : hx + 5;
 
         // Bordure yeux + blanc
         ctx.fillStyle = skin.outline;
-        ctx.fillRect(ex - 1, hy + 3, 8, 8);
-        ctx.fillRect(ex - 1, hy + 14, 8, 8);
+        ctx.fillRect(ex - 1, hy + 4, 9, 9);
+        ctx.fillRect(ex - 1, hy + TILE - 13, 9, 9);
         ctx.fillStyle = eyeBg;
-        ctx.fillRect(ex, hy + 4, 6, 6);
-        ctx.fillRect(ex, hy + 15, 6, 6);
+        ctx.fillRect(ex, hy + 5, 7, 7);
+        ctx.fillRect(ex, hy + TILE - 12, 7, 7);
 
         // Pupilles orientées
         ctx.fillStyle = pupilCol;
-        ctx.fillRect(px, hy + 5, 3, 4);
-        ctx.fillRect(px, hy + 16, 3, 4);
+        ctx.fillRect(px, hy + 6, 3, 5);
+        ctx.fillRect(px, hy + TILE - 11, 3, 5);
 
         // Reflet blanc dans les yeux
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(px, hy + 5, 1, 1);
-        ctx.fillRect(px, hy + 16, 1, 1);
+        ctx.fillRect(px, hy + 6, 1, 2);
+        ctx.fillRect(px, hy + TILE - 11, 1, 2);
 
         // Sourcils malicieux pour le rival IA
         if (isRivalStyle) {
           ctx.fillStyle = skin.outline;
-          ctx.fillRect(d.x > 0 ? ex + 2 : ex, hy + 4, 4, 2);
-          ctx.fillRect(d.x > 0 ? ex + 2 : ex, hy + 19, 4, 2);
+          ctx.fillRect(d.x > 0 ? ex + 2 : ex, hy + 5, 5, 2);
+          ctx.fillRect(d.x > 0 ? ex + 2 : ex, hy + TILE - 7, 5, 2);
         }
 
         // Narines
         ctx.fillStyle = skin.outline;
-        ctx.fillRect(nxPos, hy + 9, 2, 2);
-        ctx.fillRect(nxPos, hy + 14, 2, 2);
+        ctx.fillRect(nxPos, hy + 11, 2, 2);
+        ctx.fillRect(nxPos, hy + TILE - 13, 2, 2);
       } else {
-        const ey = d.y > 0 ? hy + 11 : hy + 8;
-        const py = d.y > 0 ? ey + 3 : ey;
-        const nyPos = d.y > 0 ? hy + 19 : hy + 4;
+        const ey = d.y > 0 ? hy + 14 : hy + 8;
+        const py = d.y > 0 ? ey + 4 : ey;
+        const nyPos = d.y > 0 ? hy + TILE - 7 : hy + 5;
 
         // Bordure yeux + blanc
         ctx.fillStyle = skin.outline;
-        ctx.fillRect(hx + 3, ey - 1, 8, 8);
-        ctx.fillRect(hx + 14, ey - 1, 8, 8);
+        ctx.fillRect(hx + 4, ey - 1, 9, 9);
+        ctx.fillRect(hx + TILE - 13, ey - 1, 9, 9);
         ctx.fillStyle = eyeBg;
-        ctx.fillRect(hx + 4, ey, 6, 6);
-        ctx.fillRect(hx + 15, ey, 6, 6);
+        ctx.fillRect(hx + 5, ey, 7, 7);
+        ctx.fillRect(hx + TILE - 12, ey, 7, 7);
 
         // Pupilles orientées
         ctx.fillStyle = pupilCol;
-        ctx.fillRect(hx + 5, py, 4, 3);
-        ctx.fillRect(hx + 16, py, 4, 3);
+        ctx.fillRect(hx + 6, py, 5, 3);
+        ctx.fillRect(hx + TILE - 11, py, 5, 3);
 
         // Reflet blanc dans les yeux
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(hx + 5, py, 1, 1);
-        ctx.fillRect(hx + 16, py, 1, 1);
+        ctx.fillRect(hx + 6, py, 2, 1);
+        ctx.fillRect(hx + TILE - 11, py, 2, 1);
 
         // Sourcils malicieux pour le rival IA
         if (isRivalStyle) {
           ctx.fillStyle = skin.outline;
-          ctx.fillRect(hx + 4, d.y > 0 ? ey + 2 : ey, 2, 4);
-          ctx.fillRect(hx + 19, d.y > 0 ? ey + 2 : ey, 2, 4);
+          ctx.fillRect(hx + 5, d.y > 0 ? ey + 2 : ey, 2, 5);
+          ctx.fillRect(hx + TILE - 7, d.y > 0 ? ey + 2 : ey, 2, 5);
         }
 
         // Narines
         ctx.fillStyle = skin.outline;
-        ctx.fillRect(hx + 9, nyPos, 2, 2);
-        ctx.fillRect(hx + 14, nyPos, 2, 2);
+        ctx.fillRect(hx + 11, nyPos, 2, 2);
+        ctx.fillRect(hx + TILE - 13, nyPos, 2, 2);
       }
 
       // Petit label discret au-dessus de la tête au début de la manche
@@ -2089,16 +2277,18 @@
         drawFruit(fruits[i]);
       }
 
-      // Serpents
+      // Serpents (avec skins Boutique en Local ET en Online)
+      const effSkin1 = getEffectiveSnakeSkin('p1');
+      const effSkin2 = getEffectiveSnakeSkin('p2');
       if (mode === '1p') {
-        drawSnake(p2, skinP2, 'IA', true);
-        drawSnake(p1, skinP1, 'TOI', false);
+        drawSnake(p2, effSkin2, 'IA', true);
+        drawSnake(p1, effSkin1, 'TOI', false);
       } else if (isOnlineMatch) {
-        drawSnake(p2, skinP2, getOnlinePlayerName(1).slice(0, 10), false);
-        drawSnake(p1, skinP1, getOnlinePlayerName(0).slice(0, 10), false);
+        drawSnake(p2, effSkin2, getOnlinePlayerName(1).slice(0, 10), false);
+        drawSnake(p1, effSkin1, getOnlinePlayerName(0).slice(0, 10), false);
       } else {
-        drawSnake(p2, skinP2, 'J2', false);
-        drawSnake(p1, skinP1, 'J1', false);
+        drawSnake(p2, effSkin2, 'J2', false);
+        drawSnake(p1, effSkin1, 'J1', false);
       }
 
       // Indicateur de réapparition du rival IA
@@ -2160,7 +2350,8 @@
           if (onlineMySlot === 0) {
             queueDir(p1, dx, dy);
           } else if (onlineMySlot === 1 && onlineSession) {
-            onlineSession.send('input', { dx, dy });
+            const myGuestSkin = getMyEquippedSnakeSkin();
+            onlineSession.send('input', { dx, dy, skinId: myGuestSkin ? myGuestSkin.id : null });
           }
         }
         return;
@@ -2270,6 +2461,7 @@
         onMessage(evName, payload) {
           if (onlineSoloAi) return;
           if (evName === 'input' && onlineIsHost && payload) {
+            if (payload.skinId !== undefined) remoteP2SkinId = payload.skinId || null;
             const dx = Number(payload.dx);
             const dy = Number(payload.dy);
             if (Math.abs(dx) + Math.abs(dy) === 1) {
@@ -2319,34 +2511,59 @@
         isPlaying: () => running && !gameOver && mode === '1p' && score > 0,
         capture: () => ({
           score,
-          summary: `SCORE ${score.toLocaleString('fr-FR')} PTS • LONGUEUR ${p1.body.length}`,
+          summary: `${MAP_VARIANTS[mapVariantIdx].name} • ${score.toLocaleString('fr-FR')} PTS • TAILLE ${p1.body.length}`,
           state: {
             score,
             foodsEaten,
             aiKills,
+            variant: mapVariantIdx,
             p1Body: p1.body.map(seg => ({ x: seg.x, y: seg.y })),
+            p1Prev: p1.prev.map(seg => ({ x: seg.x, y: seg.y })),
             p1Dir: { ...p1.dir },
-            p1Grow: p1.grow || 0,
-            rocks: rocks.map(r => ({ x: r.x, y: r.y }))
+            rocks: rocks.map(r => ({ x: r.x, y: r.y, variant: r.variant || 0 })),
+            fruits: fruits.map(f => ({ x: f.x, y: f.y, type: f.type, gold: Boolean(f.gold) }))
           }
         }),
         restore: (st) => {
           if (!st || !Array.isArray(st.p1Body) || st.p1Body.length < 2) return;
           resetGame(true);
+          if (typeof st.variant === 'number' && MAP_VARIANTS[st.variant]) {
+            mapVariantIdx = st.variant;
+            if (mapNameEl) mapNameEl.textContent = MAP_VARIANTS[mapVariantIdx].name;
+          }
           score = Math.max(0, Number(st.score) || 0);
           foodsEaten = Math.max(0, Number(st.foodsEaten) || 0);
           aiKills = Math.max(0, Number(st.aiKills) || 0);
           p1.body = st.p1Body.map(seg => ({ x: Number(seg.x) || 6, y: Number(seg.y) || 11 }));
-          p1.prevBody = p1.body.map(seg => ({ ...seg }));
+          p1.prev = Array.isArray(st.p1Prev) && st.p1Prev.length === p1.body.length
+            ? st.p1Prev.map(seg => ({ x: Number(seg.x) || 6, y: Number(seg.y) || 11 }))
+            : p1.body.map(seg => ({ ...seg }));
           if (st.p1Dir) p1.dir = { x: Number(st.p1Dir.x) || 0, y: Number(st.p1Dir.y) || 0 };
-          p1.grow = Number(st.p1Grow) || 0;
           p1.queue = [];
           if (Array.isArray(st.rocks)) {
-            rocks = st.rocks.map(r => ({ x: Number(r.x) || 0, y: Number(r.y) || 0 }));
+            rocks = st.rocks.map(r => ({
+              x: Number(r.x) || 0,
+              y: Number(r.y) || 0,
+              variant: typeof r.variant === 'number' ? r.variant : ((Number(r.x) * 7 + Number(r.y) * 13) % 4)
+            }));
+            rockSet = new Set(rocks.map(r => keyOf(r.x, r.y)));
           }
-          fruits = [];
+          if (Array.isArray(st.fruits) && st.fruits.length > 0) {
+            fruits = st.fruits
+              .filter(f => f && !rockSet.has(keyOf(Number(f.x), Number(f.y))))
+              .map((f, i) => ({
+                x: Number(f.x) || 0,
+                y: Number(f.y) || 0,
+                type: FRUIT_TYPES.includes(f.type) ? f.type : 'apple',
+                gold: Boolean(f.gold),
+                phase: i * 1.1
+              }));
+          } else {
+            fruits = [];
+          }
           ensureFruits();
           currentStepMs = computeStepIntervalMs();
+          updateOverlayLegend();
           updateHUD();
         }
       });

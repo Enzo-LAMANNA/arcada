@@ -5,26 +5,33 @@
 
 -- 1. Ajout des 12 game_id par difficulté dans games_meta (Échecs, Dames, Sudoku, Pong)
 -- Les anciens scores (chess, checkers, sudoku, pong) restent intacts en base.
-INSERT INTO public.games_meta (game_id, name, sort_order, score_unit, is_ranked)
-VALUES
-  ('chess-easy',      'Les Échecs — Facile',     'desc', 'vict', true),
-  ('chess-medium',    'Les Échecs — Moyen',      'desc', 'vict', true),
-  ('chess-hard',      'Les Échecs — Difficile',  'desc', 'vict', true),
-  ('checkers-easy',   'Les Dames — Facile',      'desc', 'vict', true),
-  ('checkers-medium', 'Les Dames — Moyen',       'desc', 'vict', true),
-  ('checkers-hard',   'Les Dames — Difficile',   'desc', 'vict', true),
-  ('sudoku-easy',     'Sudoku — Facile',         'desc', 'pts',  true),
-  ('sudoku-medium',   'Sudoku — Moyen',          'desc', 'pts',  true),
-  ('sudoku-hard',     'Sudoku — Difficile',      'desc', 'pts',  true),
-  ('pong-easy',       'Pong — Facile',           'desc', 'pts',  true),
-  ('pong-medium',     'Pong — Moyen',            'desc', 'pts',  true),
-  ('pong-hard',       'Pong — Difficile',        'desc', 'pts',  true)
-ON CONFLICT (game_id) DO UPDATE
-SET
-  name = EXCLUDED.name,
-  sort_order = EXCLUDED.sort_order,
-  score_unit = EXCLUDED.score_unit,
-  is_ranked = EXCLUDED.is_ranked;
+INSERT INTO public.games_meta (
+  game_id, is_ranked, sort_order, score_unit,
+  min_plausible_score, max_plausible_score,
+  min_duration_sec, max_rate_per_sec, burst_allowance, max_step_jump
+) VALUES
+  ('chess-easy',      true, 'desc', 'vict', 1, 5000,   10, 0.8, 4,     20),
+  ('chess-medium',    true, 'desc', 'vict', 1, 5000,   10, 0.8, 4,     20),
+  ('chess-hard',      true, 'desc', 'vict', 1, 5000,   10, 0.8, 4,     20),
+  ('checkers-easy',   true, 'desc', 'vict', 1, 5000,   10, 0.8, 4,     20),
+  ('checkers-medium', true, 'desc', 'vict', 1, 5000,   10, 0.8, 4,     20),
+  ('checkers-hard',   true, 'desc', 'vict', 1, 5000,   10, 0.8, 4,     20),
+  ('sudoku-easy',     true, 'desc', 'pts',  1, 250000, 3,  500, 30000, 100000),
+  ('sudoku-medium',   true, 'desc', 'pts',  1, 250000, 3,  500, 30000, 100000),
+  ('sudoku-hard',     true, 'desc', 'pts',  1, 250000, 3,  500, 30000, 100000),
+  ('pong-easy',       true, 'desc', 'pts',  1, 500,    5,  1.5, 5,     20),
+  ('pong-medium',     true, 'desc', 'pts',  1, 500,    5,  1.5, 5,     20),
+  ('pong-hard',       true, 'desc', 'pts',  1, 500,    5,  1.5, 5,     20)
+ON CONFLICT (game_id) DO UPDATE SET
+  is_ranked           = EXCLUDED.is_ranked,
+  sort_order          = EXCLUDED.sort_order,
+  score_unit          = EXCLUDED.score_unit,
+  min_plausible_score = EXCLUDED.min_plausible_score,
+  max_plausible_score = EXCLUDED.max_plausible_score,
+  min_duration_sec    = EXCLUDED.min_duration_sec,
+  max_rate_per_sec    = EXCLUDED.max_rate_per_sec,
+  burst_allowance     = EXCLUDED.burst_allowance,
+  max_step_jump       = EXCLUDED.max_step_jump;
 
 -- 2. Table de déduplication / anti-spam pour les récompenses Arcoins en Mode Online
 CREATE TABLE IF NOT EXISTS public.online_arcoin_claims (

@@ -42,10 +42,16 @@
       touchOn: 'TOUJOURS',
       touchOff: 'MASQUER',
       sectionSocial: 'VILLAGE NOCTURNE',
-      villageRainLabel: 'PLUIE ALÉATOIRE (VILLAGE)',
-      villageRainHint: 'Alterne aléatoirement entre nuit étoilée et averses nocturnes.',
+      villageRainLabel: 'MÉTÉO ALÉATOIRE (PLUIE & NEIGE)',
+      villageRainHint: 'Alterne aléatoirement entre nuit étoilée, pluie douce et neige.',
       villageAmbienceLabel: 'AMBIANCE NUIT (VILLAGE)',
-      villageAmbienceHint: 'Grillons, vent léger, pluie douce et chouette lointaine.',
+      villageAmbienceHint: 'Sons naturels aléatoires : vent, rivière, chouette, feu et place.',
+      sectionAdmin: 'ADMINISTRATION (INTAKK_II)',
+      adminModeLabel: 'MODE ACTIF',
+      adminModeAdmin: 'MODE ADMIN',
+      adminModePlayer: 'MODE JOUEUR',
+      adminModeHint: 'Bascule entre les outils Admin et l\'affichage Joueur normal.',
+      adminNotesBtn: 'OUVRIR MON BLOC-NOTES PRIVÉ ADMIN',
       sectionSupport: 'BOÎTE À IDÉES & SUPPORT',
       suggestBtnLabel: 'Faire remonter une suggestion ou un problème',
       on: 'ACTIF',
@@ -88,10 +94,16 @@
       touchOn: 'ALWAYS',
       touchOff: 'HIDE',
       sectionSocial: 'NIGHT VILLAGE',
-      villageRainLabel: 'RANDOM NIGHT RAIN',
-      villageRainHint: 'Randomly alternates between starry night and rain showers.',
+      villageRainLabel: 'RANDOM WEATHER (RAIN & SNOW)',
+      villageRainHint: 'Randomly alternates between starry night, rain, and snowfall.',
       villageAmbienceLabel: 'NIGHT AMBIENCE (VILLAGE)',
-      villageAmbienceHint: 'Crickets, gentle breeze, soft rain and distant owl.',
+      villageAmbienceHint: 'Varied natural night sounds at random intervals.',
+      sectionAdmin: 'ADMINISTRATION (INTAKK_II)',
+      adminModeLabel: 'ACTIVE MODE',
+      adminModeAdmin: 'ADMIN MODE',
+      adminModePlayer: 'PLAYER MODE',
+      adminModeHint: 'Switch between full Admin controls and regular Player view.',
+      adminNotesBtn: 'OPEN PRIVATE ADMIN NOTEPAD',
       sectionSupport: 'IDEAS & SUPPORT',
       suggestBtnLabel: 'Submit a suggestion or report a bug',
       on: 'ON',
@@ -275,7 +287,6 @@
       document.documentElement.lang = current.lang;
     }
     const mapHrefToKey = [
-      { test: /index\.html$|\/$/, key: 'navLocal' },
       { test: /village\.html/, key: 'navVillage' },
       { test: /online\.html/, key: 'navOnline' },
       { test: /boutique\.html/, key: 'navShop' },
@@ -296,7 +307,8 @@
       }
     });
     document.querySelectorAll('.arc-settings-gear-btn').forEach((btn) => {
-      btn.title = t('settingsBtnTitle');
+      btn.removeAttribute('title');
+      btn.setAttribute('data-tooltip', t('settingsBtnTitle'));
       btn.setAttribute('aria-label', t('settingsBtnTitle'));
     });
     const transLbl = document.querySelector('#arcPageTransition .arc-trans-label');
@@ -638,7 +650,7 @@
     const muteBtn = document.createElement('button');
     muteBtn.type = 'button';
     muteBtn.className = 'arc-set-mute-btn' + (isMuted ? ' is-muted' : '');
-    muteBtn.title = isMuted ? 'Activer' : 'Couper';
+    muteBtn.setAttribute('data-tooltip', isMuted ? 'Activer' : 'Couper');
     muteBtn.appendChild(makeIcon(isMuted ? 'volume-mute' : 'volume-on', 14));
 
     function syncVisual(v, mutedNow) {
@@ -652,7 +664,7 @@
       slider.classList.toggle('is-muted', isMuted);
       pct.textContent = `${displayPct}%`;
       muteBtn.classList.toggle('is-muted', isMuted);
-      muteBtn.title = isMuted ? 'Activer' : 'Couper';
+      muteBtn.setAttribute('data-tooltip', isMuted ? 'Activer' : 'Couper');
       iconSlot.innerHTML = '';
       iconSlot.appendChild(makeIcon(isMuted ? 'volume-mute' : iconName, 15));
       muteBtn.innerHTML = '';
@@ -877,6 +889,43 @@
       () => { update({ villageAmbience: current.villageAmbience === false }); renderModalContent(); }
     ));
 
+    // 4B. MODE ADMIN / JOUEUR + BLOC-NOTES PRIVÉ (STRICTEMENT RÉSERVÉ À INTAKK_II)
+    if (window.ArcadaAuth && typeof window.ArcadaAuth.isRealAdminAccount === 'function' && window.ArcadaAuth.isRealAdminAccount()) {
+      modalBody.appendChild(makeSectionTitle(t('sectionAdmin')));
+      const adminActive = window.ArcadaAuth.isAdminModeEnabled ? window.ArcadaAuth.isAdminModeEnabled() : true;
+      modalBody.appendChild(makeSwitchRow(
+        'mod-shield',
+        t('adminModeLabel'),
+        makeSegmented(
+          [['admin', t('adminModeAdmin')], ['player', t('adminModePlayer')]],
+          adminActive ? 'admin' : 'player',
+          (val) => {
+            if (window.ArcadaAuth && window.ArcadaAuth.setAdminModeEnabled) {
+              window.ArcadaAuth.setAdminModeEnabled(val === 'admin');
+            }
+            renderModalContent();
+          }
+        ),
+        t('adminModeHint')
+      ));
+
+      const notesBtn = document.createElement('button');
+      notesBtn.type = 'button';
+      notesBtn.className = 'arc-set-admin-notes-btn';
+      notesBtn.appendChild(makeIcon('notepad', 15));
+      const notesTxt = document.createElement('span');
+      notesTxt.textContent = t('adminNotesBtn');
+      notesBtn.appendChild(notesTxt);
+      notesBtn.addEventListener('click', () => {
+        if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
+        closeSettingsModal();
+        if (window.ArcadaAuth && window.ArcadaAuth.openAdminNotepad) {
+          window.ArcadaAuth.openAdminNotepad();
+        }
+      });
+      modalBody.appendChild(notesBtn);
+    }
+
     // 5. BOÎTE À IDÉES & SUPPORT (bouton pixel art vers suggestions.html)
     const suggestWrap = document.createElement('div');
     suggestWrap.className = 'arc-set-suggest-wrap';
@@ -933,12 +982,12 @@
     }
   }
 
-  // ==================== INJECTION BOUTON ENGRENAGE (NAVBAR UNIQUEMENT) ====================
+  // ==================== INJECTION BOUTON ENGRENAGE (TOUJOURS AVANT LE BOUTON ROUGE DÉCONNEXION) ====================
   function createGearButton(extraClass = '') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = ('arc-settings-gear-btn ' + extraClass).trim();
-    btn.title = t('settingsBtnTitle');
+    btn.setAttribute('data-tooltip', t('settingsBtnTitle'));
     btn.setAttribute('aria-label', t('settingsBtnTitle'));
     btn.appendChild(makeIcon('gear', 16));
     btn.addEventListener('click', (e) => {
@@ -951,10 +1000,26 @@
   function injectGearButtons() {
     if (isDuoChild() || !document.body) return;
 
-    // Navbar principale tout en haut du site (<header>) uniquement
     const navRight = document.querySelector('.navbar .nav-right, .topbar .nav-right');
-    if (navRight && !navRight.querySelector('.arc-settings-gear-nav')) {
-      const gearNav = createGearButton('arc-settings-gear-nav');
+    if (!navRight) return;
+
+    const accountSlot = navRight.querySelector('.nav-account-slot');
+    const logoutBtn = accountSlot ? accountSlot.querySelector('.arc-btn-logout') : navRight.querySelector('.arc-btn-logout');
+    let gearNav = navRight.querySelector('.arc-settings-gear-nav');
+    if (!gearNav) {
+      gearNav = createGearButton('arc-settings-gear-nav');
+    }
+
+    // Place STRICTEMENT le bouton Paramètres AVANT le bouton rouge Déconnexion (qui reste tout à droite)
+    if (logoutBtn && logoutBtn.parentNode) {
+      if (gearNav.nextSibling !== logoutBtn) {
+        logoutBtn.parentNode.insertBefore(gearNav, logoutBtn);
+      }
+    } else if (accountSlot) {
+      if (gearNav.parentNode !== accountSlot) {
+        accountSlot.appendChild(gearNav);
+      }
+    } else if (gearNav.parentNode !== navRight) {
       navRight.appendChild(gearNav);
     }
   }
@@ -1056,16 +1121,11 @@
       window.ArcadaAudio.syncFromSettings(current);
     }
 
-    // Re-vérifie l'injection si la navbar jeu est construite dynamiquement par common.js
+    // Garde en permanence l'ordre Paramètres -> Déconnexion (rouge tout à droite) même après re-render du compte
     const observer = new MutationObserver(() => {
-      const navRight = document.querySelector('.navbar .nav-right, .topbar .nav-right');
-      if (navRight && !navRight.querySelector('.arc-settings-gear-nav')) {
-        injectGearButtons();
-        applyLanguage();
-      }
+      injectGearButtons();
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    setTimeout(() => observer.disconnect(), 6000);
 
     // Présence village toujours active
     current.hubVisible = true;

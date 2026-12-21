@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=20">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .hud-score-wrap {
       display: inline-flex;
@@ -230,7 +230,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=47"></script>
+  <script src="../common.js?v=50"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
   <script src="../../js/net-smooth.js?v=smooth3"></script>
   <script>
@@ -462,6 +462,52 @@
     let sentInitialP2 = false;
     let wasStateMovingSent = false;
     let onlineRoundIdx = 0;
+    let remoteP1SkinId = null;
+    let remoteP2SkinId = null;
+
+    function hexToRgbTuple(hex) {
+      const clean = String(hex || '').replace('#', '');
+      if (clean.length !== 6) return '56, 189, 248';
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? `${r}, ${g}, ${b}` : '56, 189, 248';
+    }
+
+    function skinObjToPalette(sk, fallbackCol) {
+      if (!sk) return fallbackCol;
+      const p = sk.palette || sk;
+      const main = p.primary || sk.primary || fallbackCol.main;
+      const dark = p.secondary || sk.secondary || fallbackCol.dark;
+      const light = p.accent || sk.accent || fallbackCol.light;
+      return {
+        name: sk.name || fallbackCol.name,
+        main,
+        light,
+        dark,
+        rgb: hexToRgbTuple(main)
+      };
+    }
+
+    function getMyEquippedPongSkin() {
+      return (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+        ? window.ArcadaSkinEngine.getEquippedGameSkin('pong')
+        : null;
+    }
+
+    function getPaddleRenderPalette(side, fallbackCol) {
+      if (!isOnlineMatch) {
+        if (side === 'p1') return skinObjToPalette(getMyEquippedPongSkin(), fallbackCol);
+        return fallbackCol;
+      }
+      const isMine = (side === 'p1' && onlineIsPhysHost) || (side === 'p2' && !onlineIsPhysHost && onlineMySlot === 1);
+      if (isMine) return skinObjToPalette(getMyEquippedPongSkin(), fallbackCol);
+      const remoteId = side === 'p1' ? remoteP1SkinId : remoteP2SkinId;
+      if (remoteId && window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getSkinById === 'function') {
+        return skinObjToPalette(window.ArcadaSkinEngine.getSkinById(remoteId), fallbackCol);
+      }
+      return fallbackCol;
+    }
 
     function isRemotePaddle(side) {
       if (!isOnlineMatch) return false;
@@ -519,8 +565,11 @@
       const p1RoundedY = Math.round(p1.y * 10) / 10;
       const p2EffY = getEffectivePaddleY('p2', p2);
       const p2EffVy = getEffectivePaddleVy('p2', p2);
+      const myHostSkin = getMyEquippedPongSkin();
       onlineSession.send('state', {
         seq: onlineStateSeq,
+        p1Skin: myHostSkin ? myHostSkin.id : null,
+        p2Skin: remoteP2SkinId || null,
         bx: Math.round(ball.x * 10) / 10,
         by: Math.round(ball.y * 10) / 10,
         bvx: serveTimer <= 0 ? Math.round(ball.vx * 10) / 10 : 0,
@@ -559,6 +608,8 @@
         if (st.seq <= onlineLastRecvSeq) return;
         onlineLastRecvSeq = st.seq;
       }
+      if (st.p1Skin !== undefined) remoteP1SkinId = st.p1Skin || null;
+      if (st.p2Skin !== undefined && onlineMySlot !== 1) remoteP2SkinId = st.p2Skin || null;
       if (st.variant && st.variant !== variant) {
         variant = st.variant;
         syncVariantUI();
@@ -670,8 +721,8 @@
     }
 
     function applyPaletteToHud() {
-      const c1 = palette[0];
-      const c2 = palette[1];
+      const c1 = getPaddleRenderPalette('p1', palette[0]);
+      const c2 = getPaddleRenderPalette('p2', palette[1]);
       scoreP1El.style.color = c1.main;
       scoreP1El.style.textShadow = `0 0 12px rgba(${c1.rgb}, 0.55)`;
       scoreP2El.style.color = c2.main;
@@ -1263,7 +1314,8 @@
                 lastSentP2Y = p2.y;
                 wasP2MovingSent = true;
                 sentInitialP2 = true;
-                onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: Math.round(p2.vy) });
+                const myGuestSkin = getMyEquippedPongSkin();
+                onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: Math.round(p2.vy), skinId: myGuestSkin ? myGuestSkin.id : null });
                 if (window.NetSmooth) window.NetSmooth.recordTx();
               }
             } else if (wasP2MovingSent || !sentInitialP2) {
@@ -1271,7 +1323,8 @@
               lastSentP2Y = p2.y;
               wasP2MovingSent = false;
               sentInitialP2 = true;
-              onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: 0 });
+              const myGuestSkin = getMyEquippedPongSkin();
+              onlineSession.send('paddle', { y: Math.round(p2.y * 10) / 10, vy: 0, skinId: myGuestSkin ? myGuestSkin.id : null });
               if (window.NetSmooth) window.NetSmooth.recordTx();
             }
           }
@@ -1938,8 +1991,8 @@
         ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2);
       }
 
-      const c1 = palette[0];
-      const c2 = palette[1];
+      const c1 = getPaddleRenderPalette('p1', palette[0]);
+      const c2 = getPaddleRenderPalette('p2', palette[1]);
 
       // Sol du terrain pixel art
       ctx.fillStyle = '#070917';
@@ -2188,6 +2241,7 @@
         onMessage(evName, payload) {
           if (window.NetSmooth) window.NetSmooth.recordRx();
           if (evName === 'paddle' && onlineIsPhysHost && payload) {
+            if (payload.skinId !== undefined) remoteP2SkinId = payload.skinId || null;
             const py = typeof payload.y === 'number'
               ? Math.max(WALL_T + 2, Math.min(H - WALL_T - 2 - p2.h, payload.y))
               : (H / 2 - p2.h / 2);

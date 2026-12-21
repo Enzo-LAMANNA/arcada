@@ -1,14 +1,17 @@
-// Arcada — Système d'Amis (demandes, acceptation, refus, statut en ligne / jeu en cours)
-// Rendu 100 % Pixel Art 16-bit, zéro émoji, échappement XSS strict (DOM API uniquement)
+// Arcada — Système d'Amis Refondu (Interface claire Night City Lo-Fi 100 % Pixel Art, zéro émoji)
 (function () {
   if (window.ArcadaFriends) return;
 
-  let friendsList = []; // { friendship_id, friend_id, username, avatar_url, country_code, status, direction }
+  let friendsList = [];
+  let allPlayersCache = [];
   let schemaMissing = false;
   let loadedOnce = false;
   let modalEl = null;
   let modalBodyEl = null;
   let modalCountEl = null;
+  let activeTab = 'friends'; // 'friends' | 'requests' | 'search'
+  let searchQuery = '';
+  let tabBtns = {};
   const listeners = new Set();
 
   function notify() {
@@ -19,6 +22,20 @@
     if (modalEl && !modalEl.classList.contains('hidden')) {
       renderModalBody();
     }
+    syncNavFriendsBadges(snap);
+  }
+
+  function syncNavFriendsBadges(snap) {
+    const reqCount = (snap && snap.incoming) ? snap.incoming.length : 0;
+    document.querySelectorAll('[data-friends-notif-badge]').forEach((el) => {
+      if (reqCount > 0) {
+        el.textContent = reqCount > 9 ? '9+' : String(reqCount);
+        el.classList.remove('hidden');
+      } else {
+        el.textContent = '0';
+        el.classList.add('hidden');
+      }
+    });
   }
 
   function getSnapshot() {
@@ -91,6 +108,19 @@
     return { online: true, label: 'EN LIGNE', gameSlug: null };
   }
 
+  async function confirmRemoveFriend(username) {
+    if (window.ArcadaAuth && typeof window.ArcadaAuth.confirmPixelModal === 'function') {
+      return window.ArcadaAuth.confirmPixelModal({
+        title: 'RETIRER UN AMI',
+        message: `Êtes-vous sûr de vouloir retirer ${username || 'ce joueur'} de votre liste d'amis ?`,
+        confirmLabel: 'RETIRER',
+        cancelLabel: 'ANNULER',
+        danger: true
+      });
+    }
+    return window.confirm(`Retirer ${username || 'ce joueur'} de tes amis ?`);
+  }
+
   function createFriendActionButton(targetUser, opts = {}) {
     const wrap = document.createElement('div');
     wrap.className = 'arc-friend-action-wrap';
@@ -125,9 +155,9 @@
         rem.className = 'arc-btn arc-btn-ghost arc-friend-btn-sm';
         rem.textContent = 'RETIRER';
         rem.addEventListener('click', async () => {
-          if (!window.confirm(`Retirer ${targetUser.username || 'ce joueur'} de tes amis ?`)) return;
+          if (!(await confirmRemoveFriend(targetUser.username))) return;
           rem.disabled = true;
-          try { await respond(rel.friendship_id, 'remove'); } catch (e) { alert(e.message); }
+          try { await respond(rel.friendship_id, 'remove'); } catch (e) { rem.disabled = false; }
         });
         wrap.append(badge, rem);
       } else if (rel.status === 'incoming') {
@@ -137,7 +167,7 @@
         acc.textContent = 'ACCEPTER AMI';
         acc.addEventListener('click', async () => {
           acc.disabled = true;
-          try { await respond(rel.friendship_id, 'accept'); } catch (e) { alert(e.message); }
+          try { await respond(rel.friendship_id, 'accept'); } catch (e) { acc.disabled = false; }
         });
         const dec = document.createElement('button');
         dec.type = 'button';
@@ -145,7 +175,7 @@
         dec.textContent = 'REFUSER';
         dec.addEventListener('click', async () => {
           dec.disabled = true;
-          try { await respond(rel.friendship_id, 'decline'); } catch (e) { alert(e.message); }
+          try { await respond(rel.friendship_id, 'decline'); } catch (e) { dec.disabled = false; }
         });
         wrap.append(acc, dec);
       } else if (rel.status === 'outgoing') {
@@ -158,7 +188,7 @@
         cancel.textContent = 'ANNULER';
         cancel.addEventListener('click', async () => {
           cancel.disabled = true;
-          try { await respond(rel.friendship_id, 'cancel'); } catch (e) { alert(e.message); }
+          try { await respond(rel.friendship_id, 'cancel'); } catch (e) { cancel.disabled = false; }
         });
         wrap.append(pill, cancel);
       } else {
@@ -170,8 +200,7 @@
           add.disabled = true;
           try {
             await sendRequest(targetId);
-          } catch (e) {
-            alert(e.message);
+          } catch (_) {
             add.disabled = false;
           }
         });
@@ -181,12 +210,8 @@
 
     render();
     const unsub = onChange(render);
-    // Nettoyage automatique si le noeud est détaché plus tard
-    const checkDetached = () => {
-      if (!wrap.isConnected) unsub();
-    };
     if (opts.autoRefresh !== false) {
-      setTimeout(checkDetached, 30000);
+      setTimeout(() => { if (!wrap.isConnected) unsub(); }, 30000);
     }
     return wrap;
   }
@@ -198,21 +223,24 @@
     modalEl.id = 'arcFriendsModal';
     modalEl.setAttribute('role', 'dialog');
     modalEl.setAttribute('aria-modal', 'true');
-    modalEl.setAttribute('aria-label', 'Liste d\'amis Arcada');
+    modalEl.setAttribute('aria-label', 'Amis Arcada');
 
     const card = document.createElement('div');
-    card.className = 'arc-modal-card arc-friends-modal';
+    card.className = 'arc-modal arc-friends-modal-v2';
 
     const head = document.createElement('div');
-    head.className = 'arc-friends-head';
+    head.className = 'arc-friends-head-v2';
 
     const titleWrap = document.createElement('div');
     titleWrap.className = 'arc-friends-title-wrap';
+    if (window.ArcadaIcons && window.ArcadaIcons.has('friends-ico')) {
+      titleWrap.appendChild(window.ArcadaIcons.create('friends-ico', 20));
+    }
     const title = document.createElement('h2');
     title.className = 'arc-friends-title';
-    title.textContent = 'AMIS ARCADA';
+    title.textContent = 'MES AMIS';
     modalCountEl = document.createElement('span');
-    modalCountEl.className = 'arc-friends-count';
+    modalCountEl.className = 'arc-friends-count-v2';
     titleWrap.append(title, modalCountEl);
 
     const closeBtn = document.createElement('button');
@@ -224,10 +252,36 @@
 
     head.append(titleWrap, closeBtn);
 
-    modalBodyEl = document.createElement('div');
-    modalBodyEl.className = 'arc-friends-body';
+    const tabsBar = document.createElement('div');
+    tabsBar.className = 'arc-friends-tabs-v2';
+    [
+      { id: 'friends',  label: 'AMIS' },
+      { id: 'requests', label: 'DEMANDES' },
+      { id: 'search',   label: 'AJOUTER UN AMI' }
+    ].forEach((tb) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'arc-friends-tab-btn' + (activeTab === tb.id ? ' is-active' : '');
+      b.textContent = tb.label;
+      b.addEventListener('click', () => {
+        activeTab = tb.id;
+        syncTabsVisual();
+        if (activeTab === 'search' && !allPlayersCache.length && window.ArcadaAuth && window.ArcadaAuth.getAllPlayersBasic) {
+          window.ArcadaAuth.getAllPlayersBasic().then((list) => {
+            allPlayersCache = Array.isArray(list) ? list : [];
+            renderModalBody();
+          });
+        }
+        renderModalBody();
+      });
+      tabBtns[tb.id] = b;
+      tabsBar.appendChild(b);
+    });
 
-    card.append(head, modalBodyEl);
+    modalBodyEl = document.createElement('div');
+    modalBodyEl.className = 'arc-friends-body-v2';
+
+    card.append(head, tabsBar, modalBodyEl);
     modalEl.appendChild(card);
 
     modalEl.addEventListener('click', (e) => {
@@ -242,54 +296,73 @@
     document.body.appendChild(modalEl);
   }
 
-  function makeFriendRow(item, mode) {
-    const row = document.createElement('div');
-    row.className = 'arc-friend-row';
+  function syncTabsVisual() {
+    const snap = getSnapshot();
+    const reqTotal = snap.incoming.length + snap.outgoing.length;
+    Object.entries(tabBtns).forEach(([id, btn]) => {
+      btn.classList.toggle('is-active', id === activeTab);
+      if (id === 'friends') btn.textContent = `AMIS (${snap.accepted.length})`;
+      if (id === 'requests') btn.textContent = reqTotal > 0 ? `DEMANDES (${reqTotal})` : 'DEMANDES';
+      if (id === 'search') btn.textContent = '+ AJOUTER';
+    });
+  }
+
+  function makeFriendCard(item, mode) {
+    const stMeta = getStatusMeta(item.friend_id);
+    const card = document.createElement('div');
+    card.className = 'arc-friend-card-v2' + (stMeta.online && mode === 'accepted' ? ' is-online' : '');
 
     const left = document.createElement('div');
-    left.className = 'arc-friend-left';
+    left.className = 'arc-friend-card-left';
 
+    const avWrap = document.createElement('div');
+    avWrap.className = 'arc-friend-av-wrap';
     if (window.ArcadaAuth && window.ArcadaAuth.createAvatarEl) {
-      const av = window.ArcadaAuth.createAvatarEl({
+      avWrap.appendChild(window.ArcadaAuth.createAvatarEl({
+        id: item.friend_id,
         username: item.username,
         avatar_url: item.avatar_url
-      }, 30);
-      left.appendChild(av);
+      }, 'arc-avatar-md'));
     }
+    const dot = document.createElement('span');
+    dot.className = 'arc-friend-av-dot' + (stMeta.online ? ' is-online' : '');
+    dot.setAttribute('data-tooltip', stMeta.online ? 'En ligne' : 'Hors ligne');
+    avWrap.appendChild(dot);
 
     const info = document.createElement('div');
-    info.className = 'arc-friend-info';
+    info.className = 'arc-friend-card-info';
 
     const nameRow = document.createElement('div');
     nameRow.className = 'arc-friend-name-row';
+    if (window.ArcadaAuth && window.ArcadaAuth.createFlagEl) {
+      nameRow.appendChild(window.ArcadaAuth.createFlagEl(item.country_code, 'sm'));
+    }
     const nameEl = document.createElement('span');
-    nameEl.className = 'arc-friend-name';
+    nameEl.className = 'arc-friend-name-v2';
     nameEl.textContent = item.username || 'Joueur';
+    if (window.ArcadaAuth && window.ArcadaAuth.applyUsernameStyle) {
+      window.ArcadaAuth.applyUsernameStyle(nameEl, { id: item.friend_id, username: item.username });
+    }
     nameRow.appendChild(nameEl);
 
     if (window.ArcadaAuth) {
-      if (window.ArcadaAuth.isAdmin(item.username)) {
-        const admB = window.ArcadaAuth.createAdminBadge(item.username, { compact: true });
-        if (admB) nameRow.appendChild(admB);
-      }
+      const admB = window.ArcadaAuth.createAdminBadge(item.username, { compact: true });
+      if (admB) nameRow.appendChild(admB);
       const sp = window.ArcadaAuth.createSpecialBadge(item.username, { compact: true });
       if (sp) nameRow.appendChild(sp);
     }
 
-    const stMeta = getStatusMeta(item.friend_id);
     const sub = document.createElement('div');
-    sub.className = 'arc-friend-status' + (stMeta.online ? ' is-online' : ' is-offline');
-    const dot = document.createElement('span');
-    dot.className = 'arc-friend-dot';
-    const txt = document.createElement('span');
-    txt.textContent = mode === 'incoming' ? 'VEUT DEVENIR TON AMI' : (mode === 'outgoing' ? 'EN ATTENTE' : stMeta.label);
-    sub.append(dot, txt);
+    sub.className = 'arc-friend-status-v2' + (stMeta.online ? ' is-online' : ' is-offline');
+    sub.textContent = mode === 'incoming'
+      ? 'SOUHAITE DEVENIR TON AMI'
+      : (mode === 'outgoing' ? 'DEMANDE EN ATTENTE DE RÉPONSE' : stMeta.label);
 
     info.append(nameRow, sub);
-    left.appendChild(info);
+    left.append(avWrap, info);
 
     const actions = document.createElement('div');
-    actions.className = 'arc-friend-actions';
+    actions.className = 'arc-friend-card-actions';
 
     if (mode === 'incoming') {
       const acc = document.createElement('button');
@@ -298,15 +371,15 @@
       acc.textContent = 'ACCEPTER';
       acc.addEventListener('click', async () => {
         acc.disabled = true;
-        try { await respond(item.friendship_id, 'accept'); } catch (e) { alert(e.message); }
+        try { await respond(item.friendship_id, 'accept'); } catch (_) { acc.disabled = false; }
       });
       const dec = document.createElement('button');
       dec.type = 'button';
-      dec.className = 'arc-btn arc-btn-ghost arc-friend-btn-sm';
+      dec.className = 'arc-btn arc-btn-danger arc-friend-btn-sm';
       dec.textContent = 'REFUSER';
       dec.addEventListener('click', async () => {
         dec.disabled = true;
-        try { await respond(item.friendship_id, 'decline'); } catch (e) { alert(e.message); }
+        try { await respond(item.friendship_id, 'decline'); } catch (_) { dec.disabled = false; }
       });
       actions.append(acc, dec);
     } else if (mode === 'accepted') {
@@ -314,7 +387,11 @@
         const mp = document.createElement('button');
         mp.type = 'button';
         mp.className = 'arc-btn arc-btn-cyan arc-friend-btn-sm';
-        mp.textContent = 'MP';
+        if (window.ArcadaIcons && window.ArcadaIcons.has('chat-envelope')) {
+          mp.appendChild(window.ArcadaIcons.create('chat-envelope', 12));
+        }
+        mp.appendChild(document.createTextNode('MP'));
+        mp.setAttribute('data-tooltip', `Envoyer un message privé à ${item.username}`);
         mp.addEventListener('click', () => {
           closeFriendsModal();
           const partner = {
@@ -332,10 +409,11 @@
       rem.type = 'button';
       rem.className = 'arc-btn arc-btn-ghost arc-friend-btn-sm';
       rem.textContent = 'RETIRER';
+      rem.setAttribute('data-tooltip', `Retirer ${item.username} des amis`);
       rem.addEventListener('click', async () => {
-        if (!window.confirm(`Retirer ${item.username} de tes amis ?`)) return;
+        if (!(await confirmRemoveFriend(item.username))) return;
         rem.disabled = true;
-        try { await respond(item.friendship_id, 'remove'); } catch (e) { alert(e.message); }
+        try { await respond(item.friendship_id, 'remove'); } catch (_) { rem.disabled = false; }
       });
       actions.appendChild(rem);
     } else {
@@ -345,24 +423,26 @@
       can.textContent = 'ANNULER';
       can.addEventListener('click', async () => {
         can.disabled = true;
-        try { await respond(item.friendship_id, 'cancel'); } catch (e) { alert(e.message); }
+        try { await respond(item.friendship_id, 'cancel'); } catch (_) { can.disabled = false; }
       });
       actions.appendChild(can);
     }
 
-    row.append(left, actions);
-    return row;
+    card.append(left, actions);
+    return card;
   }
 
   function renderModalBody() {
     if (!modalBodyEl) return;
     modalBodyEl.textContent = '';
+    syncTabsVisual();
 
     const st = window.ArcadaAuth ? window.ArcadaAuth.getState() : { user: null };
     if (!st.user) {
+      const empty = document.createElement('div');
+      empty.className = 'arc-friends-empty-box';
       const p = document.createElement('p');
-      p.className = 'arc-friends-empty';
-      p.textContent = 'Connecte-toi pour gérer tes amis et voir leur jeu en cours.';
+      p.textContent = 'Connecte-toi pour gérer ta liste d\'amis, voir à quels jeux ils jouent et discuter en privé.';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'arc-btn arc-btn-cyan';
@@ -371,7 +451,8 @@
         closeFriendsModal();
         if (window.ArcadaAuth) window.ArcadaAuth.openAuthModal('login');
       });
-      modalBodyEl.append(p, btn);
+      empty.append(p, btn);
+      modalBodyEl.appendChild(empty);
       if (modalCountEl) modalCountEl.textContent = '';
       return;
     }
@@ -379,56 +460,172 @@
     if (schemaMissing) {
       const p = document.createElement('p');
       p.className = 'arc-friends-empty';
-      p.textContent = 'En attente de la migration SQL Vague 2 sur Supabase (table friendships).';
+      p.textContent = 'En attente de la migration SQL sur Supabase (table friendships).';
       modalBodyEl.appendChild(p);
       return;
     }
 
     const snap = getSnapshot();
-    const onlineFriends = snap.accepted.filter((f) => window.ArcadaAuth && window.ArcadaAuth.isUserOnline(f.friend_id)).length;
+    const onlineFriends = snap.accepted.filter((f) => window.ArcadaAuth && window.ArcadaAuth.isUserOnline(f.friend_id));
+    const offlineFriends = snap.accepted.filter((f) => !(window.ArcadaAuth && window.ArcadaAuth.isUserOnline(f.friend_id)));
     if (modalCountEl) {
-      modalCountEl.textContent = `${onlineFriends}/${snap.accepted.length} EN LIGNE`;
+      modalCountEl.textContent = `${onlineFriends.length} EN LIGNE • ${snap.accepted.length} TOTAL`;
     }
 
-    if (snap.incoming.length > 0) {
-      const h = document.createElement('div');
-      h.className = 'arc-friends-sec-title';
-      h.textContent = `DEMANDES REÇUES (${snap.incoming.length})`;
-      modalBodyEl.appendChild(h);
-      snap.incoming.forEach((item) => modalBodyEl.appendChild(makeFriendRow(item, 'incoming')));
+    if (activeTab === 'friends') {
+      if (snap.incoming.length > 0) {
+        const alertBar = document.createElement('button');
+        alertBar.type = 'button';
+        alertBar.className = 'arc-friends-pending-banner';
+        alertBar.textContent = `${snap.incoming.length} DEMANDE${snap.incoming.length > 1 ? 'S' : ''} D'AMI EN ATTENTE — CLIQUER POUR VOIR`;
+        alertBar.addEventListener('click', () => { activeTab = 'requests'; renderModalBody(); });
+        modalBodyEl.appendChild(alertBar);
+      }
+
+      if (snap.accepted.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'arc-friends-empty-box';
+        const p = document.createElement('p');
+        p.textContent = 'Aucun ami dans ta liste pour le moment. Utilise l\'onglet "+ AJOUTER" ou clique sur un joueur dans le Village ou le Classement !';
+        const goSearch = document.createElement('button');
+        goSearch.type = 'button';
+        goSearch.className = 'arc-btn arc-btn-cyan';
+        goSearch.textContent = '+ RECHERCHER UN JOUEUR';
+        goSearch.addEventListener('click', () => {
+          activeTab = 'search';
+          if (!allPlayersCache.length && window.ArcadaAuth && window.ArcadaAuth.getAllPlayersBasic) {
+            window.ArcadaAuth.getAllPlayersBasic().then((list) => { allPlayersCache = list || []; renderModalBody(); });
+          }
+          renderModalBody();
+        });
+        empty.append(p, goSearch);
+        modalBodyEl.appendChild(empty);
+        return;
+      }
+
+      if (onlineFriends.length > 0) {
+        const hOn = document.createElement('div');
+        hOn.className = 'arc-friends-sec-title is-online';
+        hOn.textContent = `EN LIGNE MAINTENANT (${onlineFriends.length})`;
+        modalBodyEl.appendChild(hOn);
+        const gridOn = document.createElement('div');
+        gridOn.className = 'arc-friends-grid-v2';
+        onlineFriends
+          .sort((a, b) => String(a.username || '').localeCompare(String(b.username || '')))
+          .forEach((item) => gridOn.appendChild(makeFriendCard(item, 'accepted')));
+        modalBodyEl.appendChild(gridOn);
+      }
+
+      if (offlineFriends.length > 0) {
+        const hOff = document.createElement('div');
+        hOff.className = 'arc-friends-sec-title';
+        hOff.textContent = `HORS LIGNE (${offlineFriends.length})`;
+        modalBodyEl.appendChild(hOff);
+        const gridOff = document.createElement('div');
+        gridOff.className = 'arc-friends-grid-v2';
+        offlineFriends
+          .sort((a, b) => String(a.username || '').localeCompare(String(b.username || '')))
+          .forEach((item) => gridOff.appendChild(makeFriendCard(item, 'accepted')));
+        modalBodyEl.appendChild(gridOff);
+      }
+      return;
     }
 
-    const hAcc = document.createElement('div');
-    hAcc.className = 'arc-friends-sec-title';
-    hAcc.textContent = `MES AMIS (${snap.accepted.length})`;
-    modalBodyEl.appendChild(hAcc);
+    if (activeTab === 'requests') {
+      if (snap.incoming.length === 0 && snap.outgoing.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'arc-friends-empty-box';
+        const p = document.createElement('p');
+        p.textContent = 'Aucune demande d\'ami en attente.';
+        empty.appendChild(p);
+        modalBodyEl.appendChild(empty);
+        return;
+      }
+      if (snap.incoming.length > 0) {
+        const hIn = document.createElement('div');
+        hIn.className = 'arc-friends-sec-title is-online';
+        hIn.textContent = `DEMANDES REÇUES (${snap.incoming.length})`;
+        modalBodyEl.appendChild(hIn);
+        const gridIn = document.createElement('div');
+        gridIn.className = 'arc-friends-grid-v2';
+        snap.incoming.forEach((item) => gridIn.appendChild(makeFriendCard(item, 'incoming')));
+        modalBodyEl.appendChild(gridIn);
+      }
+      if (snap.outgoing.length > 0) {
+        const hOut = document.createElement('div');
+        hOut.className = 'arc-friends-sec-title';
+        hOut.textContent = `DEMANDES ENVOYÉES (${snap.outgoing.length})`;
+        modalBodyEl.appendChild(hOut);
+        const gridOut = document.createElement('div');
+        gridOut.className = 'arc-friends-grid-v2';
+        snap.outgoing.forEach((item) => gridOut.appendChild(makeFriendCard(item, 'outgoing')));
+        modalBodyEl.appendChild(gridOut);
+      }
+      return;
+    }
 
-    if (snap.accepted.length === 0) {
-      const p = document.createElement('p');
-      p.className = 'arc-friends-empty';
-      p.textContent = 'Aucun ami pour le moment. Clique sur un joueur dans le village ou les classements pour envoyer une demande !';
-      modalBodyEl.appendChild(p);
-    } else {
-      // Trier : en ligne d'abord
-      const sorted = snap.accepted.slice().sort((a, b) => {
-        const ao = window.ArcadaAuth && window.ArcadaAuth.isUserOnline(a.friend_id) ? 0 : 1;
-        const bo = window.ArcadaAuth && window.ArcadaAuth.isUserOnline(b.friend_id) ? 0 : 1;
-        if (ao !== bo) return ao - bo;
-        return String(a.username || '').localeCompare(String(b.username || ''));
+    // Onglet Recherche / Ajout direct de joueur
+    const searchWrap = document.createElement('div');
+    searchWrap.className = 'arc-friends-search-wrap';
+    const inp = document.createElement('input');
+    inp.type = 'search';
+    inp.className = 'arc-input';
+    inp.placeholder = 'Tape le pseudo d\'un joueur à ajouter...';
+    inp.value = searchQuery;
+    const resultsBox = document.createElement('div');
+    resultsBox.className = 'arc-friends-grid-v2';
+
+    function drawSearchResults() {
+      resultsBox.textContent = '';
+      const q = String(searchQuery || '').trim().toLowerCase();
+      const myId = st.user ? String(st.user.id) : '';
+      const pool = allPlayersCache.filter((p) => String(p.id) !== myId && (!q || String(p.username || '').toLowerCase().includes(q)));
+      if (!pool.length) {
+        const emp = document.createElement('p');
+        emp.className = 'arc-friends-empty';
+        emp.textContent = q ? `Aucun joueur trouvé pour « ${searchQuery} ».` : 'Chargement des joueurs...';
+        resultsBox.appendChild(emp);
+        return;
+      }
+      pool.slice(0, 24).forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'arc-friend-card-v2';
+        const left = document.createElement('div');
+        left.className = 'arc-friend-card-left';
+        if (window.ArcadaAuth && window.ArcadaAuth.createAvatarEl) {
+          left.appendChild(window.ArcadaAuth.createAvatarEl(p, 'arc-avatar-md'));
+        }
+        const info = document.createElement('div');
+        info.className = 'arc-friend-card-info';
+        const nmRow = document.createElement('div');
+        nmRow.className = 'arc-friend-name-row';
+        if (window.ArcadaAuth && window.ArcadaAuth.createFlagEl) nmRow.appendChild(window.ArcadaAuth.createFlagEl(p.country_code, 'sm'));
+        const nm = document.createElement('span');
+        nm.className = 'arc-friend-name-v2';
+        nm.textContent = p.username;
+        if (window.ArcadaAuth && window.ArcadaAuth.applyUsernameStyle) window.ArcadaAuth.applyUsernameStyle(nm, p);
+        nmRow.appendChild(nm);
+        info.appendChild(nmRow);
+        left.appendChild(info);
+        row.append(left, createFriendActionButton(p, { autoRefresh: false }));
+        resultsBox.appendChild(row);
       });
-      sorted.forEach((item) => modalBodyEl.appendChild(makeFriendRow(item, 'accepted')));
     }
 
-    if (snap.outgoing.length > 0) {
-      const hOut = document.createElement('div');
-      hOut.className = 'arc-friends-sec-title';
-      hOut.textContent = `DEMANDES ENVOYÉES (${snap.outgoing.length})`;
-      modalBodyEl.appendChild(hOut);
-      snap.outgoing.forEach((item) => modalBodyEl.appendChild(makeFriendRow(item, 'outgoing')));
-    }
+    inp.addEventListener('input', () => {
+      searchQuery = inp.value;
+      drawSearchResults();
+    });
+    searchWrap.append(inp, resultsBox);
+    modalBodyEl.appendChild(searchWrap);
+    drawSearchResults();
+    requestAnimationFrame(() => inp.focus());
   }
 
-  function openFriendsModal() {
+  function openFriendsModal(initialTab = null) {
+    if (initialTab && ['friends', 'requests', 'search'].includes(initialTab)) {
+      activeTab = initialTab;
+    }
     ensureModal();
     modalEl.classList.remove('hidden');
     renderModalBody();

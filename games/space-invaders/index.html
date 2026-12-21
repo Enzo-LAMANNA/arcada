@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
 </head>
 <body>
   <header class="topbar">
@@ -53,7 +53,7 @@
     </div>
 
     <div class="game-stage">
-      <canvas id="gameCanvas" width="840" height="520"></canvas>
+      <canvas id="gameCanvas" width="1020" height="660"></canvas>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">SPACE INVADERS</h2>
         <p class="overlay-sub" id="overlaySub">Déplace ton vaisseau avec ← / → (ou Q / D) et tire avec ESPACE. Tes bunkers absorbent les tirs ennemis !</p>
@@ -73,7 +73,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=47"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -110,13 +110,24 @@
       ]
     ];
 
-    const stars = Array.from({ length: 75 }, () => ({
+    const stars = Array.from({ length: 115 }, () => ({
       x: Math.random() * W,
       y: Math.random() * H,
       s: Math.random() < 0.7 ? 2 : 3,
-      spd: 14 + Math.random() * 48,
+      spd: 14 + Math.random() * 44,
       c: Math.random() < 0.3 ? '#38bdf8' : (Math.random() < 0.5 ? '#c4b5fd' : '#e2e8f0')
     }));
+
+    function getSkinPal() {
+      const sk = window.ArcadaSkinEngine ? window.ArcadaSkinEngine.getEquippedGameSkin('space-invaders') : null;
+      const p = sk && (sk.palette || sk);
+      if (!p || !p.primary) return null;
+      return {
+        primary: p.primary,
+        secondary: p.secondary || p.primary,
+        accent: p.accent || '#facc15'
+      };
+    }
 
     const UFO_SPRITE = [
       '....111111....',
@@ -130,9 +141,9 @@
     const UFO_REWARDS = [100, 150, 200, 250];
 
     const DIFFS = {
-      easy: { alienBase: 30, shootBase: 1.55, bulletSpd: 210 },
-      medium: { alienBase: 36, shootBase: 1.38, bulletSpd: 230 },
-      hard: { alienBase: 42, shootBase: 1.26, bulletSpd: 245 }
+      easy: { alienBase: 18, shootBase: 2.35, bulletSpd: 165 },
+      medium: { alienBase: 23, shootBase: 2.05, bulletSpd: 180 },
+      hard: { alienBase: 27, shootBase: 1.85, bulletSpd: 195 }
     };
     let diff = 'hard';
     let mouseDown = false;
@@ -152,18 +163,18 @@
     let ufoRewardIdx = 0;
     let popups = [];
 
-    const player = { x: W / 2 - 24, y: H - 46, w: 48, h: 24, speed: 430, cooldown: 0, invuln: 0 };
+    const player = { x: W / 2 - 24, y: H - 54, w: 48, h: 24, speed: 480, cooldown: 0, invuln: 0 };
     let bullets = [];
     let enemyBullets = [];
     let aliens = [];
     let bunkers = [];
     let particles = [];
     let alienDir = 1;
-    let alienSpeed = 58;
+    let alienSpeed = 27;
 
     function createBunkers() {
       bunkers = [];
-      const positions = [120, 310, 500, 690];
+      const positions = [155, 385, 635, 865];
       const shape = [
         '..11111111..',
         '.1111111111.',
@@ -176,7 +187,7 @@
         for (let r = 0; r < shape.length; r++) {
           for (let c = 0; c < shape[r].length; c++) {
             if (shape[r][c] === '1') {
-              bunkers.push({ x: bx - 36 + c * 6, y: H - 118 + r * 6, w: 6, h: 6, hp: 2 });
+              bunkers.push({ x: bx - 42 + c * 7, y: H - 150 + r * 7, w: 7, h: 7, hp: 2 });
             }
           }
         }
@@ -190,8 +201,8 @@
       for (let r = 0; r < 4; r++) {
         for (let c = 0; c < 10; c++) {
           aliens.push({
-            x: 84 + c * 66,
-            y: 58 + r * 42,
+            x: 118 + c * 78,
+            y: 74 + r * 48,
             w: 33,
             h: 24,
             alive: true,
@@ -202,10 +213,10 @@
         }
       }
       alienDir = 1;
-      alienSpeed = DIFFS[diff].alienBase + Math.min(64, (wave - 1) * 7.5);
+      alienSpeed = DIFFS[diff].alienBase + Math.min(52, (wave - 1) * 4.8);
       bullets = [];
       enemyBullets = [];
-      shootTimer = 0.6;
+      shootTimer = 0.85;
     }
 
     function addPopup(text, x, y, color = '#facc15') {
@@ -333,18 +344,18 @@
       const goR = Boolean(keys['ArrowRight'] || keys['KeyD']);
       const hDir = (goL && goR) ? lastHorizDir : (goR ? 1 : (goL ? -1 : 0));
       player.x += hDir * player.speed * dt;
-      player.x = Math.max(18, Math.min(W - player.w - 18, player.x));
+      player.x = Math.max(24, Math.min(W - player.w - 24, player.x));
 
       if (player.cooldown > 0) player.cooldown -= dt;
       if ((keys['Space'] || mouseDown) && player.cooldown <= 0) {
         bullets.push({ x: player.x + player.w / 2 - 2, y: player.y - 12, w: 4, h: 14 });
-        player.cooldown = 0.22;
+        player.cooldown = 0.2;
       }
 
       // Tirs joueur
       for (let i = bullets.length - 1; i >= 0; i--) {
         const b = bullets[i];
-        b.y -= 620 * dt;
+        b.y -= 680 * dt;
         if (b.y < -20) { bullets.splice(i, 1); continue; }
 
         let removed = false;
@@ -393,15 +404,15 @@
         return;
       }
 
-      const speedMult = 1 + (40 - alive.length) * 0.028;
+      const speedMult = 1 + (40 - alive.length) * 0.021;
       let hitWall = false;
       for (const a of alive) {
         a.x += alienDir * alienSpeed * speedMult * dt;
-        if (a.x <= 18 || a.x + a.w >= W - 18) hitWall = true;
+        if (a.x <= 24 || a.x + a.w >= W - 24) hitWall = true;
       }
       if (hitWall) {
         alienDir *= -1;
-        const dropStep = wave <= 2 ? 14 : (wave <= 4 ? 16 : 18);
+        const dropStep = wave <= 3 ? 13 : (wave <= 6 ? 15 : 17);
         for (const a of alive) {
           a.y += dropStep;
           if (a.y + a.h >= player.y - 6) {
@@ -413,14 +424,14 @@
 
       // Tirs ennemis (progressifs d'une vague à l'autre)
       shootTimer += dt;
-      const shootInterval = Math.max(0.42, DIFFS[diff].shootBase - (wave - 1) * 0.08);
+      const shootInterval = Math.max(0.68, DIFFS[diff].shootBase - (wave - 1) * 0.07);
       if (shootTimer >= shootInterval) {
         shootTimer = 0;
         const shooter = alive[Math.floor(Math.random() * alive.length)];
         enemyBullets.push({ x: shooter.x + shooter.w / 2 - 2, y: shooter.y + shooter.h, w: 4, h: 14 });
       }
 
-      const curEnemyBulletSpd = DIFFS[diff].bulletSpd + Math.min(145, (wave - 1) * 18);
+      const curEnemyBulletSpd = DIFFS[diff].bulletSpd + Math.min(105, (wave - 1) * 11);
       const playerDodgeBox = { x: player.x + 7, y: player.y + 6, w: player.w - 14, h: player.h - 8 };
 
       for (let i = enemyBullets.length - 1; i >= 0; i--) {
@@ -478,39 +489,46 @@
       }
     }
 
-    function drawPlayer() {
+    function drawPlayer(skinPal) {
       if (player.invuln > 0 && Math.floor(player.invuln * 14) % 2 === 0) return;
       const x = Math.round(player.x);
       const y = Math.round(player.y);
+      const hullDark = skinPal ? skinPal.secondary : '#0ea5e9';
+      const hullMain = skinPal ? skinPal.primary : '#38bdf8';
+      const cockpitCol = skinPal ? skinPal.accent : '#ff1b7c';
+      const flameCol = skinPal ? skinPal.accent : '#facc15';
       // Coque détaillée pixel art
-      ctx.fillStyle = '#0ea5e9';
+      ctx.fillStyle = hullDark;
       ctx.fillRect(x + 4, y + 12, 40, 10);
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = hullMain;
       ctx.fillRect(x + 12, y + 6, 24, 14);
       ctx.fillStyle = '#e0f2fe';
       ctx.fillRect(x + 20, y, 8, 12);
-      // Cockpit rose néon
-      ctx.fillStyle = '#ff1b7c';
+      // Cockpit néon
+      ctx.fillStyle = cockpitCol;
       ctx.fillRect(x + 21, y + 10, 6, 6);
       // Réacteurs animés
       const flameH = animFrame === 0 ? 6 : 10;
-      ctx.fillStyle = '#facc15';
+      ctx.fillStyle = flameCol;
       ctx.fillRect(x + 10, y + 22, 6, flameH);
       ctx.fillRect(x + 32, y + 22, 6, flameH);
     }
 
     function draw() {
+      const skinPal = getSkinPal();
       ctx.save();
       if (shake > 0) ctx.translate((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
 
       ctx.fillStyle = '#060816';
       ctx.fillRect(0, 0, W, H);
 
-      // Nébuleuse subtile pixelisée
+      // Nébuleuse subtile pixelisée Night City Lo-Fi
       ctx.fillStyle = 'rgba(124, 58, 237, 0.08)';
-      ctx.fillRect(80, 60, 260, 180);
+      ctx.fillRect(96, 78, 320, 220);
       ctx.fillStyle = 'rgba(6, 182, 212, 0.07)';
-      ctx.fillRect(500, 180, 240, 190);
+      ctx.fillRect(610, 230, 300, 240);
+      ctx.fillStyle = 'rgba(255, 27, 124, 0.05)';
+      ctx.fillRect(340, 340, 260, 180);
 
       for (const s of stars) {
         ctx.fillStyle = s.c;
@@ -538,14 +556,19 @@
         drawSprite(SPRITES[a.type][animFrame], a.x, a.y, 3, a.color);
       }
 
-      drawPlayer();
+      drawPlayer(skinPal);
 
       // Lasers
+      const laserCore = skinPal ? skinPal.accent : '#fef08a';
+      const laserGlow = skinPal ? skinPal.primary : '#facc15';
       for (const b of bullets) {
-        ctx.fillStyle = '#fef08a';
+        ctx.fillStyle = laserCore;
         ctx.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+        ctx.save();
+        ctx.globalAlpha = 0.38;
+        ctx.fillStyle = laserGlow;
         ctx.fillRect(Math.round(b.x - 2), Math.round(b.y + 4), b.w + 4, b.h);
+        ctx.restore();
       }
       for (const b of enemyBullets) {
         ctx.fillStyle = '#ff1b7c';

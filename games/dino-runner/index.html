@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     #gameCanvas {
       image-rendering: pixelated;
@@ -29,7 +29,7 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>DINO RUNNER</h1>
-      <p>Catégorie PLATEFORME — Traverse 5 mondes préhistoriques : saute les obstacles et esquive les ptérodactyles !</p>
+      <p>Catégorie PLATEFORME — Désert lunaire Night City 16-bit : saute les cactus et baisse-toi sous les escadrilles aériennes !</p>
     </div>
 
     <div class="controls-bar">
@@ -76,7 +76,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
       'use strict';
@@ -114,9 +114,9 @@
       const BEST_KEY = 'arcada_dino_best';
       const BIOME_STEP = 300;
       const DIFFS = {
-        easy: { spd: 320, spawnMin: 1.15, spawnMax: 1.85 },
-        medium: { spd: 400, spawnMin: 0.85, spawnMax: 1.5 },
-        hard: { spd: 510, spawnMin: 0.62, spawnMax: 1.15 }
+        easy: { spd: 235, spawnMin: 1.35, spawnMax: 2.1 },
+        medium: { spd: 285, spawnMin: 1.05, spawnMax: 1.75 },
+        hard: { spd: 355, spawnMin: 0.85, spawnMax: 1.45 }
       };
 
       // ==================== MOTEUR PIXEL ART 16-BIT PUR ====================
@@ -162,17 +162,17 @@
       }
 
       // ==================== SPRITES 16-BIT COMPILÉS ====================
-      // T-Rex (24x28 en scale 2 = 48x56 — contour sombre, écailles, ventre crème, crête dorsale, oeil expressif)
+      // T-Rex (24x28 en scale 2 = 48x56 — DA Night City / Cyber-Dino 16-bit ultra expressif)
       const DINO_PAL = {
-        k: '#0b141a', // contour noir bleuté
-        d: '#155e3b', // vert sombre (ombre)
-        m: '#22a854', // vert principal
-        l: '#5be36b', // vert clair (lumière)
-        h: '#bbf790', // reflet vif
-        c: '#f5e4b2', // ventre crème
-        s: '#d4b472', // ombre ventre
-        r: '#f97316', // crête dorsale orange
-        y: '#facc15', // pointe crête or
+        k: '#070a18', // contour nuit profonde
+        d: '#0f766e', // écaille sombre sarcelle
+        m: '#10b981', // émeraude principal
+        l: '#4ade80', // vert néon lumière
+        h: '#bbf7d0', // reflet brillant
+        c: '#fef08a', // ventre ambre pâle
+        s: '#eab308', // ombre ventre
+        r: '#ff2a85', // crête dorsale magenta néon
+        y: '#22d3ee', // pointe crête cyan
         w: '#ffffff', // blanc oeil / dents
         e: '#090d16', // pupille
         x: '#ef4444'  // croix KO
@@ -516,50 +516,81 @@
         '............kk.........'
       ];
 
-      // Compiles T-Rex sprites once
-      const SPR_DINO = {
-        runA: compileSprite(DINO_RUN_A_ROWS, DINO_PAL, 2),
-        runB: compileSprite(DINO_RUN_B_ROWS, DINO_PAL, 2),
-        jump: compileSprite(DINO_JUMP_ROWS, DINO_PAL, 2),
-        dead: compileSprite(DINO_DEAD_ROWS, DINO_PAL, 2),
-        duckA: compileSprite(DINO_DUCK_A_ROWS, DINO_PAL, 2),
-        duckB: compileSprite(DINO_DUCK_B_ROWS, DINO_PAL, 2)
-      };
+      // Compiles T-Rex sprites (avec support dynamique ArcadaSkinEngine)
+      function buildDinoSprites(pal) {
+        return {
+          runA: compileSprite(DINO_RUN_A_ROWS, pal, 2),
+          runB: compileSprite(DINO_RUN_B_ROWS, pal, 2),
+          jump: compileSprite(DINO_JUMP_ROWS, pal, 2),
+          dead: compileSprite(DINO_DEAD_ROWS, pal, 2),
+          duckA: compileSprite(DINO_DUCK_A_ROWS, pal, 2),
+          duckB: compileSprite(DINO_DUCK_B_ROWS, pal, 2)
+        };
+      }
+      const SPR_DINO_DEFAULT = buildDinoSprites(DINO_PAL);
+      let cachedDinoSkinId = '__default__';
+      let activeDinoSprites = SPR_DINO_DEFAULT;
 
-      // ==================== 5 BIOMES PIXEL ART DÉTAILLÉS ====================
+      function getActiveDinoSprites() {
+        const raw = (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+          ? window.ArcadaSkinEngine.getEquippedGameSkin('dino-runner')
+          : null;
+        const sid = raw ? (raw.id || 'custom') : '__default__';
+        if (sid !== cachedDinoSkinId) {
+          cachedDinoSkinId = sid;
+          if (!raw) {
+            activeDinoSprites = SPR_DINO_DEFAULT;
+          } else {
+            const p = raw.palette || raw;
+            const customPal = {
+              ...DINO_PAL,
+              m: p.primary || raw.primary || DINO_PAL.m,
+              l: p.primary || raw.primary || DINO_PAL.l,
+              d: p.secondary || raw.secondary || DINO_PAL.d,
+              r: p.accent || raw.accent || DINO_PAL.r,
+              y: p.accent || raw.accent || DINO_PAL.y,
+              h: '#ffffff'
+            };
+            activeDinoSprites = buildDinoSprites(customPal);
+          }
+        }
+        return activeDinoSprites;
+      }
+
+      // ==================== 5 BIOMES PIXEL ART NIGHT CITY / DÉSERT LUNAIRE ====================
       const BIOMES = [
         {
-          id: 'desert',
-          name: 'DÉSERT ENSOLEILLÉ',
-          badgeCol: '#facc15',
-          sky: ['#1e4e8c', '#2e72b8', '#4fa3d9', '#8fd3e8', '#f5dfa6'],
-          sun: { x: 750, y: 62, r: 28, core: '#fffbeb', mid: '#fde047', halo: '#f59e0b', type: 'sun' },
-          cloud: { top: '#ffffff', mid: '#e2ecf5', bot: '#9ab4cf' },
-          farCol: '#c47b47', farHi: '#e39f64', farSh: '#94532c', farStyle: 'mesas',
-          midCol: '#d99852', midHi: '#f0b975', midSh: '#a86932', midStyle: 'dunes',
-          groundTop: '#f5c77e', groundRim: '#fde6ad', groundMid: '#c98642', groundDeep: '#8c5223', groundSub: '#5e3415',
-          pebbleA: '#a36129', pebbleB: '#e8b36b',
-          dustCol: '#f5c77e',
-          stars: false, aurora: false, embers: false, snow: false,
+          id: 'lunar_city',
+          name: 'DÉSERT LUNAIRE NIGHT CITY',
+          badgeCol: '#22d3ee',
+          sky: ['#050714', '#0b0e29', '#161645', '#271a5e', '#432069'],
+          sun: { x: 752, y: 66, r: 30, core: '#f8fafc', mid: '#bae6fd', halo: '#38bdf8', type: 'moon' },
+          cloud: { top: '#312e81', mid: '#1e1b4b', bot: '#0f102b' },
+          farCol: '#17143b', farHi: '#22d3ee', farSh: '#0c0a24', farStyle: 'nightcity',
+          midCol: '#1f1c4d', midHi: '#ff2a85', midSh: '#121033', midStyle: 'dunes',
+          groundTop: '#2a275c', groundRim: '#22d3ee', groundMid: '#18163b', groundDeep: '#0f0e29', groundSub: '#070817',
+          pebbleA: '#ff2a85', pebbleB: '#38bdf8',
+          dustCol: '#67e8f9',
+          stars: true, aurora: true, embers: false, snow: false,
           obsStyle: 'cactus',
-          obsPal: { k: '#0c1f14', d: '#14532d', m: '#1f8a4c', l: '#4ade80', h: '#bbf7d0', f: '#f43f5e', y: '#fde047' },
-          pteroPal: { k: '#1c1008', d: '#7c2d12', m: '#c2410c', l: '#fb923c', b: '#facc15', w: '#ffffff' }
+          obsPal: { k: '#060814', d: '#0f4c4c', m: '#14b8a6', l: '#22d3ee', h: '#cffafe', f: '#ff2a85', y: '#facc15' },
+          pteroPal: { k: '#090616', d: '#6b1246', m: '#db2777', l: '#f472b6', b: '#facc15', w: '#ffffff' }
         },
         {
           id: 'canyon',
-          name: 'CANYON CRÉPUSCULE',
+          name: 'CANYON SYNTHWAVE',
           badgeCol: '#fb923c',
-          sky: ['#240e36', '#5c1a47', '#a62c3b', '#e05a2b', '#f7b249'],
-          sun: { x: 690, y: 122, r: 34, core: '#fef9c3', mid: '#fb923c', halo: '#ea580c', type: 'sun' },
-          cloud: { top: '#fed7aa', mid: '#fb923c', bot: '#9a3412' },
-          farCol: '#6b2030', farHi: '#a33638', farSh: '#471222', farStyle: 'buttes',
-          midCol: '#8c2d23', midHi: '#c4492b', midSh: '#591a19', midStyle: 'canyon',
-          groundTop: '#d95b2b', groundRim: '#f79c4c', groundMid: '#9c361d', groundDeep: '#632016', groundSub: '#3d120f',
-          pebbleA: '#7a2515', pebbleB: '#e87d43',
-          dustCol: '#f97316',
+          sky: ['#160929', '#3d1245', '#8a1f4b', '#d9483b', '#f59e0b'],
+          sun: { x: 690, y: 122, r: 34, core: '#fef9c3', mid: '#fb923c', halo: '#ff2a85', type: 'sun' },
+          cloud: { top: '#fda4af', mid: '#db2777', bot: '#5c1439' },
+          farCol: '#4c1638', farHi: '#ff2a85', farSh: '#290b22', farStyle: 'buttes',
+          midCol: '#691e3a', midHi: '#fb923c', midSh: '#380f24', midStyle: 'canyon',
+          groundTop: '#8f2d46', groundRim: '#fb923c', groundMid: '#591b33', groundDeep: '#330e21', groundSub: '#1a0714',
+          pebbleA: '#ff2a85', pebbleB: '#fde047',
+          dustCol: '#fb923c',
           stars: true, aurora: false, embers: false, snow: false,
           obsStyle: 'cactus',
-          obsPal: { k: '#1a0c10', d: '#16422c', m: '#266b43', l: '#4ea864', h: '#fde047', f: '#fb7185', y: '#fef08a' },
+          obsPal: { k: '#140810', d: '#16422c', m: '#266b43', l: '#4ade80', h: '#fde047', f: '#ff2a85', y: '#fef08a' },
           pteroPal: { k: '#1c0912', d: '#6b1236', m: '#be185d', l: '#fb7185', b: '#fde047', w: '#ffffff' }
         },
         {
@@ -630,17 +661,13 @@
       let diff = 'hard';
       let best = Number(localStorage.getItem(BEST_KEY) || 0);
       bestEl.textContent = best;
-      window.addEventListener('arcada-cloud-best', ({ detail }) => {
-        if (detail.gameId !== 'dino-runner' || detail.best <= best) return;
-        best = detail.best;
-        bestEl.textContent = String(best);
-      });
-
       window.addEventListener('arcada-cloud-best', (ev) => {
-        const cloudVal = Number(ev && ev.detail && ev.detail.best);
+        const d = ev && ev.detail ? ev.detail : {};
+        if (d.gameId && d.gameId !== 'dino-runner') return;
+        const cloudVal = Number(d.best);
         if (Number.isFinite(cloudVal) && cloudVal > best) {
           best = cloudVal;
-          bestEl.textContent = best;
+          bestEl.textContent = String(best);
           try { localStorage.setItem(BEST_KEY, String(best)); } catch (_) {}
         }
       });
@@ -793,7 +820,7 @@
           return;
         }
 
-        speed = Math.min(820, speed + 10 * dt);
+        speed = Math.min(760, speed + 7.5 * dt);
         groundX = (groundX + speed * dt) % 96;
         farX = (farX + speed * 0.12 * dt) % 900;
         midX = (midX + speed * 0.32 * dt) % 900;
@@ -876,10 +903,18 @@
         if (spawnTimer <= 0) {
           const cfg = DIFFS[diff];
           spawnTimer = cfg.spawnMin + Math.random() * (cfg.spawnMax - cfg.spawnMin);
-          const isBird = score > 80 && Math.random() < 0.34;
+          const isBird = score > 55 && Math.random() < 0.36;
           if (isBird) {
-            const high = Math.random() < 0.55;
-            obstacles.push({ type: 'bird', x: W + 30, y: high ? GROUND_Y - 66 : GROUND_Y - 34, w: 46, h: 28 });
+            const high = Math.random() < 0.58;
+            if (high) {
+              // Formation haute : couloir aérien de 3 ptérodactyles de y=148 à y=272 (hitbox 154..266)
+              // Maths : apex saut dino -> bottom=182.6 > 154 (IMPOSSIBLE à sauter par-dessus !)
+              // Dino baissé -> top=282 > 266 (TOUJOURS safe en se baissant !)
+              obstacles.push({ type: 'bird', high: true, x: W + 30, y: 148, w: 54, h: 124 });
+            } else {
+              // Oiseau rase-motte (à sauter par-dessus)
+              obstacles.push({ type: 'bird', high: false, x: W + 30, y: GROUND_Y - 36, w: 46, h: 28 });
+            }
           } else {
             const tall = Math.random() < 0.52;
             const obsW = tall ? 30 : 24;
@@ -891,7 +926,7 @@
         for (let i = obstacles.length - 1; i >= 0; i--) {
           const o = obstacles[i];
           o.x -= speed * dt;
-          if (o.x + o.w < -50) { obstacles.splice(i, 1); continue; }
+          if (o.x + o.w < -60) { obstacles.splice(i, 1); continue; }
 
           const obsPadX = o.type === 'bird' ? 8 : 6;
           const obsPadTop = o.type === 'bird' ? 6 : 7;
@@ -1007,7 +1042,32 @@
         const off = Math.round(farX);
         for (let tile = -1; tile <= 1; tile++) {
           const base = tile * 900 - off;
-          if (biome.farStyle === 'mesas') {
+          if (biome.farStyle === 'nightcity') {
+            const towers = [
+              { x: 24, w: 54, h: 112, neon: '#22d3ee' }, { x: 96, w: 42, h: 78, neon: '#ff2a85' },
+              { x: 164, w: 68, h: 138, neon: '#a855f7' }, { x: 256, w: 48, h: 94, neon: '#22d3ee' },
+              { x: 332, w: 76, h: 126, neon: '#ff2a85' }, { x: 436, w: 44, h: 86, neon: '#facc15' },
+              { x: 506, w: 64, h: 146, neon: '#22d3ee' }, { x: 598, w: 52, h: 102, neon: '#ff2a85' },
+              { x: 678, w: 72, h: 132, neon: '#a855f7' }, { x: 782, w: 58, h: 96, neon: '#22d3ee' }
+            ];
+            for (const tw of towers) {
+              const tx = base + tw.x, ty = GROUND_Y - tw.h;
+              px(tx, ty, tw.w, tw.h, biome.farCol);
+              px(tx, ty, tw.w, 3, tw.neon);
+              px(tx + tw.w - 8, ty + 3, 8, tw.h - 3, biome.farSh);
+              // Antenne toit
+              px(tx + Math.floor(tw.w / 2), ty - 14, 2, 14, '#64748b');
+              px(tx + Math.floor(tw.w / 2) - 1, ty - 16, 4, 4, tw.neon);
+              // Fenêtres néon pixel art
+              for (let wy = ty + 12; wy < GROUND_Y - 24; wy += 14) {
+                for (let wx = tx + 8; wx < tx + tw.w - 14; wx += 12) {
+                  if (((wx + wy) % 3) !== 0) {
+                    px(wx, wy, 6, 6, ((wx + wy) % 5 === 0) ? tw.neon : '#facc15');
+                  }
+                }
+              }
+            }
+          } else if (biome.farStyle === 'mesas') {
             const mesas = [
               { x: 40, w: 140, h: 76 }, { x: 240, w: 96, h: 52 },
               { x: 430, w: 165, h: 88 }, { x: 680, w: 130, h: 64 }
@@ -1230,6 +1290,34 @@
             px(ox - 2, GROUND_Y + 1, o.w + 4, 4, '#090b1c');
             ctx.globalAlpha = 1;
             ctx.drawImage(spr, ox - Math.round((spr.width - o.w) / 2), GROUND_Y - spr.height);
+          } else if (o.high) {
+            // Escadrille aérienne haute (3 ptérodactyles bloquant le saut — il FAUT se baisser !)
+            const sprA = wingUp ? bSpr.pteroUp : bSpr.pteroDown;
+            const sprB = wingUp ? bSpr.pteroDown : bSpr.pteroUp;
+            // Ombre portée au sol
+            ctx.globalAlpha = 0.28;
+            px(ox + 4, GROUND_Y + 2, 44, 4, '#050714');
+            ctx.globalAlpha = 1;
+            // Traînées de vent pixelisées matérialisant le couloir bloqué
+            ctx.globalAlpha = 0.25;
+            px(ox + 10, oy + 14, 48, 2, '#f472b6');
+            px(ox + 18, oy + 58, 46, 2, '#22d3ee');
+            px(ox + 12, oy + 104, 48, 2, '#f472b6');
+            ctx.globalAlpha = 1;
+            // 3 ptérodactyles en formation verticale serrée (y = 148, 192, 236)
+            ctx.drawImage(sprB, ox + 8, oy);
+            ctx.drawImage(sprA, ox + 2, oy + 44);
+            ctx.drawImage(sprB, ox, oy + 88);
+            // Repère clair "↓" quand l'escadrille approche
+            if (ox > dino.x + 60 && ox < W - 40) {
+              const pulse = Math.floor(animTime * 10) % 2 === 0;
+              px(ox - 16, oy + 96, 12, 16, 'rgba(7, 10, 24, 0.8)');
+              ctx.fillStyle = pulse ? '#facc15' : '#ff2a85';
+              ctx.fillRect(ox - 11, oy + 99, 2, 7);
+              ctx.fillRect(ox - 13, oy + 104, 6, 2);
+              ctx.fillRect(ox - 12, oy + 106, 4, 2);
+              ctx.fillRect(ox - 11, oy + 108, 2, 2);
+            }
           } else {
             const spr = wingUp ? bSpr.pteroUp : bSpr.pteroDown;
             ctx.globalAlpha = 0.22;
@@ -1253,13 +1341,14 @@
         px(dino.x + Math.round((dino.w - shadowW) / 2), GROUND_Y + 1, shadowW, 5, '#090b1c');
         ctx.globalAlpha = 1;
 
-        // T-Rex 16-bit animé
+        // T-Rex 16-bit animé (avec support skin boutique)
+        const activeSpr = getActiveDinoSprites();
         const leg = Math.floor(animTime * 14) % 2;
-        let dinoSpr = SPR_DINO.runA;
-        if (gameOver) dinoSpr = SPR_DINO.dead;
-        else if (dino.ducking) dinoSpr = leg ? SPR_DINO.duckA : SPR_DINO.duckB;
-        else if (!dino.grounded) dinoSpr = SPR_DINO.jump;
-        else dinoSpr = leg ? SPR_DINO.runA : SPR_DINO.runB;
+        let dinoSpr = activeSpr.runA;
+        if (gameOver) dinoSpr = activeSpr.dead;
+        else if (dino.ducking) dinoSpr = leg ? activeSpr.duckA : activeSpr.duckB;
+        else if (!dino.grounded) dinoSpr = activeSpr.jump;
+        else dinoSpr = leg ? activeSpr.runA : activeSpr.runB;
 
         ctx.drawImage(dinoSpr, Math.round(dino.x - 3), Math.round(dino.y));
 

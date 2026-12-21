@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     #gameCanvas.aim-active {
       cursor: none;
@@ -86,7 +86,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
       'use strict';
@@ -126,57 +126,74 @@
         [15, 7, 13, 5]
       ];
 
-      // 3 niveaux de difficulté (démarrage adouci : moins de comètes au début + 45 missiles)
+      // 3 niveaux de difficulté à courbe linéaire et fluide (V1 accessible -> montée régulière vague par vague)
       const DIFFS = {
         easy: {
           label: 'FACILE',
-          enemySpd: 38,
-          waveSpdAdd: 6.0,
-          baseCount: 7,
+          enemySpd: 32,
+          waveSpdAdd: 4.6,
+          baseCount: 6,
           waveCountAdd: 2,
           maxRadius: 54,
-          playerSpd: 665,
-          centerSpd: 845,
-          mirvChance: 0.12,
+          playerSpd: 680,
+          centerSpd: 860,
+          mirvStart: 3,
+          mirvBase: 0.10,
+          mirvAdd: 0.04,
           bomberStart: 3,
           smartStart: 5,
-          smartEvade: 0.78,
-          spawnMin: 1.05,
-          spawnMax: 2.00
+          smartEvade: 0.72,
+          spawnMin: 1.45,
+          spawnMax: 2.05
         },
         medium: {
           label: 'MOYEN',
-          enemySpd: 48,
-          waveSpdAdd: 7.8,
-          baseCount: 9,
-          waveCountAdd: 3,
-          maxRadius: 47,
-          playerSpd: 630,
-          centerSpd: 805,
-          mirvChance: 0.18,
+          enemySpd: 36,
+          waveSpdAdd: 5.4,
+          baseCount: 7,
+          waveCountAdd: 2,
+          maxRadius: 50,
+          playerSpd: 655,
+          centerSpd: 830,
+          mirvStart: 3,
+          mirvBase: 0.14,
+          mirvAdd: 0.045,
           bomberStart: 3,
-          smartStart: 4,
-          smartEvade: 1.02,
-          spawnMin: 0.85,
-          spawnMax: 1.65
+          smartStart: 5,
+          smartEvade: 0.90,
+          spawnMin: 1.32,
+          spawnMax: 1.88
         },
         hard: {
           label: 'DIFFICILE',
-          enemySpd: 58,
-          waveSpdAdd: 9.5,
-          baseCount: 11,
-          waveCountAdd: 3,
-          maxRadius: 42,
-          playerSpd: 605,
-          centerSpd: 770,
-          mirvChance: 0.24,
-          bomberStart: 2,
+          enemySpd: 40,
+          waveSpdAdd: 6.0,
+          baseCount: 8,
+          waveCountAdd: 2,
+          maxRadius: 47,
+          playerSpd: 635,
+          centerSpd: 810,
+          mirvStart: 3,
+          mirvBase: 0.16,
+          mirvAdd: 0.05,
+          bomberStart: 3,
           smartStart: 4,
-          smartEvade: 1.28,
-          spawnMin: 0.72,
-          spawnMax: 1.38
+          smartEvade: 1.05,
+          spawnMin: 1.22,
+          spawnMax: 1.76
         }
       };
+
+      function getSkinPal() {
+        const sk = window.ArcadaSkinEngine ? window.ArcadaSkinEngine.getEquippedGameSkin('missile-command') : null;
+        const p = sk && (sk.palette || sk);
+        if (!p || !p.primary) return null;
+        return {
+          primary: p.primary,
+          secondary: p.secondary || p.primary,
+          accent: p.accent || '#facc15'
+        };
+      }
 
       // 5 atmosphères célestes évolutives selon la vague
       const SKY_THEMES = [
@@ -314,13 +331,13 @@
         { id: 5, name: 'CITADELLE EST', x: 688, style: 5 }
       ];
 
-      // Pyramide des 10 missiles dans chaque silo (1-2-3-4)
+      // Pyramide exacte des 15 missiles dans chaque silo (1-2-3-4-5 = 15, soit 45 au total)
       const PYRAMID_SLOTS = [];
-      for (let row = 0; row < 4; row++) {
+      for (let row = 0; row < 5; row++) {
         const cols = row + 1;
         for (let col = 0; col < cols; col++) {
-          const ox = (col - (cols - 1) / 2) * 10;
-          const oy = row * 9;
+          const ox = (col - (cols - 1) / 2) * 9;
+          const oy = row * 8;
           PYRAMID_SLOTS.push({ ox, oy });
         }
       }
@@ -839,54 +856,57 @@
         fastForward = false;
         tally = null;
 
-        // Planification des salves variées + éléments aléatoires
+        // Planification linéaire et fluide des salves vague après vague
         spawnQueue = [];
-        const totalBallistic = cfg.baseCount + (wave - 1) * cfg.waveCountAdd;
-        let tCursor = 0.45;
+        const totalBallistic = Math.min(34, cfg.baseCount + (wave - 1) * cfg.waveCountAdd);
+        let tCursor = 0.65;
         let remaining = totalBallistic;
-        const mirvProb = Math.min(0.62, cfg.mirvChance + (wave - 1) * 0.045);
+        const allowMirv = wave >= cfg.mirvStart;
+        const mirvProb = allowMirv
+          ? Math.min(0.48, cfg.mirvBase + (wave - cfg.mirvStart) * cfg.mirvAdd)
+          : 0;
 
         while (remaining > 0) {
-          // Salves plus légères en vague 1 (1 à 2 comètes) puis montée progressive
-          const maxSalvo = wave === 1
-            ? Math.min(remaining, 1 + Math.floor(Math.random() * 2))
-            : Math.min(remaining, 2 + Math.floor(Math.random() * (2 + Math.min(3, Math.floor(wave / 2)))));
-          const salvoSize = Math.max(1, maxSalvo);
-          const isHighSpeedBarrage = wave >= 3 && Math.random() < 0.22;
+          // Taille de salve maîtrisée qui croît doucement : V1 (1-2), V2 (2), V3-V4 (2-3), V5+ (2-4)
+          const minSalvo = wave <= 1 ? 1 : 2;
+          const maxSalvoCap = wave <= 1 ? 2 : (wave === 2 ? 2 : (wave <= 4 ? 3 : 4));
+          const salvoSize = Math.min(remaining, minSalvo + Math.floor(Math.random() * (maxSalvoCap - minSalvo + 1)));
 
           for (let i = 0; i < salvoSize; i++) {
-            const allowMirv = wave >= 2;
             const isMirv = allowMirv && Math.random() < mirvProb;
             spawnQueue.push({
-              time: tCursor + i * (0.08 + Math.random() * 0.14),
+              time: tCursor + i * (0.14 + Math.random() * 0.14),
               kind: isMirv ? 'mirv' : 'icbm',
-              speedMult: isHighSpeedBarrage ? 1.18 : (0.90 + Math.random() * 0.24)
+              speedMult: 0.93 + Math.random() * 0.14
             });
           }
           remaining -= salvoSize;
-          const gap = cfg.spawnMin + Math.random() * (cfg.spawnMax - cfg.spawnMin);
-          tCursor += Math.max(0.45, gap - Math.min(0.32, (wave - 1) * 0.03));
+          // Espacement dégressif linéaire sans pic brutal
+          const waveTighten = Math.min(0.62, (wave - 1) * 0.065);
+          const minGap = Math.max(0.68, cfg.spawnMin - waveTighten);
+          const maxGap = Math.max(minGap + 0.28, cfg.spawnMax - waveTighten);
+          tCursor += minGap + Math.random() * (maxGap - minGap);
         }
 
-        // Bombardiers & Satellites
+        // Bombardiers & Satellites (apparition fluide dès vague 3)
         if (wave >= cfg.bomberStart) {
-          const airCount = Math.min(4, 1 + Math.floor((wave - cfg.bomberStart) / 2) + (Math.random() < 0.4 ? 1 : 0));
+          const airCount = Math.min(3, 1 + Math.floor((wave - cfg.bomberStart) / 2));
           for (let i = 0; i < airCount; i++) {
-            const at = 2.4 + (tCursor - 2.0) * ((i + 0.5) / airCount) + (Math.random() - 0.5) * 1.2;
+            const at = 2.8 + Math.max(1.5, tCursor - 2.6) * ((i + 0.5) / airCount);
             spawnQueue.push({
-              time: Math.max(1.8, at),
+              time: Math.max(2.4, at),
               kind: (i + wave) % 2 === 0 ? 'bomber' : 'satellite'
             });
           }
         }
 
-        // Bombes intelligentes
+        // Bombes intelligentes (apparition progressive à partir de la vague 4-5)
         if (wave >= cfg.smartStart) {
-          const smartCount = Math.min(6, 1 + Math.floor((wave - cfg.smartStart) * 0.85) + (diff === 'hard' ? 1 : 0));
+          const smartCount = Math.min(4, 1 + Math.floor((wave - cfg.smartStart) / 2));
           for (let i = 0; i < smartCount; i++) {
-            const at = 2.0 + (tCursor - 1.5) * ((i + 0.45) / smartCount) + (Math.random() - 0.5) * 1.1;
+            const at = 2.6 + Math.max(1.5, tCursor - 2.2) * ((i + 0.5) / smartCount);
             spawnQueue.push({
-              time: Math.max(1.6, at),
+              time: Math.max(2.2, at),
               kind: 'smart'
             });
           }
@@ -1079,7 +1099,8 @@
           chainGroup: group
         });
 
-        // Étincelles rayonnantes
+        // Étincelles rayonnantes (teintées par le skin équipé si actif)
+        const skPal = getSkinPal();
         const count = isChain ? 10 : 14;
         for (let i = 0; i < count; i++) {
           const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
@@ -1092,7 +1113,7 @@
             life: 0.35 + Math.random() * 0.35,
             maxLife: 0.7,
             size: Math.random() < 0.45 ? 4 : 2,
-            color: i % 3 === 0 ? '#ffffff' : (i % 3 === 1 ? '#facc15' : (isChain ? '#ff1b7c' : '#38bdf8')),
+            color: i % 3 === 0 ? '#ffffff' : (i % 3 === 1 ? (skPal ? skPal.accent : '#facc15') : (skPal ? skPal.primary : (isChain ? '#ff1b7c' : '#38bdf8'))),
             gravity: 40
           });
         }
@@ -2139,27 +2160,28 @@
           ctx.fillRect(bx - 2, 452, 4, 2);
         }
 
-        // Pyramide visuelle des missiles dans la soute (adaptée à MAX_BASE_AMMO sans changer le design)
-        const shownSlots = base.ammo <= 0 ? 0 : Math.min(10, Math.max(1, Math.ceil((base.ammo / MAX_BASE_AMMO) * 10)));
-        const startSlot = 10 - shownSlots;
-        for (let i = 0; i < 10; i++) {
+        // Pyramide exacte de 15 missiles dans la soute (1 pour 1, 15 x 3 = 45)
+        const skPal = getSkinPal();
+        const shownSlots = Math.max(0, Math.min(PYRAMID_SLOTS.length, base.ammo));
+        const startSlot = PYRAMID_SLOTS.length - shownSlots;
+        for (let i = 0; i < PYRAMID_SLOTS.length; i++) {
           const slot = PYRAMID_SLOTS[i];
           const mx = Math.round(bx + slot.ox);
-          const my = Math.round(468 + slot.oy);
+          const my = Math.round(466 + slot.oy);
           if (i < startSlot) {
             // Emplacement vide discret
             ctx.fillStyle = '#182038';
             ctx.fillRect(mx - 1, my + 2, 2, 4);
           } else {
             // Ogive
-            ctx.fillStyle = base.isCenter ? '#22d3ee' : '#ff1b7c';
+            ctx.fillStyle = skPal ? skPal.primary : (base.isCenter ? '#22d3ee' : '#ff1b7c');
             ctx.fillRect(mx - 1, my, 2, 2);
             // Corps blanc-argent
             ctx.fillStyle = '#f8fafc';
-            ctx.fillRect(mx - 1, my + 2, 2, 4);
+            ctx.fillRect(mx - 1, my + 2, 2, 3);
             // Ailerons
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(mx - 2, my + 5, 4, 2);
+            ctx.fillStyle = skPal ? skPal.accent : '#94a3b8';
+            ctx.fillRect(mx - 2, my + 4, 4, 2);
           }
         }
 
@@ -2286,6 +2308,7 @@
       }
 
       function drawExplosion(exp) {
+        const skPal = getSkinPal();
         const total = exp.expandDur + exp.holdDur + exp.fadeDur;
         const fadeStart = exp.expandDur + exp.holdDur;
         let alpha = 1;
@@ -2305,7 +2328,7 @@
             shockR,
             2,
             2,
-            exp.isEnemyImpact ? '#fb923c' : (exp.isChain ? '#f472b6' : '#67e8f9')
+            exp.isEnemyImpact ? '#fb923c' : (skPal ? skPal.accent : (exp.isChain ? '#f472b6' : '#67e8f9'))
           );
         }
 
@@ -2320,11 +2343,17 @@
           fillPixelCircle(ctx, exp.x, exp.y, r * 0.50, 2, '#facc15');
           fillPixelCircle(ctx, exp.x, exp.y, r * 0.25, 2, '#ffffff');
         } else {
-          const outerCol = exp.isChain
-            ? (flicker ? '#ff1b7c' : '#e11d48')
-            : (flicker ? '#ec4899' : '#06b6d4');
-          const midCol = flicker ? '#fb923c' : '#f59e0b';
-          const innerCol = flicker ? '#fef08a' : '#facc15';
+          const outerCol = skPal
+            ? (flicker ? skPal.primary : skPal.secondary)
+            : (exp.isChain
+              ? (flicker ? '#ff1b7c' : '#e11d48')
+              : (flicker ? '#ec4899' : '#06b6d4'));
+          const midCol = skPal
+            ? (flicker ? skPal.accent : skPal.primary)
+            : (flicker ? '#fb923c' : '#f59e0b');
+          const innerCol = skPal
+            ? (flicker ? '#ffffff' : skPal.accent)
+            : (flicker ? '#fef08a' : '#facc15');
 
           fillPixelCircle(ctx, exp.x, exp.y, r, 2, outerCol);
           fillPixelCircle(ctx, exp.x, exp.y, r * 0.78, 2, midCol);
@@ -2409,7 +2438,7 @@
 
         ctx.fillStyle = '#6ee71b';
         ctx.font = '10px Silkscreen, monospace';
-        ctx.fillText('TOUTES LES BASES RECHARGÉES (30 MISSILES)', W / 2, by + 74);
+        ctx.fillText('TOUTES LES BASES RECHARGÉES (' + (MAX_BASE_AMMO * bases.length) + ' MISSILES)', W / 2, by + 74);
 
         ctx.restore();
       }
@@ -2445,10 +2474,11 @@
         ctx.fillStyle = '#f59e0b';
         ctx.fillText(tally.missilesCounted + '  (+' + tally.missilePts + ')', px + pw - 26, py + 86);
 
-        // Petites icônes missiles comptées
-        const maxIcons = Math.min(30, tally.missilesCounted);
+        // Petites icônes missiles comptées (jusqu'à 45)
+        const maxIcons = Math.min(MAX_BASE_AMMO * bases.length, tally.missilesCounted);
+        const iconStep = maxIcons > 30 ? 9 : 14;
         for (let i = 0; i < maxIcons; i++) {
-          const ix = px + 30 + i * 14;
+          const ix = px + 28 + i * iconStep;
           const iy = py + 95;
           ctx.fillStyle = '#ff1b7c';
           ctx.fillRect(ix + 1, iy, 2, 2);
@@ -2602,12 +2632,13 @@
           drawSmartBomb(sb);
         }
 
-        // 7. Contre-missiles du joueur + marqueurs cibles
+        // 7. Contre-missiles du joueur + marqueurs cibles (skin Boutique pris en charge)
+        const skMissilePal = getSkinPal();
         for (const pm of playerMissiles) {
           // Marqueur cible (X pixel-art)
           const tx = Math.round(pm.tx);
           const ty = Math.round(pm.ty);
-          ctx.fillStyle = pm.isCenter ? '#67e8f9' : '#fde047';
+          ctx.fillStyle = skMissilePal ? skMissilePal.accent : (pm.isCenter ? '#67e8f9' : '#fde047');
           ctx.fillRect(tx - 4, ty - 4, 2, 2);
           ctx.fillRect(tx + 2, ty - 4, 2, 2);
           ctx.fillRect(tx - 2, ty - 2, 4, 4);
@@ -2615,14 +2646,17 @@
           ctx.fillRect(tx + 2, ty + 2, 2, 2);
 
           // Traînée lumineuse
-          ctx.strokeStyle = pm.isCenter ? 'rgba(34, 211, 238, 0.35)' : 'rgba(186, 230, 253, 0.30)';
+          ctx.save();
+          ctx.globalAlpha = 0.36;
+          ctx.strokeStyle = skMissilePal ? skMissilePal.secondary : (pm.isCenter ? '#22d3ee' : '#bae6fd');
           ctx.lineWidth = 4;
           ctx.beginPath();
           ctx.moveTo(pm.startX, pm.startY);
           ctx.lineTo(pm.x, pm.y);
           ctx.stroke();
+          ctx.restore();
 
-          ctx.strokeStyle = pm.isCenter ? '#67e8f9' : '#e0f2fe';
+          ctx.strokeStyle = skMissilePal ? skMissilePal.primary : (pm.isCenter ? '#67e8f9' : '#e0f2fe');
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(pm.startX, pm.startY);
@@ -2630,7 +2664,7 @@
           ctx.stroke();
 
           // Ogive brillante
-          ctx.fillStyle = '#ffffff';
+          ctx.fillStyle = skMissilePal ? skMissilePal.accent : '#ffffff';
           ctx.fillRect(Math.round(pm.x) - 2, Math.round(pm.y) - 2, 4, 4);
         }
 

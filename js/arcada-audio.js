@@ -134,14 +134,15 @@
   let htmlAudioEl = null;
   let unlocked = false;
 
-  // Ambiance nocturne du Village (grillons/cigales, léger vent/feuilles, chouette lointaine)
+  // Ambiance nocturne naturelle aléatoire du Village (sons variés à intervalles irréguliers)
   let ambienceDesired = false;
   let ambienceRunning = false;
   let windSource = null;
   let windLfo = null;
   let windGainNode = null;
-  let cricketTimer = null;
-  let owlTimer = null;
+  let ambienceEventTimer = null;
+  let lastAmbienceSoundKey = '';
+  let ambienceSecondaryTimer = null;
 
   const state = {
     musicVolume: 0.45,
@@ -364,7 +365,7 @@
     mailbox:    [[440, 0.04, 'square', 0.26], [587, 0.05, 'triangle', 0.28], [784, 0.08, 'triangle', 0.24]]
   };
 
-  // ==================== AMBIANCE SONORE NOCTURNE CHALEUREUSE (VILLAGE) ====================
+  // ==================== MOTEUR D'AMBIANCE NATURELLE ALÉATOIRE (VILLAGE) ====================
   function createSoftNoiseBuffer(c, seconds) {
     const len = Math.floor(c.sampleRate * seconds);
     const buf = c.createBuffer(1, len, c.sampleRate);
@@ -372,99 +373,257 @@
     let lastOut = 0;
     for (let i = 0; i < len; i++) {
       const white = Math.random() * 2 - 1;
-      // Bruit rose/brun très doux (bruissement de vent et feuillage)
-      lastOut = (lastOut + 0.035 * white) / 1.035;
-      data[i] = lastOut * 2.2;
+      lastOut = (lastOut + 0.032 * white) / 1.032;
+      data[i] = lastOut * 2.1;
     }
     return buf;
   }
 
-  function triggerCricketChirp() {
-    if (!ambienceRunning || !ctx || !ambienceGain || document.hidden) return;
-    if (state.globalMuted || !state.villageAmbience || state.villageAmbienceVolume <= 0) return;
-    if (ctx.state !== 'running') return;
+  function canPlayAmbienceNow() {
+    if (!ambienceRunning || !ctx || !ambienceGain || document.hidden) return false;
+    if (state.globalMuted || !state.villageAmbience || state.villageAmbienceVolume <= 0) return false;
+    return ctx.state === 'running';
+  }
 
+  // 1. Brise / bruissement de feuillage ponctuel
+  function playLeafGust() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.03;
+    const dur = 1.6 + Math.random() * 2.2;
+    const src = ctx.createBufferSource();
+    src.buffer = createSoftNoiseBuffer(ctx, dur + 0.2);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(320 + Math.random() * 260, now);
+    bp.frequency.exponentialRampToValueAtTime(620 + Math.random() * 280, now + dur * 0.45);
+    bp.frequency.exponentialRampToValueAtTime(260, now + dur);
+    bp.Q.setValueAtTime(1.1, now);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.11 + Math.random() * 0.05, now + dur * 0.4);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp); bp.connect(env); env.connect(ambienceGain);
+    src.start(now); src.stop(now + dur + 0.05);
+  }
+
+  // 2. Chouette lointaine (patterns et hauteurs variés)
+  function playDistantOwl() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.05;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(580, now);
+    lp.connect(ambienceGain);
+    const pitch = 0.88 + Math.random() * 0.26;
+    const patterns = [
+      [{ t: 0.0, f1: 372, f2: 334, dur: 0.38, amp: 0.055 }, { t: 0.58, f1: 356, f2: 312, dur: 0.44, amp: 0.048 }],
+      [{ t: 0.0, f1: 390, f2: 350, dur: 0.26, amp: 0.05 }, { t: 0.36, f1: 368, f2: 348, dur: 0.16, amp: 0.042 }, { t: 0.62, f1: 358, f2: 305, dur: 0.48, amp: 0.05 }],
+      [{ t: 0.0, f1: 335, f2: 295, dur: 0.52, amp: 0.046 }]
+    ];
+    const seq = patterns[Math.floor(Math.random() * patterns.length)];
+    seq.forEach((n) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.f1 * pitch, now + n.t);
+      osc.frequency.exponentialRampToValueAtTime(n.f2 * pitch, now + n.t + n.dur);
+      env.gain.setValueAtTime(0.0001, now + n.t);
+      env.gain.linearRampToValueAtTime(n.amp, now + n.t + 0.06);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+      osc.connect(env); env.connect(lp);
+      osc.start(now + n.t); osc.stop(now + n.t + n.dur + 0.04);
+    });
+  }
+
+  // 3. Grenouille douce près de la rivière
+  function playRiverFrog() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.03;
+    const croaks = 1 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < croaks; i++) {
+      const t0 = now + i * (0.34 + Math.random() * 0.18);
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      osc.type = 'sawtooth';
+      const f0 = 135 + Math.random() * 45;
+      osc.frequency.setValueAtTime(f0, t0);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.42, t0 + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 0.88, t0 + 0.17);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(420, t0);
+      bp.Q.setValueAtTime(3.2, t0);
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.052, t0 + 0.03);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      osc.connect(bp); bp.connect(env); env.connect(ambienceGain);
+      osc.start(t0); osc.stop(t0 + 0.2);
+    }
+  }
+
+  // 4. Petit grillon discret et ponctuel (non répétitif)
+  function playSoftCricket() {
+    if (!canPlayAmbienceNow()) return;
     const now = ctx.currentTime + 0.02;
-    const baseFreq = 3750 + Math.random() * 520;
-    const pulses = 3 + Math.floor(Math.random() * 2); // 3 ou 4 petits battements doux
+    const baseFreq = 3550 + Math.random() * 750;
+    const pulses = 2 + Math.floor(Math.random() * 2);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(baseFreq, now);
-    filter.Q.setValueAtTime(4.5, now);
+    filter.Q.setValueAtTime(5.2, now);
     filter.connect(ambienceGain);
-
     for (let i = 0; i < pulses; i++) {
-      const t0 = now + i * 0.058;
+      const t0 = now + i * 0.062;
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(baseFreq, t0);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.03, t0 + 0.022);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.98, t0 + 0.044);
-
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.025, t0 + 0.022);
       env.gain.setValueAtTime(0.0001, t0);
-      env.gain.linearRampToValueAtTime(0.065, t0 + 0.008);
-      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.046);
-
-      osc.connect(env);
-      env.connect(filter);
-      osc.start(t0);
-      osc.stop(t0 + 0.052);
+      env.gain.linearRampToValueAtTime(0.038, t0 + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.044);
+      osc.connect(env); env.connect(filter);
+      osc.start(t0); osc.stop(t0 + 0.05);
     }
   }
 
-  function triggerDistantOwl() {
-    if (!ambienceRunning || !ctx || !ambienceGain || document.hidden) return;
-    if (state.globalMuted || !state.villageAmbience || state.villageAmbienceVolume <= 0) return;
-    if (ctx.state !== 'running') return;
-
-    const now = ctx.currentTime + 0.05;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(620, now);
-    lp.connect(ambienceGain);
-
-    // Motif doux « houuu ... hou-houuu » très lointain
-    const notes = [
-      { t: 0.0, f1: 372, f2: 336, dur: 0.36, amp: 0.065 },
-      { t: 0.56, f1: 360, f2: 344, dur: 0.16, amp: 0.048 },
-      { t: 0.78, f1: 356, f2: 312, dur: 0.44, amp: 0.055 }
-    ];
-    notes.forEach((n) => {
+  // 5. Clapotis / gouttes d'eau de rivière et fontaine
+  function playWaterDrop() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.02;
+    const drops = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < drops; i++) {
+      const t0 = now + i * (0.14 + Math.random() * 0.22);
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(n.f1, now + n.t);
-      osc.frequency.exponentialRampToValueAtTime(n.f2, now + n.t + n.dur);
-      env.gain.setValueAtTime(0.0001, now + n.t);
-      env.gain.linearRampToValueAtTime(n.amp, now + n.t + 0.06);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
-      osc.connect(env);
-      env.connect(lp);
-      osc.start(now + n.t);
-      osc.stop(now + n.t + n.dur + 0.04);
+      const fStart = 540 + Math.random() * 420;
+      osc.frequency.setValueAtTime(fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(fStart * 1.75, t0 + 0.065);
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.032, t0 + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.075);
+      osc.connect(env); env.connect(ambienceGain);
+      osc.start(t0); osc.stop(t0 + 0.085);
+    }
+  }
+
+  // 6. Trille d'oiseau nocturne très lointain (rossignol doux)
+  function playNightBird() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.03;
+    const base = 1480 + Math.random() * 420;
+    const notes = [base, base * 1.18, base * 0.94, base * 1.24];
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.11;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.04, t0 + 0.08);
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.028, t0 + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+      osc.connect(env); env.connect(ambienceGain);
+      osc.start(t0); osc.stop(t0 + 0.11);
     });
   }
 
-  function scheduleNextCricket() {
-    if (!ambienceRunning) return;
-    const delay = 900 + Math.random() * 1900;
-    cricketTimer = setTimeout(() => {
-      triggerCricketChirp();
-      // Parfois un second grillon répond doucement en écho
-      if (Math.random() < 0.38) {
-        setTimeout(() => { if (ambienceRunning) triggerCricketChirp(); }, 280 + Math.random() * 240);
-      }
-      scheduleNextCricket();
-    }, delay);
+  // 7. Crépitement doux de feu de camp lointain
+  function playCampCrackle() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.02;
+    const pops = 3 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < pops; i++) {
+      const t0 = now + Math.random() * 0.9;
+      const osc = ctx.createOscillator();
+      const hp = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(900 + Math.random() * 1400, t0);
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(750, t0);
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.034, t0 + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.026);
+      osc.connect(hp); hp.connect(env); env.connect(ambienceGain);
+      osc.start(t0); osc.stop(t0 + 0.032);
+    }
   }
 
-  function scheduleNextOwl() {
+  // 8. Note de guitare/harpe lo-fi lointaine venant des musiciens de la place
+  function playDistantPlazaChord() {
+    if (!canPlayAmbienceNow()) return;
+    const now = ctx.currentTime + 0.04;
+    const chords = [
+      [261.6, 329.6, 392.0, 493.9],
+      [220.0, 261.6, 329.6, 392.0],
+      [293.7, 349.2, 440.0, 523.3],
+      [196.0, 246.9, 293.7, 392.0]
+    ];
+    const chord = chords[Math.floor(Math.random() * chords.length)];
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(780, now);
+    lp.connect(ambienceGain);
+    chord.forEach((f, idx) => {
+      const t0 = now + idx * 0.12;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t0);
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.022, t0 + 0.03);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.15);
+      osc.connect(env); env.connect(lp);
+      osc.start(t0); osc.stop(t0 + 1.2);
+    });
+  }
+
+  const AMBIENCE_POOL = [
+    { key: 'gust',    weight: 22, fn: playLeafGust },
+    { key: 'water',   weight: 18, fn: playWaterDrop },
+    { key: 'owl',     weight: 14, fn: playDistantOwl },
+    { key: 'frog',    weight: 15, fn: playRiverFrog },
+    { key: 'bird',    weight: 14, fn: playNightBird },
+    { key: 'crackle', weight: 14, fn: playCampCrackle },
+    { key: 'cricket', weight: 10, fn: playSoftCricket },
+    { key: 'plaza',   weight: 16, fn: playDistantPlazaChord }
+  ];
+
+  function pickRandomAmbienceSound() {
+    const candidates = AMBIENCE_POOL.filter((item) => item.key !== lastAmbienceSoundKey);
+    const totalW = candidates.reduce((acc, it) => acc + it.weight, 0);
+    let r = Math.random() * totalW;
+    for (const item of candidates) {
+      r -= item.weight;
+      if (r <= 0) {
+        lastAmbienceSoundKey = item.key;
+        return item;
+      }
+    }
+    const chosen = candidates[0] || AMBIENCE_POOL[0];
+    lastAmbienceSoundKey = chosen.key;
+    return chosen;
+  }
+
+  function scheduleNextAmbienceEvent() {
     if (!ambienceRunning) return;
-    const delay = 14000 + Math.random() * 18000;
-    owlTimer = setTimeout(() => {
-      triggerDistantOwl();
-      scheduleNextOwl();
+    // Intervalle vraiment aléatoire entre 3,5 s et 12,5 s pour éviter tout rythme mécanique
+    const delay = 3500 + Math.random() * 9000;
+    ambienceEventTimer = setTimeout(() => {
+      if (!ambienceRunning) return;
+      const picked = pickRandomAmbienceSound();
+      try { picked.fn(); } catch (_) {}
+      // Occasionnellement une seconde couche naturelle décalée
+      if (Math.random() < 0.28) {
+        ambienceSecondaryTimer = setTimeout(() => {
+          if (!ambienceRunning) return;
+          const second = pickRandomAmbienceSound();
+          try { second.fn(); } catch (_) {}
+        }, 1200 + Math.random() * 2400);
+      }
+      scheduleNextAmbienceEvent();
     }, delay);
   }
 
@@ -479,26 +638,26 @@
     ambienceRunning = true;
     applyGains();
 
-    // Brise légère & bruissement de feuilles (bruit doux filtré + LFO lent)
+    // Brise nocturne très douce et organique en tapis discret
     try {
-      const noiseBuf = createSoftNoiseBuffer(c, 3.5);
+      const noiseBuf = createSoftNoiseBuffer(c, 4.0);
       windSource = c.createBufferSource();
       windSource.buffer = noiseBuf;
       windSource.loop = true;
 
       const windFilter = c.createBiquadFilter();
       windFilter.type = 'bandpass';
-      windFilter.frequency.setValueAtTime(380, c.currentTime);
-      windFilter.Q.setValueAtTime(0.75, c.currentTime);
+      windFilter.frequency.setValueAtTime(310, c.currentTime);
+      windFilter.Q.setValueAtTime(0.65, c.currentTime);
 
       windGainNode = c.createGain();
-      windGainNode.gain.setValueAtTime(0.14, c.currentTime);
+      windGainNode.gain.setValueAtTime(0.085, c.currentTime);
 
       windLfo = c.createOscillator();
       const lfoDepth = c.createGain();
       windLfo.type = 'sine';
-      windLfo.frequency.setValueAtTime(0.11, c.currentTime);
-      lfoDepth.gain.setValueAtTime(110, c.currentTime);
+      windLfo.frequency.setValueAtTime(0.07, c.currentTime);
+      lfoDepth.gain.setValueAtTime(85, c.currentTime);
       windLfo.connect(lfoDepth);
       lfoDepth.connect(windFilter.frequency);
 
@@ -510,22 +669,19 @@
       windLfo.start();
     } catch (_) {}
 
-    // Premiers grillons après 450 ms, puis boucle continue + chouette lointaine
-    cricketTimer = setTimeout(() => {
-      triggerCricketChirp();
-      scheduleNextCricket();
-    }, 450);
-    owlTimer = setTimeout(() => {
-      triggerDistantOwl();
-      scheduleNextOwl();
-    }, 8500);
+    ambienceEventTimer = setTimeout(() => {
+      if (!ambienceRunning) return;
+      const first = pickRandomAmbienceSound();
+      try { first.fn(); } catch (_) {}
+      scheduleNextAmbienceEvent();
+    }, 1600 + Math.random() * 2200);
   }
 
   function stopVillageAmbience() {
     ambienceDesired = false;
     ambienceRunning = false;
-    if (cricketTimer) { clearTimeout(cricketTimer); cricketTimer = null; }
-    if (owlTimer) { clearTimeout(owlTimer); owlTimer = null; }
+    if (ambienceEventTimer) { clearTimeout(ambienceEventTimer); ambienceEventTimer = null; }
+    if (ambienceSecondaryTimer) { clearTimeout(ambienceSecondaryTimer); ambienceSecondaryTimer = null; }
     if (windSource) {
       try { windSource.stop(); windSource.disconnect(); } catch (_) {}
       windSource = null;

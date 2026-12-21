@@ -1,12 +1,10 @@
 window.ARCADA_GAMES = [
-  // MIEUX NOTÉ (en premier !)
   {
     id: 'rc-racing',
     name: 'RC Racing',
     genre: 'course',
     genreLabel: 'COURSE',
     accent: 'cyan',
-    topRated: true,
     url: 'games/rc-racing/index.html',
     defaultRating: 5.0,
     description: 'Course dans différents environnements.'

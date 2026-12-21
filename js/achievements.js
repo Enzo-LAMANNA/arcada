@@ -3,10 +3,10 @@
   if (window.ArcadaAchievements) return;
 
   const TIERS = [
-    { id: 'bronze',   name: 'Bronze',   iconId: 'tier-bronze',   color: '#C47B47' },
-    { id: 'argent',   name: 'Argent',   iconId: 'tier-argent',   color: '#CBD5E1' },
-    { id: 'or',       name: 'Or',       iconId: 'tier-or',       color: '#FDE047' },
-    { id: 'arcadien', name: 'Arcadien', iconId: 'tier-arcadien', color: '#FFFFFF' }
+    { id: 'bronze',   name: 'Bronze',   iconId: 'tier-bronze',   color: '#C47B47', rewardAc: 150 },
+    { id: 'argent',   name: 'Argent',   iconId: 'tier-argent',   color: '#CBD5E1', rewardAc: 350 },
+    { id: 'or',       name: 'Or',       iconId: 'tier-or',       color: '#FDE047', rewardAc: 750 },
+    { id: 'arcadien', name: 'Arcadien', iconId: 'tier-arcadien', color: '#FFFFFF', rewardAc: 1500 }
   ];
   const TIER_MAP = new Map(TIERS.map((t) => [t.id, t]));
 
@@ -18,25 +18,26 @@
     'checkers', '2048', 'burgertime', 'bubble-bobble', 'snow-bros',
     'magma-slam', 'astro-vac', 'flappy-bird', 'platformer', 'dino-runner',
     'dungeon-rpg', 'pong', 'breakout', 'paperboy', 'turbo-dash',
-    'douane-express', 'horror-terminal'
+    'douane-express', 'horror-terminal', 'air-hockey', 'color-splash', 'critter-clash',
+    'ring-rush', 'steel-commando', 'jet-blitz', 'last-slash', 'no-more', 'pord-shift'
   ];
 
   const GENRE_GROUPS = {
-    action:     ['space-invaders', 'asteroids', 'joust', 'missile-command', 'tempest', 'pang', 'dig-dug', 'dungeon-rpg', 'breakout'],
+    action:     ['space-invaders', 'asteroids', 'joust', 'missile-command', 'tempest', 'pang', 'dig-dug', 'dungeon-rpg', 'breakout', 'color-splash', 'critter-clash', 'steel-commando', 'jet-blitz', 'last-slash', 'no-more'],
     classique:  ['pacman', 'snake', 'qbert', 'burgertime', 'paperboy', 'tapper'],
     reflexion:  ['tetris', 'sudoku', 'hangman', 'chess', 'checkers', '2048', 'roboulon', 'douane-express'],
-    plateforme: ['bubble-bobble', 'snow-bros', 'magma-slam', 'astro-vac', 'platformer'],
+    plateforme: ['bubble-bobble', 'snow-bros', 'magma-slam', 'astro-vac', 'platformer', 'pord-shift'],
     adresse:    ['flappy-bird', 'crossy-chicken', 'dino-runner', 'jetpack-joyride', 'piano-tiles'],
-    course:     ['rc-racing', 'turbo-dash'],
-    sport:      ['pong']
+    course:     ['rc-racing', 'turbo-dash', 'ring-rush'],
+    sport:      ['pong', 'air-hockey']
   };
 
-  const TIER_ORDER = { unranked: 0, bronze: 1, argent: 2, or: 3, diamant: 4, emeraude: 5, champion: 6, apex: 7, arcadien: 8 };
+  const TIER_ORDER = { unranked: 0, bronze: 1, argent: 2, or: 3, diamant: 4, emeraude: 5, champion: 6, apex: 7, arcadien: 8, x: 9 };
 
   function normalizeBaseGameId(gid) {
     if (!gid) return '';
     if (gid.startsWith('rc-racing-')) return 'rc-racing';
-    return gid;
+    return String(gid).replace(/-(easy|medium|hard)$/, '');
   }
 
   function buildContext(playerData) {
@@ -110,6 +111,8 @@
     const bio = profile && profile.bio ? String(profile.bio).trim() : '';
     const hasAvatar = Boolean(profile && profile.avatar_url && /^https:\/\//.test(profile.avatar_url));
     const country = profile && profile.country_code ? String(profile.country_code).toUpperCase() : 'FR';
+    const playtimeSec = Number((profile && profile.playtime_seconds) || 0);
+    const arcoins = Number((profile && profile.arcoins) || 0);
 
     let genresPlayedCount = 0;
     Object.values(GENRE_GROUPS).forEach((arr) => {
@@ -121,6 +124,8 @@
       bio,
       hasAvatar,
       country,
+      playtimeSec,
+      arcoins,
       founderRank,
       scoreMap,
       baseGamesCount: baseGamesSet.size,
@@ -210,8 +215,90 @@
       category: 'general',
       iconId: 'ach-bolt',
       title: 'Dieu de la Borne',
-      desc: 'Atteindre le rang Arcadien au Classement Mondial (1 000 000+ PTS & 10× #1).',
+      desc: 'Atteindre le rang Arcadien au Classement Mondial (1 000 000+ PTS).',
       check: (c) => c.globalTierOrder >= 8
+    },
+    {
+      id: 'arc_global_rank_x',
+      tier: 'arcadien',
+      category: 'general',
+      iconId: 'tier-x',
+      title: 'Anomalie Rang X',
+      desc: 'Atteindre le rang mondial ultime X à 5 000 000 PTS.',
+      rewardAc: 3000,
+      check: (c) => c.globalTierOrder >= 9 || c.globalScore >= 5000000
+    },
+    {
+      id: 'arc_playtime_25h',
+      tier: 'arcadien',
+      category: 'general',
+      iconId: 'clock',
+      title: 'Gardien de Night City',
+      desc: 'Cumuler 25 heures de jeu au total sur Arcada.',
+      check: (c) => c.playtimeSec >= 25 * 3600
+    },
+    {
+      id: 'or_playtime_5h',
+      tier: 'or',
+      category: 'general',
+      iconId: 'clock',
+      title: 'Noctambule Assidu',
+      desc: 'Cumuler 5 heures de jeu au total sur Arcada.',
+      check: (c) => c.playtimeSec >= 5 * 3600
+    },
+    {
+      id: 'or_plays_100',
+      tier: 'or',
+      category: 'general',
+      iconId: 'ach-joystick',
+      title: 'Centurion de l\'Arcade',
+      desc: 'Cumuler 100 parties jouées sur la plateforme.',
+      check: (c) => c.totalPlays >= 100
+    },
+    {
+      id: 'arg_playtime_1h',
+      tier: 'argent',
+      category: 'general',
+      iconId: 'clock',
+      title: 'Une Heure au Compteur',
+      desc: 'Cumuler 1 heure de jeu au total sur Arcada.',
+      check: (c) => c.playtimeSec >= 3600
+    },
+    {
+      id: 'arg_plays_25',
+      tier: 'argent',
+      category: 'general',
+      iconId: 'ach-dice',
+      title: 'Habitué des Bornes',
+      desc: 'Jouer au moins 25 parties sur Arcada.',
+      check: (c) => c.totalPlays >= 25
+    },
+    {
+      id: 'brz_playtime_10m',
+      tier: 'bronze',
+      category: 'fun',
+      iconId: 'clock',
+      title: 'Première Session',
+      desc: 'Cumuler 10 minutes de temps de jeu sur Arcada.',
+      check: (c) => c.playtimeSec >= 600
+    },
+    {
+      id: 'brz_rich_1000',
+      tier: 'bronze',
+      category: 'fun',
+      iconId: 'arcoin',
+      title: 'Bourse Bien Garnie',
+      desc: 'Posséder au moins 1 000 Arcoins sur son compte.',
+      check: (c) => c.arcoins >= 1000
+    },
+    {
+      id: 'or_rich_10000',
+      tier: 'or',
+      category: 'general',
+      iconId: 'arcoin',
+      title: 'Magnat des Pièces Néons',
+      desc: 'Posséder au moins 10 000 Arcoins sur son compte.',
+      check: (c) => c.arcoins >= 10000
     },
 
     // ---- OR (Gros exploits) ----
@@ -511,7 +598,16 @@
     ['paperboy',        'argent', 'ach-news',     'Livreur Turbo',           'Distribuer les journaux jusqu\'à 5 000 pts.',            5000,  false],
     ['turbo-dash',      'argent', 'ach-wind',     'Vitesse Lumière',         'Filer dans le trafic jusqu\'à 2 000 pts.',               2000,  false],
     ['douane-express',  'argent', 'ach-passport', 'Inspecteur Impitoyable',  'Contrôler la frontière jusqu\'à 2 500 pts.',             2500,  false],
-    ['horror-terminal', 'or',     'eye-on',       'Explorateur du Vide',     'Découvrir 15 codes secrets dans VOID.EXE.',              15,    false]
+    ['horror-terminal', 'or',     'eye-on',       'Explorateur du Vide',     'Découvrir 15 codes secrets dans VOID.EXE.',              15,    false],
+    ['air-hockey',      'argent', 'ach-paddle',   'Maître de la Glace',      'Remporter 3 victoires en Air Hockey.',                   3,     false],
+    ['color-splash',    'argent', 'ach-sparkle',  'Artiste Urbain',          'Atteindre 5 000 pts dans Color Splash.',                 5000,  false],
+    ['critter-clash',   'argent', 'ach-burst',    'Champion des Mascottes',  'Atteindre 4 500 pts dans Critter Clash.',                4500,  false],
+    ['ring-rush',       'argent', 'ach-wind',     'Sprinteur Supersonique',  'Atteindre 4 200 pts dans Ring Rush.',                    4200,  false],
+    ['steel-commando',  'argent', 'ach-target',   'Commando d\'Acier',       'Atteindre 4 200 pts dans Steel Commando.',               4200,  false],
+    ['jet-blitz',       'or',     'ach-plane',    'As du Ciel',              'Atteindre 6 000 pts dans Jet Blitz.',                    6000,  false],
+    ['last-slash',      'argent', 'tier-argent',  'Lame Silencieuse',        'Atteindre 4 500 pts dans Last Slash.',                   4500,  false],
+    ['no-more',         'argent', 'ach-target',   'Sang-Froid Nocturne',     'Atteindre 3 800 pts dans NO MORE.',                      3800,  false],
+    ['pord-shift',      'argent', 'ach-bolt',     'Maître des Phases',       'Atteindre 3 200 pts dans Pord Shift.',                   3200,  false]
   ];
 
   const GAME_TROPHIES = GAME_TROPHY_SPECS.map(([gameId, tier, iconId, title, desc, target, isAsc]) => ({
@@ -562,7 +658,9 @@
         unlockedCount += 1;
         byTier[t.tier].unlocked += 1;
       }
-      return { ...t, unlocked: ok };
+      const tierInfo = TIER_MAP.get(t.tier) || TIERS[0];
+      const rewardAc = Number(t.rewardAc || tierInfo.rewardAc || 150);
+      return { ...t, rewardAc, unlocked: ok };
     });
 
     return {
@@ -611,7 +709,8 @@
       head.appendChild(window.ArcadaIcons.create('trophy', 13));
     }
     const headTxt = document.createElement('span');
-    headTxt.textContent = `VOUS AVEZ EU UN TROPHÉE (${tierInfo.name.toUpperCase()}) !`;
+    const acTxt = trophy.rewardAc ? ` • +${Number(trophy.rewardAc).toLocaleString('fr-FR')} AC` : '';
+    headTxt.textContent = `SUCCÈS DÉBLOQUÉ (${tierInfo.name.toUpperCase()})${acTxt}`;
     head.appendChild(headTxt);
 
     const title = document.createElement('div');
@@ -694,6 +793,9 @@
         newlyUnlocked.forEach((t) => {
           seen.add(t.id);
           showToast(t);
+          if (window.ArcadaAuth && typeof window.ArcadaAuth.claimAchievementReward === 'function') {
+            window.ArcadaAuth.claimAchievementReward(t.id, t.tier, t.rewardAc).catch(() => {});
+          }
         });
         writeSeenSet(snap.user.id, seen);
       }

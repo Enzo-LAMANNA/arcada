@@ -9,8 +9,8 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='3' y='1' width='10' height='14' fill='%231e2959'/><rect x='3' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='12' y='1' width='1' height='14' fill='%2338bdf8'/><rect x='4' y='1' width='8' height='1' fill='%2338bdf8'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='6' y='2' width='4' height='1' fill='%23facc15'/><rect x='4' y='5' width='8' height='4' fill='%23070a18'/><rect x='5' y='6' width='6' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='1' height='1' fill='%23ffffff'/><rect x='9' y='7' width='1' height='1' fill='%23facc15'/><rect x='3' y='10' width='10' height='2' fill='%2333417a'/><rect x='5' y='9' width='1' height='1' fill='%23ff1b7c'/><rect x='5' y='10' width='1' height='1' fill='%23facc15'/><rect x='8' y='10' width='1' height='1' fill='%234ade80'/><rect x='10' y='10' width='1' height='1' fill='%23ff1b7c'/><rect x='4' y='12' width='8' height='3' fill='%23141936'/><rect x='7' y='13' width='2' height='1' fill='%23facc15'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=20">
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .overlay-badge {
       display: inline-block;
@@ -49,14 +49,14 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-mini">ARCADA <span>/ RING RUSH</span></div>
-      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+      <a href="../../village.html" class="topbar-nav">VILLAGE</a>
     </div>
   </header>
 
   <main class="game-wrapper">
     <div class="game-header">
       <h1>RING RUSH</h1>
-      <p>Catégorie COURSE — Plateforme rapide 16-bit : fosses mortelles, lasers, roulades, loopings et 3 zones évolutives</p>
+      <p>Catégorie COURSE — Plateforme rapide 16-bit Night City Lo-Fi : double saut, roulades sous lasers, loopings et 3 zones nocturnes douces</p>
     </div>
 
     <div class="controls-bar">
@@ -110,7 +110,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
   (function () {
     const canvas = document.getElementById('ringCanvas');
@@ -293,8 +293,8 @@
     const RUN_F3 = RUN_F1;
 
     const SPIN_PAL = { K: '#060918', W: '#ffffff', C: '#67e8f9', H: '#93c5fd', L: '#60a5fa', B: '#2563eb', D: '#1e3a8a' };
-    const SPIN_FRAMES = [
-      compileSprite([
+    const SPIN_ROWS = [
+      [
         '.......KKKKKKKK.......',
         '.....KKHHLLBBBBKK.....',
         '....KHHWWLLBBBBDDK....',
@@ -313,8 +313,8 @@
         '...KDDDDDBBBBBDDDDK...',
         '....KKDDDDDDDDDDKK....',
         '......KKKKKKKKKK......'
-      ], SPIN_PAL),
-      compileSprite([
+      ],
+      [
         '.......KKKKKKKK.......',
         '.....KKBBHHLLBBKK.....',
         '....KBBBBHHWWLLDDK....',
@@ -333,8 +333,8 @@
         '...KDDDDDDDDDDDDDDK...',
         '....KKDDDDDDDDDDKK....',
         '......KKKKKKKKKK......'
-      ], SPIN_PAL),
-      compileSprite([
+      ],
+      [
         '.......KKKKKKKK.......',
         '.....KKBBBBBBDDKK.....',
         '....KBBBBBBBBDDDDK....',
@@ -353,10 +353,10 @@
         '...KDDDDDDDDDDDDDDK...',
         '....KKDDDDDDDDDDKK....',
         '......KKKKKKKKKK......'
-      ], SPIN_PAL)
+      ]
     ];
 
-    const HURT_SPR = compileSprite([
+    const HURT_ROWS = [
       '........KKKKKKKK..........',
       '......KKHHLLBBBBKK........',
       '.....KHHLLBBBBBBBDK.......',
@@ -373,18 +373,27 @@
       '.....KRRK.....KRRK........',
       '....KRRWK.....KRRWK.......',
       '....KKKKK.....KKKKK.......'
-    ], HERO_PAL);
+    ];
 
-    const SPR_HERO = {
-      run: [
-        compileSprite(RUN_F0, HERO_PAL),
-        compileSprite(RUN_F1, HERO_PAL),
-        compileSprite(RUN_F2, HERO_PAL),
-        compileSprite(RUN_F3, HERO_PAL)
-      ],
-      spin: SPIN_FRAMES,
-      hurt: HURT_SPR
-    };
+    const SPR_HERO = { run: [], spin: [], hurt: null };
+    let activeTrailColor = '#60a5fa';
+    function buildHeroSprites() {
+      const sk = window.ArcadaSkinEngine ? window.ArcadaSkinEngine.getEquippedGameSkin('ring-rush') : null;
+      const p = sk && sk.palette ? sk.palette : null;
+      const hPal = p ? Object.assign({}, HERO_PAL, { B: p.primary, L: p.accent, H: p.accent, D: p.secondary, R: p.accent }) : HERO_PAL;
+      const sPal = p ? Object.assign({}, SPIN_PAL, { B: p.primary, L: p.accent, H: p.accent, D: p.secondary, C: p.accent }) : SPIN_PAL;
+      activeTrailColor = p ? p.accent : '#60a5fa';
+      SPR_HERO.run = [
+        compileSprite(RUN_F0, hPal),
+        compileSprite(RUN_F1, hPal),
+        compileSprite(RUN_F2, hPal),
+        compileSprite(RUN_F3, hPal)
+      ];
+      SPR_HERO.spin = SPIN_ROWS.map((rows) => compileSprite(rows, sPal));
+      SPR_HERO.hurt = compileSprite(HURT_ROWS, hPal);
+    }
+    buildHeroSprites();
+    window.addEventListener('arcada-skin-change', buildHeroSprites);
 
     // 2. Golden Ring (16x16, 4 metallic frames)
     const RING_PAL = { K: '#2a1502', W: '#ffffff', L: '#fef08a', Y: '#facc15', O: '#ea580c', D: '#9a3412' };
@@ -732,68 +741,68 @@
       '.KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.'
     ], { K: '#7dd3fc', W: '#ffffff', L: '#e0f2fe', S: '#bae6fd' });
 
-    // ==================== 3 SMOOTHLY INTERPOLATED VISUAL ZONES ====================
-    // 0: Prairie -> 1: Ruines -> 2: Ville Néon
+    // ==================== 3 SOFT EYE-FRIENDLY NIGHT CITY LO-FI ZONES ====================
+    // 0: Prairie Nocturne -> 1: Ruines Crépusculaires -> 2: Night City Lo-Fi
     const ZONES = [
       {
-        name: 'PRAIRIE ÉMERAUDE',
-        sky: ['#0369a1', '#0284c7', '#0ea5e9', '#38bdf8', '#7dd3fc'],
-        sun: '#fef08a',
-        sunGlow: '#fde047',
-        mountFar: '#0c4a6e',
-        mountNear: '#155e75',
-        water: '#0369a1',
-        waterGlint: '#7dd3fc',
-        hillTop: '#22c55e',
-        hillBody: '#15803d',
-        grassTop: '#4ade80',
-        grassMid: '#22c55e',
-        grassDark: '#15803d',
-        dirtA: '#b45309',
-        dirtB: '#92400e',
-        dirtHi: '#d97706',
-        dirtDark: '#5c2408',
-        chasmTop: '#0b1629',
-        chasmBot: '#04070f'
+        name: 'PRAIRIE NOCTURNE',
+        sky: ['#090f24', '#101a38', '#17254a', '#1e325c', '#253f6e'],
+        sun: '#e2e8f0',
+        sunGlow: '#93c5fd',
+        mountFar: '#121e38',
+        mountNear: '#192b47',
+        water: '#0d2238',
+        waterGlint: '#67e8f9',
+        hillTop: '#245959',
+        hillBody: '#183d42',
+        grassTop: '#34997a',
+        grassMid: '#23735e',
+        grassDark: '#174f44',
+        dirtA: '#2a263a',
+        dirtB: '#211e30',
+        dirtHi: '#3d3754',
+        dirtDark: '#141220',
+        chasmTop: '#070a18',
+        chasmBot: '#03050c'
       },
       {
-        name: 'RUINES DORÉES',
-        sky: ['#3b1254', '#6d2173', '#a8325c', '#db6635', '#f5b84c'],
-        sun: '#fed7aa',
-        sunGlow: '#fb923c',
-        mountFar: '#4c1d6e',
-        mountNear: '#7c2d68',
-        water: '#7c2d42',
-        waterGlint: '#fb923c',
-        hillTop: '#d97706',
-        hillBody: '#92400e',
-        grassTop: '#facc15',
-        grassMid: '#d97706',
-        grassDark: '#92400e',
-        dirtA: '#9a3412',
-        dirtB: '#7c2d12',
-        dirtHi: '#ea580c',
-        dirtDark: '#431407',
-        chasmTop: '#1c0c14',
-        chasmBot: '#090408'
+        name: 'RUINES CRÉPUSCULAIRES',
+        sky: ['#120c24', '#1e1438', '#2d1c4d', '#3d255e', '#4f306b'],
+        sun: '#ede9fe',
+        sunGlow: '#c084fc',
+        mountFar: '#1c1330',
+        mountNear: '#2b1b42',
+        water: '#241436',
+        waterGlint: '#d8b4fe',
+        hillTop: '#5e3b5c',
+        hillBody: '#3d2542',
+        grassTop: '#b07b4f',
+        grassMid: '#8a5c3a',
+        grassDark: '#5e3d26',
+        dirtA: '#302233',
+        dirtB: '#241928',
+        dirtHi: '#4a354d',
+        dirtDark: '#140e18',
+        chasmTop: '#0c0714',
+        chasmBot: '#05030a'
       },
       {
-        name: 'VILLE NÉON',
-        sky: ['#050816', '#0c1538', '#172554', '#1d3b75', '#0e587a'],
+        name: 'NIGHT CITY LO-FI',
+        sky: ['#060816', '#0b1129', '#121c3d', '#182852', '#1b3563'],
         sun: '#e0f2fe',
         sunGlow: '#38bdf8',
-        mountFar: '#111636',
-        mountNear: '#1e1b4b',
-        water: '#0c1d3d',
-        waterGlint: '#22d3ee',
-        hillTop: '#06b6d4',
-        hillBody: '#0e4f6b',
-        grassTop: '#67e8f9',
-        grassMid: '#06b6d4',
-        grassDark: '#0e7490',
-        dirtA: '#334155',
-        dirtB: '#1e293b',
-        dirtHi: '#64748b',
+        mountFar: '#0d132b',
+        mountNear: '#151c3b',
+        water: '#0a1833',
+        waterGlint: '#38bdf8',
+        hillTop: '#1d4d6b',
+        hillBody: '#12334a',
+        grassTop: '#38bdf8',
+        grassMid: '#0e7490',
+        grassDark: '#155e75',
+        dirtA: '#242f45',
+        dirtB: '#1b2436',
+        dirtHi: '#384866',
         dirtDark: '#0f172a',
         chasmTop: '#050816',
         chasmBot: '#02040a'
@@ -913,6 +922,7 @@
       onGround: true,
       coyoteTimer: 0,
       jumpBuffer: 0,
+      airJumpsLeft: 1,
       rolling: false,
       inLoop: null,
       loopAngle: 0,
@@ -945,17 +955,16 @@
 
     const keys = Object.create(null);
 
-    // Smooth rolling terrain heightfield
+    // Gentle rolling terrain heightfield (low amplitude so tunnels/lasers NEVER clip into ground!)
     function getGroundY(wx) {
-      const h1 = Math.sin(wx * 0.0020) * 30;
-      const h2 = Math.sin(wx * 0.0046 + 1.2) * 14;
-      const h3 = Math.cos(wx * 0.0010) * 12;
-      return Math.round(384 + h1 + h2 + h3);
+      const h1 = Math.sin(wx * 0.0014) * 10;
+      const h2 = Math.cos(wx * 0.0028 + 0.9) * 5;
+      return Math.round(388 + h1 + h2);
     }
 
     function isInPit(wx) {
       for (let i = 0; i < pits.length; i++) {
-        if (wx > pits[i].wx1 + 6 && wx < pits[i].wx2 - 6) return true;
+        if (wx > pits[i].wx1 + 14 && wx < pits[i].wx2 - 14) return true;
       }
       return false;
     }
@@ -1069,139 +1078,135 @@
       lastArchetype = arch;
 
       if (arch === 0) {
-        // ARCHETYPE 0: PIT-JUMPING GAUNTLET (deadly chasms + stepping platforms + jump arc rings)
-        const gap1W = 104 + Math.round(diff * 28);
-        const p1Start = startX + 110;
+        // ARCHETYPE 0: PIT-JUMPING GAUNTLET (guaranteed traversable widths + generous stepping bridge)
+        const gap1W = 92 + Math.round(diff * 20);
+        const p1Start = startX + 130;
         const p1End = p1Start + gap1W;
         pits.push({ wx1: p1Start, wx2: p1End });
         for (let i = 0; i < 4; i++) {
           const rx = p1Start + 10 + (i / 3) * (gap1W - 20);
-          const arc = Math.sin((i / 3) * Math.PI) * 72;
-          rings.push({ wx: rx, y: getGroundY(p1Start) - 42 - arc, taken: false });
+          const arc = Math.sin((i / 3) * Math.PI) * 66;
+          rings.push({ wx: rx, y: getGroundY(p1Start) - 40 - arc, taken: false });
         }
 
-        // Second wider chasm bridged by an elevated platform!
-        const p2Start = p1End + 135;
-        const gap2W = 240 + Math.round(diff * 32);
+        // Second wider chasm bridged by a wide elevated platform
+        const p2Start = p1End + 185;
+        const gap2W = 240 + Math.round(diff * 24);
         const p2End = p2Start + gap2W;
         pits.push({ wx1: p2Start, wx2: p2End });
-        const midPlatX = p2Start + 58;
-        const midPlatW = 124;
-        const midPlatY = Math.min(315, getGroundY(p2Start) - 52);
+        const midPlatX = p2Start + 44;
+        const midPlatW = 152;
+        const midPlatY = Math.min(328, getGroundY(p2Start) - 44);
         platforms.push({ wx: midPlatX, y: midPlatY, w: midPlatW });
         for (let i = 0; i < 4; i++) {
-          rings.push({ wx: midPlatX + 16 + i * 30, y: midPlatY - 26, taken: false });
+          rings.push({ wx: midPlatX + 20 + i * 36, y: midPlatY - 26, taken: false });
         }
-        // Enemy patrolling safe landing beyond chasm 2
         enemies.push({
           type: 'moto',
-          wx: p2End + 115,
-          y: getGroundY(p2End + 115),
+          wx: p2End + 150,
+          y: getGroundY(p2End + 150),
           dir: -1,
-          speed: 72 + diff * 48,
+          speed: 62 + diff * 36,
           anim: Math.random() * 5,
           dead: false,
-          minWx: p2End + 24,
-          maxWx: p2End + 200
+          minWx: p2End + 55,
+          maxWx: p2End + 230
         });
-        addPropsForRange(startX, p2End + 240);
-        nextChunkX = p2End + 240;
+        addPropsForRange(startX, p2End + 280);
+        nextChunkX = p2End + 280;
         return;
       }
 
       if (arch === 1) {
-        // ARCHETYPE 1: UNDERGROUND LOW PASSAGE & OVERHEAD LASER SLIDE (must roll with S/Bas!)
-        const tunStart = startX + 110;
+        // ARCHETYPE 1: UNDERGROUND LOW PASSAGE & OVERHEAD LASER SLIDE (guaranteed 36px+ clearance for 22px rolling hitbox!)
+        const tunStart = startX + 130;
         const tunLen = 360;
-        const baseY = getGroundY(tunStart + 180);
-        // Low overhead girder ceiling (clearance = 40px -> standing hero hits overhead laser, rolling passes cleanly!)
-        ceilings.push({ wx: tunStart, y: baseY - 120, w: tunLen, h: 72 });
-        // Overhead laser beams beneath ceiling (clearance 32px above ground)
+        const highestGround = Math.min(getGroundY(tunStart), getGroundY(tunStart + 180), getGroundY(tunStart + tunLen));
+        // Ceiling bottom is strictly >= 52px above highest ground point
+        ceilings.push({ wx: tunStart, y: highestGround - 124, w: tunLen, h: 72 });
+        // Overhead lasers sit 36px..48px above ground -> standing (42px) hits, rolling (22px) passes cleanly with 14px margin!
         lasers.push({
           kind: 'overhead',
-          wx: tunStart + 85,
-          y: getGroundY(tunStart + 85) - 48,
-          w: 76,
+          wx: tunStart + 95,
+          y: highestGround - 48,
+          w: 72,
           h: 12,
           phase: 0,
           period: 0
         });
         lasers.push({
           kind: 'overhead',
-          wx: tunStart + 255,
-          y: getGroundY(tunStart + 255) - 48,
-          w: 76,
+          wx: tunStart + 265,
+          y: highestGround - 48,
+          w: 72,
           h: 12,
           phase: 0,
           period: 0
         });
-        // Low rings guiding the slide!
         for (let i = 0; i < 8; i++) {
           const rx = tunStart + 30 + i * 42;
           rings.push({ wx: rx, y: getGroundY(rx) - 18, taken: false });
         }
-        // Moto-Beetle inside tunnel -> smash it while rolling!
         enemies.push({
           type: 'moto',
-          wx: tunStart + 210,
-          y: getGroundY(tunStart + 210),
+          wx: tunStart + 195,
+          y: getGroundY(tunStart + 195),
           dir: -1,
-          speed: 60 + diff * 40,
+          speed: 52 + diff * 30,
           anim: 0,
           dead: false,
-          minWx: tunStart + 60,
-          maxWx: tunStart + tunLen - 20
+          minWx: tunStart + 70,
+          maxWx: tunStart + tunLen - 30
         });
-        // High roof reward platform above the tunnel!
-        platforms.push({ wx: tunStart + 30, y: baseY - 122, w: tunLen - 60 });
-        springs.push({ wx: tunStart - 34, y: getGroundY(tunStart - 34), bounceAnim: 0 });
-        monitors.push({ wx: tunStart + tunLen * 0.5, y: baseY - 122, kind: Math.random() < 0.45 ? 'shield' : 'rings', broken: false });
+        platforms.push({ wx: tunStart + 24, y: highestGround - 126, w: tunLen - 48 });
+        springs.push({ wx: tunStart - 46, y: getGroundY(tunStart - 46), bounceAnim: 0 });
+        monitors.push({ wx: tunStart + tunLen * 0.5, y: highestGround - 126, kind: Math.random() < 0.45 ? 'shield' : 'rings', broken: false });
 
-        addPropsForRange(startX, tunStart + tunLen + 160);
-        nextChunkX = tunStart + tunLen + 160;
+        addPropsForRange(startX, tunStart + tunLen + 200);
+        nextChunkX = tunStart + tunLen + 200;
         return;
       }
 
       if (arch === 2) {
-        // ARCHETYPE 2: HIGH / LOW SPLIT ROUTE WITH SPRING, PLATFORMS & GROUND HAZARDS
-        const spX = startX + 95;
+        // ARCHETYPE 2: HIGH / LOW SPLIT ROUTE (safe spacing between spikes and pit!)
+        const spX = startX + 100;
         springs.push({ wx: spX, y: getGroundY(spX), bounceAnim: 0 });
         const plat1X = spX + 125;
-        const plat1W = 210;
-        const plat1Y = Math.min(228, getGroundY(plat1X + 100) - 138);
+        const plat1W = 220;
+        const plat1Y = Math.min(238, getGroundY(plat1X + 100) - 130);
         platforms.push({ wx: plat1X, y: plat1Y, w: plat1W });
-        const plat2X = plat1X + plat1W + 85;
-        const plat2W = 190;
-        const plat2Y = plat1Y - 24;
+        const plat2X = plat1X + plat1W + 80;
+        const plat2W = 200;
+        const plat2Y = plat1Y - 18;
         platforms.push({ wx: plat2X, y: plat2Y, w: plat2W });
 
-        for (let i = 0; i < 5; i++) rings.push({ wx: plat1X + 24 + i * 40, y: plat1Y - 24, taken: false });
-        for (let i = 0; i < 4; i++) rings.push({ wx: plat2X + 24 + i * 38, y: plat2Y - 24, taken: false });
-        monitors.push({ wx: plat2X + plat2W - 34, y: plat2Y, kind: Math.random() < 0.45 ? 'shield' : 'rings', broken: false });
+        for (let i = 0; i < 5; i++) rings.push({ wx: plat1X + 24 + i * 42, y: plat1Y - 24, taken: false });
+        for (let i = 0; i < 4; i++) rings.push({ wx: plat2X + 24 + i * 40, y: plat2Y - 24, taken: false });
+        monitors.push({ wx: plat2X + plat2W - 36, y: plat2Y, kind: Math.random() < 0.45 ? 'shield' : 'rings', broken: false });
 
-        // Lower route: spikes + pit + Buzz-Hornet
-        spikes.push({ wx: plat1X + 65, y: getGroundY(plat1X + 65) });
-        pits.push({ wx1: plat1X + 150, wx2: plat1X + 258 });
+        // Lower route: generous 200px spacing between spikes and pit!
+        spikes.push({ wx: plat1X + 45, y: getGroundY(plat1X + 45) });
+        pits.push({ wx1: plat1X + 245, wx2: plat1X + 340 });
         enemies.push({
           type: 'buzz',
-          wx: plat2X + 90,
-          y: getGroundY(plat2X + 90) - 78,
-          baseY: getGroundY(plat2X + 90) - 78,
+          wx: plat2X + 135,
+          y: getGroundY(plat2X + 135) - 88,
+          baseY: getGroundY(plat2X + 135) - 88,
           dir: -1,
-          speed: 78 + diff * 48,
+          speed: 68 + diff * 36,
           anim: Math.random() * 5,
           dead: false
         });
-        addPropsForRange(startX, plat2X + plat2W + 130);
-        nextChunkX = plat2X + plat2W + 130;
+        addPropsForRange(startX, plat2X + plat2W + 180);
+        nextChunkX = plat2X + plat2W + 180;
         return;
       }
 
       if (arch === 3) {
-        // ARCHETYPE 3: 360-DEGREE SPEED LOOP + EXIT CHASM
+        // ARCHETYPE 3: 360-DEGREE SPEED LOOP + SAFE RUNWAY + EXIT PIT
         const loopX = startX + 260;
         const baseY = getGroundY(loopX);
-        const radius = 104;
+        const radius = 100;
         loops.push({ wx: loopX, cy: baseY - radius, r: radius, used: false });
         boostPads.push({ wx: loopX - 180, y: getGroundY(loopX - 180) });
         for (let i = 0; i < 10; i++) {
@@ -1212,79 +1217,80 @@
             taken: false
           });
         }
-        // Small thrilling pit after loop exit
-        const pitStart = loopX + 210;
-        pits.push({ wx1: pitStart, wx2: pitStart + 112 });
+        // Safe 260px exit runway before pit
+        const pitStart = loopX + 265;
+        pits.push({ wx1: pitStart, wx2: pitStart + 98 });
         for (let i = 0; i < 4; i++) {
-          const rx = pitStart + 12 + i * 28;
-          rings.push({ wx: rx, y: getGroundY(pitStart) - 56 - Math.sin((i / 3) * Math.PI) * 48, taken: false });
+          const rx = pitStart + 10 + i * 26;
+          rings.push({ wx: rx, y: getGroundY(pitStart) - 52 - Math.sin((i / 3) * Math.PI) * 44, taken: false });
         }
-        addPropsForRange(startX, pitStart + 250);
-        nextChunkX = pitStart + 250;
+        addPropsForRange(startX, pitStart + 260);
+        nextChunkX = pitStart + 260;
         return;
       }
 
       if (arch === 4) {
-        // ARCHETYPE 4: LASER CORRIDOR (Alternating pulsing ground laser + overhead slide laser + spikes)
-        const l1x = startX + 140;
+        // ARCHETYPE 4: LASER CORRIDOR (jumpable 60px pulse laser + generous spacing + slide laser)
+        const l1x = startX + 150;
         lasers.push({
           kind: 'pulse',
           wx: l1x,
           y: getGroundY(l1x),
-          w: 16,
-          h: 96,
+          w: 14,
+          h: 60,
           phase: 0.4,
-          period: 2.3
+          period: 2.5
         });
         for (let i = 0; i < 4; i++) {
           const rx = l1x - 42 + i * 28;
-          rings.push({ wx: rx, y: getGroundY(l1x) - 108 - Math.sin((i / 3) * Math.PI) * 32, taken: false });
+          rings.push({ wx: rx, y: getGroundY(l1x) - 82 - Math.sin((i / 3) * Math.PI) * 28, taken: false });
         }
-        const l2x = startX + 335;
+        const l2x = startX + 390;
+        const l2Gy = Math.min(getGroundY(l2x - 44), getGroundY(l2x), getGroundY(l2x + 44));
         lasers.push({
           kind: 'overhead',
           wx: l2x,
-          y: getGroundY(l2x) - 48,
-          w: 92,
+          y: l2Gy - 48,
+          w: 88,
           h: 12,
           phase: 0,
           period: 0
         });
         for (let i = 0; i < 4; i++) {
-          rings.push({ wx: l2x - 24 + i * 28, y: getGroundY(l2x) - 18, taken: false });
+          rings.push({ wx: l2x - 24 + i * 28, y: l2Gy - 18, taken: false });
         }
-        spikes.push({ wx: startX + 515, y: getGroundY(startX + 515) });
+        spikes.push({ wx: startX + 600, y: getGroundY(startX + 600) });
         enemies.push({
           type: 'buzz',
-          wx: startX + 585,
-          y: getGroundY(startX + 585) - 96,
-          baseY: getGroundY(startX + 585) - 96,
+          wx: startX + 685,
+          y: getGroundY(startX + 685) - 96,
+          baseY: getGroundY(startX + 685) - 96,
           dir: -1,
-          speed: 85 + diff * 50,
+          speed: 72 + diff * 36,
           anim: Math.random() * 5,
           dead: false
         });
-        addPropsForRange(startX, startX + 690);
-        nextChunkX = startX + 690;
+        addPropsForRange(startX, startX + 790);
+        nextChunkX = startX + 790;
         return;
       }
 
-      // ARCHETYPE 5: SPEED BOOST + BRIDGE OVER WIDE CANYON + MONITOR
-      boostPads.push({ wx: startX + 80, y: getGroundY(startX + 80) });
-      const pitS = startX + 190;
-      const pitE = pitS + 290;
+      // ARCHETYPE 5: SPEED BOOST + WIDE BRIDGE OVER CANYON + MONITOR
+      boostPads.push({ wx: startX + 90, y: getGroundY(startX + 90) });
+      const pitS = startX + 200;
+      const pitE = pitS + 280;
       pits.push({ wx1: pitS, wx2: pitE });
-      const brY = getGroundY(pitS) - 24;
-      platforms.push({ wx: pitS + 68, y: brY, w: 154 });
+      const brY = getGroundY(pitS) - 20;
+      platforms.push({ wx: pitS + 56, y: brY, w: 168 });
       for (let i = 0; i < 6; i++) {
-        const rx = pitS + 30 + i * 44;
-        const arc = Math.sin((i / 5) * Math.PI) * 44;
+        const rx = pitS + 28 + i * 44;
+        const arc = Math.sin((i / 5) * Math.PI) * 40;
         rings.push({ wx: rx, y: brY - 26 - arc, taken: false });
       }
-      spikes.push({ wx: pitE + 95, y: getGroundY(pitE + 95) });
-      monitors.push({ wx: pitE + 190, y: getGroundY(pitE + 190), kind: Math.random() < 0.4 ? 'shield' : 'rings', broken: false });
-      addPropsForRange(startX, pitE + 270);
-      nextChunkX = pitE + 270;
+      spikes.push({ wx: pitE + 145, y: getGroundY(pitE + 145) });
+      monitors.push({ wx: pitE + 245, y: getGroundY(pitE + 245), kind: Math.random() < 0.4 ? 'shield' : 'rings', broken: false });
+      addPropsForRange(startX, pitE + 330);
+      nextChunkX = pitE + 330;
     }
 
     function resetGame(showTitle) {
@@ -1370,22 +1376,26 @@
       }
     }
 
-    function executeJump() {
-      player.vy = -610;
+    function executeJump(isAirHop = false) {
+      player.vy = isAirHop ? -540 : -645;
       player.onGround = false;
       player.coyoteTimer = 0;
       player.jumpBuffer = 0;
+      if (isAirHop) player.airJumpsLeft = 0;
+      else player.airJumpsLeft = 1;
       player.rolling = true;
-      spawnParticles(player.wx, player.y, '#67e8f9', 6, 120);
+      spawnParticles(player.wx, player.y, isAirHop ? '#fde047' : '#67e8f9', 6, 120);
       playSfx('jump');
     }
 
     function triggerJump() {
       if (!running || paused || gameOver || player.inLoop) return;
       if (player.onGround || player.coyoteTimer > 0) {
-        executeJump();
+        executeJump(false);
+      } else if (player.airJumpsLeft > 0) {
+        executeJump(true);
       } else {
-        player.jumpBuffer = 0.12;
+        player.jumpBuffer = 0.15;
       }
     }
 
@@ -1440,7 +1450,7 @@
         player.vy = -340;
         player.onGround = false;
         player.rolling = false;
-        player.speed = Math.max(210, player.speed * 0.65);
+        player.speed = Math.max(245, player.speed * 0.78);
         triggerShake(6, 0.25);
         for (let i = 0; i < scatterCount; i++) {
           const ang = -Math.PI * 0.15 - (i / Math.max(1, scatterCount - 1)) * Math.PI * 0.7;
@@ -1482,15 +1492,15 @@
       player.boostCharge = Math.min(100, player.boostCharge + dt * 15);
       boostBarFill.style.width = `${Math.round(player.boostCharge)}%`;
 
-      // Active speed & screen position control via Q / D or Arrows
-      player.baseSpeed = Math.min(540, 310 + worldDist * 0.012);
+      // Active speed & screen position control via Q / D or Arrows (never stalls below safe jump speed!)
+      player.baseSpeed = Math.min(520, 295 + worldDist * 0.010);
       let targetSpd = player.baseSpeed;
       let targetScreenX = 220;
       if (keys.right) {
-        targetSpd = Math.min(player.maxSpeed, player.baseSpeed + 145);
+        targetSpd = Math.min(player.maxSpeed, player.baseSpeed + 135);
         targetScreenX = 270;
       } else if (keys.left) {
-        targetSpd = Math.max(135, player.baseSpeed - 175);
+        targetSpd = Math.max(240, player.baseSpeed - 90);
         targetScreenX = 168;
       }
       if (player.dashTimer > 0) {
@@ -1522,6 +1532,8 @@
           player.wx = lp.wx + 12;
           player.y = getGroundY(player.wx);
           player.onGround = true;
+          player.airJumpsLeft = 1;
+          player.invuln = Math.max(player.invuln, 0.35);
           player.speed = Math.min(player.maxSpeed + 120, player.speed + 90);
           addScore(250 * combo, true);
           spawnPopup(player.wx, player.y - 54, `LOOPING +${250 * combo}`, '#38bdf8');
@@ -1553,22 +1565,20 @@
         const overPit = isInPit(player.wx);
         const gY = getGroundY(player.wx);
 
-        // Walked off a pit edge -> enter air with coyote time!
         if (player.onGround && overPit && player.y >= gY - 12) {
           player.onGround = false;
-          player.coyoteTimer = 0.11;
+          player.coyoteTimer = 0.14;
         }
 
         if (!player.onGround) {
-          // Variable jump height: release Jump early -> crisp shorter arc
-          const grav = (player.vy < 0 && !keys.jump) ? 2350 : 1580;
+          const grav = (player.vy < 0 && !keys.jump) ? 2200 : 1480;
           player.vy += grav * dt;
           player.y += player.vy * dt;
         } else {
-          // Follow rolling ground cleanly if not on an elevated platform
           if (Math.abs(player.y - gY) <= 18 && !overPit) {
             player.y = gY;
             player.vy = 0;
+            player.airJumpsLeft = 1;
           }
         }
 
@@ -1577,30 +1587,30 @@
         if (player.vy >= 0) {
           for (let i = 0; i < platforms.length; i++) {
             const pl = platforms[i];
-            if (player.wx >= pl.wx - 12 && player.wx <= pl.wx + pl.w + 12) {
-              if (prevY <= pl.y + 12 && player.y >= pl.y) {
+            if (player.wx >= pl.wx - 14 && player.wx <= pl.wx + pl.w + 14) {
+              if (prevY <= pl.y + 14 && player.y >= pl.y) {
                 player.y = pl.y;
                 player.vy = 0;
                 player.onGround = true;
+                player.airJumpsLeft = 1;
                 landedOnPlat = true;
                 break;
               }
             }
           }
         }
-        // Walk off platform edge -> fall with coyote time
         if (player.onGround && !landedOnPlat && (overPit || player.y < gY - 12)) {
           let stillOnPlat = false;
           for (let i = 0; i < platforms.length; i++) {
             const pl = platforms[i];
-            if (player.wx >= pl.wx - 12 && player.wx <= pl.wx + pl.w + 12 && Math.abs(player.y - pl.y) <= 12) {
+            if (player.wx >= pl.wx - 14 && player.wx <= pl.wx + pl.w + 14 && Math.abs(player.y - pl.y) <= 12) {
               stillOnPlat = true;
               break;
             }
           }
           if (!stillOnPlat) {
             player.onGround = false;
-            player.coyoteTimer = 0.11;
+            player.coyoteTimer = 0.14;
           }
         }
 
@@ -1609,11 +1619,11 @@
           player.y = gY;
           player.vy = 0;
           player.onGround = true;
+          player.airJumpsLeft = 1;
         }
 
-        // Jump buffer execution on landing
         if (player.onGround && player.jumpBuffer > 0) {
-          executeJump();
+          executeJump(false);
         }
 
         // Underground ceiling head-bonk check
@@ -1658,7 +1668,7 @@
           y: player.y,
           rolling: player.rolling,
           life: 0.16,
-          col: player.dashTimer > 0 ? '#38bdf8' : '#60a5fa'
+          col: player.dashTimer > 0 ? '#38bdf8' : activeTrailColor
         });
       }
       for (let i = player.trail.length - 1; i >= 0; i--) {
@@ -1669,11 +1679,11 @@
       while (nextChunkX < player.wx + W + 950) spawnChunk();
       const cullX = player.wx - 450;
 
-      // Player hitbox (noticeably shorter when rolling/sliding!)
-      const pTop = player.y - (player.rolling ? 24 : 44);
+      // Player hitbox (noticeably shorter when rolling/sliding -> 22px vs 42px standing!)
+      const pTop = player.y - (player.rolling ? 22 : 42);
       const pBot = player.y;
-      const pLeft = player.wx - 13;
-      const pRight = player.wx + 13;
+      const pLeft = player.wx - 12;
+      const pRight = player.wx + 12;
 
       // Rings
       for (let i = rings.length - 1; i >= 0; i--) {
@@ -2430,8 +2440,38 @@
       btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
     }
     btnPause.addEventListener('click', togglePause);
-    btnRestart.addEventListener('click', () => resetGame(false));
-    btnStart.addEventListener('click', () => resetGame(false));
+    btnRestart.addEventListener('click', () => { buildHeroSprites(); resetGame(false); });
+    btnStart.addEventListener('click', () => { buildHeroSprites(); resetGame(false); });
+
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score: Math.round(score),
+          summary: `${Math.round(score)} PTS · ${ringCount} ANNEAUX · ${Math.floor(worldDist / 10)} M`,
+          state: { score, ringCount, combo, worldDist, zoneIdx, nextZoneDist, shield: player.shield, boostCharge: player.boostCharge }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          buildHeroSprites();
+          resetGame(false);
+          score = Math.max(0, Number(st.score) || 0);
+          ringCount = Math.max(0, Number(st.ringCount) || 0);
+          combo = Math.max(1, Math.min(5, Number(st.combo) || 1));
+          worldDist = Math.max(0, Number(st.worldDist) || 0);
+          zoneIdx = Math.max(0, Number(st.zoneIdx) || 0) % ZONES.length;
+          nextZoneDist = Math.max(worldDist + 600, Number(st.nextZoneDist) || (worldDist + 3800));
+          curZonePal = parseZone(ZONES[zoneIdx]);
+          for (let i = 0; i < 3; i++) zoneWeights[i] = (i === zoneIdx) ? 1 : 0;
+          player.shield = Boolean(st.shield);
+          player.boostCharge = Math.max(0, Math.min(100, Number(st.boostCharge) || 100));
+          player.invuln = 1.6;
+          scoreEl.textContent = String(Math.round(score));
+          updateRingsHUD();
+          boostBarFill.style.width = `${Math.round(player.boostCharge)}%`;
+        }
+      });
+    }
 
     window.addEventListener('arcada-cloud-best', (ev) => {
       const d = ev.detail || {};

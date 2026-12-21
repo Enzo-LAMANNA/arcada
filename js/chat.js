@@ -1,7 +1,12 @@
 // Arcada — Widget Tchat Mondial + Messages Privés (MP) + Autocomplétion @pseudo & Notifications temps réel
+// 100 % Pixel Art (zéro bordure arrondie), majuscules & minuscules autorisées, disponible partout & masqué en plein écran
 (function () {
   if (window.ArcadaChat) return;
-  if (window.location.pathname.replace(/\\/g, '/').includes('/games/')) return;
+  try {
+    if (new URLSearchParams(window.location.search).has('duo')) return;
+  } catch (_) {}
+
+  const isGamePage = window.location.pathname.replace(/\\/g, '/').includes('/games/');
 
   let mounted = false;
   let isOpen = false;
@@ -115,7 +120,7 @@
       const isMe = Boolean(myLow && uname.toLowerCase() === myLow);
       chip.className = 'arc-chat-mention-chip' + (isMe ? ' is-me' : '');
       chip.textContent = mention;
-      chip.title = `Cliquer pour mentionner ${mention}`;
+      chip.setAttribute('data-tooltip', `Cliquer pour mentionner ${mention}`);
       chip.addEventListener('click', () => insertMention(uname));
       target.appendChild(chip);
       lastIdx = start + mention.length;
@@ -282,7 +287,10 @@
         uBtn.type = 'button';
         uBtn.className = 'arc-chat-user-btn';
         uBtn.textContent = m.username;
-        uBtn.title = `Mentionner @${m.username}`;
+        uBtn.setAttribute('data-tooltip', `Mentionner @${m.username}`);
+        if (window.ArcadaAuth && window.ArcadaAuth.applyUsernameStyle) {
+          window.ArcadaAuth.applyUsernameStyle(uBtn, { id: m.sender_id, username: m.username });
+        }
         uBtn.addEventListener('click', () => insertMention(m.username));
         meta.appendChild(uBtn);
 
@@ -290,6 +298,8 @@
         if (adm) meta.appendChild(adm);
         const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(m.username, { compact: true });
         if (spb) meta.appendChild(spb);
+        const cTag = window.ArcadaAuth.createPlayerCustomTag && window.ArcadaAuth.createPlayerCustomTag({ id: m.sender_id, username: m.username }, { compact: true });
+        if (cTag) meta.appendChild(cTag);
 
         const tm = document.createElement('span');
         tm.className = 'arc-chat-msg-time';
@@ -590,7 +600,7 @@
           const seen = Boolean(m.is_read);
           const receipt = document.createElement('span');
           receipt.className = 'arc-dm-receipt' + (seen ? ' is-seen' : '');
-          receipt.title = seen ? 'Vu par ' + activePartner.username : 'Envoyé';
+          receipt.setAttribute('data-tooltip', seen ? 'Vu par ' + activePartner.username : 'Envoyé');
           receipt.appendChild(makeIcon(seen ? 'chat-checks' : 'chat-check', 13, seen ? 'VU' : 'OK'));
           metaRow.appendChild(receipt);
         }
@@ -735,8 +745,9 @@
 
     fabBtn = document.createElement('button');
     fabBtn.type = 'button';
-    fabBtn.className = 'arc-chat-fab';
+    fabBtn.className = 'arc-chat-fab' + (isGamePage ? ' is-game-compact' : '');
     fabBtn.setAttribute('aria-label', 'Ouvrir le tchat Arcada');
+    fabBtn.setAttribute('data-tooltip', 'Ouvrir le Tchat Arcada');
     fabBtn.append(makeIcon('chat-bubble', 16, 'CHAT'));
     const fabLbl = document.createElement('span');
     fabLbl.textContent = 'TCHAT';
@@ -835,8 +846,8 @@
     sendBtn = document.createElement('button');
     sendBtn.type = 'submit';
     sendBtn.className = 'arc-chat-send';
-    sendBtn.append(makeIcon('chat-send', 14, '➤'));
-    sendBtn.title = 'Envoyer';
+    sendBtn.append(makeIcon('chat-send', 14, 'OK'));
+    sendBtn.setAttribute('data-tooltip', 'Envoyer le message');
     sendBtn.setAttribute('aria-label', 'Envoyer');
 
     formEl.append(inputEl, sendBtn);
@@ -859,6 +870,7 @@
     });
 
     inputEl.addEventListener('keydown', (e) => {
+      e.stopPropagation();
       if (!mentionMatches.length) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -934,6 +946,25 @@
     });
 
     updateBadgesUI();
+
+    // Masquage automatique dès passage en plein écran (jeu ou navigateur)
+    function syncFullscreenVisibility() {
+      const isFs = Boolean(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.body.classList.contains('arc-fullscreen') ||
+        document.body.classList.contains('is-fullscreen')
+      );
+      if (isFs && isOpen) closeDrawer();
+      if (fabBtn) fabBtn.classList.toggle('arc-fs-hidden', isFs);
+      if (drawerEl) drawerEl.classList.toggle('arc-fs-hidden', isFs);
+    }
+    document.addEventListener('fullscreenchange', syncFullscreenVisibility);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenVisibility);
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(syncFullscreenVisibility).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
+    syncFullscreenVisibility();
   }
 
   function boot() {

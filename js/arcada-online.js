@@ -953,6 +953,30 @@
     document.head.appendChild(st);
   }
 
+  function resolveSelfSkinId(gameSlug) {
+    try {
+      if (!gameSlug || !window.ArcadaSkinEngine || typeof window.ArcadaSkinEngine.getEquippedGameSkin !== 'function') {
+        return null;
+      }
+      const skin = window.ArcadaSkinEngine.getEquippedGameSkin(gameSlug);
+      return (skin && skin.id) ? String(skin.id) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resolveSkinObject(skinId) {
+    if (!skinId) return null;
+    const cleanId = String(skinId);
+    try {
+      if (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getSkinById === 'function') {
+        const found = window.ArcadaSkinEngine.getSkinById(cleanId);
+        if (found) return found;
+      }
+    } catch (_) {}
+    return { id: cleanId, palette: null };
+  }
+
   function createMatchSession(options = {}) {
     const urlInfo = getMatchParamsFromUrl();
     if (!urlInfo) return null;
@@ -971,12 +995,79 @@
     if (urlInfo.optCluckMode) matchOptions.cluckMode = urlInfo.optCluckMode;
 
     let self = getSelfIdentity();
+    let mySkinId = resolveSelfSkinId(gameId);
+    const playerSkins = new Map(); // key | userId -> skinId
+
+    function recordPlayerSkin(key, userId, skinId) {
+      if (!skinId || typeof skinId !== 'string') return;
+      const clean = skinId.trim();
+      if (!clean) return;
+      if (key) playerSkins.set(String(key), clean);
+      if (userId) playerSkins.set(String(userId), clean);
+      for (let i = 0; i < roster.length; i++) {
+        if ((key && roster[i].key === String(key)) || (userId && roster[i].userId === String(userId))) {
+          roster[i].skinId = clean;
+          if (roster[i].key) playerSkins.set(String(roster[i].key), clean);
+          if (roster[i].userId) playerSkins.set(String(roster[i].userId), clean);
+        }
+      }
+    }
+
+    function getSkinsRecord() {
+      const out = {};
+      playerSkins.forEach((v, k) => { out[k] = v; });
+      return out;
+    }
+
+    function getPlayerSkinId(uidOrKey) {
+      if (uidOrKey === null || uidOrKey === undefined || uidOrKey === '') {
+        return mySkinId || resolveSelfSkinId(gameId);
+      }
+      const raw = String(uidOrKey);
+      if (raw === self.key || (self.userId && raw === String(self.userId))) {
+        return mySkinId || resolveSelfSkinId(gameId);
+      }
+      if (playerSkins.has(raw)) return playerSkins.get(raw);
+      if (raw.startsWith('u_') && playerSkins.has(raw.slice(2))) return playerSkins.get(raw.slice(2));
+      if (!raw.startsWith('u_') && playerSkins.has('u_' + raw)) return playerSkins.get('u_' + raw);
+      const found = roster.find((p) => p.key === raw || (p.userId && String(p.userId) === raw) || String(p.slot) === raw);
+      if (found) {
+        if (found.skinId) return found.skinId;
+        if (playerSkins.has(found.key)) return playerSkins.get(found.key);
+        if (found.userId && playerSkins.has(String(found.userId))) return playerSkins.get(String(found.userId));
+      }
+      return null;
+    }
+
+    function getPlayerSkin(uidOrKey) {
+      return resolveSkinObject(getPlayerSkinId(uidOrKey));
+    }
+
+    function getOpponentSkinId(peerId) {
+      if (peerId !== null && peerId !== undefined && peerId !== '') {
+        return getPlayerSkinId(peerId);
+      }
+      const active = getActivePlayers();
+      const opp = active.find((p) => p.key !== self.key) || roster.find((p) => p.key !== self.key);
+      if (!opp) return null;
+      return getPlayerSkinId(opp.key) || (opp.userId ? getPlayerSkinId(opp.userId) : null);
+    }
+
+    function getOpponentSkin(peerId) {
+      return resolveSkinObject(getOpponentSkinId(peerId));
+    }
+
     let roster = Array.isArray(stored.players) ? stored.players.map((p, idx) => ({
       key: String(p.key || ''),
       userId: p.userId || null,
       username: String(p.username || `JOUEUR ${idx + 1}`),
-      slot: typeof p.slot === 'number' ? p.slot : idx
+      slot: typeof p.slot === 'number' ? p.slot : idx,
+      skinId: p.skinId ? String(p.skinId) : null
     })) : [];
+    roster.forEach((p) => {
+      if (p.skinId) recordPlayerSkin(p.key, p.userId, p.skinId);
+    });
+    if (mySkinId) recordPlayerSkin(self.key, self.userId, mySkinId);
     let hostId = stored.hostId || urlInfo.hostId || (roster[0] ? roster[0].key : null);
 
     let channel = null;
@@ -1058,6 +1149,11 @@
         presentKeys: new Set(presentKeys),
         options: matchOptions,
         opponentDisconnected,
+        mySkinId,
+        mySkin: resolveSkinObject(mySkinId),
+        skins: getSkinsRecord(),
+        getPlayerSkin,
+        getOpponentSkin,
         seed: hashString(urlInfo.matchId)
       };
     }
@@ -1246,10 +1342,18 @@
     function send(eventName, payload) {
       if (!channel || !subscribed || destroyed) return false;
       try {
+        const evStr = String(eventName);
+        const body = Object.assign({ _from: self.key }, payload || {});
+        if (mySkinId) {
+          if (!body._skinId) body._skinId = mySkinId;
+          if ((evStr === 'state' || evStr === 'MATCH_HELLO' || evStr === 'start' || evStr === 'MATCH_SKIN') && !body.skinId) {
+            body.skinId = mySkinId;
+          }
+        }
         channel.send({
           type: 'broadcast',
-          event: String(eventName),
-          payload: Object.assign({ _from: self.key }, payload || {})
+          event: evStr,
+          payload: body
         });
         return true;
       } catch (_) {
@@ -1325,7 +1429,7 @@
         adminBotsBtnEl.type = 'button';
         adminBotsBtnEl.className = 'arc-online-btn is-admin';
         adminBotsBtnEl.textContent = 'BOTS TEST (ADMIN)';
-        adminBotsBtnEl.title = 'Ajouter ou retirer des bots de test (Admin uniquement, 1 joueur)';
+        adminBotsBtnEl.setAttribute('data-tooltip', 'Ajouter ou retirer des bots de test (Admin uniquement, 1 joueur)');
         adminBotsBtnEl.style.display = 'none';
         adminBotsBtnEl.addEventListener('click', () => toggleAdminTestBots());
         actionsEl.appendChild(adminBotsBtnEl);
@@ -1339,21 +1443,21 @@
         hostRestartBtn.type = 'button';
         hostRestartBtn.className = 'arc-online-btn is-green';
         hostRestartBtn.textContent = 'RELANCER LA PARTIE';
-        hostRestartBtn.title = 'Redémarrer la partie pour tout le groupe';
+        hostRestartBtn.setAttribute('data-tooltip', 'Redémarrer la partie pour tout le groupe');
         hostRestartBtn.addEventListener('click', () => requestRematch());
 
         const hostStopBtn = document.createElement('button');
         hostStopBtn.type = 'button';
         hostStopBtn.className = 'arc-online-btn is-danger';
         hostStopBtn.textContent = 'ARRETER LA PARTIE';
-        hostStopBtn.title = 'Arrêter la partie et ramener tout le groupe au Village';
+        hostStopBtn.setAttribute('data-tooltip', 'Arrêter la partie et ramener tout le groupe au Village');
         hostStopBtn.addEventListener('click', () => stopMatchForAll());
 
         const hostVillageBtn = document.createElement('button');
         hostVillageBtn.type = 'button';
         hostVillageBtn.className = 'arc-online-btn is-gold';
         hostVillageBtn.textContent = 'RETOURNER AU VILLAGE';
-        hostVillageBtn.title = 'Ramener tout le groupe ensemble dans le salon Village';
+        hostVillageBtn.setAttribute('data-tooltip', 'Ramener tout le groupe ensemble dans le salon Village');
         hostVillageBtn.addEventListener('click', () => returnAllToLobby());
 
         hostControlsWrapEl.append(hostRestartBtn, hostStopBtn, hostVillageBtn);
@@ -1369,7 +1473,7 @@
         stageQuitBtnEl.type = 'button';
         stageQuitBtnEl.className = 'arc-stage-quit-btn';
         stageQuitBtnEl.textContent = 'QUITTER';
-        stageQuitBtnEl.title = 'Revenir seul au Village sans interrompre la partie des autres';
+        stageQuitBtnEl.setAttribute('data-tooltip', 'Revenir seul au Village sans interrompre la partie des autres');
         stageQuitBtnEl.addEventListener('click', () => leaveMatchIndividually());
         stage.appendChild(stageQuitBtnEl);
       }
@@ -1428,12 +1532,16 @@
         if (!info) return;
         nextPresent.add(k);
         everSeenKeys.add(k);
+        if (info.skinId) {
+          recordPlayerSkin(k, info.userId || null, info.skinId);
+        }
         presenceEntries.push({
           key: k,
           userId: info.userId || null,
           username: String(info.username || 'JOUEUR'),
           joinedAt: Number(info.joinedAt || 0),
-          slot: typeof info.slot === 'number' ? info.slot : -1
+          slot: typeof info.slot === 'number' ? info.slot : -1,
+          skinId: info.skinId ? String(info.skinId) : getPlayerSkinId(k)
         });
       });
       nextPresent.add(self.key);
@@ -1445,7 +1553,8 @@
           key: p.key,
           userId: p.userId,
           username: p.username,
-          slot: idx
+          slot: idx,
+          skinId: p.skinId || null
         }));
         if (!hostId && roster[0]) hostId = roster[0].key;
       }
@@ -1548,8 +1657,16 @@
         await window.ArcadaAuth.ready();
       } catch (_) {}
       self = getSelfIdentity();
+      mySkinId = resolveSelfSkinId(gameId);
+      if (mySkinId) recordPlayerSkin(self.key, self.userId, mySkinId);
+      if (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.applyStageSkinAccent === 'function') {
+        try { window.ArcadaSkinEngine.applyStageSkinAccent(gameId); } catch (_) {}
+      }
       if (!roster.some((p) => p.key === self.key) && roster.length < maxPlayers) {
-        roster.push({ key: self.key, userId: self.userId, username: self.username, slot: roster.length });
+        roster.push({ key: self.key, userId: self.userId, username: self.username, slot: roster.length, skinId: mySkinId });
+      } else {
+        const selfEntry = roster.find((p) => p.key === self.key);
+        if (selfEntry && mySkinId) selfEntry.skinId = mySkinId;
       }
       if (!hostId && roster[0]) hostId = roster[0].key;
       renderRosterChips();
@@ -1574,18 +1691,46 @@
       ch.on('broadcast', { event: 'MATCH_HELLO' }, (msg) => {
         if (channel !== ch || destroyed) return;
         const p = msg && msg.payload;
-        if (!p || !Array.isArray(p.players)) return;
-        if (roster.length === 0 || (p.hostId && p.hostId === p._from)) {
-          roster = p.players.map((pl, idx) => ({
-            key: String(pl.key || ''),
-            userId: pl.userId || null,
-            username: String(pl.username || `JOUEUR ${idx + 1}`),
-            slot: typeof pl.slot === 'number' ? pl.slot : idx
-          }));
-          if (p.hostId) hostId = p.hostId;
-          if (p.options && typeof p.options === 'object') Object.assign(matchOptions, p.options);
-          renderRosterChips();
-          syncPresenceFromState(ch.presenceState() || {});
+        if (!p) return;
+        if (p._from && (p.skinId || p._skinId)) {
+          recordPlayerSkin(p._from, p.userId || null, p.skinId || p._skinId);
+        }
+        if (p.skins && typeof p.skins === 'object') {
+          Object.keys(p.skins).forEach((k) => {
+            if (p.skins[k]) recordPlayerSkin(k, null, p.skins[k]);
+          });
+        }
+        if (Array.isArray(p.players)) {
+          p.players.forEach((pl) => {
+            if (pl && pl.skinId) recordPlayerSkin(pl.key, pl.userId || null, pl.skinId);
+          });
+          if (roster.length === 0 || (p.hostId && p.hostId === p._from)) {
+            roster = p.players.map((pl, idx) => ({
+              key: String(pl.key || ''),
+              userId: pl.userId || null,
+              username: String(pl.username || `JOUEUR ${idx + 1}`),
+              slot: typeof pl.slot === 'number' ? pl.slot : idx,
+              skinId: pl.skinId ? String(pl.skinId) : getPlayerSkinId(pl.key)
+            }));
+            if (p.hostId) hostId = p.hostId;
+            if (p.options && typeof p.options === 'object') Object.assign(matchOptions, p.options);
+            renderRosterChips();
+            syncPresenceFromState(ch.presenceState() || {});
+          }
+        }
+      });
+
+      ch.on('broadcast', { event: 'MATCH_SKIN' }, (msg) => {
+        if (channel !== ch || destroyed) return;
+        const p = msg && msg.payload;
+        if (!p) return;
+        const senderKey = p.key || p._from;
+        const sid = p.skinId || p._skinId;
+        if (senderKey && sid) {
+          recordPlayerSkin(senderKey, p.userId || null, sid);
+          if (typeof options.onPresenceChange === 'function') {
+            try { options.onPresenceChange(getContext()); } catch (_) {}
+          }
         }
       });
 
@@ -1655,33 +1800,69 @@
           if (channel !== ch || destroyed) return;
           const p = msg && msg.payload;
           if (!p || p._from === self.key) return;
+          if (p.skinId || p._skinId) {
+            recordPlayerSkin(p._from, p.userId || null, p.skinId || p._skinId);
+          }
           if (typeof options.onMessage === 'function') {
             options.onMessage(evName, p, getContext());
           }
         });
       });
 
+      function trackMyPresence() {
+        if (!channel || !subscribed || destroyed) return;
+        try {
+          channel.track({
+            key: self.key,
+            userId: self.userId,
+            username: self.username,
+            slot: resolveMySlot(),
+            isHost: isHost(),
+            skinId: mySkinId,
+            joinedAt: Date.now()
+          });
+        } catch (_) {}
+      }
+
+      const onShopSkinChange = () => {
+        if (destroyed) return;
+        const updated = resolveSelfSkinId(gameId);
+        if (updated !== mySkinId) {
+          mySkinId = updated;
+          if (mySkinId) recordPlayerSkin(self.key, self.userId, mySkinId);
+          if (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.applyStageSkinAccent === 'function') {
+            try { window.ArcadaSkinEngine.applyStageSkinAccent(gameId); } catch (_) {}
+          }
+          trackMyPresence();
+          if (subscribed && mySkinId) {
+            send('MATCH_SKIN', { key: self.key, userId: self.userId, skinId: mySkinId });
+          }
+        }
+      };
+      window.addEventListener('arcada-shop-change', onShopSkinChange);
+
       ch.subscribe((status) => {
         if (channel !== ch || destroyed) return;
         if (status === 'SUBSCRIBED') {
           subscribed = true;
-          try {
-            ch.track({
-              key: self.key,
-              userId: self.userId,
-              username: self.username,
-              slot: resolveMySlot(),
-              isHost: isHost(),
-              joinedAt: Date.now()
-            });
-          } catch (_) {}
+          mySkinId = resolveSelfSkinId(gameId) || mySkinId;
+          if (mySkinId) recordPlayerSkin(self.key, self.userId, mySkinId);
+          trackMyPresence();
           if (isHost() && roster.length > 0) {
             send('MATCH_HELLO', {
               matchId: urlInfo.matchId,
               lobbyCode,
               hostId,
               players: roster,
-              options: matchOptions
+              options: matchOptions,
+              skinId: mySkinId,
+              skins: getSkinsRecord()
+            });
+          } else if (mySkinId) {
+            send('MATCH_SKIN', {
+              key: self.key,
+              userId: self.userId,
+              skinId: mySkinId
             });
           }
           if (typeof options.onConnected === 'function') {
@@ -1731,6 +1912,10 @@
       toggleAdminTestBots,
       navigateBackToLobby,
       destroy,
+      getPlayerSkin,
+      getOpponentSkin,
+      getPlayerSkinId,
+      getOpponentSkinId,
       isSubscribed: () => subscribed
     };
     window.__arcActiveOnlineSession = api;
@@ -1742,6 +1927,22 @@
     }
 
     return api;
+  }
+
+  function getOpponentSkin(peerId) {
+    const sess = window.__arcActiveOnlineSession;
+    if (sess && typeof sess.getOpponentSkin === 'function') {
+      return sess.getOpponentSkin(peerId);
+    }
+    return null;
+  }
+
+  function getPlayerSkin(uid) {
+    const sess = window.__arcActiveOnlineSession;
+    if (sess && typeof sess.getPlayerSkin === 'function') {
+      return sess.getPlayerSkin(uid);
+    }
+    return null;
   }
 
   window.ArcadaOnline = Object.freeze({
@@ -1771,6 +1972,8 @@
     renderGameThumb,
     probeLobbyExists,
     getMatchParamsFromUrl,
-    createMatchSession
+    createMatchSession,
+    getOpponentSkin,
+    getPlayerSkin
   });
 })();

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=20">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .overlay-badge {
       display: inline-block;
@@ -113,7 +113,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
   (function () {
     const canvas = document.getElementById('splashCanvas');
@@ -346,6 +346,46 @@
       hurt: compileSprite(HERO_IDLE_0, HERO_PAL_HURT)
     };
 
+    let cachedSkinId = '';
+    let cachedSkinHero = null;
+    let cachedSkinPal = null;
+
+    function getActiveSkinInfo() {
+      const sk = window.ArcadaSkinEngine ? window.ArcadaSkinEngine.getEquippedGameSkin('color-splash') : null;
+      const p = sk && (sk.palette || sk);
+      if (!p || !p.primary) {
+        cachedSkinId = '';
+        cachedSkinHero = null;
+        cachedSkinPal = null;
+        return { hero: SPR_HERO, pal: null };
+      }
+      const sig = `${sk.id || ''}_${p.primary}_${p.secondary || ''}_${p.accent || ''}`;
+      if (sig !== cachedSkinId || !cachedSkinHero) {
+        cachedSkinId = sig;
+        cachedSkinPal = {
+          primary: p.primary,
+          secondary: p.secondary || p.primary,
+          accent: p.accent || '#facc15'
+        };
+        const skHeroPal = {
+          K: '#090d22',
+          W: '#ffffff',
+          L: cachedSkinPal.primary,
+          S: cachedSkinPal.secondary,
+          D: cachedSkinPal.secondary,
+          P: cachedSkinPal.accent,
+          E: '#0f172a'
+        };
+        cachedSkinHero = {
+          idle: [compileSprite(HERO_IDLE_0, skHeroPal), compileSprite(HERO_IDLE_1, skHeroPal)],
+          walk: [compileSprite(HERO_WALK_0, skHeroPal), compileSprite(HERO_IDLE_1, skHeroPal), compileSprite(HERO_WALK_1, skHeroPal), compileSprite(HERO_IDLE_0, skHeroPal)],
+          jump: compileSprite(HERO_JUMP, skHeroPal),
+          hurt: SPR_HERO.hurt
+        };
+      }
+      return { hero: cachedSkinHero, pal: cachedSkinPal };
+    }
+
     // ==================== GRAY ENEMY SPRITES (Slime, Cactus, Wolf) ====================
     // 1. Slime (20x18, 3 frames)
     const SLIME_PAL_GRAY = { K: '#0a0d16', H: '#e2e8f0', M: '#94a3b8', S: '#64748b', D: '#334155', E: '#0f172a', W: '#ffffff' };
@@ -492,6 +532,116 @@
       K: '#090d22', W: '#ffffff', Y: '#facc15', R: '#ff1b7c', G: '#4ade80', B: '#38bdf8', C: '#22d3ee', P: '#a855f7'
     });
 
+    // Atouts ramassables dès le niveau 3 (icônes pixel art 14x14)
+    const PERK_DEFS = {
+      wide: {
+        label: 'JET LARGE',
+        col: '#22d3ee',
+        dur: 9.0,
+        spr: compileSprite([
+          '..KKKKKKKKKK..',
+          '.KCCCCCCCCCCK.',
+          '.KCWWWWWWWWCK.',
+          '.KCCCCCCCCCCK.',
+          '..KKDDDDDDKK..',
+          '....KDDDDK....',
+          '...KKYYYYKK...',
+          '..KYYWWWWYYK..',
+          '.KYYCCCCCCYYK.',
+          '.KYYYYYYYYYYK.',
+          '..KKKYYYYKKK..',
+          '....KYYYYK....',
+          '....KDDDDK....',
+          '....KKKKKK....'
+        ], { K: '#090d22', C: '#22d3ee', W: '#ffffff', D: '#0e7490', Y: '#facc15' })
+      },
+      rapid: {
+        label: 'TIR RAPIDE',
+        col: '#facc15',
+        dur: 8.5,
+        spr: compileSprite([
+          '......KKKKKK..',
+          '.....KYYYYYK..',
+          '....KYYWWYK...',
+          '...KYYWWYK....',
+          '..KYYWWYKKKK..',
+          '.KYYYYYYYYYYK.',
+          '.KOOYYYYYYYOK.',
+          '..KKKKOOYYOK..',
+          '.....KOOYOK...',
+          '....KOOYOK....',
+          '...KOOYOK.....',
+          '..KOOYOK......',
+          '..KKKKK.......',
+          '..............'
+        ], { K: '#090d22', Y: '#facc15', W: '#ffffff', O: '#f97316' })
+      },
+      triple: {
+        label: 'TRIPLE JET',
+        col: '#ff1b7c',
+        dur: 8.0,
+        spr: compileSprite([
+          '.....KKKK.....',
+          '....KPPWWK....',
+          '.KKKKPPPPKKKK.',
+          'KPPWKPPPPKWPPK',
+          'KPPPKPPPPKPPPK',
+          '.KKK.KPPK.KKK.',
+          '....KKPPKK....',
+          '...KCCCCCCK...',
+          '..KCWWWWWWCK..',
+          '..KCCCCCCCCK..',
+          '...KDDDDDDK...',
+          '....KDDDDK....',
+          '....KKKKKK....',
+          '..............'
+        ], { K: '#090d22', P: '#ff1b7c', W: '#ffffff', C: '#38bdf8', D: '#1e3a8a' })
+      },
+      boots: {
+        label: 'BOTTES TURBO',
+        col: '#4ade80',
+        dur: 9.0,
+        spr: compileSprite([
+          '....KKKKKK....',
+          '...KGGGGGGK...',
+          '..KGGWWWWGGK..',
+          'KKKGGGGGGGGK..',
+          'KWWKGGGGGGGK..',
+          'KKKGGGGGGGGK..',
+          '..KGGGGGGGGKK.',
+          '..KGGGGGGGGGGK',
+          '..KYYYYYYYYYYK',
+          '..KGGGGGGGGGGK',
+          '..KDDDDDDDDDDK',
+          '..KKKKKKKKKKKK',
+          '..............',
+          '..............'
+        ], { K: '#090d22', G: '#4ade80', W: '#ffffff', Y: '#facc15', D: '#15803d' })
+      },
+      shield: {
+        label: 'BOUCLIER',
+        col: '#38bdf8',
+        dur: 0, // Absorbe 1 dégât
+        spr: compileSprite([
+          '....KKKKKK....',
+          '..KKCCCCCCKK..',
+          '.KCCWWWWWWCCK.',
+          '.KCWWCCCCWWCK.',
+          '.KCWCCWWCCWCK.',
+          '.KCCCCWWCCCCK.',
+          '.KCCCCCCCCCCK.',
+          '..KCCDDDDCCK..',
+          '..KCCDDDDCCK..',
+          '...KCDDDDCK...',
+          '....KCDDCK....',
+          '.....KCCK.....',
+          '......KK......',
+          '..............'
+        ], { K: '#090d22', C: '#38bdf8', W: '#ffffff', D: '#0284c7' })
+      }
+    };
+    const PERK_KEYS = Object.keys(PERK_DEFS);
+
     // ==================== ZONE BIOME PALETTES ====================
     const BIOMES = [
       {
@@ -596,8 +746,17 @@
     let particles = [];
     let shockwaves = [];
     let bombs = [];
+    let perks = [];
     let spawnTimer = 2.0;
     let bombTimer = 7.0;
+    let perkTimer = 4.5;
+    const buffs = {
+      wide: 0,
+      rapid: 0,
+      triple: 0,
+      boots: 0,
+      shield: false
+    };
 
     const keys = Object.create(null);
     let mouseDown = false;
@@ -607,8 +766,9 @@
     let mouseInsideCanvas = false;
 
     function syncCanvasCursor() {
-      const smartPauseEl = document.getElementById('arcSmartPause') || document.querySelector('.arc-smart-pause:not(.hidden)');
-      const isPlayingActive = running && !paused && !gameOver && overlay.classList.contains('hidden') && !smartPauseEl;
+      const sp = document.getElementById('arcSmartPause');
+      const pauseOpen = Boolean(sp && !sp.classList.contains('hidden')) || Boolean(document.querySelector('.arc-smart-pause:not(.hidden)'));
+      const isPlayingActive = running && !paused && !gameOver && overlay.classList.contains('hidden') && !pauseOpen;
       canvas.classList.toggle('is-playing', isPlayingActive);
     }
 
@@ -944,6 +1104,7 @@
       enemies.length = 0;
       bullets.length = 0;
       bombs.length = 0;
+      perks.length = 0;
       spawnWave(player.x, player.y, '#facc15', 220);
       triggerShake(6, 0.25);
       showBanner(`ZONE ${zone} 100% ! +${bonus} PTS`, '#4ade80', 1.6);
@@ -1016,8 +1177,14 @@
       enemies.length = 0;
       bullets.length = 0;
       bombs.length = 0;
+      perks.length = 0;
       particles.length = 0;
       shockwaves.length = 0;
+      buffs.wide = 0;
+      buffs.rapid = 0;
+      buffs.triple = 0;
+      buffs.boots = 0;
+      buffs.shield = false;
       player.x = worldW / 2;
       player.y = worldH / 2;
       player.vx = 0;
@@ -1036,8 +1203,9 @@
       for (let i = 0; i < initCount; i++) spawnEnemy();
       spawnTimer = 2.6;
       bombTimer = 5.5;
+      perkTimer = zone >= 3 ? 3.5 : 999;
       const biome = getBiome(zone);
-      showBanner(`ZONE ${zone} — ${biome.name}`, '#38bdf8', 1.45);
+      showBanner(zone === 3 ? `ZONE 3 — ${biome.name} (ATOUTS ACTIFS !)` : `ZONE ${zone} — ${biome.name}`, zone === 3 ? '#facc15' : '#38bdf8', 1.65);
       syncCanvasCursor();
     }
 
@@ -1076,8 +1244,8 @@
     function triggerJump() {
       if (!running || paused || gameOver || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0) return;
       if (player.z > 0 || player.jumpCd > 0) return;
-      player.vz = 335;
-      player.jumpCd = 0.25;
+      player.vz = buffs.boots > 0 ? 375 : 335;
+      player.jumpCd = buffs.boots > 0 ? 0.20 : 0.25;
       player.squash = -0.25;
       playSfx('jump');
     }
@@ -1085,26 +1253,71 @@
     function firePaint() {
       if (!running || paused || gameOver || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0 || player.fireCd > 0) return;
       if (usingMouseAim) updateAimFromMouse();
-      player.fireCd = 0.14;
+      player.fireCd = buffs.rapid > 0 ? 0.085 : 0.14;
       const col = getCurrentPaintColor();
       paintHueIdx = (paintHueIdx + 1) % 10000;
-      const spd = SHOT_SPEED;
+      const spd = buffs.rapid > 0 ? SHOT_SPEED * 1.12 : SHOT_SPEED;
       const origin = getGunOrigin();
-      const ang = Math.atan2(player.aimY, player.aimX);
+      const baseAng = Math.atan2(player.aimY, player.aimX);
       const spawnDist = SHOT_SPAWN_DIST;
-      const bx = origin.x + Math.cos(ang) * spawnDist;
-      const by = origin.y + Math.sin(ang) * spawnDist;
-      bullets.push({
-        x: bx,
-        y: by,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        col,
-        life: SHOT_LIFE,
-        paintTick: 0.05
-      });
-      spawnParticles(origin.x + Math.cos(ang) * 19, origin.y + Math.sin(ang) * 19, col, 3, 95);
+      const spreadAngles = buffs.triple > 0 ? [baseAng - 0.20, baseAng, baseAng + 0.20] : [baseAng];
+      const paintBoost = buffs.wide > 0 ? 1.45 : 1.0;
+
+      for (let i = 0; i < spreadAngles.length; i++) {
+        const ang = spreadAngles[i];
+        const bx = origin.x + Math.cos(ang) * spawnDist;
+        const by = origin.y + Math.sin(ang) * spawnDist;
+        bullets.push({
+          x: bx,
+          y: by,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          col,
+          life: SHOT_LIFE,
+          paintTick: 0.05,
+          paintScale: paintBoost
+        });
+      }
+      spawnParticles(origin.x + Math.cos(baseAng) * 19, origin.y + Math.sin(baseAng) * 19, col, buffs.triple > 0 ? 5 : 3, 95);
       playSfx('blip');
+    }
+
+    function spawnPerkPickup() {
+      if (zone < 3 || perks.length >= 2) return;
+      const pSpanX = Math.max(16, worldW - WALL * 2 - 110);
+      const pSpanY = Math.max(16, worldH - WALL * 2 - 110);
+      let pxPos = WALL + 55 + Math.random() * pSpanX;
+      let pyPos = WALL + 55 + Math.random() * pSpanY;
+      for (let attempts = 0; attempts < 50; attempts++) {
+        pxPos = WALL + 55 + Math.random() * pSpanX;
+        pyPos = WALL + 55 + Math.random() * pSpanY;
+        if (Math.hypot(pxPos - player.x, pyPos - player.y) > 105) break;
+      }
+      // Favorise un atout non actif actuellement (notamment évite 2 boucliers)
+      const candidates = PERK_KEYS.filter((k) => !(k === 'shield' && buffs.shield));
+      const kind = candidates[Math.floor(Math.random() * candidates.length)] || 'wide';
+      perks.push({
+        kind,
+        x: Math.max(WALL + 36, Math.min(worldW - WALL - 36, pxPos)),
+        y: Math.max(WALL + 36, Math.min(worldH - WALL - 36, pyPos)),
+        life: 14.0,
+        anim: Math.random() * 6
+      });
+    }
+
+    function applyPerkPickup(pk) {
+      const def = PERK_DEFS[pk.kind];
+      if (!def) return;
+      if (pk.kind === 'shield') {
+        buffs.shield = true;
+      } else {
+        buffs[pk.kind] = def.dur;
+      }
+      addScore(150);
+      spawnWave(pk.x, pk.y, def.col, 62);
+      spawnParticles(pk.x, pk.y, def.col, 16, 185);
+      showBanner(`ATOUT : ${def.label} !`, def.col, 1.35);
+      playSfx('coin');
     }
 
     function triggerBombExplosion(bx, by) {
@@ -1159,6 +1372,29 @@
 
     function hurtPlayer(fromX, fromY) {
       if (gameOver || player.invuln > 0 || player.z > 10 || zoneTransitioning || pendingZoneComplete || pendingNextZone || zoneClearTimer > 0) return;
+      // Bouclier Couleur (atout niveau 3+) : absorbe 1 dégât et repousse les créatures grises
+      if (buffs.shield) {
+        buffs.shield = false;
+        player.invuln = 1.1;
+        const shieldCol = '#38bdf8';
+        paintCircle(player.x, player.y, 72, shieldCol, true);
+        spawnWave(player.x, player.y, shieldCol, 105);
+        spawnParticles(player.x, player.y, shieldCol, 22, 220);
+        triggerShake(5, 0.18);
+        showBanner('BOUCLIER ABSORBÉ !', shieldCol, 1.0);
+        playSfx('hit');
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (!e) continue;
+          const d = Math.hypot(e.x - player.x, e.y - player.y);
+          if (d < 130) {
+            const len = Math.max(1, d);
+            e.kbX = ((e.x - player.x) / len) * 320;
+            e.kbY = ((e.y - player.y) / len) * 320;
+          }
+        }
+        return;
+      }
       hp--;
       renderHearts(hp, MAX_HP);
       player.invuln = 1.4;
@@ -1206,6 +1442,10 @@
       if (player.jumpCd > 0) player.jumpCd -= dt;
       if (player.invuln > 0) player.invuln -= dt;
       if (player.squash !== 0) player.squash *= Math.pow(0.82, dt * 60);
+      if (buffs.wide > 0) buffs.wide = Math.max(0, buffs.wide - dt);
+      if (buffs.rapid > 0) buffs.rapid = Math.max(0, buffs.rapid - dt);
+      if (buffs.triple > 0) buffs.triple = Math.max(0, buffs.triple - dt);
+      if (buffs.boots > 0) buffs.boots = Math.max(0, buffs.boots - dt);
 
       player.blinkTimer -= dt;
       if (player.blinkTimer < -0.14) player.blinkTimer = 2.2 + Math.random() * 2.5;
@@ -1218,13 +1458,17 @@
       if (keys.down) my += 1;
 
       const moving = mx !== 0 || my !== 0;
+      const bootsMult = buffs.boots > 0 ? 1.28 : 1.0;
       if (moving) {
         const len = Math.hypot(mx, my);
         mx /= len; my /= len;
-        const spd = player.z > 0 ? 245 : 215;
+        const spd = (player.z > 0 ? 245 : 215) * bootsMult;
         player.x += mx * spd * dt;
         player.y += my * spd * dt;
-        player.walkAnim += dt * 11;
+        player.walkAnim += dt * (buffs.boots > 0 ? 14 : 11);
+        if (buffs.boots > 0 && Math.random() < dt * 16) {
+          spawnParticles(player.x, player.y + 8, '#4ade80', 1, 65);
+        }
         if (!usingMouseAim && !mouseDown) {
           player.aimX = mx;
           player.aimY = my;
@@ -1251,8 +1495,9 @@
           // Big circular landing splash!
           const col = getCurrentPaintColor();
           paintHueIdx = (paintHueIdx + 1) % 10000;
-          paintCircle(player.x, player.y, 64, col, true);
-          spawnWave(player.x, player.y, col, 74);
+          const splashR = buffs.wide > 0 ? 86 : 64;
+          paintCircle(player.x, player.y, splashR, col, true);
+          spawnWave(player.x, player.y, col, splashR + 12);
           spawnParticles(player.x, player.y, col, 18, 195);
           triggerShake(4, 0.14);
           playSfx('hit');
@@ -1262,14 +1507,14 @@
             const e = enemies[i];
             if (!e) continue;
             const d = Math.hypot(e.x - player.x, e.y - player.y);
-            if (d < 86) {
+            if (d < splashR + 22) {
               damageEnemy(i, 2, e.x - player.x, e.y - player.y, col);
             }
           }
         }
       } else if (moving) {
         // Walking paints trail beneath feet
-        paintCircle(player.x, player.y + 6, 18, getCurrentPaintColor(), true);
+        paintCircle(player.x, player.y + 6, buffs.wide > 0 ? 26 : 18, getCurrentPaintColor(), true);
         if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
       }
 
@@ -1287,9 +1532,10 @@
         b.y += b.vy * dt;
         b.life -= dt;
         b.paintTick -= dt;
+        const pScale = b.paintScale || 1;
         if (b.paintTick <= 0) {
           b.paintTick = 0.045;
-          paintCircle(b.x, b.y, 14, b.col, true);
+          paintCircle(b.x, b.y, Math.round(14 * pScale), b.col, true);
           if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
         }
         let hit = false;
@@ -1313,7 +1559,7 @@
             const e = enemies[ei];
             if (!e) continue;
             if (Math.hypot(b.x - e.x, b.y - e.y) < e.r + 8) {
-              paintCircle(b.x, b.y, 24, b.col, true);
+              paintCircle(b.x, b.y, Math.round(24 * pScale), b.col, true);
               if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
               const curEi = enemies.indexOf(e);
               if (curEi !== -1) damageEnemy(curEi, 1, b.vx, b.vy, b.col);
@@ -1326,7 +1572,7 @@
         // Wall or lifetime end -> final paint splatter!
         if (hit || b.life <= 0 || b.x < WALL || b.x > worldW - WALL || b.y < WALL || b.y > worldH - WALL) {
           if (!hit) {
-            paintCircle(b.x, b.y, 28, b.col, true);
+            paintCircle(b.x, b.y, Math.round(28 * pScale), b.col, true);
             spawnParticles(b.x, b.y, b.col, 6, 120);
             if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
           }
@@ -1366,6 +1612,28 @@
           bombs.splice(i, 1);
           triggerBombExplosion(bm.x, bm.y);
           if (zoneTransitioning || pendingZoneComplete || pendingNextZone) return;
+        }
+      }
+
+      // Atouts ramassables (à partir du niveau 3 et suivants : zone >= 3)
+      if (zone >= 3) {
+        perkTimer -= dt;
+        if (perkTimer <= 0) {
+          spawnPerkPickup();
+          perkTimer = Math.max(7.8, 10.6 - (zone - 3) * 0.35) + Math.random() * 2.4;
+        }
+        for (let i = perks.length - 1; i >= 0; i--) {
+          const pk = perks[i];
+          pk.anim += dt;
+          pk.life -= dt;
+          if (pk.life <= 0) {
+            perks.splice(i, 1);
+            continue;
+          }
+          if (player.z < 18 && Math.hypot(player.x - pk.x, player.y - pk.y) < 30) {
+            perks.splice(i, 1);
+            applyPerkPickup(pk);
+          }
         }
       }
 
@@ -1518,6 +1786,33 @@
         ctx.drawImage(BOMB_SPR, Math.round(bm.x - 16), Math.round(bm.y - 16 + bob), 32, 26);
       }
 
+      // 3b. Atouts ramassables (zone >= 3) avec socle lumineux pixel art & étiquette courte
+      for (let i = 0; i < perks.length; i++) {
+        const pk = perks[i];
+        if (pk.life < 2.8 && Math.floor(pk.life * 10) % 2 === 0) continue;
+        const def = PERK_DEFS[pk.kind];
+        if (!def) continue;
+        const bob = Math.round(Math.sin(pk.anim * 5.2) * 3);
+        const pxX = Math.round(pk.x);
+        const pxY = Math.round(pk.y);
+        pxEllipse(ctx, pxX, pxY + 13, 14, 5, 'rgba(6, 10, 24, 0.48)');
+        ctx.save();
+        ctx.globalAlpha = 0.25 + 0.15 * Math.sin(pk.anim * 6);
+        pxEllipse(ctx, pxX, pxY + 11, 16, 7, def.col);
+        ctx.restore();
+        // Boîtier pixel art
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(pxX - 17, pxY - 17 + bob, 34, 34);
+        ctx.fillStyle = '#141a38';
+        ctx.fillRect(pxX - 15, pxY - 15 + bob, 30, 30);
+        ctx.fillStyle = def.col;
+        ctx.fillRect(pxX - 15, pxY - 15 + bob, 30, 2);
+        ctx.fillRect(pxX - 15, pxY + 13 + bob, 30, 2);
+        ctx.fillRect(pxX - 15, pxY - 15 + bob, 2, 30);
+        ctx.fillRect(pxX + 13, pxY - 15 + bob, 2, 30);
+        ctx.drawImage(def.spr, pxX - 14, pxY - 14 + bob, 28, 28);
+      }
+
       // 4. Y-sorted entities (enemies + hero)
       const drawList = [];
       for (let i = 0; i < enemies.length; i++) drawList.push({ y: enemies[i].y, kind: 'enemy', obj: enemies[i] });
@@ -1545,19 +1840,26 @@
           ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh + 14 + hop), sw, sh);
           ctx.restore();
         } else {
-          // Hero
+          // Hero (avec support skin Boutique Arcada)
+          const skinInfo = getActiveSkinInfo();
+          const heroSprites = skinInfo.hero;
           const blinkHide = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
           // Elliptical ground shadow (shrinks when jumping!)
           const shScale = Math.max(0.45, 1 - player.z / 90);
           pxEllipse(ctx, Math.round(player.x), Math.round(player.y + 13), Math.round(15 * shScale), Math.round(6 * shScale), 'rgba(6, 10, 24, 0.48)');
 
           if (!blinkHide) {
+            // Aura Bouclier Couleur si atout bouclier actif
+            if (buffs.shield) {
+              const sR = 26 + Math.sin(animClock * 8) * 2;
+              drawPxRing(player.x, player.y - 4 - player.z, sR, '#38bdf8');
+            }
             const moving = keys.left || keys.right || keys.up || keys.down;
             let spr;
-            if (player.invuln > 1.1) spr = SPR_HERO.hurt;
-            else if (player.z > 2) spr = SPR_HERO.jump;
-            else if (moving) spr = SPR_HERO.walk[Math.floor(player.walkAnim) % SPR_HERO.walk.length];
-            else spr = SPR_HERO.idle[Math.floor(animClock * 2.8) % 2];
+            if (player.invuln > 1.1) spr = heroSprites.hurt;
+            else if (player.z > 2) spr = heroSprites.jump;
+            else if (moving) spr = heroSprites.walk[Math.floor(player.walkAnim) % heroSprites.walk.length];
+            else spr = heroSprites.idle[Math.floor(animClock * 2.8) % 2];
 
             const sw = Math.round(40 * (1 + player.squash * 0.4));
             const sh = Math.round(36 * (1 - player.squash * 0.35));
@@ -1588,7 +1890,7 @@
 
             // Paint blaster aimed at target
             const ang = Math.atan2(player.aimY, player.aimX);
-            drawPaintBlaster(player.x, player.y - 4 - player.z, ang, getCurrentPaintColor());
+            drawPaintBlaster(player.x, player.y - 4 - player.z, ang, skinInfo.pal ? skinInfo.pal.accent : getCurrentPaintColor());
           }
         }
       }
@@ -1715,7 +2017,43 @@
         ctx.fillRect(cx - 1, cy - 1, 2, 2);
       }
 
-      // 7. Screen-space zone banner
+      // 7. Screen-space active perks HUD bar (discret, pixel art)
+      const activePerkList = [];
+      if (buffs.shield) activePerkList.push({ key: 'shield', rem: 1, max: 1, txt: 'BOUCLIER' });
+      for (const k of ['wide', 'rapid', 'triple', 'boots']) {
+        if (buffs[k] > 0) {
+          activePerkList.push({
+            key: k,
+            rem: buffs[k],
+            max: PERK_DEFS[k].dur,
+            txt: `${PERK_DEFS[k].label} ${buffs[k].toFixed(1)}s`
+          });
+        }
+      }
+      if (activePerkList.length > 0 && running && !gameOver) {
+        let py = 12;
+        ctx.font = '700 10px Silkscreen, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < activePerkList.length; i++) {
+          const ap = activePerkList[i];
+          const def = PERK_DEFS[ap.key];
+          const bw = 166;
+          const bh = 22;
+          ctx.fillStyle = 'rgba(9, 13, 34, 0.86)';
+          ctx.fillRect(12, py, bw, bh);
+          ctx.fillStyle = def.col;
+          ctx.fillRect(12, py, 3, bh);
+          const ratio = Math.max(0, Math.min(1, ap.rem / ap.max));
+          ctx.fillRect(15, py + bh - 3, Math.round((bw - 15) * ratio), 3);
+          ctx.drawImage(def.spr, 19, py + 3, 14, 14);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(ap.txt, 38, py + 10);
+          py += bh + 5;
+        }
+      }
+
+      // 8. Screen-space zone banner
       if (bannerTimer > 0 && bannerText) {
         ctx.font = '700 20px Silkscreen, monospace';
         ctx.textAlign = 'center';
@@ -1855,6 +2193,26 @@
     });
 
     resetGame(true);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score,
+          summary: `ZONE ${zone} • ${score.toLocaleString('fr-FR')} PTS • ${hp} VIES`,
+          state: { score, zone, hp }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          resetGame(false);
+          score = Math.max(0, Math.round(Number(st.score) || 0));
+          hp = Math.max(1, Math.min(MAX_HP, Math.round(Number(st.hp) || MAX_HP)));
+          const targetZone = Math.max(1, Math.round(Number(st.zone) || 1));
+          scoreEl.textContent = String(score);
+          renderHearts(hp, MAX_HP);
+          initZone(targetZone);
+        }
+      });
+    }
     requestAnimationFrame(tick);
   })();
   </script>

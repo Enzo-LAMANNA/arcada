@@ -58,12 +58,19 @@
       subtitle: 'Il utilise sa fibre optique pour résoudre tous les problèmes de sa vie.'
     }
   };
-  const ARCOINS_TOOLTIP_TEXT = "Pour l'instant cela ne sert à rien mais plus tard tu pourras les dépenser";
+  const ARCOINS_TOOLTIP_TEXT = "Arcoins (AC) — Dépense-les dans la Boutique pour débloquer skins, couleurs, avatars, bannières et thèmes !";
+  const ADMIN_MODE_STORAGE_KEY = 'arcada_admin_mode_v1';
   const LEADERBOARD_CACHE_TTL_MS = 30 * 1000;
   const LEADERBOARD_CACHE_PREFIX = 'arc_lb_cache_v1_';
   const lbMemoryCache = new Map();
+  const top3UserRankMap = new Map(); // userId -> 1 | 2 | 3 (Top 3 Mondial)
+  const playerCosmeticsMap = new Map(); // userId -> { equipped_cosmetics, admin_custom_tag, admin_custom_tag_color, playtime_seconds }
   let sessionKeepAliveTimer = null;
   let lastSessionRefreshAt = 0;
+  let playtimeHeartbeatTimer = null;
+  let playtimeAccumSec = 0;
+  let lastPlaytimeTickAt = Date.now();
+  let adminPopupsCheckedUid = null;
   const DELETE_CONFIRM_PHRASE = 'Je suis en train de supprimer mon profil et je suis ok.';
   const SIGNUP_COOLDOWN_MS = 60 * 1000;
   const MAX_AVATAR_BYTES = 524288; // 512 Ko (également imposé côté serveur Supabase Storage)
@@ -134,7 +141,8 @@
       const isOn = Boolean(uid && onlineUserIds.has(uid));
       el.classList.toggle('is-online', isOn);
       el.classList.toggle('is-offline', !isOn);
-      el.title = isOn ? 'En ligne' : 'Déconnecté';
+      el.removeAttribute('title');
+      el.setAttribute('data-tooltip', isOn ? 'En ligne' : 'Déconnecté');
     });
   }
 
@@ -193,7 +201,7 @@
     const isOn = isUserOnline(userId);
     dot.className = 'arc-presence-dot ' + (isOn ? 'is-online' : 'is-offline');
     if (userId) dot.setAttribute('data-presence-uid', String(userId));
-    dot.title = isOn ? 'En ligne' : 'Déconnecté';
+    dot.setAttribute('data-tooltip', isOn ? 'En ligne' : 'Déconnecté');
     dot.setAttribute('aria-label', isOn ? 'En ligne' : 'Déconnecté');
     return dot;
   }
@@ -385,9 +393,9 @@
   async function fetchOwnProfile(uid, userObj = null) {
     if (!client || !uid) return null;
     const selectAttempts = [
+      'id, username, avatar_url, bio, country_code, arcoins, global_score, cumulative_points, playtime_seconds, admin_custom_tag, admin_custom_tag_color, equipped_cosmetics, avatar_config, created_at, updated_at',
       'id, username, avatar_url, bio, country_code, arcoins, global_score, cumulative_points, avatar_config, created_at, updated_at',
       'id, username, avatar_url, bio, country_code, arcoins, global_score, avatar_config, created_at, updated_at',
-      'id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at, updated_at',
       'id, username, avatar_url, bio, country_code, arcoins, avatar_config, created_at',
       'id, username, avatar_url, bio, country_code, arcoins, created_at',
       'id, username, avatar_url, bio, country_code, created_at'
@@ -423,19 +431,34 @@
           arcoins: 0,
           global_score: 0,
           cumulative_points: 0,
+          playtime_seconds: 0,
+          admin_custom_tag: null,
+          admin_custom_tag_color: null,
+          equipped_cosmetics: {},
           created_at: (u && u.created_at) || null,
           updated_at: null
         };
       }
       return null;
     }
-    return {
+    const profObj = {
       ...data,
       avatar_config: (data.avatar_config && typeof data.avatar_config === 'object') ? data.avatar_config : null,
+      equipped_cosmetics: (data.equipped_cosmetics && typeof data.equipped_cosmetics === 'object') ? data.equipped_cosmetics : {},
+      admin_custom_tag: data.admin_custom_tag || null,
+      admin_custom_tag_color: data.admin_custom_tag_color || null,
+      playtime_seconds: Number(data.playtime_seconds || 0),
       arcoins: Number(data.arcoins || 0),
       global_score: Number(data.global_score || 0),
       cumulative_points: Number(data.cumulative_points || 0)
     };
+    playerCosmeticsMap.set(String(uid), {
+      equipped_cosmetics: profObj.equipped_cosmetics,
+      admin_custom_tag: profObj.admin_custom_tag,
+      admin_custom_tag_color: profObj.admin_custom_tag_color,
+      playtime_seconds: profObj.playtime_seconds
+    });
+    return profObj;
   }
 
   async function getProfilesAvatarConfigs(userIds) {
@@ -588,17 +611,19 @@
     ov.appendChild(box);
   }
 
-  // Double Moteur V4 :
-  // Moteur 1 (Capital Record par jeu actif) : 1 000 -> 20 000 pts selon le meilleur rang atteint
-  // Moteur 2 (Gain cumulatif par partie valide >= 15 s) : Solo +50..+600 pts ; 1v1 Victoire 200x / Égalité 100x / Défaite 0
+  // Double Moteur V4 + Économie Arcoins V5 + Rang Ultime X (5 000 000 PTS)
   const RECORD_CAPITAL_POINTS_V4 = Object.freeze([1000, 2500, 4500, 7000, 10000, 13000, 16000, 20000]);
   const SOLO_TIER_POINTS_V4 = Object.freeze([50, 100, 175, 250, 325, 400, 500, 600]);
+  const SOLO_ARCOINS_PER_GAME_V5 = Object.freeze([50, 100, 150, 225, 300, 400, 500, 600]);
+  const SOLO_ARCOINS_NEW_RECORD_V5 = Object.freeze([150, 300, 500, 800, 1200, 1800, 2500, 4000]);
   const ONE_V_ONE_THRESHOLDS_V4 = Object.freeze([1, 3, 6, 10, 15, 22, 35, 50]);
   const ONE_V_ONE_MULTIPLIERS_V4 = Object.freeze([0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.8, 2.0]);
   const ONE_V_ONE_BASE_POINTS_V4 = Object.freeze({ win: 200, draw: 100, loss: 0 });
+  const ONE_V_ONE_ARCOINS_BASE_V5 = Object.freeze({ win: 200, draw: 100, loss: 0 });
   const ONE_V_ONE_BASE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey']);
   const ONE_V_ONE_ONLINE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey', 'snake']);
-  const REWORK_EXCLUDED_GAMES = new Set(['turbo-dash', 'dungeon-rpg', 'dungeon-quest', 'rc-racing']);
+  // Turbo Dash est désormais réactivé et classé !
+  const REWORK_EXCLUDED_GAMES = new Set(['dungeon-rpg', 'dungeon-quest', 'rc-racing']);
 
   function normalizeBase1v1GameId(gameId) {
     const clean = String(gameId || '').trim().toLowerCase();
@@ -617,12 +642,16 @@
 
   function patchArcadaRanksRuntime() {
     const orig = window.ArcadaRanks;
-    if (!orig || orig.__arcDoubleEngineV4) return;
+    if (!orig || orig.__arcMegaV5) return;
 
     const nextThresholds = Object.assign({}, orig.GAME_THRESHOLDS || {});
-    // Paliers recalibrés : Pac-Man & 2048 -> Arcadien à 25 000
-    nextThresholds['pacman'] = { asc: false, t: [1500, 3500, 6000, 9500, 13500, 17500, 21500, 25000] };
-    nextThresholds['2048'] = { asc: false, t: [1000, 2500, 5000, 8500, 12500, 16500, 20500, 25000] };
+    // Paliers recalibrés V5 (Pac-Man, 2048, Q*bert, Ring Rush, Steel Commando, NO MORE)
+    nextThresholds['pacman']         = { asc: false, t: [1000, 2500, 4500, 7500, 11000, 14500, 18000, 21000] };
+    nextThresholds['2048']           = { asc: false, t: [1000, 2500, 5000, 8500, 12500, 16500, 20500, 25000] };
+    nextThresholds['qbert']          = { asc: false, t: [600,  1500, 3200, 6000, 10000, 15500, 22000, 30000] };
+    nextThresholds['ring-rush']      = { asc: false, t: [800,  2000, 4200, 7500, 12000, 18000, 26000, 35000] };
+    nextThresholds['steel-commando'] = { asc: false, t: [800,  2000, 4200, 8000, 13000, 20000, 29000, 40000] };
+    nextThresholds['no-more']        = { asc: false, t: [750,  1800, 3800, 7200, 12000, 18500, 27000, 38000] };
 
     // Paliers 1v1 basés uniquement sur le nombre total de victoires sur le jeu
     const oneVOneCfg = { asc: false, is1v1: true, t: ONE_V_ONE_THRESHOLDS_V4.slice() };
@@ -638,19 +667,14 @@
       });
     }
 
-    const baseGlobalThr = Array.isArray(orig.GLOBAL_THRESHOLDS) && orig.GLOBAL_THRESHOLDS.length === 8
-      ? orig.GLOBAL_THRESHOLDS.slice()
-      : [5000, 50000, 120000, 200000, 300000, 420000, 520000, 1000000];
-    baseGlobalThr[7] = 1000000;
-
-    const nextGlobalLabels = baseGlobalThr.map((thr, idx) => (
-      idx === 7
-        ? '1 000 000+ PTS'
-        : `${Number(thr).toLocaleString('fr-FR')}+ PTS`
-    ));
+    const baseGlobalThr = [5000, 50000, 120000, 200000, 300000, 420000, 520000, 1000000, 5000000];
+    const nextGlobalLabels = baseGlobalThr.map((thr) => `${Number(thr).toLocaleString('fr-FR')}+ PTS`);
 
     const tiersAll = Array.isArray(orig.TIERS) ? orig.TIERS : [];
-    const globalTiersAll = Array.isArray(orig.GLOBAL_TIERS) ? orig.GLOBAL_TIERS : tiersAll;
+    const rankXTier = orig.RANK_X_TIER || Object.freeze({ id: 'x', name: 'X', icon: '', iconId: 'tier-x', color: '#ffffff', bg: '#05060d', border: '#22d3ee' });
+    const globalTiersAll = (Array.isArray(orig.GLOBAL_TIERS) && orig.GLOBAL_TIERS.length >= 10)
+      ? orig.GLOBAL_TIERS
+      : [...tiersAll.slice(0, 9), rankXTier];
     const unrankedTier = tiersAll[0] || { id: 'unranked', name: 'Non classé', color: '#94a3c4', icon: '' };
 
     function get1v1RankInfo(winsCount) {
@@ -668,6 +692,9 @@
           index: -1,
           multiplier: ONE_V_ONE_MULTIPLIERS_V4[0],
           recordCapital: 0,
+          winArcoins: Math.round(ONE_V_ONE_ARCOINS_BASE_V5.win * ONE_V_ONE_MULTIPLIERS_V4[0]),
+          drawArcoins: Math.round(ONE_V_ONE_ARCOINS_BASE_V5.draw * ONE_V_ONE_MULTIPLIERS_V4[0]),
+          newRankArcoins: SOLO_ARCOINS_NEW_RECORD_V5[0],
           minWins: 0,
           nextWins: ONE_V_ONE_THRESHOLDS_V4[0],
           minMatches: 0,
@@ -682,6 +709,9 @@
         index: idx,
         multiplier: ONE_V_ONE_MULTIPLIERS_V4[idx],
         recordCapital: RECORD_CAPITAL_POINTS_V4[idx],
+        winArcoins: Math.round(ONE_V_ONE_ARCOINS_BASE_V5.win * ONE_V_ONE_MULTIPLIERS_V4[idx]),
+        drawArcoins: Math.round(ONE_V_ONE_ARCOINS_BASE_V5.draw * ONE_V_ONE_MULTIPLIERS_V4[idx]),
+        newRankArcoins: SOLO_ARCOINS_NEW_RECORD_V5[idx],
         minWins: ONE_V_ONE_THRESHOLDS_V4[idx],
         nextWins: nxt,
         minMatches: ONE_V_ONE_THRESHOLDS_V4[idx],
@@ -719,13 +749,15 @@
       const tier = getGameTierPatched(gameId, scoreVal);
       const idx = tiersAll.findIndex((t) => t && tier && t.id === tier.id);
       if (idx <= 0 || idx > SOLO_TIER_POINTS_V4.length) {
-        return { tier, index: -1, points: 0, recordCapital: 0 };
+        return { tier, index: -1, points: 0, recordCapital: 0, arcoins: 0, newRecordArcoins: 0 };
       }
       return {
         tier,
         index: idx - 1,
         points: SOLO_TIER_POINTS_V4[idx - 1],
-        recordCapital: RECORD_CAPITAL_POINTS_V4[idx - 1]
+        recordCapital: RECORD_CAPITAL_POINTS_V4[idx - 1],
+        arcoins: SOLO_ARCOINS_PER_GAME_V5[idx - 1],
+        newRecordArcoins: SOLO_ARCOINS_NEW_RECORD_V5[idx - 1]
       };
     }
 
@@ -738,18 +770,15 @@
       return getSoloTierReward(cleanId, scoreVal).recordCapital;
     }
 
-    // Rang Mondial : Arcadien s'obtient UNIQUEMENT avec 1 000 000+ PTS (condition 10x #1 supprimée)
+    // Rang Mondial : Bronze (5k) -> Arcadien (1M) -> X (5M Noir Néon)
     function getGlobalTierPatched(globalScore) {
       const score = Number(globalScore || 0);
-      if (!Number.isFinite(score) || score <= 0) {
+      if (!Number.isFinite(score) || score < baseGlobalThr[0]) {
         return globalTiersAll[0] || unrankedTier;
       }
-      if (score >= 1000000) {
-        return globalTiersAll[8] || globalTiersAll[globalTiersAll.length - 1];
-      }
-      for (let i = 6; i >= 0; i--) {
+      for (let i = baseGlobalThr.length - 1; i >= 0; i--) {
         if (score >= baseGlobalThr[i]) {
-          return globalTiersAll[i + 1] || globalTiersAll[0];
+          return globalTiersAll[i + 1] || globalTiersAll[globalTiersAll.length - 1];
         }
       }
       return globalTiersAll[0] || unrankedTier;
@@ -757,15 +786,21 @@
 
     window.ArcadaRanks = Object.freeze({
       ...orig,
+      __arcMegaV5: true,
       __arcDoubleEngineV4: true,
       __arcCumulativeV3: true,
+      RANK_X_TIER: rankXTier,
+      GLOBAL_TIERS: globalTiersAll,
       GAME_THRESHOLDS: nextThresholds,
       RECORD_CAPITAL_POINTS: RECORD_CAPITAL_POINTS_V4,
       TIER_POINTS: RECORD_CAPITAL_POINTS_V4,
       SOLO_TIER_POINTS: SOLO_TIER_POINTS_V4,
+      SOLO_ARCOINS_PER_GAME: SOLO_ARCOINS_PER_GAME_V5,
+      SOLO_ARCOINS_NEW_RECORD: SOLO_ARCOINS_NEW_RECORD_V5,
       ONE_V_ONE_THRESHOLDS: ONE_V_ONE_THRESHOLDS_V4,
       ONE_V_ONE_MULTIPLIERS: ONE_V_ONE_MULTIPLIERS_V4,
       ONE_V_ONE_BASE_POINTS: ONE_V_ONE_BASE_POINTS_V4,
+      ONE_V_ONE_ARCOINS_BASE: ONE_V_ONE_ARCOINS_BASE_V5,
       REWORK_EXCLUDED_GAMES,
       GLOBAL_THRESHOLDS: baseGlobalThr,
       GLOBAL_RANK_LABELS: nextGlobalLabels,
@@ -782,34 +817,302 @@
   // Applique le patch immédiatement si js/ranks.js est déjà chargé dans la page (leaderboard, profile, succes...)
   patchArcadaRanksRuntime();
 
+  function ensurePixelifyFontLoaded() {
+    if (typeof document === 'undefined' || !document.head) return;
+    if (document.getElementById('arcPixelifyFontLink')) return;
+    try {
+      const link = document.createElement('link');
+      link.id = 'arcPixelifyFontLink';
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&display=swap';
+      document.head.appendChild(link);
+    } catch (_) {}
+  }
+
+  // ==================== INFOBULLES 100% PIXEL ART GLOBALES ====================
+  let globalTooltipEl = null;
+  let globalTooltipTarget = null;
+  let globalTooltipInited = false;
+
+  function hideGlobalPixelTooltip() {
+    globalTooltipTarget = null;
+    if (globalTooltipEl) globalTooltipEl.classList.remove('is-visible');
+  }
+
+  function positionGlobalPixelTooltip(targetEl) {
+    if (!globalTooltipEl || !targetEl || !targetEl.isConnected) return;
+    const rect = targetEl.getBoundingClientRect();
+    const tipRect = globalTooltipEl.getBoundingClientRect();
+    let left = rect.left + rect.width / 2 - tipRect.width / 2;
+    let top = rect.bottom + 8;
+    if (left < 10) left = 10;
+    if (left + tipRect.width > window.innerWidth - 10) {
+      left = Math.max(10, window.innerWidth - tipRect.width - 10);
+    }
+    if (top + tipRect.height > window.innerHeight - 10) {
+      top = Math.max(10, rect.top - tipRect.height - 8);
+    }
+    globalTooltipEl.style.left = `${Math.round(left)}px`;
+    globalTooltipEl.style.top = `${Math.round(top)}px`;
+  }
+
+  function showGlobalPixelTooltip(targetEl, text) {
+    if (!text || typeof document === 'undefined' || !document.body) return;
+    if (!globalTooltipEl) {
+      globalTooltipEl = document.createElement('div');
+      globalTooltipEl.id = 'arcGlobalPxTooltip';
+      globalTooltipEl.className = 'arc-global-px-tooltip';
+      globalTooltipEl.setAttribute('role', 'tooltip');
+      document.body.appendChild(globalTooltipEl);
+    }
+    globalTooltipTarget = targetEl;
+    globalTooltipEl.textContent = text;
+    globalTooltipEl.classList.add('is-visible');
+    positionGlobalPixelTooltip(targetEl);
+  }
+
+  function initGlobalPixelTooltips() {
+    if (globalTooltipInited || typeof document === 'undefined') return;
+    globalTooltipInited = true;
+
+    const findTooltipHost = (startEl) => {
+      let cur = startEl;
+      while (cur && cur.nodeType === 1) {
+        const nativeTitle = cur.getAttribute('title');
+        if (nativeTitle && nativeTitle.trim()) {
+          cur.setAttribute('data-tooltip', nativeTitle.trim());
+          cur.removeAttribute('title');
+        }
+        const tip = cur.getAttribute('data-tooltip');
+        if (tip && tip.trim()) return { el: cur, text: tip.trim() };
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+
+    // Convertit au chargement tous les title natifs existants en data-tooltip
+    const migrateNativeTitles = (rootNode) => {
+      try {
+        const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
+        scope.querySelectorAll('[title]').forEach((el) => {
+          const t = el.getAttribute('title');
+          if (t && t.trim()) el.setAttribute('data-tooltip', t.trim());
+          el.removeAttribute('title');
+        });
+      } catch (_) {}
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => migrateNativeTitles(document), { once: true });
+    } else {
+      migrateNativeTitles(document);
+    }
+
+    document.addEventListener('pointerover', (ev) => {
+      if (ev.pointerType === 'touch') return;
+      const found = findTooltipHost(ev.target);
+      if (found) showGlobalPixelTooltip(found.el, found.text);
+      else hideGlobalPixelTooltip();
+    }, true);
+
+    document.addEventListener('pointerout', (ev) => {
+      if (!globalTooltipTarget) return;
+      const rel = ev.relatedTarget;
+      if (rel && globalTooltipTarget.contains(rel)) return;
+      const found = rel ? findTooltipHost(rel) : null;
+      if (found) showGlobalPixelTooltip(found.el, found.text);
+      else hideGlobalPixelTooltip();
+    }, true);
+
+    document.addEventListener('focusin', (ev) => {
+      const found = findTooltipHost(ev.target);
+      if (found) showGlobalPixelTooltip(found.el, found.text);
+    }, true);
+
+    document.addEventListener('focusout', () => hideGlobalPixelTooltip(), true);
+    document.addEventListener('pointerdown', () => hideGlobalPixelTooltip(), true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') hideGlobalPixelTooltip();
+    });
+    window.addEventListener('scroll', () => hideGlobalPixelTooltip(), true);
+    window.addEventListener('resize', () => hideGlobalPixelTooltip());
+    window.addEventListener('blur', () => hideGlobalPixelTooltip());
+  }
+
+  // ==================== POP-UP PIXEL ART DE CONFIRMATION ====================
+  function confirmPixelModal({
+    title = 'CONFIRMATION',
+    message = 'Êtes-vous sûr ?',
+    confirmLabel = 'CONFIRMER',
+    cancelLabel = 'ANNULER',
+    danger = true
+  } = {}) {
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || !document.body) {
+        resolve(false);
+        return;
+      }
+      const existing = document.getElementById('arcConfirmPixelBackdrop');
+      if (existing) existing.remove();
+
+      const backdrop = document.createElement('div');
+      backdrop.id = 'arcConfirmPixelBackdrop';
+      backdrop.className = 'arc-modal-backdrop arc-confirm-backdrop';
+
+      const modal = document.createElement('div');
+      modal.className = 'arc-modal arc-confirm-modal' + (danger ? ' is-danger' : '');
+      modal.setAttribute('role', 'alertdialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', title);
+
+      const head = document.createElement('div');
+      head.className = 'arc-modal-head';
+      const titleEl = document.createElement('h2');
+      titleEl.className = 'arc-modal-title';
+      titleEl.textContent = title;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'arc-modal-close';
+      closeBtn.textContent = 'X';
+      closeBtn.setAttribute('aria-label', 'Fermer');
+      head.append(titleEl, closeBtn);
+
+      const msgEl = document.createElement('p');
+      msgEl.className = 'arc-confirm-message';
+      msgEl.textContent = message;
+
+      const actions = document.createElement('div');
+      actions.className = 'arc-confirm-actions';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'arc-btn';
+      cancelBtn.textContent = cancelLabel;
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'arc-btn ' + (danger ? 'arc-btn-danger' : 'arc-btn-green');
+      confirmBtn.textContent = confirmLabel;
+      actions.append(cancelBtn, confirmBtn);
+
+      modal.append(head, msgEl, actions);
+      backdrop.appendChild(modal);
+      document.body.appendChild(backdrop);
+
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKey, true);
+        backdrop.remove();
+        resolve(Boolean(val));
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          done(false);
+        }
+      };
+      document.addEventListener('keydown', onKey, true);
+      closeBtn.addEventListener('click', () => done(false));
+      cancelBtn.addEventListener('click', () => done(false));
+      confirmBtn.addEventListener('click', () => done(true));
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) done(false);
+      });
+      setTimeout(() => confirmBtn.focus(), 20);
+    });
+  }
+
+  // ==================== SUIVI DU TEMPS DE JEU TOTAL ====================
+  function formatPlaytime(totalSeconds) {
+    const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    if (s < 60) return s > 0 ? '< 1 min' : '0 min';
+    const totalMin = Math.floor(s / 60);
+    const hours = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    if (hours <= 0) return `${mins} min`;
+    return `${hours.toLocaleString('fr-FR')} h ${String(mins).padStart(2, '0')} min`;
+  }
+
+  async function recordPlaytime(deltaSeconds) {
+    const delta = Math.min(300, Math.max(0, Math.floor(Number(deltaSeconds) || 0)));
+    if (delta < 10 || !state.configured || !client || !state.user) return null;
+    try {
+      const { data, error } = await client.rpc('record_playtime', { p_delta_seconds: delta });
+      if (!error && data && typeof data.playtime_seconds === 'number' && state.profile) {
+        state.profile = { ...state.profile, playtime_seconds: Number(data.playtime_seconds) };
+        return data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function flushPlaytimeTracker() {
+    const now = Date.now();
+    if (document.visibilityState === 'visible') {
+      const elapsed = Math.floor((now - lastPlaytimeTickAt) / 1000);
+      if (elapsed > 0 && elapsed <= 180) playtimeAccumSec += elapsed;
+    }
+    lastPlaytimeTickAt = now;
+    if (playtimeAccumSec >= 15 && state.user && state.configured && client) {
+      const toSend = Math.min(300, playtimeAccumSec);
+      playtimeAccumSec = 0;
+      recordPlaytime(toSend);
+    }
+  }
+
+  function startPlaytimeTracker() {
+    if (playtimeHeartbeatTimer || typeof window === 'undefined') return;
+    lastPlaytimeTickAt = Date.now();
+    playtimeHeartbeatTimer = setInterval(() => {
+      flushPlaytimeTracker();
+    }, 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        flushPlaytimeTracker();
+      } else {
+        lastPlaytimeTickAt = Date.now();
+      }
+    });
+    window.addEventListener('pagehide', () => flushPlaytimeTracker());
+  }
+
   async function init() {
     if (initPromise) return initPromise;
     initPromise = (async () => {
+      ensurePixelifyFontLoaded();
+      initGlobalPixelTooltips();
       const root = getRootPrefix();
       if (!window.ARCADA_SUPABASE_CONFIG) {
         try { await loadScriptOnce(`${root}config/supabase-config.js?v=6`); } catch (_) {}
       }
       if (!window.ArcadaIcons || window.ArcadaIcons.version !== 2) {
-        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=5`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/pixel-icons.js?v=6`); } catch (_) {}
       }
       if (!window.ArcadaAudio) {
-        loadScriptOnce(`${root}js/arcada-audio.js?v=2`).catch(() => {});
+        loadScriptOnce(`${root}js/arcada-audio.js?v=3`).catch(() => {});
       }
       if (!window.ArcadaSettings) {
-        loadScriptOnce(`${root}js/arcada-settings.js?v=4`).catch(() => {});
+        loadScriptOnce(`${root}js/arcada-settings.js?v=5`).catch(() => {});
+      }
+      if (!window.ArcadaShop) {
+        try { await loadScriptOnce(`${root}js/arcada-shop.js?v=1`); } catch (_) {}
+      }
+      if (!window.ArcadaFriends) {
+        loadScriptOnce(`${root}js/friends.js?v=3`).catch(() => {});
       }
       if (!window.ArcadaCountries) {
         try { await loadScriptOnce(`${root}js/countries.js?v=8`); } catch (_) {}
       }
       if (!window.ArcadaRanks) {
-        try { await loadScriptOnce(`${root}js/ranks.js?v=30`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/ranks.js?v=31`); } catch (_) {}
       }
       patchArcadaRanksRuntime();
       if (!window.ArcadaAchievements) {
-        try { await loadScriptOnce(`${root}js/achievements.js?v=8`); } catch (_) {}
+        try { await loadScriptOnce(`${root}js/achievements.js?v=9`); } catch (_) {}
       }
-      if (!window.ArcadaChat && !window.location.pathname.replace(/\\/g, '/').includes('/games/')) {
-        loadScriptOnce(`${root}js/chat.js?v=10`).catch(() => {});
+      const isDuoFrame = /[?&]duo=/.test(window.location.search || '');
+      if (!window.ArcadaChat && !isDuoFrame) {
+        loadScriptOnce(`${root}js/chat.js?v=11`).catch(() => {});
       }
 
       if (!isConfigured()) {
@@ -844,7 +1147,6 @@
           if (!sess || !sess.refresh_token) return;
           const expiresAtMs = Number(sess.expires_at || 0) * 1000;
           const remainingMs = expiresAtMs - now;
-          // Rafraîchit en arrière-plan dès qu'il reste moins de 35 min ou sur forceRefresh périodique
           if (forceRefresh || !expiresAtMs || remainingMs < 35 * 60 * 1000) {
             lastSessionRefreshAt = now;
             const { data: refData } = await client.auth.refreshSession();
@@ -857,9 +1159,7 @@
               }
             }
           }
-        } catch (_) {
-          // Ne jamais déconnecter sur erreur réseau temporaire
-        }
+        } catch (_) {}
       }
 
       if (!sessionKeepAliveTimer && typeof window !== 'undefined') {
@@ -888,7 +1188,6 @@
       client.auth.onAuthStateChange(async (event, session) => {
         const u = session ? session.user : null;
         if (!u && event !== 'SIGNED_OUT') {
-          // Évite toute déconnexion intempestive hors clic explicite sur Déconnexion
           try {
             const { data: check } = await client.auth.getSession();
             if (check && check.session && check.session.user) return;
@@ -903,15 +1202,30 @@
         startPresence();
         startChatRealtime();
         refreshUnreadSummary();
+        if (u) {
+          if (window.ArcadaShop && typeof window.ArcadaShop.refreshFromServer === 'function') {
+            window.ArcadaShop.refreshFromServer().catch(() => {});
+          }
+          setTimeout(() => checkPendingAdminPopups(), 800);
+        } else {
+          adminPopupsCheckedUid = null;
+        }
         notify();
       });
 
       startPresence();
       startChatRealtime();
+      startPlaytimeTracker();
       refreshUnreadSummary();
       notify();
-      if (state.user && window.ArcadaAchievements) {
-        setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 900);
+      if (state.user) {
+        if (window.ArcadaShop && typeof window.ArcadaShop.refreshFromServer === 'function') {
+          window.ArcadaShop.refreshFromServer().catch(() => {});
+        }
+        if (window.ArcadaAchievements) {
+          setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 900);
+        }
+        setTimeout(() => checkPendingAdminPopups(), 1100);
       }
       return getState();
     })();
@@ -1054,8 +1368,36 @@
     notify();
   }
 
-  function isCurrentUserAdmin() {
+  function isRealAdminAccount() {
     return Boolean(state.user && state.profile && isAdmin(state.profile.username));
+  }
+
+  function isAdminModeEnabled() {
+    if (!isRealAdminAccount()) return false;
+    try {
+      return window.localStorage.getItem(ADMIN_MODE_STORAGE_KEY) !== 'player';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function setAdminModeEnabled(enabled) {
+    if (!isRealAdminAccount()) return false;
+    const next = Boolean(enabled);
+    try {
+      window.localStorage.setItem(ADMIN_MODE_STORAGE_KEY, next ? 'admin' : 'player');
+    } catch (_) {}
+    if (!next) closeAdminModal();
+    invalidateLeaderboardCache();
+    notify();
+    try {
+      window.dispatchEvent(new CustomEvent('arcada-admin-mode-changed', { detail: { adminMode: next } }));
+    } catch (_) {}
+    return next;
+  }
+
+  function isCurrentUserAdmin() {
+    return isRealAdminAccount() && isAdminModeEnabled();
   }
 
   async function adminSetBan(targetUserId, banType, durationHours = null, reason = '') {
@@ -1125,6 +1467,242 @@
       throw new Error((data && data.error) || 'Impossible de modifier le mot de passe.');
     }
     return { ok: true, username: data.username || cleanUser };
+  }
+
+  async function adminUpsertScore(targetUserId, gameId, score) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const cleanScore = Math.max(1, Math.round(Number(score) || 0));
+    const { data, error } = await client.rpc('admin_upsert_score', {
+      p_target_user_id: String(targetUserId),
+      p_game_id: String(gameId),
+      p_score: cleanScore
+    });
+    if (error) throw new Error(error.message || 'Impossible de modifier/ajouter ce score.');
+    invalidateLeaderboardCache(gameId);
+    return data || { ok: true };
+  }
+
+  async function adminSetPlayerTag(targetUserId, tagText, tagColor = '#a855f7') {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const cleanTag = String(tagText || '').trim().slice(0, 24);
+    const cleanColor = /^#[0-9a-fA-F]{6}$/.test(String(tagColor || '')) ? String(tagColor) : '#a855f7';
+    const { data, error } = await client.rpc('admin_set_player_tag', {
+      p_target_user_id: String(targetUserId),
+      p_tag_text: cleanTag || null,
+      p_tag_color: cleanTag ? cleanColor : null
+    });
+    if (error) throw new Error(error.message || 'Impossible de modifier l\'étiquette.');
+    invalidateLeaderboardCache();
+    return data || { ok: true };
+  }
+
+  async function adminSendPopupMessage(targetUserId, title, message) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const cleanTitle = String(title || 'MESSAGE DE L\'ADMIN').trim().slice(0, 80);
+    const cleanMsg = String(message || '').trim().slice(0, 500);
+    if (!cleanMsg) throw new Error('Écris un message à envoyer.');
+    const { data, error } = await client.rpc('admin_send_popup_message', {
+      p_target_user_id: String(targetUserId),
+      p_title: cleanTitle,
+      p_message: cleanMsg
+    });
+    if (error) throw new Error(error.message || 'Impossible d\'envoyer le message pop-up.');
+    return data || { ok: true };
+  }
+
+  async function getMyUnseenAdminPopups() {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    try {
+      const { data, error } = await client.rpc('get_my_unseen_admin_popups');
+      if (error || !Array.isArray(data)) return [];
+      return data;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function markAdminPopupSeen(popupId) {
+    await init();
+    if (!state.configured || !client || !state.user || !popupId) return false;
+    try {
+      await client.rpc('mark_admin_popup_seen', { p_popup_id: String(popupId) });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function adminGiftShopItem(targetUserId, itemId) {
+    await init();
+    requireConfigured();
+    if (!isCurrentUserAdmin()) throw new Error('Accès administrateur requis.');
+    const { data, error } = await client.rpc('admin_gift_shop_item', {
+      p_target_user_id: String(targetUserId),
+      p_item_id: String(itemId)
+    });
+    if (error) throw new Error(error.message || 'Impossible d\'offrir cet article.');
+    return data || { ok: true };
+  }
+
+  // Bloc-notes privé admin : accessible en mode Admin ET en mode Joueur, STRICTEMENT réservé à INTAKK_II
+  async function adminGetNotes() {
+    await init();
+    requireConfigured();
+    if (!isRealAdminAccount()) throw new Error('Réservé à INTAKK_II.');
+    const { data, error } = await client.rpc('admin_get_notes');
+    if (error) throw new Error(error.message || 'Impossible de charger les notes.');
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function adminSaveNote(noteId, title, content) {
+    await init();
+    requireConfigured();
+    if (!isRealAdminAccount()) throw new Error('Réservé à INTAKK_II.');
+    const cleanTitle = String(title || 'Note sans titre').trim().slice(0, 100);
+    const cleanContent = String(content || '').trim().slice(0, 4000);
+    const { data, error } = await client.rpc('admin_save_note', {
+      p_note_id: noteId ? String(noteId) : null,
+      p_title: cleanTitle,
+      p_content: cleanContent
+    });
+    if (error) throw new Error(error.message || 'Impossible d\'enregistrer la note.');
+    return data;
+  }
+
+  async function adminDeleteNote(noteId) {
+    await init();
+    requireConfigured();
+    if (!isRealAdminAccount()) throw new Error('Réservé à INTAKK_II.');
+    const { error } = await client.rpc('admin_delete_note', { p_note_id: String(noteId) });
+    if (error) throw new Error(error.message || 'Impossible de supprimer la note.');
+    return true;
+  }
+
+  // ==================== BOUTIQUE, CASIER, QUÊTES HORAIRES & SUCCÈS (ARCOINS) ====================
+  async function getMyInventoryAndEquipped() {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    try {
+      const { data, error } = await client.rpc('get_my_inventory_and_equipped');
+      if (error || !data) return null;
+      if (state.profile && data.equipped && typeof data.equipped === 'object') {
+        state.profile = {
+          ...state.profile,
+          equipped_cosmetics: data.equipped,
+          arcoins: typeof data.arcoins === 'number' ? Number(data.arcoins) : state.profile.arcoins
+        };
+      }
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function purchaseShopItem(itemId) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connecte-toi pour acheter dans la Boutique.');
+    const { data, error } = await client.rpc('purchase_shop_item', { p_item_id: String(itemId) });
+    if (error) throw new Error(error.message || 'Achat impossible.');
+    if (data && data.ok === false) throw new Error(data.error || 'Achat impossible.');
+    if (data && typeof data.arcoins === 'number' && state.profile) {
+      state.profile = { ...state.profile, arcoins: Number(data.arcoins) };
+      notify();
+    }
+    return data || { ok: true };
+  }
+
+  async function saveEquippedCosmetics(equippedObj) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connexion requise.');
+    const { data, error } = await client.rpc('save_equipped_cosmetics', { p_equipped: equippedObj || {} });
+    if (error) throw new Error(error.message || 'Sauvegarde casier impossible.');
+    if (state.profile) {
+      state.profile = { ...state.profile, equipped_cosmetics: (data && data.equipped) || equippedObj || {} };
+      invalidateLeaderboardCache();
+      notify();
+    }
+    return data || { ok: true, equipped: equippedObj };
+  }
+
+  async function getMyHourlyQuests() {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    try {
+      const { data, error } = await client.rpc('get_my_hourly_quests');
+      if (error || !data) return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function reportQuestProgress(eventType, gameId = null, value = 1) {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    try {
+      const { data, error } = await client.rpc('report_quest_progress', {
+        p_event_type: String(eventType || 'play'),
+        p_game_id: gameId ? String(gameId) : null,
+        p_value: Math.max(0, Math.round(Number(value) || 0))
+      });
+      if (error) return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function claimHourlyQuest(slot) {
+    await init();
+    requireConfigured();
+    if (!state.user) throw new Error('Connecte-toi pour récupérer ta récompense.');
+    const { data, error } = await client.rpc('claim_hourly_quest', { p_slot: Number(slot) });
+    if (error) throw new Error(error.message || 'Impossible de récupérer la récompense.');
+    if (data && data.ok === false) throw new Error(data.error || 'Quête non terminée ou déjà réclamée.');
+    if (data && typeof data.arcoins === 'number' && state.profile) {
+      state.profile = { ...state.profile, arcoins: Number(data.arcoins) };
+      notify();
+    }
+    return data;
+  }
+
+  async function claimAchievementReward(achId, amountAc) {
+    await init();
+    if (!state.configured || !client || !state.user) return null;
+    try {
+      const { data, error } = await client.rpc('claim_achievement_reward', {
+        p_ach_id: String(achId),
+        p_amount_ac: Math.max(0, Math.round(Number(amountAc) || 0))
+      });
+      if (!error && data && data.ok && typeof data.arcoins === 'number' && state.profile) {
+        state.profile = { ...state.profile, arcoins: Number(data.arcoins) };
+        notify();
+      }
+      return error ? null : data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function getMyClaimedAchievements() {
+    await init();
+    if (!state.configured || !client || !state.user) return [];
+    try {
+      const { data, error } = await client.rpc('get_my_claimed_achievements');
+      if (error || !Array.isArray(data)) return [];
+      return data.map((r) => String(r.ach_id || r));
+    } catch (_) {
+      return [];
+    }
   }
 
   async function deleteOwnAccount(currentPassword, confirmPhrase) {
@@ -1591,9 +2169,18 @@
       }
       if (data && state.profile) {
         const nextProf = { ...state.profile };
-        if (typeof data.global_score === 'number') nextProf.global_score = Number(data.global_score);
-        if (typeof data.cumulative_points === 'number') nextProf.cumulative_points = Number(data.cumulative_points);
+        let changed = false;
+        if (typeof data.global_score === 'number') { nextProf.global_score = Number(data.global_score); changed = true; }
+        if (typeof data.cumulative_points === 'number') { nextProf.cumulative_points = Number(data.cumulative_points); changed = true; }
+        if (typeof data.arcoins === 'number') {
+          nextProf.arcoins = Number(data.arcoins);
+          changed = true;
+        } else if (Number(data.arcoins_added || 0) > 0 || Number(data.arcoins_record_bonus || 0) > 0) {
+          nextProf.arcoins = Number(nextProf.arcoins || 0) + Number(data.arcoins_added || 0) + Number(data.arcoins_record_bonus || 0);
+          changed = true;
+        }
         state.profile = nextProf;
+        if (changed) notify();
       }
       if (data && (data.saved || data.is_new_best || data.global_awarded || Number(data.record_pts_added) > 0)) {
         invalidateLeaderboardCache(cleanGid);
@@ -1636,7 +2223,13 @@
           const nextProf = { ...state.profile };
           if (typeof data.global_score === 'number') nextProf.global_score = Number(data.global_score);
           if (typeof data.cumulative_points === 'number') nextProf.cumulative_points = Number(data.cumulative_points);
+          if (typeof data.arcoins === 'number') {
+            nextProf.arcoins = Number(data.arcoins);
+          } else if (Number(data.arcoins_added || 0) > 0 || Number(data.arcoins_record_bonus || 0) > 0) {
+            nextProf.arcoins = Number(nextProf.arcoins || 0) + Number(data.arcoins_added || 0) + Number(data.arcoins_record_bonus || 0);
+          }
           state.profile = nextProf;
+          notify();
         }
         invalidateLeaderboardCache();
         return data;
@@ -1748,7 +2341,7 @@
 
     const onlinePill = document.createElement('span');
     onlinePill.className = 'arc-stat-pill arc-pill-online';
-    onlinePill.title = 'Nombre de joueurs en ligne maintenant';
+    onlinePill.setAttribute('data-tooltip', 'Nombre de joueurs en ligne maintenant');
     onlinePill.setAttribute('aria-label', 'Nombre de joueurs en ligne maintenant');
     const dot = document.createElement('span');
     dot.className = 'arc-online-dot';
@@ -1761,7 +2354,7 @@
     const regPill = document.createElement('a');
     regPill.href = `${root}leaderboard.html?tab=players`;
     regPill.className = 'arc-stat-pill arc-pill-registered';
-    regPill.title = 'Nombre total de joueurs inscrits sur Arcada';
+    regPill.setAttribute('data-tooltip', 'Nombre total de joueurs inscrits sur Arcada');
     regPill.setAttribute('aria-label', 'Nombre total de joueurs inscrits sur Arcada');
     const regVal = document.createElement('strong');
     regVal.className = 'arc-pill-val';
@@ -1842,19 +2435,17 @@
       p_limit: limit
     });
     if (error) return [];
+    const isNoPlaceGame = gameId === 'horror-terminal';
     const rows = (data || []).filter((r) => Number(r.best_score) > 0).map((r, idx) => {
-      const isVoidTie = gameId === 'horror-terminal' && Number(r.best_score) >= 25;
       return {
         ...r,
         score_unit: normalizeScoreUnit(gameId, r.score_unit),
-        rank: isVoidTie ? 1 : Number(r.rank || (idx + 1)),
-        is_tie_first: isVoidTie
+        rank: isNoPlaceGame ? null : Number(r.rank || (idx + 1)),
+        no_place: isNoPlaceGame,
+        is_tie_first: false,
+        tie_first_count: 0
       };
     });
-    if (gameId === 'horror-terminal') {
-      const tieCount = rows.filter((r) => r.is_tie_first).length;
-      rows.forEach((r) => { r.tie_first_count = r.is_tie_first ? tieCount : 0; });
-    }
     writeLbCache(cacheKey, rows);
     return rows;
   }
@@ -1879,13 +2470,21 @@
 
     const profilesPromise = client
       .from('profiles')
-      .select('id, username, avatar_url, country_code, bio, cumulative_points, global_score, created_at')
+      .select('id, username, avatar_url, country_code, bio, arcoins, cumulative_points, global_score, playtime_seconds, admin_custom_tag, admin_custom_tag_color, equipped_cosmetics, created_at')
       .then((res) => {
-        if (res.error && /cumulative_points|global_score|42703|column|permission/i.test(`${res.error.code || ''} ${res.error.message || ''}`)) {
+        if (res.error && /playtime_seconds|admin_custom_tag|equipped_cosmetics|arcoins|cumulative_points|global_score|42703|column|permission/i.test(`${res.error.code || ''} ${res.error.message || ''}`)) {
           return client
             .from('profiles')
-            .select('id, username, avatar_url, country_code, bio, created_at')
-            .then((fb) => ({ ...fb, _noCumulativeCol: true }));
+            .select('id, username, avatar_url, country_code, bio, cumulative_points, global_score, created_at')
+            .then((res2) => {
+              if (res2.error && /cumulative_points|global_score|42703|column|permission/i.test(`${res2.error.code || ''} ${res2.error.message || ''}`)) {
+                return client
+                  .from('profiles')
+                  .select('id, username, avatar_url, country_code, bio, created_at')
+                  .then((fb) => ({ ...fb, _noCumulativeCol: true }));
+              }
+              return res2;
+            });
         }
         return res;
       });
@@ -2105,6 +2704,14 @@
         ? Math.max(0, Math.round(Number(p.cumulative_points || 0)))
         : 0;
       const effectiveGlobal = recordCapitalTotal + cumulativePts;
+      const cosEntry = {
+        equipped_cosmetics: (p.equipped_cosmetics && typeof p.equipped_cosmetics === 'object') ? p.equipped_cosmetics : {},
+        admin_custom_tag: p.admin_custom_tag || null,
+        admin_custom_tag_color: p.admin_custom_tag_color || null,
+        playtime_seconds: Math.max(0, Math.floor(Number(p.playtime_seconds || 0))),
+        arcoins: Math.max(0, Math.floor(Number(p.arcoins || 0)))
+      };
+      playerCosmeticsMap.set(uid, cosEntry);
 
       if (agg && agg.gamesPlayed > 0) {
         agg.scoresList.sort((a, b) => (b.pts - a.pts) || (a.pos - b.pos) || String(a.game_id).localeCompare(String(b.game_id)));
@@ -2114,6 +2721,11 @@
           avatar_url: p.avatar_url,
           country_code: p.country_code,
           bio: p.bio,
+          arcoins: cosEntry.arcoins,
+          playtime_seconds: cosEntry.playtime_seconds,
+          admin_custom_tag: cosEntry.admin_custom_tag,
+          admin_custom_tag_color: cosEntry.admin_custom_tag_color,
+          equipped_cosmetics: cosEntry.equipped_cosmetics,
           created_at: p.created_at,
           founder_rank: fRank,
           ban_info: banInfo,
@@ -2136,6 +2748,11 @@
           avatar_url: p.avatar_url,
           country_code: p.country_code,
           bio: p.bio,
+          arcoins: cosEntry.arcoins,
+          playtime_seconds: cosEntry.playtime_seconds,
+          admin_custom_tag: cosEntry.admin_custom_tag,
+          admin_custom_tag_color: cosEntry.admin_custom_tag_color,
+          equipped_cosmetics: cosEntry.equipped_cosmetics,
           created_at: p.created_at,
           founder_rank: fRank,
           ban_info: banInfo,
@@ -2159,6 +2776,13 @@
       if (b.global_score !== a.global_score) return b.global_score - a.global_score;
       if (b.games_played !== a.games_played) return b.games_played - a.games_played;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    });
+
+    top3UserRankMap.clear();
+    ranked.slice(0, 3).forEach((row, i) => {
+      if (row && row.user_id && Number(row.global_score || 0) > 0) {
+        top3UserRankMap.set(String(row.user_id), i + 1);
+      }
     });
 
     const totalRanked = ranked.length;
@@ -2473,20 +3097,14 @@
     const pill = document.createElement('span');
     pill.className = 'arc-arcoins-pill';
     pill.tabIndex = 0;
-    pill.title = ARCOINS_TOOLTIP_TEXT;
-    pill.setAttribute('aria-label', `${val.toLocaleString('fr-FR')} Pièces Néons — ${ARCOINS_TOOLTIP_TEXT}`);
+    pill.setAttribute('data-tooltip', ARCOINS_TOOLTIP_TEXT);
+    pill.setAttribute('aria-label', `${val.toLocaleString('fr-FR')} Arcoins — ${ARCOINS_TOOLTIP_TEXT}`);
 
     pill.appendChild(createArcoinSvg(15));
     const numEl = document.createElement('span');
     numEl.className = 'arc-arcoins-val';
     numEl.textContent = val.toLocaleString('fr-FR');
     pill.appendChild(numEl);
-
-    const tip = document.createElement('span');
-    tip.className = 'arc-arcoins-tooltip';
-    tip.setAttribute('role', 'tooltip');
-    tip.textContent = ARCOINS_TOOLTIP_TEXT;
-    pill.appendChild(tip);
     return pill;
   }
 
@@ -2569,10 +3187,127 @@
     return re.test(url);
   }
 
-  // Rendu sûr d'un avatar (zéro innerHTML non contrôlé + domaine Supabase strict)
+  function getPlayerCosmetics(playerObj) {
+    const uid = String((playerObj && (playerObj.user_id || playerObj.id)) || '');
+    const cached = uid ? playerCosmeticsMap.get(uid) : null;
+    const isSelf = Boolean(uid && state.profile && String(state.profile.id) === uid);
+    const selfProf = isSelf ? state.profile : null;
+    const equipped =
+      (playerObj && playerObj.equipped_cosmetics && Object.keys(playerObj.equipped_cosmetics).length ? playerObj.equipped_cosmetics : null) ||
+      (selfProf && selfProf.equipped_cosmetics && Object.keys(selfProf.equipped_cosmetics).length ? selfProf.equipped_cosmetics : null) ||
+      (cached && cached.equipped_cosmetics) ||
+      {};
+    return {
+      equipped_cosmetics: equipped,
+      admin_custom_tag: (playerObj && playerObj.admin_custom_tag) || (selfProf && selfProf.admin_custom_tag) || (cached && cached.admin_custom_tag) || null,
+      admin_custom_tag_color: (playerObj && playerObj.admin_custom_tag_color) || (selfProf && selfProf.admin_custom_tag_color) || (cached && cached.admin_custom_tag_color) || null,
+      playtime_seconds: Number((playerObj && playerObj.playtime_seconds) ?? (selfProf && selfProf.playtime_seconds) ?? (cached && cached.playtime_seconds) ?? 0)
+    };
+  }
+
+  function applyUsernameStyle(el, playerObj, globalRankOverride = null) {
+    if (!el) return el;
+    const username = typeof playerObj === 'string'
+      ? playerObj
+      : String((playerObj && playerObj.username) || el.textContent || '');
+    const uid = playerObj && typeof playerObj === 'object' ? String(playerObj.user_id || playerObj.id || '') : '';
+    const cos = playerObj && typeof playerObj === 'object' ? getPlayerCosmetics(playerObj) : { equipped_cosmetics: {} };
+    const topRank = Number(globalRankOverride) || (uid ? Number(top3UserRankMap.get(uid) || 0) : 0);
+
+    // Nettoie d'anciennes classes
+    el.classList.remove(
+      'arc-name-default', 'arc-name-admin-rainbow',
+      'arc-name-top1-rainbow', 'arc-name-top2-red', 'arc-name-top3-violet',
+      'arc-nc-prism', 'arc-nc-cyan', 'arc-nc-emerald', 'arc-nc-pink', 'arc-nc-gold',
+      'arc-nc-ice', 'arc-nc-sunset', 'arc-nc-plasma', 'arc-nc-crimson', 'arc-nc-aurora', 'arc-nc-noir-neon'
+    );
+    el.style.color = '';
+    el.style.textShadow = '';
+
+    if (isAdmin(username)) {
+      el.classList.add('arc-name-admin-rainbow');
+      return el;
+    }
+    if (topRank === 1) {
+      el.classList.add('arc-name-top1-rainbow');
+      return el;
+    }
+    if (topRank === 2) {
+      el.classList.add('arc-name-top2-red');
+      return el;
+    }
+    if (topRank === 3) {
+      el.classList.add('arc-name-top3-violet');
+      return el;
+    }
+
+    const colorId = cos.equipped_cosmetics && cos.equipped_cosmetics.name_color;
+    if (colorId && window.ArcadaShop && typeof window.ArcadaShop.getItemById === 'function') {
+      const item = window.ArcadaShop.getItemById(colorId);
+      if (item) {
+        if (item.cssClass) el.classList.add(item.cssClass);
+        else if (item.color || item.hex) {
+          el.style.color = item.color || item.hex;
+          if (item.glow) el.style.textShadow = `0 0 10px ${item.glow}`;
+        }
+        return el;
+      }
+    }
+    el.classList.add('arc-name-default');
+    return el;
+  }
+
+  function createPlayerCustomTag(playerObj, options = {}) {
+    const cos = getPlayerCosmetics(playerObj || {});
+    const frag = document.createDocumentFragment();
+    let count = 0;
+
+    if (cos.admin_custom_tag) {
+      const tag = document.createElement('span');
+      tag.className = 'arc-custom-tag-badge' + (options.compact ? ' is-compact' : '');
+      const col = /^#[0-9a-fA-F]{6}$/.test(String(cos.admin_custom_tag_color || '')) ? cos.admin_custom_tag_color : '#a855f7';
+      tag.style.setProperty('--tag-color', col);
+      tag.textContent = String(cos.admin_custom_tag).toUpperCase();
+      tag.setAttribute('data-tooltip', `Étiquette spéciale attribuée par l'Admin : ${cos.admin_custom_tag}`);
+      frag.appendChild(tag);
+      count++;
+    }
+
+    const titleId = cos.equipped_cosmetics && cos.equipped_cosmetics.title;
+    if (titleId && window.ArcadaShop && typeof window.ArcadaShop.getItemById === 'function') {
+      const item = window.ArcadaShop.getItemById(titleId);
+      const tLabel = item && (item.tagText || item.label || item.name);
+      if (item && tLabel) {
+        const badge = document.createElement('span');
+        badge.className = 'arc-shop-title-badge' + (options.compact ? ' is-compact' : '');
+        badge.style.setProperty('--tag-color', item.color || '#38bdf8');
+        if (item.bg) badge.style.background = item.bg;
+        badge.textContent = tLabel;
+        badge.setAttribute('data-tooltip', `Titre de profil : ${item.name}`);
+        frag.appendChild(badge);
+        count++;
+      }
+    }
+
+    return count > 0 ? frag : null;
+  }
+
+  // Rendu sûr d'un avatar (Shop Pixel Avatar équipé OU photo Supabase sécurisée OU initiale)
   function createAvatarEl(profile, sizeClass = '') {
     const wrap = document.createElement('span');
     wrap.className = `arc-avatar ${sizeClass}`.trim();
+
+    const cos = profile && typeof profile === 'object' ? getPlayerCosmetics(profile) : { equipped_cosmetics: {} };
+    const shopAvatarId = cos.equipped_cosmetics && cos.equipped_cosmetics.avatar;
+    if (shopAvatarId && window.ArcadaShop && typeof window.ArcadaShop.createShopAvatarSvg === 'function') {
+      const svg = window.ArcadaShop.createShopAvatarSvg(shopAvatarId, 36);
+      if (svg) {
+        wrap.classList.add('is-shop-avatar');
+        wrap.appendChild(svg);
+        return wrap;
+      }
+    }
+
     if (profile && isSafeAvatarUrl(profile.avatar_url)) {
       const img = document.createElement('img');
       img.src = profile.avatar_url;
@@ -2961,7 +3696,287 @@
     if (modalEl) modalEl.backdrop.classList.add('hidden');
   }
 
-  // ==================== PANNEAU DE CONFIGURATION ADMIN (STRICTEMENT intakk_ii) ====================
+  // ==================== POP-UP CIBLÉ ADMIN (AFFICHÉ UNE SEULE FOIS À LA CONNEXION) ====================
+  function showAdminPopupModal(popup, onClose) {
+    if (!popup || typeof document === 'undefined' || !document.body) return;
+    const existing = document.getElementById('arcTargetedAdminPopup');
+    if (existing) existing.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'arcTargetedAdminPopup';
+    backdrop.className = 'arc-modal-backdrop arc-admin-popup-backdrop';
+
+    const modal = document.createElement('div');
+    modal.className = 'arc-modal arc-targeted-popup-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+
+    const head = document.createElement('div');
+    head.className = 'arc-modal-head';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'arc-admin-head-wrap';
+    const tag = document.createElement('span');
+    tag.className = 'arc-admin-head-tag';
+    tag.textContent = 'MESSAGE OFFICIEL ADMIN';
+    const title = document.createElement('h2');
+    title.className = 'arc-modal-title';
+    title.textContent = String(popup.title || 'MESSAGE DE L\'ADMIN');
+    titleWrap.append(tag, title);
+    head.append(titleWrap);
+
+    const body = document.createElement('div');
+    body.className = 'arc-targeted-popup-body';
+    const msg = document.createElement('p');
+    msg.className = 'arc-targeted-popup-msg';
+    msg.textContent = String(popup.message || '');
+    const meta = document.createElement('div');
+    meta.className = 'arc-targeted-popup-meta';
+    meta.textContent = `Envoyé par INTAKK_II${popup.created_at ? ' · ' + formatDateOnly(popup.created_at) : ''}`;
+
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'arc-btn arc-btn-primary';
+    okBtn.textContent = 'COMPRIS';
+    okBtn.addEventListener('click', () => {
+      markAdminPopupSeen(popup.id).catch(() => {});
+      backdrop.remove();
+      if (typeof onClose === 'function') onClose();
+    });
+
+    body.append(msg, meta, okBtn);
+    modal.append(head, body);
+    backdrop.appendChild(modal);
+    document.body.appendChild(backdrop);
+  }
+
+  async function checkPendingAdminPopups() {
+    if (!state.user || !state.configured || !client) return;
+    const uid = String(state.user.id);
+    if (adminPopupsCheckedUid === uid) return;
+    adminPopupsCheckedUid = uid;
+    const popups = await getMyUnseenAdminPopups();
+    if (!Array.isArray(popups) || !popups.length) return;
+    let idx = 0;
+    const showNext = () => {
+      if (idx >= popups.length) return;
+      const cur = popups[idx++];
+      showAdminPopupModal(cur, showNext);
+    };
+    showNext();
+  }
+
+  // ==================== BLOC-NOTES PRIVÉ ADMIN (INTAKK_II — ADMIN & JOUEUR) ====================
+  let notepadModalEl = null;
+
+  function closeAdminNotepad() {
+    if (notepadModalEl) notepadModalEl.backdrop.classList.add('hidden');
+  }
+
+  function buildNotepadContent(container) {
+    container.innerHTML = '';
+    const msgBox = document.createElement('div');
+    const form = document.createElement('div');
+    form.className = 'arc-admin-note-form';
+
+    const titleIn = document.createElement('input');
+    titleIn.type = 'text';
+    titleIn.className = 'arc-input';
+    titleIn.placeholder = 'Titre de la note / idée d\'amélioration...';
+    titleIn.maxLength = 100;
+
+    const bodyIn = document.createElement('textarea');
+    bodyIn.className = 'arc-input arc-admin-textarea';
+    bodyIn.placeholder = 'Détails, bugs à corriger, idées à ajouter sur Arcada...';
+    bodyIn.rows = 5;
+    bodyIn.maxLength = 4000;
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'arc-row-actions';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'arc-btn arc-btn-green';
+    saveBtn.textContent = 'ENREGISTRER LA NOTE';
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'arc-btn';
+    clearBtn.textContent = 'NOUVELLE NOTE';
+    btnRow.append(saveBtn, clearBtn);
+
+    form.append(titleIn, bodyIn, btnRow, msgBox);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'arc-admin-notes-list';
+    container.append(form, listEl);
+
+    let editingId = null;
+
+    function showNoteMsg(type, text) {
+      msgBox.innerHTML = '';
+      if (!text) return;
+      const al = document.createElement('div');
+      al.className = `arc-alert ${type === 'ok' ? 'arc-alert-success' : 'arc-alert-error'}`;
+      al.textContent = text;
+      msgBox.appendChild(al);
+    }
+
+    async function loadNotes() {
+      listEl.innerHTML = '<div class="arc-admin-player-empty">Chargement de tes notes...</div>';
+      try {
+        const notes = await adminGetNotes();
+        listEl.innerHTML = '';
+        if (!notes.length) {
+          listEl.innerHTML = '<div class="arc-admin-player-empty">Aucune note pour le moment.</div>';
+          return;
+        }
+        notes.forEach((n) => {
+          const card = document.createElement('div');
+          card.className = 'arc-admin-note-card' + (editingId === n.id ? ' is-editing' : '');
+          const head = document.createElement('div');
+          head.className = 'arc-admin-note-head';
+          const hTitle = document.createElement('strong');
+          hTitle.textContent = n.title || 'Note sans titre';
+          const hDate = document.createElement('span');
+          hDate.className = 'arc-admin-note-date';
+          hDate.textContent = formatDateOnly(n.updated_at || n.created_at);
+          head.append(hTitle, hDate);
+
+          const txt = document.createElement('p');
+          txt.className = 'arc-admin-note-body';
+          txt.textContent = n.content || '';
+
+          const acts = document.createElement('div');
+          acts.className = 'arc-row-actions';
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'arc-btn arc-btn-cyan arc-btn-xs';
+          editBtn.textContent = 'MODIFIER';
+          editBtn.addEventListener('click', () => {
+            editingId = n.id;
+            titleIn.value = n.title || '';
+            bodyIn.value = n.content || '';
+            saveBtn.textContent = 'METTRE À JOUR';
+            titleIn.focus();
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'arc-btn arc-btn-danger arc-btn-xs';
+          delBtn.textContent = 'SUPPRIMER';
+          delBtn.addEventListener('click', async () => {
+            const ok = await confirmPixelModal({
+              title: 'SUPPRIMER LA NOTE',
+              message: `Êtes-vous sûr de vouloir supprimer la note "${n.title || 'sans titre'}" ?`,
+              confirmLabel: 'SUPPRIMER',
+              danger: true
+            });
+            if (!ok) return;
+            try {
+              await adminDeleteNote(n.id);
+              if (editingId === n.id) {
+                editingId = null;
+                titleIn.value = '';
+                bodyIn.value = '';
+                saveBtn.textContent = 'ENREGISTRER LA NOTE';
+              }
+              showNoteMsg('ok', 'Note supprimée.');
+              loadNotes();
+            } catch (err) {
+              showNoteMsg('err', err.message);
+            }
+          });
+
+          acts.append(editBtn, delBtn);
+          card.append(head, txt, acts);
+          listEl.appendChild(card);
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="arc-alert arc-alert-error">${String(err.message || 'Erreur')}</div>`;
+      }
+    }
+
+    clearBtn.addEventListener('click', () => {
+      editingId = null;
+      titleIn.value = '';
+      bodyIn.value = '';
+      saveBtn.textContent = 'ENREGISTRER LA NOTE';
+      showNoteMsg('', '');
+      titleIn.focus();
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      const t = titleIn.value.trim();
+      const c = bodyIn.value.trim();
+      if (!t && !c) {
+        showNoteMsg('err', 'Écris au moins un titre ou un contenu.');
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await adminSaveNote(editingId, t || 'Note', c);
+        editingId = null;
+        titleIn.value = '';
+        bodyIn.value = '';
+        saveBtn.textContent = 'ENREGISTRER LA NOTE';
+        showNoteMsg('ok', 'Note enregistrée dans Supabase.');
+        await loadNotes();
+      } catch (err) {
+        showNoteMsg('err', err.message);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    return { loadNotes };
+  }
+
+  function openAdminNotepad() {
+    init().then(() => {
+      if (!isRealAdminAccount()) return;
+      if (!notepadModalEl) {
+        const backdrop = document.createElement('div');
+        backdrop.className = 'arc-modal-backdrop hidden';
+        backdrop.id = 'arcAdminNotepadModal';
+
+        const modal = document.createElement('div');
+        modal.className = 'arc-modal arc-admin-modal arc-admin-notepad-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+
+        const head = document.createElement('div');
+        head.className = 'arc-modal-head';
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'arc-admin-head-wrap';
+        const title = document.createElement('h2');
+        title.className = 'arc-modal-title';
+        title.textContent = 'BLOC-NOTES PRIVÉ ADMIN';
+        const tag = document.createElement('span');
+        tag.className = 'arc-admin-head-tag';
+        tag.textContent = 'INTAKK_II · PRIVÉ';
+        titleWrap.append(title, tag);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'arc-modal-close';
+        closeBtn.textContent = 'X';
+        closeBtn.addEventListener('click', closeAdminNotepad);
+        head.append(titleWrap, closeBtn);
+
+        const body = document.createElement('div');
+        body.className = 'arc-form arc-admin-body';
+        modal.append(head, body);
+        backdrop.appendChild(modal);
+        backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeAdminNotepad(); });
+        document.body.appendChild(backdrop);
+
+        const api = buildNotepadContent(body);
+        notepadModalEl = { backdrop, loadNotes: api.loadNotes };
+      }
+      notepadModalEl.backdrop.classList.remove('hidden');
+      notepadModalEl.loadNotes();
+    });
+  }
+
+  // ==================== PANNEAU DE CONFIGURATION ADMIN COMPLET (STRICTEMENT intakk_ii) ====================
   let adminModalEl = null;
 
   function closeAdminModal() {
@@ -2977,7 +3992,7 @@
     backdrop.id = 'arcAdminModal';
 
     const modal = document.createElement('div');
-    modal.className = 'arc-modal arc-admin-modal';
+    modal.className = 'arc-modal arc-admin-modal arc-admin-modal-wide';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', 'Panneau de configuration Admin');
@@ -2988,7 +4003,7 @@
     titleWrap.className = 'arc-admin-head-wrap';
     const title = document.createElement('h2');
     title.className = 'arc-modal-title';
-    title.textContent = 'CONFIGURATION ADMIN';
+    title.textContent = 'PANNEAU ADMIN ARCADA';
     const subTag = document.createElement('span');
     subTag.className = 'arc-admin-head-tag';
     subTag.textContent = 'COMPTE : INTAKK_II';
@@ -3002,192 +4017,484 @@
     closeBtn.addEventListener('click', closeAdminModal);
     head.append(titleWrap, closeBtn);
 
+    const tabsBar = document.createElement('div');
+    tabsBar.className = 'arc-admin-tabs';
+    const tabDefs = [
+      { id: 'scores', label: 'SCORES' },
+      { id: 'password', label: 'MOT DE PASSE' },
+      { id: 'tag', label: 'ÉTIQUETTE' },
+      { id: 'popup', label: 'POP-UP' },
+      { id: 'gift', label: 'OFFRIR' },
+      { id: 'notes', label: 'BLOC-NOTES' }
+    ];
+    const tabBtns = {};
+
     const body = document.createElement('div');
     body.className = 'arc-form arc-admin-body';
 
-    const secTitle = document.createElement('div');
-    secTitle.className = 'arc-admin-section-title';
-    secTitle.textContent = 'MODIFIER LE MOT DE PASSE D\'UN JOUEUR';
-
-    const uField = document.createElement('div');
-    uField.className = 'arc-field';
-    const uLbl = document.createElement('label');
-    uLbl.textContent = 'RECHERCHER OU SÉLECTIONNER UN PSEUDO';
-    const uIn = document.createElement('input');
-    uIn.type = 'text';
-    uIn.className = 'arc-input';
-    uIn.placeholder = 'Tape un pseudo...';
-    uIn.autocomplete = 'off';
-
-    const listBox = document.createElement('div');
-    listBox.className = 'arc-admin-player-list';
-    listBox.setAttribute('role', 'listbox');
-    listBox.setAttribute('aria-label', 'Liste des joueurs');
-    uField.append(uLbl, uIn, listBox);
-
-    const pField = document.createElement('div');
-    pField.className = 'arc-field';
-    const pLbl = document.createElement('label');
-    pLbl.textContent = 'NOUVEAU MOT DE PASSE (MIN. 8 CARACTÈRES)';
-    const pRow = document.createElement('div');
-    pRow.className = 'arc-admin-pass-row';
-    const pIn = document.createElement('input');
-    pIn.type = 'password';
-    pIn.className = 'arc-input';
-    pIn.placeholder = 'Nouveau mot de passe...';
-    pIn.minLength = 8;
-    pIn.autocomplete = 'new-password';
-    const toggleVisBtn = document.createElement('button');
-    toggleVisBtn.type = 'button';
-    toggleVisBtn.className = 'arc-btn arc-admin-vis-btn';
-    toggleVisBtn.textContent = 'VOIR';
-    toggleVisBtn.addEventListener('click', () => {
-      const show = pIn.type === 'password';
-      pIn.type = show ? 'text' : 'password';
-      toggleVisBtn.textContent = show ? 'MASQUER' : 'VOIR';
-    });
-    pRow.append(pIn, toggleVisBtn);
-    pField.append(pLbl, pRow);
-
-    const confirmBox = document.createElement('div');
-    confirmBox.className = 'arc-admin-confirm-box hidden';
-    const confirmText = document.createElement('p');
-    confirmText.className = 'arc-admin-confirm-text';
-    const confirmRow = document.createElement('div');
-    confirmRow.className = 'arc-row-actions';
-    const confirmYesBtn = document.createElement('button');
-    confirmYesBtn.type = 'button';
-    confirmYesBtn.className = 'arc-btn arc-btn-primary';
-    confirmYesBtn.textContent = 'CONFIRMER LA MODIFICATION';
-    const confirmNoBtn = document.createElement('button');
-    confirmNoBtn.type = 'button';
-    confirmNoBtn.className = 'arc-btn';
-    confirmNoBtn.textContent = 'ANNULER';
-    confirmRow.append(confirmYesBtn, confirmNoBtn);
-    confirmBox.append(confirmText, confirmRow);
-
-    const msgBox = document.createElement('div');
-
-    const submitBtn = document.createElement('button');
-    submitBtn.type = 'button';
-    submitBtn.className = 'arc-btn arc-btn-cyan';
-    submitBtn.textContent = 'CHANGER LE MOT DE PASSE';
-
-    body.append(secTitle, uField, pField, confirmBox, msgBox, submitBtn);
-    modal.append(head, body);
+    modal.append(head, tabsBar, body);
     backdrop.appendChild(modal);
 
     let cachedPlayers = [];
-    let pendingTarget = null;
-    let pendingPass = null;
+    let activeTab = 'scores';
+    let selectedPlayer = null;
 
-    function resetConfirmation() {
-      pendingTarget = null;
-      pendingPass = null;
-      confirmBox.classList.add('hidden');
-      submitBtn.classList.remove('hidden');
-    }
+    function createPlayerPicker(onSelect) {
+      const wrap = document.createElement('div');
+      wrap.className = 'arc-field';
+      const lbl = document.createElement('label');
+      lbl.textContent = 'JOUEUR CIBLE';
+      const uIn = document.createElement('input');
+      uIn.type = 'text';
+      uIn.className = 'arc-input';
+      uIn.placeholder = 'Rechercher un pseudo...';
+      uIn.autocomplete = 'off';
+      if (selectedPlayer) uIn.value = selectedPlayer.username;
 
-    function showAdminMsg(type, text) {
-      msgBox.innerHTML = '';
-      const al = document.createElement('div');
-      al.className = `arc-alert ${type === 'ok' ? 'arc-alert-success' : 'arc-alert-error'}`;
-      al.textContent = text;
-      msgBox.appendChild(al);
-    }
+      const listBox = document.createElement('div');
+      listBox.className = 'arc-admin-player-list';
 
-    function renderPlayersList(filterText) {
-      listBox.innerHTML = '';
-      const q = String(filterText || '').trim().toLowerCase();
-      const filtered = q
-        ? cachedPlayers.filter((p) => String(p.username || '').toLowerCase().includes(q))
-        : cachedPlayers;
-      const shown = filtered.slice(0, 60);
-
-      if (!shown.length) {
-        const emp = document.createElement('div');
-        emp.className = 'arc-admin-player-empty';
-        emp.textContent = cachedPlayers.length ? 'Aucun joueur correspondant.' : 'Chargement des joueurs...';
-        listBox.appendChild(emp);
-        return;
-      }
-
-      const exactLow = q;
-      const frag = document.createDocumentFragment();
-      shown.forEach((p) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'arc-admin-player-item' + (String(p.username || '').toLowerCase() === exactLow ? ' is-selected' : '');
-        item.setAttribute('role', 'option');
-        item.textContent = p.username;
-        item.addEventListener('click', () => {
-          uIn.value = p.username;
-          resetConfirmation();
-          renderPlayersList(p.username);
-          pIn.focus();
+      function drawList(q) {
+        listBox.innerHTML = '';
+        const low = String(q || '').trim().toLowerCase();
+        const filtered = low
+          ? cachedPlayers.filter((p) => String(p.username || '').toLowerCase().includes(low))
+          : cachedPlayers;
+        const shown = filtered.slice(0, 40);
+        if (!shown.length) {
+          listBox.innerHTML = '<div class="arc-admin-player-empty">Aucun joueur trouvé.</div>';
+          return;
+        }
+        shown.forEach((p) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'arc-admin-player-item' + (selectedPlayer && selectedPlayer.id === p.id ? ' is-selected' : '');
+          item.textContent = p.username;
+          item.addEventListener('click', () => {
+            selectedPlayer = p;
+            uIn.value = p.username;
+            drawList(uIn.value);
+            if (typeof onSelect === 'function') onSelect(p);
+          });
+          listBox.appendChild(item);
         });
-        frag.appendChild(item);
+      }
+
+      uIn.addEventListener('input', () => {
+        const match = cachedPlayers.find((p) => String(p.username || '').toLowerCase() === uIn.value.trim().toLowerCase());
+        if (match) {
+          selectedPlayer = match;
+          if (typeof onSelect === 'function') onSelect(match);
+        }
+        drawList(uIn.value);
       });
-      listBox.appendChild(frag);
+      drawList(uIn.value);
+      wrap.append(lbl, uIn, listBox);
+      return { wrap, uIn, drawList };
     }
 
-    uIn.addEventListener('input', () => {
-      resetConfirmation();
-      renderPlayersList(uIn.value);
-    });
-    pIn.addEventListener('input', resetConfirmation);
+    function renderActiveTab(tabId) {
+      activeTab = tabId || 'scores';
+      Object.entries(tabBtns).forEach(([id, btn]) => btn.classList.toggle('active', id === activeTab));
+      body.innerHTML = '';
+      const msgBox = document.createElement('div');
+      const showMsg = (type, txt) => {
+        msgBox.innerHTML = '';
+        if (!txt) return;
+        const al = document.createElement('div');
+        al.className = `arc-alert ${type === 'ok' ? 'arc-alert-success' : 'arc-alert-error'}`;
+        al.textContent = txt;
+        msgBox.appendChild(al);
+      };
 
-    submitBtn.addEventListener('click', () => {
-      msgBox.innerHTML = '';
-      if (!isCurrentUserAdmin()) {
-        showAdminMsg('err', 'Accès administrateur requis.');
+      if (activeTab === 'notes') {
+        const api = buildNotepadContent(body);
+        api.loadNotes();
         return;
       }
-      const target = String(uIn.value || '').trim();
-      const pass = String(pIn.value || '');
-      if (!target) {
-        showAdminMsg('err', 'Sélectionne ou saisis le pseudo du joueur.');
-        uIn.focus();
+
+      if (activeTab === 'scores') {
+        const scoresListWrap = document.createElement('div');
+        scoresListWrap.className = 'arc-admin-scores-list';
+
+        async function loadTargetScores(player) {
+          scoresListWrap.innerHTML = '';
+          if (!player) return;
+          scoresListWrap.innerHTML = '<div class="arc-admin-player-empty">Chargement des scores...</div>';
+          try {
+            const { data, error } = await client
+              .from('scores')
+              .select('game_id, best_score')
+              .eq('user_id', player.id)
+              .order('game_id', { ascending: true });
+            scoresListWrap.innerHTML = '';
+            if (error || !data || !data.length) {
+              scoresListWrap.innerHTML = '<div class="arc-admin-player-empty">Aucun score enregistré pour ce joueur.</div>';
+              return;
+            }
+            data.forEach((sc) => {
+              const row = document.createElement('div');
+              row.className = 'arc-admin-score-row';
+              const gSpan = document.createElement('span');
+              gSpan.className = 'arc-admin-score-game';
+              gSpan.textContent = sc.game_id;
+              const vSpan = document.createElement('strong');
+              vSpan.textContent = Number(sc.best_score || 0).toLocaleString('fr-FR');
+              const delBtn = document.createElement('button');
+              delBtn.type = 'button';
+              delBtn.className = 'arc-btn arc-btn-danger arc-btn-xs';
+              delBtn.textContent = 'SUPPRIMER';
+              delBtn.addEventListener('click', async () => {
+                const ok = await confirmPixelModal({
+                  title: 'SUPPRIMER LE SCORE',
+                  message: `Êtes-vous sûr de vouloir supprimer le score de ${player.username} sur ${sc.game_id} ?`,
+                  confirmLabel: 'SUPPRIMER',
+                  danger: true
+                });
+                if (!ok) return;
+                try {
+                  await adminDeleteScore(player.id, sc.game_id);
+                  showMsg('ok', `Score supprimé sur ${sc.game_id}.`);
+                  loadTargetScores(player);
+                } catch (err) {
+                  showMsg('err', err.message);
+                }
+              });
+              row.append(gSpan, vSpan, delBtn);
+              scoresListWrap.appendChild(row);
+            });
+          } catch (_) {
+            scoresListWrap.innerHTML = '<div class="arc-admin-player-empty">Erreur lecture scores.</div>';
+          }
+        }
+
+        const picker = createPlayerPicker((p) => loadTargetScores(p));
+
+        const gField = document.createElement('div');
+        gField.className = 'arc-field';
+        const gLbl = document.createElement('label');
+        gLbl.textContent = 'JEU (AJOUTER OU MODIFIER UN SCORE)';
+        const gSel = document.createElement('select');
+        gSel.className = 'arc-select';
+        const gameSlugs = (window.ArcadaShop && window.ArcadaShop.GAME_CATALOG_SLUGS) || [
+          ['turbo-dash', 'Turbo Dash'], ['snake', 'Snake'], ['pacman', 'Pac-Man'], ['tetris', 'Tetris'],
+          ['dino-runner', 'Dino Run'], ['rc-racing', 'RC Racing'], ['ring-rush', 'Ring Rush']
+        ];
+        gameSlugs.forEach(([slug, gName]) => {
+          const opt = document.createElement('option');
+          opt.value = slug;
+          opt.textContent = `${gName} (${slug})`;
+          gSel.appendChild(opt);
+        });
+        gField.append(gLbl, gSel);
+
+        const sField = document.createElement('div');
+        sField.className = 'arc-field';
+        const sLbl = document.createElement('label');
+        sLbl.textContent = 'VALEUR DU SCORE';
+        const sIn = document.createElement('input');
+        sIn.type = 'number';
+        sIn.min = '1';
+        sIn.className = 'arc-input';
+        sIn.placeholder = 'Ex : 12500';
+        sField.append(sLbl, sIn);
+
+        const rowActs = document.createElement('div');
+        rowActs.className = 'arc-row-actions';
+        const setBtn = document.createElement('button');
+        setBtn.type = 'button';
+        setBtn.className = 'arc-btn arc-btn-green';
+        setBtn.textContent = 'AJOUTER / MODIFIER SCORE';
+        setBtn.addEventListener('click', async () => {
+          if (!selectedPlayer) { showMsg('err', 'Sélectionne un joueur.'); return; }
+          const val = Number(sIn.value);
+          if (!Number.isFinite(val) || val <= 0) { showMsg('err', 'Score invalide.'); return; }
+          setBtn.disabled = true;
+          try {
+            await adminUpsertScore(selectedPlayer.id, gSel.value, val);
+            showMsg('ok', `Score ${val.toLocaleString('fr-FR')} enregistré pour ${selectedPlayer.username} sur ${gSel.value}.`);
+            loadTargetScores(selectedPlayer);
+          } catch (err) {
+            showMsg('err', err.message);
+          } finally {
+            setBtn.disabled = false;
+          }
+        });
+
+        const resetAllBtn = document.createElement('button');
+        resetAllBtn.type = 'button';
+        resetAllBtn.className = 'arc-btn arc-btn-danger';
+        resetAllBtn.textContent = 'SUPPRIMER TOUS SES SCORES';
+        resetAllBtn.addEventListener('click', async () => {
+          if (!selectedPlayer) { showMsg('err', 'Sélectionne un joueur.'); return; }
+          const ok = await confirmPixelModal({
+            title: 'RESET TOTAL DES SCORES',
+            message: `Êtes-vous sûr de vouloir supprimer TOUS les scores de ${selectedPlayer.username} ?`,
+            confirmLabel: 'TOUT SUPPRIMER',
+            danger: true
+          });
+          if (!ok) return;
+          try {
+            await adminResetUserScores(selectedPlayer.id);
+            showMsg('ok', `Tous les scores de ${selectedPlayer.username} ont été supprimés.`);
+            loadTargetScores(selectedPlayer);
+          } catch (err) {
+            showMsg('err', err.message);
+          }
+        });
+
+        rowActs.append(setBtn, resetAllBtn);
+        body.append(picker.wrap, gField, sField, rowActs, msgBox, scoresListWrap);
+        if (selectedPlayer) loadTargetScores(selectedPlayer);
         return;
       }
-      if (pass.length < 8) {
-        showAdminMsg('err', 'Mot de passe trop court (8 caractères minimum).');
-        pIn.focus();
-        return;
-      }
-      pendingTarget = target;
-      pendingPass = pass;
-      confirmText.textContent = `Confirmer le changement de mot de passe pour ${target} ?`;
-      confirmBox.classList.remove('hidden');
-      submitBtn.classList.add('hidden');
-    });
 
-    confirmNoBtn.addEventListener('click', () => {
-      resetConfirmation();
-    });
-
-    confirmYesBtn.addEventListener('click', async () => {
-      if (!pendingTarget || !pendingPass) return;
-      msgBox.innerHTML = '';
-      confirmYesBtn.disabled = true;
-      confirmNoBtn.disabled = true;
-      confirmYesBtn.textContent = 'MISE À JOUR...';
-      try {
-        const res = await adminResetUserPassword(pendingTarget, pendingPass);
-        const finalName = res.username || pendingTarget;
-        pIn.value = '';
+      if (activeTab === 'password') {
+        const picker = createPlayerPicker();
+        const pField = document.createElement('div');
+        pField.className = 'arc-field';
+        const pLbl = document.createElement('label');
+        pLbl.textContent = 'NOUVEAU MOT DE PASSE (MIN. 8 CARACTÈRES)';
+        const pRow = document.createElement('div');
+        pRow.className = 'arc-admin-pass-row';
+        const pIn = document.createElement('input');
         pIn.type = 'password';
-        toggleVisBtn.textContent = 'VOIR';
-        resetConfirmation();
-        showAdminMsg('ok', `Mot de passe de ${finalName} mis à jour`);
-      } catch (err) {
-        resetConfirmation();
-        showAdminMsg('err', err.message || 'Impossible de modifier le mot de passe.');
-      } finally {
-        confirmYesBtn.disabled = false;
-        confirmNoBtn.disabled = false;
-        confirmYesBtn.textContent = 'CONFIRMER LA MODIFICATION';
+        pIn.className = 'arc-input';
+        pIn.placeholder = 'Nouveau mot de passe...';
+        pIn.minLength = 8;
+        const visBtn = document.createElement('button');
+        visBtn.type = 'button';
+        visBtn.className = 'arc-btn arc-admin-vis-btn';
+        visBtn.textContent = 'VOIR';
+        visBtn.addEventListener('click', () => {
+          const show = pIn.type === 'password';
+          pIn.type = show ? 'text' : 'password';
+          visBtn.textContent = show ? 'MASQUER' : 'VOIR';
+        });
+        pRow.append(pIn, visBtn);
+        pField.append(pLbl, pRow);
+
+        const submitBtn = document.createElement('button');
+        submitBtn.type = 'button';
+        submitBtn.className = 'arc-btn arc-btn-cyan';
+        submitBtn.textContent = 'CHANGER LE MOT DE PASSE';
+        submitBtn.addEventListener('click', async () => {
+          const targetName = (selectedPlayer && selectedPlayer.username) || picker.uIn.value.trim();
+          const pass = pIn.value;
+          if (!targetName) { showMsg('err', 'Sélectionne un pseudo.'); return; }
+          if (pass.length < 8) { showMsg('err', 'Mot de passe trop court (8 caractères minimum).'); return; }
+          const ok = await confirmPixelModal({
+            title: 'MODIFIER MOT DE PASSE',
+            message: `Êtes-vous sûr de vouloir changer le mot de passe de ${targetName} ?`,
+            confirmLabel: 'CONFIRMER',
+            danger: false
+          });
+          if (!ok) return;
+          submitBtn.disabled = true;
+          try {
+            const res = await adminResetUserPassword(targetName, pass);
+            pIn.value = '';
+            showMsg('ok', `Mot de passe de ${res.username || targetName} mis à jour !`);
+          } catch (err) {
+            showMsg('err', err.message);
+          } finally {
+            submitBtn.disabled = false;
+          }
+        });
+
+        body.append(picker.wrap, pField, msgBox, submitBtn);
+        return;
       }
+
+      if (activeTab === 'tag') {
+        const picker = createPlayerPicker();
+        const tField = document.createElement('div');
+        tField.className = 'arc-field';
+        const tLbl = document.createElement('label');
+        tLbl.textContent = 'TEXTE DE L\'ÉTIQUETTE (MAX 24 CAR.)';
+        const tIn = document.createElement('input');
+        tIn.type = 'text';
+        tIn.maxLength = 24;
+        tIn.className = 'arc-input';
+        tIn.placeholder = 'Ex : LÉGENDE, VIP, BÊTA-TESTEUR...';
+        tField.append(tLbl, tIn);
+
+        const cField = document.createElement('div');
+        cField.className = 'arc-field';
+        const cLbl = document.createElement('label');
+        cLbl.textContent = 'COULEUR DE L\'ÉTIQUETTE';
+        const cRow = document.createElement('div');
+        cRow.className = 'arc-admin-color-row';
+        const cIn = document.createElement('input');
+        cIn.type = 'color';
+        cIn.value = '#a855f7';
+        cIn.className = 'arc-admin-color-picker';
+        const presets = ['#a855f7', '#22d3ee', '#f43f5e', '#facc15', '#22c55e', '#fb923c', '#ff2a85', '#ffffff'];
+        cRow.appendChild(cIn);
+        presets.forEach((hex) => {
+          const sw = document.createElement('button');
+          sw.type = 'button';
+          sw.className = 'arc-admin-color-swatch';
+          sw.style.background = hex;
+          sw.setAttribute('data-tooltip', hex);
+          sw.addEventListener('click', () => { cIn.value = hex; });
+          cRow.appendChild(sw);
+        });
+        cField.append(cLbl, cRow);
+
+        const acts = document.createElement('div');
+        acts.className = 'arc-row-actions';
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'arc-btn arc-btn-green';
+        applyBtn.textContent = 'ATTRIBUER L\'ÉTIQUETTE';
+        applyBtn.addEventListener('click', async () => {
+          if (!selectedPlayer) { showMsg('err', 'Sélectionne un joueur.'); return; }
+          if (!tIn.value.trim()) { showMsg('err', 'Saisis le texte de l\'étiquette.'); return; }
+          try {
+            await adminSetPlayerTag(selectedPlayer.id, tIn.value.trim(), cIn.value);
+            showMsg('ok', `Étiquette "${tIn.value.trim()}" attribuée à ${selectedPlayer.username}.`);
+          } catch (err) {
+            showMsg('err', err.message);
+          }
+        });
+
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'arc-btn arc-btn-danger';
+        clearBtn.textContent = 'RETIRER L\'ÉTIQUETTE';
+        clearBtn.addEventListener('click', async () => {
+          if (!selectedPlayer) { showMsg('err', 'Sélectionne un joueur.'); return; }
+          const ok = await confirmPixelModal({
+            title: 'RETIRER L\'ÉTIQUETTE',
+            message: `Êtes-vous sûr de vouloir retirer l'étiquette personnalisée de ${selectedPlayer.username} ?`,
+            confirmLabel: 'RETIRER',
+            danger: true
+          });
+          if (!ok) return;
+          try {
+            await adminSetPlayerTag(selectedPlayer.id, null, null);
+            tIn.value = '';
+            showMsg('ok', `Étiquette retirée pour ${selectedPlayer.username}.`);
+          } catch (err) {
+            showMsg('err', err.message);
+          }
+        });
+        acts.append(applyBtn, clearBtn);
+        body.append(picker.wrap, tField, cField, acts, msgBox);
+        return;
+      }
+
+      if (activeTab === 'popup') {
+        const picker = createPlayerPicker();
+        const tField = document.createElement('div');
+        tField.className = 'arc-field';
+        const tLbl = document.createElement('label');
+        tLbl.textContent = 'TITRE DU POP-UP';
+        const tIn = document.createElement('input');
+        tIn.type = 'text';
+        tIn.className = 'arc-input';
+        tIn.value = 'MESSAGE DE L\'ADMIN';
+        tIn.maxLength = 80;
+        tField.append(tLbl, tIn);
+
+        const mField = document.createElement('div');
+        mField.className = 'arc-field';
+        const mLbl = document.createElement('label');
+        mLbl.textContent = 'MESSAGE (AFFICHÉ UNE SEULE FOIS À SA PROCHAINE CONNEXION)';
+        const mIn = document.createElement('textarea');
+        mIn.className = 'arc-input arc-admin-textarea';
+        mIn.rows = 4;
+        mIn.maxLength = 500;
+        mIn.placeholder = 'Écris ton message pour ce joueur...';
+        mField.append(mLbl, mIn);
+
+        const sendBtn = document.createElement('button');
+        sendBtn.type = 'button';
+        sendBtn.className = 'arc-btn arc-btn-primary';
+        sendBtn.textContent = 'ENVOYER LE POP-UP CIBLÉ';
+        sendBtn.addEventListener('click', async () => {
+          if (!selectedPlayer) { showMsg('err', 'Sélectionne un joueur.'); return; }
+          if (!mIn.value.trim()) { showMsg('err', 'Écris un message.'); return; }
+          sendBtn.disabled = true;
+          try {
+            await adminSendPopupMessage(selectedPlayer.id, tIn.value.trim(), mIn.value.trim());
+            mIn.value = '';
+            showMsg('ok', `Pop-up programmé pour ${selectedPlayer.username} (affiché une seule fois à sa prochaine connexion).`);
+          } catch (err) {
+            showMsg('err', err.message);
+          } finally {
+            sendBtn.disabled = false;
+          }
+        });
+        body.append(picker.wrap, tField, mField, sendBtn, msgBox);
+        return;
+      }
+
+      if (activeTab === 'gift') {
+        const picker = createPlayerPicker();
+        const filterIn = document.createElement('input');
+        filterIn.type = 'text';
+        filterIn.className = 'arc-input';
+        filterIn.placeholder = 'Filtrer un article boutique (nom, jeu, catégorie)...';
+
+        const itemSel = document.createElement('select');
+        itemSel.className = 'arc-select';
+        itemSel.size = 6;
+
+        const allShopItems = (window.ArcadaShop && typeof window.ArcadaShop.getAllItems === 'function')
+          ? window.ArcadaShop.getAllItems().filter((i) => !i.starter)
+          : [];
+
+        function fillItems(q) {
+          itemSel.innerHTML = '';
+          const low = String(q || '').trim().toLowerCase();
+          const list = low
+            ? allShopItems.filter((it) => `${it.name} ${it.category} ${it.gameName || ''} ${it.id}`.toLowerCase().includes(low))
+            : allShopItems;
+          list.slice(0, 120).forEach((it) => {
+            const opt = document.createElement('option');
+            opt.value = it.id;
+            const extra = it.gameName ? ` [${it.gameName}]` : ` [${it.category}]`;
+            opt.textContent = `${it.name}${extra} — ${Number(it.price || 0).toLocaleString('fr-FR')} AC`;
+            itemSel.appendChild(opt);
+          });
+        }
+        filterIn.addEventListener('input', () => fillItems(filterIn.value));
+        fillItems('');
+
+        const giftBtn = document.createElement('button');
+        giftBtn.type = 'button';
+        giftBtn.className = 'arc-btn arc-btn-green';
+        giftBtn.textContent = 'OFFRIR GRATUITEMENT CET ARTICLE';
+        giftBtn.addEventListener('click', async () => {
+          if (!selectedPlayer) { showMsg('err', 'Sélectionne un joueur.'); return; }
+          const itemId = itemSel.value;
+          if (!itemId) { showMsg('err', 'Sélectionne un article de la boutique.'); return; }
+          giftBtn.disabled = true;
+          try {
+            await adminGiftShopItem(selectedPlayer.id, itemId);
+            const it = window.ArcadaShop && window.ArcadaShop.getItemById(itemId);
+            showMsg('ok', `Article "${it ? it.name : itemId}" offert gratuitement à ${selectedPlayer.username} !`);
+          } catch (err) {
+            showMsg('err', err.message);
+          } finally {
+            giftBtn.disabled = false;
+          }
+        });
+
+        body.append(picker.wrap, filterIn, itemSel, giftBtn, msgBox);
+      }
+    }
+
+    tabDefs.forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'arc-admin-tab-btn';
+      b.textContent = t.label;
+      b.addEventListener('click', () => renderActiveTab(t.id));
+      tabBtns[t.id] = b;
+      tabsBar.appendChild(b);
     });
 
     backdrop.addEventListener('click', (e) => {
@@ -3201,29 +4508,25 @@
 
     document.body.appendChild(backdrop);
 
-    async function refreshPlayers() {
-      msgBox.innerHTML = '';
-      resetConfirmation();
-      renderPlayersList(uIn.value);
+    async function refreshPlayers(targetTab = null) {
       try {
         const list = await getAllPlayersBasic(true);
         cachedPlayers = Array.isArray(list) ? list : [];
-        renderPlayersList(uIn.value);
       } catch (_) {}
+      renderActiveTab(targetTab || activeTab);
     }
 
-    adminModalEl = { backdrop, refreshPlayers, uIn, pIn };
+    adminModalEl = { backdrop, refreshPlayers, renderActiveTab };
     return adminModalEl;
   }
 
-  function openAdminModal() {
+  function openAdminModal(initialTab = 'scores') {
     init().then(() => {
       if (!isCurrentUserAdmin()) return;
       const m = ensureAdminModal();
       if (!m) return;
       m.backdrop.classList.remove('hidden');
-      m.refreshPlayers();
-      m.uIn.focus();
+      m.refreshPlayers(initialTab);
     });
   }
 
@@ -3242,28 +4545,81 @@
           country_code: meta.country_code || 'FR',
           arcoins: 0
         };
+
+        const arcoinsPill = createArcoinsPill(prof.arcoins);
+
+        // Bouton Amis pixel art avec pastille demandes en attente
+        const friendsBtn = document.createElement('button');
+        friendsBtn.type = 'button';
+        friendsBtn.className = 'arc-btn arc-btn-friends-nav';
+        friendsBtn.setAttribute('data-tooltip', 'Amis & demandes');
+        friendsBtn.setAttribute('aria-label', 'Ouvrir mes Amis');
+        if (window.ArcadaIcons && window.ArcadaIcons.has('friends-ico')) {
+          friendsBtn.appendChild(window.ArcadaIcons.create('friends-ico', 14));
+        }
+        const friendsLbl = document.createElement('span');
+        friendsLbl.className = 'arc-friends-nav-lbl';
+        friendsLbl.textContent = 'AMIS';
+        const friendsBadge = document.createElement('span');
+        friendsBadge.className = 'arc-friends-notif-badge hidden';
+        friendsBadge.setAttribute('data-friends-notif-badge', '1');
+        friendsBtn.append(friendsLbl, friendsBadge);
+        friendsBtn.addEventListener('click', () => {
+          if (window.ArcadaFriends && typeof window.ArcadaFriends.open === 'function') {
+            window.ArcadaFriends.open();
+          }
+        });
+
         const pill = document.createElement('a');
         pill.href = `${root}profile.html`;
         pill.className = 'nav-user-pill';
-        pill.title = 'Ouvrir mon profil Arcada (cliquer pour voir tous les détails)';
+        pill.setAttribute('data-tooltip', 'Ouvrir mon profil Arcada');
         pill.appendChild(createAvatarEl(prof));
+
+        // Badge violet ADMIN ou badge JOUEUR juste à côté de la photo de profil (STRICTEMENT INTAKK_II)
+        if (isRealAdminAccount()) {
+          if (isAdminModeEnabled()) {
+            const roleBadge = document.createElement('button');
+            roleBadge.type = 'button';
+            roleBadge.className = 'arc-nav-role-badge is-admin';
+            roleBadge.textContent = 'ADMIN';
+            roleBadge.setAttribute('data-tooltip', 'Mode Admin actif — Cliquer pour ouvrir le Panneau Admin');
+            roleBadge.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              openAdminModal('scores');
+            });
+            pill.appendChild(roleBadge);
+          } else {
+            const roleBadge = document.createElement('span');
+            roleBadge.className = 'arc-nav-role-badge is-player';
+            roleBadge.textContent = 'JOUEUR';
+            roleBadge.setAttribute('data-tooltip', 'Mode Joueur actif (bascule dans Paramètres)');
+            pill.appendChild(roleBadge);
+          }
+        }
+
         pill.appendChild(createFlagEl(prof.country_code, 'sm'));
         const nameSpan = document.createElement('span');
+        nameSpan.className = 'nav-user-name';
         nameSpan.textContent = prof.username;
+        applyUsernameStyle(nameSpan, prof);
         pill.appendChild(nameSpan);
+
         const navRankSlot = document.createElement('span');
         navRankSlot.className = 'nav-user-rank-slot';
         navRankSlot.setAttribute('data-nav-rank-uid', prof.id);
         pill.appendChild(navRankSlot);
-        const adm = createAdminBadge(prof.username, { compact: true });
-        if (adm) pill.appendChild(adm);
-        const spec = createSpecialBadge(prof.username, { compact: true });
-        if (spec) pill.appendChild(spec);
-        // Hydrate discrètement l'icône de rang mondial du joueur connecté dans la navbar
+        if (!isRealAdminAccount()) {
+          const spec = createSpecialBadge(prof.username, { compact: true });
+          if (spec) pill.appendChild(spec);
+        }
+
         if (window.ArcadaRanks && typeof getGlobalLeaderboard === 'function') {
           getGlobalLeaderboard(200).then((rows) => {
             if (!Array.isArray(rows) || !navRankSlot.isConnected) return;
             const me = rows.find((r) => r && r.user_id === prof.id);
+            if (me) applyUsernameStyle(nameSpan, me, me.rank);
             const tier = me
               ? window.ArcadaRanks.getGlobalTier(me.global_score, me.games_played)
               : null;
@@ -3280,7 +4636,7 @@
                   tipTxt += ` (${Number(me.global_score || 0).toLocaleString('fr-FR')} / ${Number(nextThr).toLocaleString('fr-FR')} pts vers ${nextTier.name})`;
                 }
               }
-              navRankSlot.title = tipTxt;
+              navRankSlot.setAttribute('data-tooltip', tipTxt);
               navRankSlot.appendChild(window.ArcadaRanks.createTierIconEl(tier, 15));
               navRankSlot.classList.add('is-loaded', `tier-${tier.id}`);
             }
@@ -3289,17 +4645,15 @@
         const nDot = document.createElement('span');
         nDot.className = 'arc-notif-dot' + (unreadSummary.total_unread > 0 ? ' is-visible' : '');
         nDot.setAttribute('data-notif-dot', '1');
-        nDot.title = unreadSummary.total_unread > 0
-          ? `${unreadSummary.total_unread} notification${unreadSummary.total_unread > 1 ? 's' : ''} non lue${unreadSummary.total_unread > 1 ? 's' : ''}`
-          : '';
+        if (unreadSummary.total_unread > 0) {
+          nDot.setAttribute('data-tooltip', `${unreadSummary.total_unread} notification${unreadSummary.total_unread > 1 ? 's' : ''} non lue${unreadSummary.total_unread > 1 ? 's' : ''}`);
+        }
         pill.appendChild(nDot);
-
-        const arcoinsPill = createArcoinsPill(prof.arcoins);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
         logoutBtn.className = 'arc-btn arc-btn-logout';
-        logoutBtn.title = 'Déconnexion';
+        logoutBtn.setAttribute('data-tooltip', 'Déconnexion');
         logoutBtn.setAttribute('aria-label', 'Se déconnecter de ton compte');
         logoutBtn.innerHTML =
           '<svg class="arc-logout-icon" viewBox="0 0 16 16" fill="none" shape-rendering="crispEdges" aria-hidden="true">' +
@@ -3314,25 +4668,29 @@
           '<rect x="10" y="10" width="2" height="1" fill="currentColor"/>' +
           '<rect x="9" y="11" width="2" height="1" fill="currentColor"/>' +
           '</svg>';
-        logoutBtn.addEventListener('click', () => signOut());
+        logoutBtn.addEventListener('click', async () => {
+          const ok = await confirmPixelModal({
+            title: 'DÉCONNEXION',
+            message: 'Êtes-vous sûr de vouloir vous déconnecter ?',
+            confirmLabel: 'SE DÉCONNECTER',
+            cancelLabel: 'ANNULER',
+            danger: true
+          });
+          if (ok) signOut();
+        });
 
-        if (isCurrentUserAdmin()) {
-          const adminBtn = document.createElement('button');
-          adminBtn.type = 'button';
-          adminBtn.className = 'arc-btn arc-btn-admin-nav';
-          adminBtn.textContent = 'ADMIN';
-          adminBtn.title = 'Panneau de configuration Admin';
-          adminBtn.setAttribute('aria-label', 'Ouvrir le panneau de configuration Admin');
-          adminBtn.addEventListener('click', () => openAdminModal());
-          container.append(arcoinsPill, pill, adminBtn, logoutBtn);
-        } else {
-          container.append(arcoinsPill, pill, logoutBtn);
-        }
+        // Ordre strict : Arcoins -> Amis -> Profil (+ badge ADMIN/JOUEUR) -> [Paramètres injecté par arcada-settings.js juste avant Logout] -> Déconnexion rouge tout à droite !
+        container.append(arcoinsPill, friendsBtn, pill, logoutBtn);
         syncNotifDotsInDOM();
+        if (window.ArcadaSettings && typeof window.ArcadaSettings.injectGearButtons === 'function') {
+          window.ArcadaSettings.injectGearButtons();
+        }
+        if (window.ArcadaFriends && typeof window.ArcadaFriends.refreshBadge === 'function') {
+          window.ArcadaFriends.refreshBadge();
+        }
       } else {
         const guestTag = document.createElement('span');
-        guestTag.style.fontSize = '0.6rem';
-        guestTag.style.color = '#94a3c4';
+        guestTag.className = 'arc-guest-tag';
         guestTag.textContent = 'MODE INVITÉ';
 
         const loginBtn = document.createElement('button');
@@ -3342,6 +4700,9 @@
         loginBtn.addEventListener('click', () => openAuthModal('login'));
 
         container.append(guestTag, loginBtn);
+        if (window.ArcadaSettings && typeof window.ArcadaSettings.injectGearButtons === 'function') {
+          window.ArcadaSettings.injectGearButtons();
+        }
       }
     }
 
@@ -3412,7 +4773,8 @@
 
     document.querySelectorAll('[data-notif-dot]').forEach((dot) => {
       dot.classList.toggle('is-visible', hasNotif);
-      dot.title = label;
+      if (label) dot.setAttribute('data-tooltip', label);
+      else dot.removeAttribute('data-tooltip');
     });
 
     // Ajoute aussi un léger point de notification sur le lien PROFIL de la navbar
@@ -3428,7 +4790,7 @@
         link.appendChild(dot);
       }
       dot.classList.toggle('is-visible', hasNotif);
-      if (hasNotif) link.title = `Profil (${label})`;
+      if (hasNotif) link.setAttribute('data-tooltip', `Profil (${label})`);
     });
   }
 
@@ -3806,6 +5168,7 @@
   async function updateAvatarConfig(config) {
     await init();
     const clean = {
+      gender: (config && config.gender === 'female') ? 'female' : 'male',
       skin: Math.max(0, Math.min(5, Number(config && config.skin) || 0)),
       hairStyle: Math.max(0, Math.min(5, Number(config && config.hairStyle) || 0)),
       hairColor: Math.max(0, Math.min(7, Number(config && config.hairColor) || 0)),
@@ -4051,11 +5414,39 @@
     deleteOwnAccount,
     DELETE_CONFIRM_PHRASE,
     isUsernameProfane,
+    isRealAdminAccount,
+    isAdminModeEnabled,
+    setAdminModeEnabled,
     isCurrentUserAdmin,
     adminSetBan,
+    adminUpsertScore,
     adminDeleteScore,
     adminResetUserScores,
     adminResetUserPassword,
+    adminSetPlayerTag,
+    adminSendPopupMessage,
+    getMyUnseenAdminPopups,
+    markAdminPopupSeen,
+    adminGiftShopItem,
+    adminGetNotes,
+    adminSaveNote,
+    adminDeleteNote,
+    openAdminNotepad,
+    closeAdminNotepad,
+    getMyInventoryAndEquipped,
+    purchaseShopItem,
+    saveEquippedCosmetics,
+    getMyHourlyQuests,
+    reportQuestProgress,
+    claimHourlyQuest,
+    claimAchievementReward,
+    getMyClaimedAchievements,
+    recordPlaytime,
+    formatPlaytime,
+    confirmPixelModal,
+    getPlayerCosmetics,
+    applyUsernameStyle,
+    createPlayerCustomTag,
     getMyBestScore,
     getMyAllScores,
     getMy1v1Wins,

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .controls-bar[hidden], #circuitPicker[hidden], #btnStart[hidden], #rcOnlinePanel[hidden] { display: none !important; }
     #rcOnlinePanel { margin: 0 0 1rem; text-align: center; }
@@ -235,7 +235,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script src="../../js/arcada-online.js?v=3"></script>
   <script src="../../js/net-smooth.js?v=smooth2"></script>
   <script>
@@ -957,7 +957,11 @@
           drawY = ns.drawY;
           drawAngle = ns.drawAngle;
         }
-        const pal = ONLINE_CAR_COLORS[Math.max(0, Number(peer.slot || 0)) % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0];
+        const basePal = ONLINE_CAR_COLORS[Math.max(0, Number(peer.slot || 0)) % ONLINE_CAR_COLORS.length] || ONLINE_CAR_COLORS[0];
+        const peerSk = (peer.skinId && window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getSkinById === 'function')
+          ? window.ArcadaSkinEngine.getSkinById(peer.skinId)
+          : null;
+        const pal = peerSk ? skinToRcPalette(peerSk, basePal) : basePal;
         const rk = rankMap && peer.key ? rankMap.get(peer.key) : null;
         const rkTag = rk ? `#${rk} ` : '';
         const ghostCar = {
@@ -1354,11 +1358,31 @@
       }
     }
 
+    function getMyEquippedRcSkin() {
+      return (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+        ? window.ArcadaSkinEngine.getEquippedGameSkin('rc-racing')
+        : null;
+    }
+
+    function skinToRcPalette(sk, fallback) {
+      if (!sk) return fallback;
+      const p = sk.palette || sk;
+      return {
+        name: sk.name || (fallback && fallback.name) || 'SKIN',
+        main: p.primary || sk.primary || fallback.main,
+        dark: p.secondary || sk.secondary || fallback.dark,
+        light: p.accent || sk.accent || fallback.light,
+        stripe: p.accent || sk.accent || fallback.stripe || '#ffffff'
+      };
+    }
+
     function sendRtCarPos(car, forceZeroVel = false) {
       if (!rtSession || !car) return;
+      const mySkin = getMyEquippedRcSkin();
       rtSession.send('race_pos', {
         username: onlineName,
         slot: onlineSlot,
+        skinId: mySkin ? mySkin.id : null,
         x: Math.round(car.x * 10) / 10,
         y: Math.round(car.y * 10) / 10,
         vx: forceZeroVel ? 0 : (Math.round(car.vx * 10) / 10),
@@ -1520,11 +1544,11 @@
           }
 
           overlayTitle.textContent = mode === '2P'
-            ? (p1Pos < p2Pos ? `🏆 ${activePvpPair.p1.name} GAGNE !` : `🏆 ${activePvpPair.p2.name} GAGNE !`)
-            : (p1Pos === 1 ? '🏆 1ER / 8 — VICTOIRE !' : `🏁 PLACE : ${p1Pos}E / 8`);
+            ? (p1Pos < p2Pos ? `${activePvpPair.p1.name} GAGNE !` : `${activePvpPair.p2.name} GAGNE !`)
+            : (p1Pos === 1 ? '1ER / 8 — VICTOIRE !' : `PLACE : ${p1Pos}E / 8`);
           overlaySub.textContent = mode === '2P'
             ? `${activePvpPair.p1.name} : ${p1Pos}e (${formatChrono(cars[0].finishTime)}) • ${activePvpPair.p2.name} : ${p2Pos}e (${formatChrono(cars[1].finishTime)}) • Non classé en 2J`
-            : `${tr.name} • TEMPS : ${formatChrono(cars[0].finishTime)}${isNewRecord ? ' • ★ NOUVEAU RECORD !' : ''} • ENTRÉE pour rejouer`;
+            : `${tr.name} • TEMPS : ${formatChrono(cars[0].finishTime)}${isNewRecord ? ' • NOUVEAU RECORD !' : ''} • ENTRÉE pour rejouer`;
           btnStart.textContent = 'REJOUER';
           overlay.classList.add('rc-finish-overlay');
           overlay.classList.remove('hidden');
@@ -1533,6 +1557,11 @@
     }
 
     function drawDetailedCar(c, vehicleType) {
+      const origPal = c.pal;
+      if (c.human === 'p1') {
+        const mySk = getMyEquippedRcSkin();
+        if (mySk) c.pal = skinToRcPalette(mySk, origPal);
+      }
       ctx.save();
       ctx.translate(Math.round(c.x), Math.round(c.y));
       ctx.rotate(c.angle);
@@ -1625,6 +1654,7 @@
         ctx.fillStyle = c.pal.light; ctx.fillRect(2, -2, 3, 4);
       }
       ctx.restore();
+      c.pal = origPal;
 
       ctx.font = '700 9px Silkscreen, monospace'; ctx.textAlign = 'center';
       const lblX = Math.round(c.x);
@@ -1991,7 +2021,7 @@
       if (car.boostTimer > 0) {
         ctx.font = '700 9px Silkscreen, monospace';
         ctx.fillStyle = '#6ee71b';
-        ctx.fillText('⚡ TURBO', cx, cy + 10);
+        ctx.fillText('TURBO', cx, cy + 10);
       } else if (car.offTrack) {
         ctx.font = '700 8px Silkscreen, monospace';
         ctx.fillStyle = '#fca5a5';
@@ -2191,7 +2221,7 @@
         ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 3;
         ctx.strokeRect(viewX + viewW / 2 - 140, viewY + 18, 280, 42);
         ctx.font = '700 16px Silkscreen, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff';
-        ctx.fillText('⚠ SENS INVERSE ! ⚠', viewX + viewW / 2, viewY + 45);
+        ctx.fillText('! SENS INVERSE !', viewX + viewW / 2, viewY + 45);
         ctx.textAlign = 'left';
       }
 
@@ -2567,6 +2597,7 @@
                 key: payload._from,
                 username: String(payload.username || 'PILOTE'),
                 slot: Number(payload.slot || 0),
+                skinId: payload.skinId || null,
                 progress: Number(payload.progress || 0),
                 boostTimer: payload.boost ? 0.5 : 0
               };
@@ -2574,6 +2605,7 @@
             }
             entry.username = String(payload.username || entry.username);
             entry.slot = Number(payload.slot ?? entry.slot);
+            if (payload.skinId !== undefined) entry.skinId = payload.skinId || null;
             entry.progress = Number(payload.progress || entry.progress);
             entry.boostTimer = payload.boost ? 0.5 : 0;
             if (window.NetSmooth) window.NetSmooth.pushState(payload._from, px, py, pvx, pvy, pang);

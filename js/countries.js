@@ -82,7 +82,7 @@
     img.src = size === 'lg' ? c.flagUrl2x : c.flagUrl;
     img.srcset = `${c.flagUrl} 1x, ${c.flagUrl2x} 2x`;
     img.alt = c.name;
-    img.title = c.name;
+    img.setAttribute('data-tooltip', c.name);
     img.className = size === 'lg' ? 'arc-flag arc-flag-lg' : 'arc-flag';
     img.loading = 'lazy';
     img.decoding = 'async';

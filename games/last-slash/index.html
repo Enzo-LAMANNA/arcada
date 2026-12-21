@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=20">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .overlay-badge {
       display: inline-block;
@@ -115,7 +115,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
   (function () {
     const canvas = document.getElementById('slashCanvas');
@@ -406,6 +406,47 @@
       slash: compilePair(RONIN_SLASH, RONIN_PAL),
       dash: compilePair(RONIN_DASH, RONIN_PAL)
     };
+
+    let cachedRoninSkinId = '__default__';
+    let activeRoninSpr = SPR_RONIN;
+    let activeSlashCol = '#06b6d4';
+    let activeSlashCore = '#e0f2fe';
+
+    function getActiveRoninVisuals() {
+      const raw = (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+        ? window.ArcadaSkinEngine.getEquippedGameSkin('last-slash')
+        : null;
+      const sid = raw ? (raw.id || 'custom') : '__default__';
+      if (sid === cachedRoninSkinId) {
+        return { spr: activeRoninSpr, slashCol: activeSlashCol, slashCore: activeSlashCore };
+      }
+      cachedRoninSkinId = sid;
+      if (!raw) {
+        activeRoninSpr = SPR_RONIN;
+        activeSlashCol = '#06b6d4';
+        activeSlashCore = '#e0f2fe';
+      } else {
+        const p = raw.palette || raw;
+        const pal = {
+          ...RONIN_PAL,
+          B: p.primary || RONIN_PAL.B,
+          L: p.accent || p.primary || RONIN_PAL.L,
+          D: p.secondary || RONIN_PAL.D,
+          R: p.accent || p.primary || RONIN_PAL.R,
+          r: p.secondary || RONIN_PAL.r,
+          C: p.accent || p.primary || RONIN_PAL.C
+        };
+        activeRoninSpr = {
+          idle: [compilePair(RONIN_IDLE_0, pal), compilePair(RONIN_IDLE_1, pal)],
+          run: [compilePair(RONIN_RUN_0, pal), compilePair(RONIN_RUN_1, pal)],
+          slash: compilePair(RONIN_SLASH, pal),
+          dash: compilePair(RONIN_DASH, pal)
+        };
+        activeSlashCol = p.primary || '#06b6d4';
+        activeSlashCore = p.accent || '#e0f2fe';
+      }
+      return { spr: activeRoninSpr, slashCol: activeSlashCol, slashCore: activeSlashCore };
+    }
 
     // ==================== ENEMY SPRITES (24x24 to 32x32) ====================
     // 1. Ninja (24x24)
@@ -2144,12 +2185,14 @@
 
       renderBackground();
 
+      const roninVis = getActiveRoninVisuals();
+
       // Dash afterimages
       for (let i = 0; i < afterimages.length; i++) {
         const a = afterimages[i];
         ctx.save();
         ctx.globalAlpha = (a.life / a.maxLife) * 0.45;
-        const spr = a.facing >= 0 ? SPR_RONIN.dash.R : SPR_RONIN.dash.L;
+        const spr = a.facing >= 0 ? roninVis.spr.dash.R : roninVis.spr.dash.L;
         ctx.drawImage(spr, Math.round(a.x - 28), Math.round(a.y - 52), 56, 52);
         ctx.restore();
       }
@@ -2241,10 +2284,10 @@
       const blinkHide = player.invuln > 0 && player.dashTimer <= 0 && Math.floor(animClock * 18) % 2 === 0;
       if (!blinkHide) {
         let pPair;
-        if (player.dashTimer > 0) pPair = SPR_RONIN.dash;
-        else if (player.slashTimer > 0) pPair = SPR_RONIN.slash;
-        else if (Math.abs(player.vx) > 35 && player.grounded) pPair = SPR_RONIN.run[Math.floor(player.walkAnim) % 2];
-        else pPair = SPR_RONIN.idle[Math.floor(animClock * 3) % 2];
+        if (player.dashTimer > 0) pPair = roninVis.spr.dash;
+        else if (player.slashTimer > 0) pPair = roninVis.spr.slash;
+        else if (Math.abs(player.vx) > 35 && player.grounded) pPair = roninVis.spr.run[Math.floor(player.walkAnim) % 2];
+        else pPair = roninVis.spr.idle[Math.floor(animClock * 3) % 2];
         const pSpr = player.facing >= 0 ? pPair.R : pPair.L;
         ctx.drawImage(pSpr, Math.round(player.x - 28), Math.round(player.y - 52), 56, 52);
       }
@@ -2264,9 +2307,9 @@
           const ax = Math.round(cx + Math.cos(ang) * rad);
           const ay = Math.round(cy + Math.sin(ang) * (rad * 0.72));
           const sz = Math.round(4 + Math.sin(frac * Math.PI) * 6);
-          ctx.fillStyle = '#06b6d4';
+          ctx.fillStyle = roninVis.slashCol;
           ctx.fillRect(ax - sz, ay - sz, sz * 2, sz * 2);
-          ctx.fillStyle = '#e0f2fe';
+          ctx.fillStyle = roninVis.slashCore;
           ctx.fillRect(ax - Math.max(1, sz - 2), ay - Math.max(1, sz - 2), Math.max(2, (sz - 2) * 2), Math.max(2, (sz - 2) * 2));
         }
       }
@@ -2401,6 +2444,35 @@
     });
 
     resetGame(true);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score,
+          summary: `VAGUE ${wave} • ${score.toLocaleString('fr-FR')} PTS • ${hp} VIES`,
+          state: { score, wave, hp, combo, currBiomeIdx, px: player.x }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          resetGame(false);
+          score = Math.max(0, Math.round(Number(st.score) || 0));
+          wave = Math.max(1, Math.round(Number(st.wave) || 1));
+          hp = Math.max(1, Math.min(MAX_HP, Math.round(Number(st.hp) || MAX_HP)));
+          combo = Math.max(1, Math.min(12, Math.round(Number(st.combo) || 1)));
+          currBiomeIdx = Math.floor((wave - 1) / 10) % BIOMES.length;
+          prevBiomeIdx = currBiomeIdx;
+          biomeTrans = 1;
+          player.x = Math.max(STAGE_LEFT + 16, Math.min(STAGE_RIGHT - 16, Number(st.px) || W * 0.5));
+          player.invuln = 1.4;
+          scoreEl.textContent = String(score);
+          comboEl.textContent = `x${combo}`;
+          renderHearts();
+          enemies = [];
+          projectiles = [];
+          startWave(wave);
+        }
+      });
+    }
     requestAnimationFrame(tick);
   })();
   </script>

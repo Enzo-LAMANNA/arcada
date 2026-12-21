@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=20">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .overlay-badge {
       display: inline-block;
@@ -272,7 +272,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
   (function () {
     const canvas = document.getElementById('clashCanvas');
@@ -1368,9 +1368,24 @@
     const camX = 0;
     const camY = 0;
 
+    function getEquippedSkin() {
+      const raw = (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+        ? window.ArcadaSkinEngine.getEquippedGameSkin('critter-clash')
+        : null;
+      if (!raw) return null;
+      const p = raw.palette || raw;
+      return {
+        id: raw.id || null,
+        primary: p.primary || raw.primary || null,
+        secondary: p.secondary || raw.secondary || null,
+        accent: p.accent || raw.accent || null
+      };
+    }
+
     function syncCanvasCursor() {
-      const smartPauseEl = document.getElementById('arcSmartPause') || document.querySelector('.arc-smart-pause:not(.hidden)');
-      const isPlayingActive = running && !paused && !gameOver && !choosingUpgrade && overlay.classList.contains('hidden') && !smartPauseEl;
+      const sp = document.getElementById('arcSmartPause');
+      const smartPauseOpen = Boolean(sp && !sp.classList.contains('hidden'));
+      const isPlayingActive = running && !paused && !gameOver && !choosingUpgrade && overlay.classList.contains('hidden') && !smartPauseOpen;
       canvas.classList.toggle('is-playing', isPlayingActive);
     }
 
@@ -1801,6 +1816,10 @@
       const bSpeed = 540;
       const spawnDist = 16;
 
+      const activeSkin = getEquippedSkin();
+      const bulletCol = (activeSkin && activeSkin.primary) ? activeSkin.primary : mascot.bulletCol;
+      const bulletCore = (activeSkin && activeSkin.accent) ? activeSkin.accent : mascot.bulletCore;
+
       for (let i = 0; i < count; i++) {
         const offset = (i - (count - 1) / 2) * spreadStep;
         const a = baseAng + offset;
@@ -1812,8 +1831,8 @@
           dmg,
           bouncesLeft: bounces,
           radius: 5 + Math.min(3, Math.floor(upgrades.power * 0.6)),
-          col: mascot.bulletCol,
-          core: mascot.bulletCore,
+          col: bulletCol,
+          core: bulletCore,
           life: 1.5
         });
       }
@@ -2427,9 +2446,18 @@
         } else {
           // Player mascot
           const mascot = MASCOTS[selectedMascotIdx];
+          const eqSkin = getEquippedSkin();
           const blinkHide = player.invuln > 0 && Math.floor(animClock * 18) % 2 === 0;
           const shScale = Math.max(0.45, 1 - player.z / 95);
           pxEllipse(ctx, Math.round(player.x), Math.round(player.y + 13), Math.round(15 * shScale), Math.round(6 * shScale), 'rgba(4, 7, 18, 0.52)');
+          if (eqSkin && eqSkin.primary) {
+            ctx.save();
+            ctx.globalAlpha = 0.28 + Math.sin(animClock * 5) * 0.08;
+            pxEllipse(ctx, Math.round(player.x), Math.round(player.y + 11), 20, 8, eqSkin.primary);
+            ctx.globalAlpha = 0.7;
+            drawPxRing(player.x, player.y - player.z - 4, 22, eqSkin.accent || eqSkin.primary);
+            ctx.restore();
+          }
 
           // Orbital shield rings if active
           if (player.shieldCharges > 0) {
@@ -2438,7 +2466,7 @@
               const ox = Math.round(player.x + Math.cos(oa) * 26);
               const oy = Math.round(player.y - player.z + Math.sin(oa) * 22);
               pxEllipse(ctx, ox, oy, 5, 5, '#080c1e');
-              pxEllipse(ctx, ox, oy, 3, 3, '#38bdf8');
+              pxEllipse(ctx, ox, oy, 3, 3, (eqSkin && eqSkin.primary) ? eqSkin.primary : '#38bdf8');
               ctx.fillStyle = '#ffffff'; ctx.fillRect(ox - 1, oy - 1, 2, 2);
             }
           }
@@ -2451,6 +2479,15 @@
             ctx.translate(Math.round(player.x), Math.round(player.y - player.z));
             if (player.aimX < -0.15) ctx.scale(-1, 1);
             ctx.drawImage(spr, -20, -24, 40, 38);
+            if (eqSkin && eqSkin.primary) {
+              // Bandeau / couronne néon du skin équipé
+              ctx.fillStyle = '#080c1c';
+              ctx.fillRect(-10, -27, 20, 6);
+              ctx.fillStyle = eqSkin.primary;
+              ctx.fillRect(-9, -26, 18, 4);
+              ctx.fillStyle = eqSkin.accent || '#ffffff';
+              ctx.fillRect(-4, -25, 8, 2);
+            }
             ctx.restore();
           }
 
@@ -2712,6 +2749,66 @@
 
     buildCharSelector();
     resetGame(true);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver,
+        capture: () => ({
+          score,
+          summary: `VAGUE ${wave} • NIV ${level} • ${score.toLocaleString('fr-FR')} PTS`,
+          state: {
+            score,
+            wave,
+            waveTimer,
+            level,
+            xp,
+            xpNeeded,
+            hp,
+            selectedMascotIdx,
+            upgrades: { ...upgrades },
+            shieldCharges: player.shieldCharges,
+            zoneNumber,
+            currentZoneIdx,
+            lastMiniBossLevel,
+            px: player.x,
+            py: player.y
+          }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          if (typeof st.selectedMascotIdx === 'number' && MASCOTS[st.selectedMascotIdx]) {
+            selectedMascotIdx = st.selectedMascotIdx;
+            syncCharSelection();
+          }
+          resetGame(false);
+          score = Math.max(0, Math.round(Number(st.score) || 0));
+          wave = Math.max(1, Math.round(Number(st.wave) || 1));
+          waveTimer = Math.max(2, Number(st.waveTimer) || 18);
+          level = Math.max(1, Math.round(Number(st.level) || 1));
+          xpNeeded = calcXpNeeded(level);
+          xp = Math.max(0, Math.min(xpNeeded - 1, Math.round(Number(st.xp) || 0)));
+          hp = Math.max(1, Math.min(MAX_HP, Math.round(Number(st.hp) || MAX_HP)));
+          if (st.upgrades && typeof st.upgrades === 'object') {
+            Object.keys(upgrades).forEach((k) => {
+              upgrades[k] = Math.max(0, Math.round(Number(st.upgrades[k]) || 0));
+            });
+          }
+          player.shieldCharges = Math.max(0, Math.min(upgrades.shield || 0, Math.round(Number(st.shieldCharges) || 0)));
+          zoneNumber = Math.max(1, Math.round(Number(st.zoneNumber) || (Math.floor((level - 1) / 10) + 1)));
+          currentZoneIdx = (zoneNumber - 1) % ARENA_THEMES.length;
+          prevZoneIdx = currentZoneIdx;
+          zoneTransProgress = 1;
+          lastMiniBossLevel = Math.max(0, Math.round(Number(st.lastMiniBossLevel) || 0));
+          player.x = Math.max(ARENA_PAD + 20, Math.min(W - ARENA_PAD - 20, Number(st.px) || W / 2));
+          player.y = Math.max(ARENA_PAD + 20, Math.min(H - ARENA_PAD - 20, Number(st.py) || H / 2));
+          player.invuln = 1.4;
+          scoreEl.textContent = String(score);
+          waveEl.textContent = String(wave);
+          renderHearts();
+          updateXpUI();
+          showBanner(`REPRISE — VAGUE ${wave}`, '#4ade80', 1.6);
+        }
+      });
+    }
     requestAnimationFrame(tick);
   })();
   </script>

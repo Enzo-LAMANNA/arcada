@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=20">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .hud-score-wrap {
       display: inline-flex;
@@ -160,7 +160,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=47"></script>
+  <script src="../common.js?v=50"></script>
   <script>
   (function () {
     const canvas = document.getElementById('hockeyCanvas');
@@ -406,6 +406,30 @@
 
     const SPR_PLAYER_MALLET = buildMalletSprite({ light: '#a5f3fc', main: '#22d3ee', mid: '#0891b2', dark: '#164e63' });
     const SPR_PLAYER_MALLET_BOOST = buildMalletSprite({ light: '#ffffff', main: '#fef08a', mid: '#38bdf8', dark: '#0369a1' });
+    let cachedMalletSkinId = '__default__';
+    let activePlayerMalletSpr = SPR_PLAYER_MALLET;
+    let activePlayerMalletBoostSpr = SPR_PLAYER_MALLET_BOOST;
+    function getPlayerMalletSprites() {
+      const raw = (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+        ? window.ArcadaSkinEngine.getEquippedGameSkin('air-hockey')
+        : null;
+      const sid = raw ? (raw.id || 'custom') : '__default__';
+      if (sid !== cachedMalletSkinId) {
+        cachedMalletSkinId = sid;
+        if (!raw) {
+          activePlayerMalletSpr = SPR_PLAYER_MALLET;
+          activePlayerMalletBoostSpr = SPR_PLAYER_MALLET_BOOST;
+        } else {
+          const p = raw.palette || raw;
+          const main = p.primary || raw.primary || '#22d3ee';
+          const dark = p.secondary || raw.secondary || '#164e63';
+          const light = p.accent || raw.accent || '#a5f3fc';
+          activePlayerMalletSpr = buildMalletSprite({ light, main, mid: main, dark });
+          activePlayerMalletBoostSpr = buildMalletSprite({ light: '#ffffff', main: '#fef08a', mid: main, dark });
+        }
+      }
+      return { normal: activePlayerMalletSpr, boost: activePlayerMalletBoostSpr };
+    }
     const SPR_AI_MALLETS = {
       easy: buildMalletSprite({ light: '#bbf7d0', main: '#4ade80', mid: '#16a34a', dark: '#14532d' }),
       medium: buildMalletSprite({ light: '#fef08a', main: '#facc15', mid: '#d97706', dark: '#78350f' }),
@@ -717,8 +741,9 @@
     }
 
     function syncCanvasCursor() {
-      const smartPauseEl = document.getElementById('arcSmartPause') || document.querySelector('.arc-smart-pause:not(.hidden)');
-      const isPlayingActive = running && !paused && !gameOver && overlay.classList.contains('hidden') && !smartPauseEl;
+      const sp = document.getElementById('arcSmartPause');
+      const smartPauseOpen = Boolean(sp && !sp.classList.contains('hidden'));
+      const isPlayingActive = running && !paused && !gameOver && overlay.classList.contains('hidden') && !smartPauseOpen;
       canvas.classList.toggle('is-playing', isPlayingActive);
     }
 
@@ -785,6 +810,11 @@
       p1.vx = 0; p1.vy = 0;
       p1.prevX = p1.x; p1.prevY = p1.y;
       p1.boostTimer = 0;
+      if (pointerLockCtrl && pointerLockCtrl.isLocked()) {
+        pointerLockCtrl.setPos(p1.x, p1.y);
+        mouseX = p1.x;
+        mouseY = p1.y;
+      }
 
       ai.x = T_RIGHT - 115;
       ai.y = MID_Y;
@@ -896,12 +926,12 @@
       } else if (mouseActive) {
         const tx = Math.max(T_LEFT + 4 + MALLET_R, Math.min(MID_X - MALLET_R - 2, mouseX));
         const ty = Math.max(T_TOP + 6 + MALLET_R, Math.min(T_BOTTOM - 6 - MALLET_R, mouseY));
-        // Direct 1:1 responsive mapping to exact canvas pointer position (clamped step prevents tunneling)
-        const maxStep = (p1.boostTimer > 0 ? 1450 : 1250) * dt;
+        // Suivi chirurgical 1:1 sans lag (updatePuck effectue 8 sous-étapes balayées anti-tunneling)
+        const maxStep = (p1.boostTimer > 0 ? 3800 : 3200) * dt;
         const mdx = tx - p1.x;
         const mdy = ty - p1.y;
         const dist = Math.hypot(mdx, mdy);
-        if (dist > 0.25) {
+        if (dist > 0.15) {
           const step = Math.min(dist, maxStep);
           p1.x += (mdx / dist) * step;
           p1.y += (mdy / dist) * step;
@@ -1359,8 +1389,9 @@
       const pSpr = puck.hotTimer > 0 ? SPR_PUCK_HOT : SPR_PUCK;
       ctx.drawImage(pSpr, Math.round(puck.x - 18), Math.round(puck.y - 18), 36, 36);
 
-      // 8. Player mallet sprite (32x32 scaled 2x -> 64x64)
-      const mSpr = (p1.boostTimer > 0 || p1.flash > 0) ? SPR_PLAYER_MALLET_BOOST : SPR_PLAYER_MALLET;
+      // 8. Player mallet sprite (32x32 scaled 2x -> 64x64, avec skin boutique)
+      const pMalletSet = getPlayerMalletSprites();
+      const mSpr = (p1.boostTimer > 0 || p1.flash > 0) ? pMalletSet.boost : pMalletSet.normal;
       ctx.drawImage(mSpr, Math.round(p1.x - 30), Math.round(p1.y - 30), 60, 60);
 
       // Boost recharge arc pixel dots under player mallet
@@ -1461,27 +1492,73 @@
       setDirKey(e, false);
     });
 
+    let pointerLockCtrl = null;
+    const MALLET_CLAMP = {
+      minX: FRAME + MALLET_R,
+      maxX: MID_X - MALLET_R,
+      minY: FRAME + MALLET_R,
+      maxY: H - FRAME - MALLET_R
+    };
+
+    function getExactContentRect() {
+      if (window.ArcadaPointerLock && typeof window.ArcadaPointerLock.getContentRect === 'function') {
+        return window.ArcadaPointerLock.getContentRect(canvas);
+      }
+      return canvas.getBoundingClientRect();
+    }
+
     function setVirtualMouse(x, y) {
-      mouseX = Math.max(0, Math.min(canvas.width, x));
-      mouseY = Math.max(0, Math.min(canvas.height, y));
+      mouseX = Math.max(MALLET_CLAMP.minX, Math.min(MALLET_CLAMP.maxX, x));
+      mouseY = Math.max(MALLET_CLAMP.minY, Math.min(MALLET_CLAMP.maxY, y));
       mouseActive = true;
     }
 
+    function mapClientToCanvas(clientX, clientY) {
+      const contentRect = getExactContentRect();
+      if (!contentRect || !contentRect.width || !contentRect.height) return null;
+      return {
+        x: (clientX - contentRect.left) * (W / contentRect.width),
+        y: (clientY - contentRect.top) * (H / contentRect.height)
+      };
+    }
+
     if (window.ArcadaPointerLock) {
-      window.ArcadaPointerLock.attach(canvas, {
+      pointerLockCtrl = window.ArcadaPointerLock.attach(canvas, {
         isActive: () => running && !paused && !gameOver && overlay.classList.contains('hidden'),
         showCursor: false,
-        onMove: (x, y) => setVirtualMouse(x, y),
-        onDown: (x, y) => {
+        clampRect: MALLET_CLAMP,
+        onMove: (x, y, meta) => {
+          if (meta && !meta.locked && meta.event && typeof meta.event.clientX === 'number') {
+            const pt = mapClientToCanvas(meta.event.clientX, meta.event.clientY);
+            if (pt) {
+              setVirtualMouse(pt.x, pt.y);
+              return;
+            }
+          }
           setVirtualMouse(x, y);
+        },
+        onDown: (x, y, ev) => {
+          if (ev && typeof ev.clientX === 'number' && (!pointerLockCtrl || !pointerLockCtrl.isLocked())) {
+            const pt = mapClientToCanvas(ev.clientX, ev.clientY);
+            if (pt) setVirtualMouse(pt.x, pt.y);
+            else setVirtualMouse(x, y);
+          } else {
+            setVirtualMouse(x, y);
+          }
           triggerBoost();
+        },
+        onLockChange: (isLocked) => {
+          if (isLocked && pointerLockCtrl) {
+            pointerLockCtrl.setPos(p1.x, p1.y);
+            setVirtualMouse(p1.x, p1.y);
+          }
         }
       });
     } else {
       function updateMousePos(clientX, clientY) {
-        const rect = canvas.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        setVirtualMouse((clientX - rect.left) * (canvas.width / rect.width), (clientY - rect.top) * (canvas.height / rect.height));
+        const pt = mapClientToCanvas(clientX, clientY);
+        if (!pt) return;
+        setVirtualMouse(pt.x, pt.y);
       }
       window.addEventListener('pointermove', (e) => {
         if (!running || paused || gameOver) return;
@@ -1524,6 +1601,34 @@
 
     updateDiffUI();
     resetMatch(true);
+    if (window.ArcadaSave) {
+      window.ArcadaSave.register({
+        isPlaying: () => running && !gameOver && (p1Goals > 0 || p2Goals > 0 || roundNum > 1),
+        capture: () => ({
+          score: 0,
+          summary: `MANCHE ${roundNum} • SCORE ${p1Goals} - ${p2Goals} (${DIFFS[diff].label})`,
+          state: { diff, roundNum, p1Goals, p2Goals }
+        }),
+        restore: (st) => {
+          if (!st) return;
+          if (st.diff && DIFFS[st.diff]) {
+            diff = st.diff;
+            updateDiffUI();
+            window.dispatchEvent(new CustomEvent('arcada-diff-change', {
+              detail: { diff, best: wins }
+            }));
+          }
+          resetMatch(false);
+          roundNum = Math.max(1, Math.round(Number(st.roundNum) || 1));
+          p1Goals = Math.max(0, Math.min(WIN_GOALS - 1, Math.round(Number(st.p1Goals) || 0)));
+          p2Goals = Math.max(0, Math.min(WIN_GOALS - 1, Math.round(Number(st.p2Goals) || 0)));
+          scoreP1El.textContent = String(p1Goals);
+          scoreP2El.textContent = String(p2Goals);
+          updateDiffUI();
+          showBanner(`REPRISE — MANCHE ${roundNum}`, '#38bdf8', 1.4);
+        }
+      });
+    }
     requestAnimationFrame(tick);
   })();
   </script>

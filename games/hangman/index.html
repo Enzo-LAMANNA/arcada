@@ -10,12 +10,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .hangman-stage {
-      padding: 26px 24px 28px;
+      padding: 24px 22px 26px;
       flex-direction: column;
       gap: 20px;
+      background: #090d22;
     }
 
     .hangman-top {
@@ -23,17 +24,52 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: 32px;
+      gap: 28px;
       width: 100%;
     }
 
+    .gallows-frame {
+      position: relative;
+      padding: 6px;
+      background: #0d122d;
+      border: 3px solid #33417a;
+      box-shadow: 4px 4px 0 #040612;
+    }
+
     #penduCanvas {
-      width: 280px !important;
-      height: 240px !important;
+      width: 310px !important;
+      height: 250px !important;
       max-height: none !important;
-      background-color: #0b0f26;
-      border: 2px solid #262e5e;
-      border-radius: 8px;
+      display: block;
+      background-color: #070a1c;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .lives-strip {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 5px 8px;
+      background: #070a18;
+      border: 2px solid #252f61;
+    }
+
+    .life-pip {
+      width: 14px;
+      height: 14px;
+      background: #ff2a85;
+      border: 2px solid #050714;
+      box-shadow: inset 2px 2px 0 #fda4af, inset -2px -2px 0 #9d174d;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .life-pip.lost {
+      background: #1e2445;
+      box-shadow: inset 2px 2px 0 #121630;
+      opacity: 0.45;
     }
 
     .word-area {
@@ -41,89 +77,177 @@
       flex-direction: column;
       align-items: center;
       gap: 14px;
-      min-width: 300px;
+      min-width: 320px;
+      flex: 1;
+      max-width: 520px;
+    }
+
+    .word-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
     }
 
     .lang-pill {
-      font-size: 0.66rem;
-      padding: 4px 10px;
-      border-radius: 4px;
-      background-color: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      color: var(--cyan);
+      font-size: 0.62rem;
+      padding: 5px 10px;
+      background-color: #0d1d38;
+      border: 2px solid #38bdf8;
+      color: #67e8f9;
+      box-shadow: 2px 2px 0 #050714;
+      letter-spacing: 0.05em;
+    }
+
+    .len-pill {
+      font-size: 0.62rem;
+      padding: 5px 10px;
+      background-color: #1f133b;
+      border: 2px solid #a855f7;
+      color: #e9d5ff;
+      box-shadow: 2px 2px 0 #050714;
+      letter-spacing: 0.05em;
     }
 
     .word-slots {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 10px;
+      gap: 8px;
+      padding: 12px 14px;
+      background: #0c112b;
+      border: 3px solid #293469;
+      box-shadow: inset 0 0 0 2px #070a18, 4px 4px 0 #040612;
+      min-width: 280px;
     }
 
     .letter-slot {
-      width: 40px;
-      height: 48px;
-      border-bottom: 4px solid var(--purple-title);
+      width: 36px;
+      height: 44px;
+      background: #12183b;
+      border: 2px solid #2b3873;
+      border-bottom: 4px solid #38bdf8;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.5rem;
+      font-size: 1.35rem;
       font-weight: 700;
       color: #ffffff;
+      text-shadow: 2px 2px 0 #050714;
+    }
+
+    .letter-slot.is-found {
+      background: #102a30;
+      border-color: #22d3ee;
+      border-bottom-color: #4ade80;
+      color: #bbf7d0;
     }
 
     .letter-slot.revealed-miss {
-      color: var(--pink);
-      border-bottom-color: var(--pink);
+      background: #2e0f24;
+      color: #ff5c9c;
+      border-color: #9d174d;
+      border-bottom-color: #ff2a85;
     }
 
     .status-msg {
-      font-size: 0.78rem;
+      font-size: 0.72rem;
       color: var(--yellow);
-      min-height: 22px;
+      min-height: 24px;
+      padding: 6px 12px;
+      background: #0b1026;
+      border: 2px solid #252e5c;
       text-align: center;
+      letter-spacing: 0.03em;
+    }
+
+    .lang-switch-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .lang-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.64rem;
+      font-weight: 700;
+      padding: 7px 12px;
+      background: #12183b;
+      border: 2px solid #394485;
+      color: #94a3c4;
+      cursor: pointer;
+      box-shadow: 2px 2px 0 #050714;
+      transition: transform 0.08s ease, border-color 0.1s ease, color 0.1s ease;
+    }
+
+    .lang-btn:hover {
+      transform: translate(-1px, -1px);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+
+    .lang-btn.active {
+      background: #0e3a59;
+      border-color: #22d3ee;
+      color: #ffffff;
+      box-shadow: 0 0 0 2px #050714, 2px 2px 0 #050714;
     }
 
     .keyboard {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 8px;
+      gap: 7px;
       max-width: 780px;
+      padding: 12px;
+      background: #0b1028;
+      border: 3px solid #263166;
+      box-shadow: 4px 4px 0 #040612;
     }
 
     .key-btn {
-      width: 48px;
-      height: 46px;
-      border-radius: 6px;
-      background-color: #151a3b;
-      border: 1px solid #2c356d;
+      width: 46px;
+      height: 44px;
+      background-color: #161d45;
+      border: 2px solid #3b4a8c;
       color: #f8fafc;
-      font-size: 0.92rem;
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.9rem;
       font-weight: 700;
-      transition: transform 0.1s ease, background-color 0.14s ease;
+      box-shadow: 3px 3px 0 #050714;
+      cursor: pointer;
+      transition: transform 0.08s ease, background-color 0.1s ease, border-color 0.1s ease;
     }
 
     .key-btn:hover:not(:disabled) {
-      border-color: var(--cyan);
-      transform: translateY(-2px);
+      border-color: #22d3ee;
+      background-color: #1f2b63;
+      transform: translate(-1px, -1px);
+    }
+
+    .key-btn:active:not(:disabled) {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0 #050714;
     }
 
     .key-btn.good {
-      background-color: var(--green);
-      color: #0a1604;
-      border-color: var(--green);
+      background-color: #15803d;
+      color: #ecfdf5;
+      border-color: #4ade80;
+      box-shadow: 1px 1px 0 #050714;
     }
 
     .key-btn.bad {
-      background-color: #2b132a;
+      background-color: #2a1026;
       color: #ff5c9c;
-      border-color: #5c1c42;
-      opacity: 0.65;
+      border-color: #6b1d47;
+      box-shadow: 1px 1px 0 #050714;
+      opacity: 0.55;
     }
   </style>
 </head>
-<body data-disable-h-shortcut="true">
+<body data-disable-h-shortcut="true" data-no-duo="true">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-mini">ARCADA <span>/ PENDU</span></div>
@@ -134,43 +258,46 @@
   <main class="game-wrapper">
     <div class="game-header">
       <h1>LE PENDU</h1>
-      <p>Catégorie PUZZLE — Mots aléatoires en Français ou en Anglais</p>
+      <p>Catégorie PUZZLE — Pixel art Night City, 7 vies et plus de 400 mots variés en Français ou Anglais</p>
     </div>
 
     <div class="controls-bar">
-      <div class="ctrl-group">
+      <div class="ctrl-group lang-switch-bar">
         <span class="ctrl-group-label">LANGUE :</span>
-        <button type="button" class="ctrl-btn active" data-lang="fr">FRANÇAIS</button>
-        <button type="button" class="ctrl-btn" data-lang="en">ANGLAIS</button>
-        <button type="button" class="ctrl-btn" data-lang="mix">ALÉATOIRE</button>
-      </div>
-      <div class="ctrl-group">
-        <span class="ctrl-group-label">DIFF :</span>
-        <button type="button" class="ctrl-btn" data-diff="easy">FACILE</button>
-        <button type="button" class="ctrl-btn diff-active" data-diff="medium">MOYEN</button>
-        <button type="button" class="ctrl-btn" data-diff="hard">DIFFICILE</button>
+        <button type="button" class="lang-btn active" data-lang="fr">FRANÇAIS</button>
+        <button type="button" class="lang-btn" data-lang="en">ANGLAIS</button>
       </div>
       <button type="button" id="btnRestart" class="ctrl-btn btn-restart">NOUVEAU MOT</button>
     </div>
 
     <div class="hud-bar">
       <div class="hud-item">
-        <span class="hud-label">ESSAIS RESTANTS</span>
-        <span class="hud-value" style="color: var(--pink)" id="triesEl">7</span>
+        <span class="hud-label">VIES RESTANTES</span>
+        <span class="hud-value" style="color: var(--pink)" id="triesEl">7 / 7</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">SÉRIE GAGNÉE</span>
         <span class="hud-value" style="color: var(--green)" id="streakEl">0</span>
       </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD SÉRIE</span>
+        <span class="hud-value" style="color: var(--yellow)" id="bestEl">0</span>
+      </div>
     </div>
 
     <div class="game-stage hangman-stage">
       <div class="hangman-top">
-        <canvas id="penduCanvas" width="280" height="240"></canvas>
+        <div class="gallows-frame">
+          <canvas id="penduCanvas" width="310" height="250"></canvas>
+          <div class="lives-strip" id="livesStrip" aria-label="Vies restantes"></div>
+        </div>
         <div class="word-area">
-          <span class="lang-pill" id="wordLangPill">MOT EN FRANÇAIS</span>
+          <div class="word-meta-row">
+            <span class="lang-pill" id="wordLangPill">FRANÇAIS</span>
+            <span class="len-pill" id="wordLenPill">0 LETTRES</span>
+          </div>
           <div class="word-slots" id="wordSlots"></div>
-          <div class="status-msg" id="statusMsg">Choisis une lettre au clavier ou à la souris.</div>
+          <div class="status-msg" id="statusMsg">Tape une lettre au clavier (A-Z) ou clique ci-dessous.</div>
         </div>
       </div>
       <div class="keyboard" id="keyboard"></div>
@@ -178,8 +305,9 @@
 
     <div class="keys-help">
       <span><strong>JOUER :</strong> Clique ou tape les lettres A-Z</span>
+      <span><strong>LANGUE :</strong> Français (défaut) ou Anglais</span>
       <span><strong>ENTRÉE :</strong> Nouveau mot</span>
-      <span><strong>ÉCHAP :</strong> Retour au Dashboard</span>
+      <span><strong>ÉCHAP :</strong> Retour</span>
     </div>
   </main>
 
@@ -187,224 +315,527 @@
     &lsaquo; RETOUR <kbd>ÉCHAP</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
-    const WORDS_FR = [
-      'ARCADE','PIXEL','ORDINATEUR','CLAVIER','AVENTURE','PLANETE','GALAXIE','DRAGON','CHEVALIER','DONJON',
-      'MYSTERE','LABYRINTHE','VICTOIRE','CHAMPION','HORIZON','VOLCAN','OCEAN','TEMPETE','ECLAIR','ETOILE',
-      'FANTOME','SERPENT','VOITURE','CIRCUIT','COURSE','BOUCLIER','EPEE','COURONNE','TRESOR','MAGIE',
-      'ROBOT','LASER','SPATIAL','COMETE','NEBULEUSE','FORET','MONTAGNE','RIVIERE','NUAGE','SOLEIL',
-      'LUMIERE','OMBRE','MUSIQUE','CONSOLE','MANETTE','ECRAN','NIVEAU','SCORE','DEFI','STRATEGIE',
-      'ECHIQUIER','LOGIQUE','ENIGME','RAPIDE','TURBO','VITESSE','POULET','OISEAU','DINOSAURE','CHATEAU'
-    ];
-    const WORDS_EN = [
-      'ARCADE','PIXEL','COMPUTER','KEYBOARD','ADVENTURE','PLANET','GALAXY','DRAGON','KNIGHT','DUNGEON',
-      'MYSTERY','LABYRINTH','VICTORY','CHAMPION','HORIZON','VOLCANO','OCEAN','STORM','LIGHTNING','STARLIGHT',
-      'PHANTOM','SERPENT','RACER','CIRCUIT','SPEEDWAY','SHIELD','SWORD','CROWN','TREASURE','WIZARD',
-      'ROBOT','LASER','SPACESHIP','COMET','NEBULA','FOREST','MOUNTAIN','RIVER','CLOUD','SUNSET',
-      'SHADOW','CONSOLE','JOYSTICK','SCREEN','LEVEL','HIGHSCORE','CHALLENGE','STRATEGY','CHESSBOARD','PUZZLE',
-      'CHICKEN','FLAPPY','DINOSAUR','CASTLE','PORTAL','QUEST','TURBO','ASTEROID','INVADER','MATRIX'
-    ];
+      'use strict';
 
-    const DIFFS = { easy: 9, medium: 7, hard: 5 };
+      // 220+ mots variés en Français (4 à 13 lettres, thèmes variés, A-Z pur sans accents)
+      const WORDS_FR = [
+        // Courts (4-5 lettres)
+        'LUNE','VENT','PLUIE','NEIGE','NUAGE','ARBRE','FLEUR','HERBE','ROCHE','SABLE',
+        'PLAGE','VAGUE','PHARE','VOILE','ANCRE','PORT','PONT','TOUR','MUR','PORTE',
+        'CLEF','LIVRE','PLUME','ENCRE','CARTE','BOITE','VERRE','TASSE','TABLE','LAMPE',
+        'FEU','GLACE','ORAGE','BRUME','GIVRE','SOLEIL','ASTRE','COMETE','OMBRE','LUEUR',
+        'CHANT','NOTE','PIANO','HARPE','FLUTE','TAMBOUR','DANSE','SCENE','FILM','IMAGE',
+        'RENARD','LOUP','OURS','CERF','AIGLE','HIBOU','TIGRE','LION','ZEBRE','PANDA',
+        'KOALA','SINGE','CYGNE','CORAL','REQUIN','PIEUVRE','CRABE','TORTUE','BALEINE','DAUPHIN',
+        'PIXEL','SCORE','LASER','ROBOT','CYBER','NEON','DRONE','RADAR','SONAR','CABLE',
+        'PUCE','CODE','VIRUS','CLONE','PHASE','TURBO','NITRO','RALLY','SPORT','BALLON',
+        'EPEE','ARC','LANCE','ARMURE','CASQUE','BOTTE','CAPE','BAGUETTE','MAGIE','SORT',
+        // Moyens (6-8 lettres)
+        'ARCADE','CONSOLE','MANETTE','CLAVIER','SOURIS','ECRAN','SERVEUR','RESEAU','LOGICIEL','FICHIER',
+        'DOSSIER','MEMOIRE','DONNEES','CAPTEUR','CIRCUIT','MOTEUR','TURBINE','ENERGIE','BATTERIE','COURANT',
+        'PLANETE','GALAXIE','ETOILE','ECLIPSE','GRAVITE','ORBITE','FUSEE','STATION','NAVIRE','CAPSULE',
+        'METEORE','CRATERE','HORIZON','AURORE','ZENITH','COSMOS','UNIVERS','ATOME','QUARTZ','CRISTAL',
+        'DIAMANT','EMERAUDE','SAPHIR','RUBIS','TOPAZE','AMBRE','ARGENT','CUIVRE','TITANE','ACIER',
+        'VOLCAN','CANYON','GLACIER','CASCADE','RIVIERE','TORRENT','MARAIS','PRAIRIE','SAVANE','JUNGLE',
+        'DESERT','OASIS','FALAISE','COLLINE','SOMMET','VALLEE','CAVERNE','GROTTE','FORET','SENTIER',
+        'TEMPETE','CYCLONE','TORNADE','FOUDRE','ECLAIR','TONNERRE','ARCENCIEL','BROUILLARD','AVALANCHE','SEISME',
+        'DRAGON','GRIFFON','PHENIX','LICORNE','FANTOME','SPECTRE','VAMPIRE','SORCIER','PALADIN','SAMOURAI',
+        'CHEVALIER','VIKING','PIRATE','CORSAIR','CAPITAINE','GARDIEN','CHASSEUR','VOYAGEUR','PILOTE','ARTISTE',
+        'CHATEAU','DONJON','CITADELLE','FORTERESSE','PALAIS','TEMPLE','PYRAMIDE','STATUE','COLONNE','JARDIN',
+        'MUSEE','THEATRE','CINEMA','GALERIE','MARCHE','QUARTIER','AVENUE','RUELLE','METRO','TRAMWAY',
+        'HORLOGE','BOUSSOLE','JUMELLES','LUNETTES','LANTERNE','BOUGIE','MIROIR','CADRAN','PENDULE','SABLIER',
+        'VIOLON','GUITARE','BATTERIE','TROMPETTE','SAXOPHONE','MELODIE','RYTHME','ACCORD','CONCERT','OPERA',
+        'POMME','CERISE','FRAISE','ORANGE','BANANE','MANGUE','ANANAS','RAISIN','PECHE','ABRICOT',
+        'CHOCOLAT','VANILLE','CARAMEL','BISCUIT','GATEAU','BRIOCHE','CROISSANT','FROMAGE','NOISETTE','AMANDE',
+        // Longs (9-13 lettres)
+        'ORDINATEUR','ALGORITHME','PROGRAMME','PROCESSEUR','PERIPHERIQUE','SYNTHETISEUR','HOLOGRAMME','CYBERNETIQUE',
+        'LABYRINTHE','CATACOMBES','OBSERVATOIRE','PLANETARIUM','CONSTELLATION','ASTRONAUTE','COSMONAUTE','TELESCOPE',
+        'MICROSCOPE','LABORATOIRE','EXPERIENCE','DECOUVERTE','INVENTION','ELECTRICITE','MAGNETISME','GRAVITATION',
+        'ARCHITECTURE','CATHEDRALE','BIBLIOTHEQUE','UNIVERSITE','AMPHITHEATRE','PASSERELLE','GRATTECIEL','METROPOLIS',
+        'PHOTOGRAPHIE','CINEMATOGRAPHE','ILLUSTRATION','CALLIGRAPHIE','SCULPTURE','AQUARELLE','MOSAIQUE','TAPISSERIE',
+        'EXPEDITION','EXPLORATION','NAVIGATION','TRAVERSEE','AVENTURIER','CARTOGRAPHIE','ARCHIPEL','PENINSULE',
+        'METEOROLOGIE','CLIMATOLOGIE','ECOSYSTEME','BIODIVERSITE','PHOTOSYNTHESE','CHLOROPHYLLE','PALEONTOLOGIE','DINOSAURE',
+        'STRATEGIE','TACTIQUE','CHAMPIONNAT','TOURNOI','CLASSEMENT','ADVERSAIRE','PROGRESSION','COMPETITION',
+        'ENCHANTEMENT','ALCHIMISTE','CHRONIQUE','LEGENDES','MYTHOLOGIE','CHEVALERIE','COURONNEMENT','SOUVERAIN'
+      ];
 
-    const canvas = document.getElementById('penduCanvas');
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+      // 220+ varied English words (4 to 13 letters, pure A-Z, diverse themes)
+      const WORDS_EN = [
+        // Short (4-5 letters)
+        'MOON','WIND','RAIN','SNOW','CLOUD','TREE','LEAF','ROCK','SAND','WAVE',
+        'BEACH','SHIP','SAIL','PORT','TOWER','WALL','GATE','DOOR','BOOK','QUILL',
+        'CARD','LAMP','FIRE','FROST','STORM','MIST','STAR','DUSK','DAWN','GLOW',
+        'SONG','NOTE','PIANO','FLUTE','DRUM','STAGE','FILM','FRAME','PIXEL','SCORE',
+        'LASER','ROBOT','CYBER','NEON','DRONE','RADAR','SONAR','CABLE','CHIP','CODE',
+        'CLONE','PHASE','TURBO','NITRO','RALLY','SPORT','SWORD','ARROW','ARMOR','SHIELD',
+        'CROWN','MAGIC','SPELL','WAND','QUEST','GUILD','RELIC','VAULT','CRYPT','RUINS',
+        'FOXES','WOLF','BEAR','DEER','EAGLE','TIGER','LION','ZEBRA','PANDA','KOALA',
+        'WHALE','SHARK','CORAL','SQUID','OTTER','RAVEN','FALCON','HAWK','COBRA','VIPER',
+        // Medium (6-8 letters)
+        'ARCADE','CONSOLE','GAMEPAD','JOYSTICK','KEYBOARD','MONITOR','SERVER','NETWORK','PROGRAM','DATASET',
+        'MEMORY','STORAGE','SENSOR','CIRCUIT','ENGINE','TURBINE','BATTERY','VOLTAGE','CURRENT','SIGNAL',
+        'PLANET','GALAXY','NEBULA','ECLIPSE','GRAVITY','ORBITAL','ROCKET','STATION','SHUTTLE','CAPSULE',
+        'METEOR','CRATER','HORIZON','AURORA','ZENITH','COSMOS','QUARTZ','CRYSTAL','DIAMOND','EMERALD',
+        'SAPPHIRE','TOPAZ','SILVER','COPPER','BRONZE','COBALT','CARBON','TITANIUM','PLASMA','PHOTON',
+        'VOLCANO','CANYON','GLACIER','WATERFALL','RIVER','STREAM','MEADOW','SAVANNA','JUNGLE','DESERT',
+        'PLATEAU','VALLEY','CAVERN','FOREST','TIMBER','SUMMIT','CLIFFS','ISLAND','HARBOR','LAGOON',
+        'TEMPEST','CYCLONE','TORNADO','THUNDER','LIGHTNING','BLIZZARD','MONSOON','DROUGHT','TREMOR','AVALANCHE',
+        'DRAGON','GRIFFIN','PHOENIX','UNICORN','PHANTOM','SPECTER','VAMPIRE','WIZARD','PALADIN','SAMURAI',
+        'KNIGHT','VIKING','PIRATE','CAPTAIN','WARDEN','HUNTER','RANGER','VOYAGER','PILOT','PAINTER',
+        'CASTLE','DUNGEON','CITADEL','FORTRESS','PALACE','TEMPLE','PYRAMID','STATUE','PILLAR','GARDEN',
+        'MUSEUM','THEATER','CINEMA','GALLERY','MARKET','DISTRICT','AVENUE','SUBWAY','TRAMWAY','BRIDGE',
+        'COMPASS','LANTERN','CANDLE','MIRROR','CLOCKWORK','PENDULUM','HOURGLASS','TELESCOPE','BINOCULAR','JOURNAL',
+        'VIOLIN','GUITAR','TRUMPET','SAXOPHONE','MELODY','RHYTHM','CHORUS','CONCERT','SYMPHONY','HARMONY',
+        'CHERRY','ORANGE','BANANA','MANGO','PAPAYA','GRAPES','PEACHES','APRICOT','ALMOND','WALNUT',
+        'VANILLA','CARAMEL','BISCUIT','PANCAKE','PRETZEL','MUFFIN','WAFFLE','CUSTARD','CINNAMON','ESPRESSO',
+        // Long (9-13 letters)
+        'COMPUTER','ALGORITHM','PROCESSOR','SYNTHESIZER','HOLOGRAM','CYBERNETICS','MAINFRAME','ENCRYPTION',
+        'LABYRINTH','CATACOMBS','OBSERVATORY','PLANETARIUM','CONSTELLATION','ASTRONAUT','COSMONAUT','SPACECRAFT',
+        'MICROSCOPE','LABORATORY','EXPERIMENT','DISCOVERY','INVENTION','ELECTRICITY','MAGNETISM','GRAVITATION',
+        'ARCHITECTURE','CATHEDRAL','UNIVERSITY','AMPHITHEATER','SKYSCRAPER','METROPOLIS','BOARDWALK','LIGHTHOUSE',
+        'PHOTOGRAPHY','ANIMATION','ILLUSTRATION','CALLIGRAPHY','SCULPTURE','WATERCOLOR','TAPESTRY','PORTRAIT',
+        'EXPEDITION','EXPLORATION','NAVIGATION','ADVENTURER','CARTOGRAPHY','ARCHIPELAGO','PENINSULA','CONTINENT',
+        'METEOROLOGY','ECOSYSTEM','BIODIVERSITY','DINOSAURS','PALEONTOLOGY','ATMOSPHERE','STRATOSPHERE','BIOSPHERE',
+        'STRATEGY','CHAMPIONSHIP','TOURNAMENT','LEADERBOARD','CHALLENGER','PROGRESSION','COMPETITION','SPEEDRUNNER',
+        'ENCHANTMENT','ALCHEMIST','CHRONICLE','MYTHOLOGY','SOVEREIGN','LEGENDARY','DIMENSION','TELEPORTER'
+      ];
 
-    const triesEl = document.getElementById('triesEl');
-    const streakEl = document.getElementById('streakEl');
-    const wordLangPill = document.getElementById('wordLangPill');
-    const wordSlots = document.getElementById('wordSlots');
-    const statusMsg = document.getElementById('statusMsg');
-    const keyboard = document.getElementById('keyboard');
-    const btnRestart = document.getElementById('btnRestart');
+      // Deduplicate & sanitize lists
+      const DICT = {
+        fr: Array.from(new Set(WORDS_FR.map(w => w.replace(/[^A-Z]/g, '')).filter(w => w.length >= 4))),
+        en: Array.from(new Set(WORDS_EN.map(w => w.replace(/[^A-Z]/g, '')).filter(w => w.length >= 4)))
+      };
 
-    let langMode = 'fr';
-    let diff = 'hard';
-    let currentWord = '';
-    let currentWordLang = 'FR';
-    let guessed = new Set();
-    let wrongCount = 0;
-    let maxWrong = 7;
-    let streak = 0;
-    let finished = false;
-    let lastWord = '';
+      const MAX_LIVES = 7;
+      const BEST_KEY = 'arcada_hangman_best';
 
-    function pickRandomWord() {
-      let useLang = langMode;
-      if (langMode === 'mix') useLang = Math.random() < 0.5 ? 'fr' : 'en';
-      const list = useLang === 'fr' ? WORDS_FR : WORDS_EN;
-      let w = list[Math.floor(Math.random() * list.length)];
-      if (w === lastWord) w = list[(list.indexOf(w) + 1) % list.length];
-      lastWord = w;
-      currentWordLang = useLang === 'fr' ? 'FRANÇAIS' : 'ANGLAIS';
-      return w;
-    }
+      const canvas = document.getElementById('penduCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
 
-    function drawGallows() {
-      ctx.fillStyle = '#0b0f26';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const triesEl = document.getElementById('triesEl');
+      const streakEl = document.getElementById('streakEl');
+      const bestEl = document.getElementById('bestEl');
+      const livesStrip = document.getElementById('livesStrip');
+      const wordLangPill = document.getElementById('wordLangPill');
+      const wordLenPill = document.getElementById('wordLenPill');
+      const wordSlots = document.getElementById('wordSlots');
+      const statusMsg = document.getElementById('statusMsg');
+      const keyboard = document.getElementById('keyboard');
+      const btnRestart = document.getElementById('btnRestart');
+      const langBtns = document.querySelectorAll('[data-lang]');
 
-      // Potence pixel art
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(36, 206, 120, 10);
-      ctx.fillRect(66, 28, 12, 180);
-      ctx.fillRect(66, 28, 118, 12);
-      ctx.fillRect(78, 52, 22, 8);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(172, 40, 6, 26);
+      let langMode = 'fr'; // Français par défaut
+      let currentWord = '';
+      let guessed = new Set();
+      let wrongCount = 0;
+      let maxWrong = MAX_LIVES;
+      let streak = 0;
+      let bestStreak = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0);
+      let finished = false;
+      let lastWords = [];
 
-      // On mappe le nombre d'erreurs sur 9 étapes visuelles
-      const ratio = wrongCount / maxWrong;
-      const stage = Math.round(ratio * 9);
+      bestEl.textContent = String(bestStreak);
 
-      ctx.fillStyle = '#38bdf8';
-      if (stage >= 1) { ctx.fillRect(159, 66, 32, 30); } // tête
-      if (stage >= 2) { ctx.fillStyle = '#090b1c'; ctx.fillRect(166, 75, 5, 5); ctx.fillRect(179, 75, 5, 5); ctx.fillStyle = '#38bdf8'; }
-      if (stage >= 3) { ctx.fillRect(171, 96, 8, 48); } // torse
-      if (stage >= 4) { ctx.fillRect(148, 106, 24, 8); } // bras gauche
-      if (stage >= 5) { ctx.fillRect(178, 106, 24, 8); } // bras droit
-      if (stage >= 6) { ctx.fillRect(156, 144, 16, 8); ctx.fillRect(156, 144, 8, 34); } // jambe gauche
-      if (stage >= 7) { ctx.fillRect(178, 144, 16, 8); ctx.fillRect(186, 144, 8, 34); } // jambe droite
-      if (stage >= 8) { ctx.fillStyle = '#ff1b7c'; ctx.fillRect(166, 87, 18, 4); } // bouche triste
-      if (stage >= 9) {
-        ctx.fillStyle = '#ff1b7c';
-        ctx.fillRect(165, 74, 7, 7);
-        ctx.fillRect(178, 74, 7, 7);
-      }
-    }
-
-    function renderWord() {
-      wordSlots.innerHTML = currentWord.split('').map(ch => {
-        const show = guessed.has(ch) || finished;
-        const missed = finished && !guessed.has(ch);
-        return `<div class="letter-slot ${missed ? 'revealed-miss' : ''}">${show ? ch : ''}</div>`;
-      }).join('');
-    }
-
-    function renderKeyboard() {
-      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-      keyboard.innerHTML = letters.map(l => {
-        const used = guessed.has(l);
-        const cls = used ? (currentWord.includes(l) ? 'good' : 'bad') : '';
-        return `<button type="button" class="key-btn ${cls}" data-letter="${l}" ${used || finished ? 'disabled' : ''}>${l}</button>`;
-      }).join('');
-
-      keyboard.querySelectorAll('.key-btn').forEach(btn => {
-        btn.addEventListener('click', () => tryLetter(btn.dataset.letter));
-      });
-    }
-
-    function tryLetter(letter) {
-      if (finished || guessed.has(letter)) return;
-      guessed.add(letter);
-
-      if (!currentWord.includes(letter)) {
-        wrongCount++;
-      }
-
-      const won = currentWord.split('').every(ch => guessed.has(ch));
-      const lost = wrongCount >= maxWrong;
-
-      if (won) {
-        finished = true;
-        streak++;
-        streakEl.textContent = streak;
-        window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: streak, gameId: 'hangman', force: true } }));
-        statusMsg.style.color = 'var(--green)';
-        statusMsg.textContent = `BRAVO ! MOT TROUVÉ : ${currentWord} • ENTRÉE POUR CONTINUER`;
-      } else if (lost) {
-        finished = true;
-        const prevStreak = streak;
-        if (prevStreak > 0) window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: prevStreak, gameId: 'hangman' } }));
-        streak = 0;
-        streakEl.textContent = '0';
-        statusMsg.style.color = 'var(--pink)';
-        statusMsg.textContent = `PERDU ! LE MOT ÉTAIT : ${currentWord} • ENTRÉE POUR REJOUER`;
-      } else {
-        statusMsg.style.color = 'var(--yellow)';
-        statusMsg.textContent = currentWord.includes(letter) ? `BIEN JOUÉ ! (${letter})` : `RATÉ... PAS DE ${letter}`;
+      function getEquippedSkinPalette() {
+        const raw = (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function')
+          ? window.ArcadaSkinEngine.getEquippedGameSkin('hangman')
+          : null;
+        if (!raw) return null;
+        const p = raw.palette || raw;
+        return {
+          primary: p.primary || raw.primary || '#38bdf8',
+          secondary: p.secondary || raw.secondary || '#1e3a8a',
+          accent: p.accent || raw.accent || '#facc15'
+        };
       }
 
-      triesEl.textContent = Math.max(0, maxWrong - wrongCount);
-      drawGallows();
-      renderWord();
-      renderKeyboard();
-    }
-
-    function resetGame() {
-      maxWrong = DIFFS[diff];
-      currentWord = pickRandomWord();
-      guessed = new Set();
-      wrongCount = 0;
-      finished = false;
-      triesEl.textContent = maxWrong;
-      wordLangPill.textContent = `MOT EN ${currentWordLang} (${currentWord.length} LETTRES)`;
-      statusMsg.style.color = 'var(--yellow)';
-      statusMsg.textContent = 'Tape une lettre au clavier (A-Z) ou clique ci-dessous.';
-      drawGallows();
-      renderWord();
-      renderKeyboard();
-    }
-
-    window.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key.toUpperCase();
-      if (/^[A-Z]$/.test(k)) {
-        tryLetter(k);
+      function playSfx(kind) {
+        if (window.ArcadaAudio && typeof window.ArcadaAudio.playSfx === 'function') {
+          try { window.ArcadaAudio.playSfx(kind); } catch (_) {}
+        }
       }
-    });
 
-    document.querySelectorAll('[data-lang]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        langMode = btn.dataset.lang;
-        document.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('active', b === btn));
-        resetGame();
-      });
-    });
+      function pickRandomWord() {
+        const list = DICT[langMode] || DICT.fr;
+        // Favorise une vraie variété de longueurs aléatoires (courts, moyens, longs)
+        let w = list[Math.floor(Math.random() * list.length)];
+        for (let tries = 0; tries < 24; tries++) {
+          const cand = list[Math.floor(Math.random() * list.length)];
+          if (!lastWords.includes(cand)) {
+            w = cand;
+            break;
+          }
+        }
+        lastWords.push(w);
+        if (lastWords.length > 25) lastWords.shift();
+        return w;
+      }
 
-    document.querySelectorAll('[data-diff]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        diff = btn.dataset.diff;
-        document.querySelectorAll('[data-diff]').forEach(b => b.classList.toggle('diff-active', b === btn));
-        resetGame();
-      });
-    });
+      function renderLivesPips() {
+        const rem = Math.max(0, maxWrong - wrongCount);
+        triesEl.textContent = `${rem} / ${maxWrong}`;
+        livesStrip.innerHTML = '';
+        for (let i = 0; i < maxWrong; i++) {
+          const pip = document.createElement('span');
+          pip.className = 'life-pip' + (i >= rem ? ' lost' : '');
+          livesStrip.appendChild(pip);
+        }
+      }
 
-    btnRestart.addEventListener('click', resetGame);
-    resetGame();
-    if (window.ArcadaSave) {
-      window.ArcadaSave.register({
-        isPlaying: () => !finished && (guessed.size > 0 || streak > 0),
-        capture: () => ({
-          score: streak,
-          summary: `SÉRIE ${streak} • ${Math.max(0, maxWrong - wrongCount)} ESSAIS RESTANTS`,
-          state: { langMode, diff, currentWord, currentWordLang, guessed: [...guessed], wrongCount, maxWrong, streak }
-        }),
-        restore: (st) => {
-          if (!st || !st.currentWord) return;
-          langMode = st.langMode || 'fr';
-          diff = st.diff || 'hard';
-          currentWord = String(st.currentWord);
-          currentWordLang = st.currentWordLang || 'FRANÇAIS';
-          guessed = new Set(Array.isArray(st.guessed) ? st.guessed : []);
-          wrongCount = Number(st.wrongCount) || 0;
-          maxWrong = Number(st.maxWrong) || DIFFS[diff] || 5;
-          streak = Number(st.streak) || 0;
-          finished = false;
-          triesEl.textContent = Math.max(0, maxWrong - wrongCount);
+      // Dessin pixel art Night City Lo-Fi avec EXACTEMENT 7 étapes distinctes bien synchronisées :
+      // 1: Potence complète | 2: Corde | 3: Tête | 4: Torse | 5: Bras gauche | 6: Bras droit | 7: Jambes (+ KO)
+      function drawGallows() {
+        const W = canvas.width;
+        const H = canvas.height;
+        const px = (x, y, w, h, col) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+        };
+
+        // 1. Ciel Night City pixel art en bandes
+        px(0, 0, W, 62, '#070a1c');
+        px(0, 62, W, 64, '#0f1336');
+        px(0, 126, W, 64, '#191a4a');
+        px(0, 190, W, 60, '#121536');
+
+        // Étoiles pixel art + Lune lo-fi
+        const stars = [[22,18],[56,36],[98,20],[144,30],[238,24],[278,44],[262,16],[40,74],[288,82],[16,50]];
+        stars.forEach(([sx, sy], i) => {
+          px(sx, sy, i % 3 === 0 ? 3 : 2, i % 3 === 0 ? 3 : 2, i % 2 === 0 ? '#67e8f9' : '#fef08a');
+        });
+        // Lune pixelisée
+        px(252, 26, 20, 20, '#38bdf8');
+        px(254, 28, 16, 16, '#e0f2fe');
+        px(262, 30, 8, 8, '#0f1336');
+
+        // Skyline Night City lointaine
+        const bldgs = [
+          [8, 138, 30, 74, '#0c102b', '#22d3ee'],
+          [42, 152, 24, 60, '#0f1435', '#ff2a85'],
+          [194, 146, 28, 66, '#0c102b', '#a855f7'],
+          [226, 128, 34, 84, '#11163b', '#22d3ee'],
+          [264, 150, 38, 62, '#0c102b', '#facc15']
+        ];
+        bldgs.forEach(([bx, by, bw, bh, bc, nc]) => {
+          px(bx, by, bw, bh, bc);
+          px(bx, by, bw, 2, nc);
+          for (let wy = by + 8; wy < 204; wy += 12) {
+            for (let wx = bx + 5; wx < bx + bw - 7; wx += 9) {
+              px(wx, wy, 4, 5, ((wx + wy) % 3 === 0) ? nc : '#1e2754');
+            }
+          }
+        });
+
+        // Sol plateforme néon
+        px(0, 212, W, 38, '#0b1026');
+        px(0, 212, W, 3, '#38bdf8');
+        for (let gx = 0; gx < W; gx += 22) {
+          px(gx, 215, 2, 35, '#171f47');
+        }
+
+        const sk = getEquippedSkinPalette();
+        const bodyCol = sk ? sk.primary : '#38bdf8';
+        const bodyDark = sk ? sk.secondary : '#0369a1';
+        const bodyAcc = sk ? sk.accent : '#facc15';
+
+        const stage = Math.max(0, Math.min(7, wrongCount));
+
+        // ÉTAPE 1 : Potence complète (socle, mât, poutre, renfort)
+        if (stage >= 1) {
+          // Socle lourd pixelisé
+          px(34, 202, 126, 12, '#050714');
+          px(36, 204, 122, 8, '#475569');
+          px(36, 204, 122, 3, '#94a3b8');
+          // Pilier vertical
+          px(62, 26, 16, 180, '#050714');
+          px(64, 28, 12, 176, '#475569');
+          px(64, 28, 4, 176, '#94a3b8');
+          px(72, 28, 4, 176, '#334155');
+          // Poutre supérieure
+          px(62, 24, 140, 16, '#050714');
+          px(64, 26, 136, 12, '#475569');
+          px(64, 26, 136, 3, '#cbd5e1');
+          // Renfort diagonal pixelisé en escalier
+          for (let i = 0; i < 6; i++) {
+            px(76 + i * 5, 64 - i * 5, 8, 8, '#050714');
+            px(77 + i * 5, 65 - i * 5, 6, 6, '#64748b');
+          }
+          // Rivets
+          px(68, 30, 3, 3, '#facc15');
+          px(186, 30, 3, 3, '#facc15');
+        }
+
+        // ÉTAPE 2 : Corde tendue + nœud
+        if (stage >= 2) {
+          px(184, 40, 8, 28, '#050714');
+          for (let ry = 40; ry < 66; ry += 4) {
+            px(186, ry, 4, 3, (ry % 8 === 0) ? '#facc15' : '#ca8a04');
+          }
+          px(182, 62, 12, 6, '#050714');
+          px(184, 63, 8, 4, '#eab308');
+        }
+
+        // ÉTAPE 3 : Tête pixel art (avec contour et expression dynamique)
+        if (stage >= 3) {
+          px(170, 66, 36, 34, '#050714');
+          px(172, 68, 32, 30, bodyCol);
+          px(172, 68, 32, 4, '#ffffff');
+          px(172, 94, 32, 4, bodyDark);
+          // Visière / visage sombre
+          px(176, 75, 24, 16, '#090d22');
+          if (stage >= 7) {
+            // Yeux KO en X magenta + bouche triste
+            px(179, 77, 2, 2, '#ff2a85'); px(183, 77, 2, 2, '#ff2a85');
+            px(181, 79, 2, 2, '#ff2a85');
+            px(179, 81, 2, 2, '#ff2a85'); px(183, 81, 2, 2, '#ff2a85');
+
+            px(191, 77, 2, 2, '#ff2a85'); px(195, 77, 2, 2, '#ff2a85');
+            px(193, 79, 2, 2, '#ff2a85');
+            px(191, 81, 2, 2, '#ff2a85'); px(195, 81, 2, 2, '#ff2a85');
+
+            px(183, 86, 10, 2, '#ff2a85');
+            px(181, 88, 2, 2, '#ff2a85'); px(193, 88, 2, 2, '#ff2a85');
+          } else {
+            // Yeux expressifs inquiets selon les erreurs
+            const eyeCol = stage >= 5 ? '#facc15' : '#67e8f9';
+            px(180, 78, 4, 5, eyeCol);
+            px(192, 78, 4, 5, eyeCol);
+            px(181, 79, 2, 2, '#ffffff');
+            px(193, 79, 2, 2, '#ffffff');
+            px(184, 86, 8, 2, stage >= 5 ? '#f97316' : '#94a3b8');
+          }
+        }
+
+        // ÉTAPE 4 : Torse pixel art (veste cyber + ceinture)
+        if (stage >= 4) {
+          px(174, 100, 28, 48, '#050714');
+          px(176, 102, 24, 44, bodyCol);
+          px(176, 102, 6, 44, bodyDark);
+          px(194, 102, 6, 44, bodyDark);
+          // Ligne néon centrale veste + ceinture
+          px(186, 102, 4, 34, bodyAcc);
+          px(176, 136, 24, 5, '#0f172a');
+          px(185, 136, 6, 5, '#facc15');
+        }
+
+        // ÉTAPE 5 : Bras gauche complet
+        if (stage >= 5) {
+          px(154, 104, 22, 12, '#050714');
+          px(156, 106, 20, 8, bodyCol);
+          px(156, 111, 20, 3, bodyDark);
+          px(150, 112, 12, 22, '#050714');
+          px(152, 114, 8, 18, bodyCol);
+          px(152, 126, 8, 6, bodyAcc); // gant
+        }
+
+        // ÉTAPE 6 : Bras droit complet
+        if (stage >= 6) {
+          px(200, 104, 22, 12, '#050714');
+          px(200, 106, 20, 8, bodyCol);
+          px(200, 111, 20, 3, bodyDark);
+          px(214, 112, 12, 22, '#050714');
+          px(216, 114, 8, 18, bodyCol);
+          px(216, 126, 8, 6, bodyAcc); // gant
+        }
+
+        // ÉTAPE 7 : Jambes complètes (gauche + droite + bottes)
+        if (stage >= 7) {
+          // Jambe gauche
+          px(172, 148, 14, 40, '#050714');
+          px(174, 148, 10, 32, bodyDark);
+          px(174, 148, 4, 30, bodyCol);
+          px(168, 178, 16, 10, '#050714');
+          px(170, 180, 12, 6, bodyAcc);
+          // Jambe droite
+          px(190, 148, 14, 40, '#050714');
+          px(192, 148, 10, 32, bodyDark);
+          px(192, 148, 4, 30, bodyCol);
+          px(192, 178, 16, 10, '#050714');
+          px(194, 180, 12, 6, bodyAcc);
+        }
+
+        // Badge étape en bas à gauche du canvas
+        px(8, 220, 106, 22, '#070a1c');
+        ctx.strokeStyle = stage >= 7 ? '#ff2a85' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(9, 221, 104, 20);
+        ctx.font = '700 10px Silkscreen, monospace';
+        ctx.fillStyle = stage >= 7 ? '#ff2a85' : '#67e8f9';
+        ctx.textAlign = 'left';
+        ctx.fillText(`ETAPE ${stage}/${maxWrong}`, 16, 235);
+      }
+
+      function renderWord() {
+        wordSlots.innerHTML = currentWord.split('').map(ch => {
+          const found = guessed.has(ch);
+          const show = found || finished;
+          const missed = finished && !found;
+          const cls = missed ? 'revealed-miss' : (found ? 'is-found' : '');
+          return `<div class="letter-slot ${cls}">${show ? ch : ''}</div>`;
+        }).join('');
+      }
+
+      function renderKeyboard() {
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+        keyboard.innerHTML = letters.map(l => {
+          const used = guessed.has(l);
+          const cls = used ? (currentWord.includes(l) ? 'good' : 'bad') : '';
+          return `<button type="button" class="key-btn ${cls}" data-letter="${l}" ${used || finished ? 'disabled' : ''}>${l}</button>`;
+        }).join('');
+
+        keyboard.querySelectorAll('.key-btn').forEach(btn => {
+          btn.addEventListener('click', () => tryLetter(btn.dataset.letter));
+        });
+      }
+
+      function syncLangButtons() {
+        langBtns.forEach(b => b.classList.toggle('active', b.dataset.lang === langMode));
+      }
+
+      function tryLetter(letter) {
+        if (finished || guessed.has(letter)) return;
+        guessed.add(letter);
+
+        const hit = currentWord.includes(letter);
+        if (!hit) {
+          wrongCount++;
+          playSfx('hurt');
+        } else {
+          playSfx('blip');
+        }
+
+        const won = currentWord.split('').every(ch => guessed.has(ch));
+        const lost = wrongCount >= maxWrong;
+
+        if (won) {
+          finished = true;
+          streak++;
           streakEl.textContent = String(streak);
-          wordLangPill.textContent = `MOT EN ${currentWordLang} (${currentWord.length} LETTRES)`;
-          statusMsg.style.color = 'var(--cyan)';
-          statusMsg.textContent = 'Partie reprise ! Continue à deviner les lettres.';
-          drawGallows();
-          renderWord();
-          renderKeyboard();
+          if (streak > bestStreak) {
+            bestStreak = streak;
+            bestEl.textContent = String(bestStreak);
+            try { localStorage.setItem(BEST_KEY, String(bestStreak)); } catch (_) {}
+          }
+          window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: streak, gameId: 'hangman', force: true } }));
+          statusMsg.style.color = 'var(--green)';
+          statusMsg.textContent = `BRAVO ! MOT TROUVÉ : ${currentWord} — ENTRÉE POUR CONTINUER`;
+          playSfx('win');
+        } else if (lost) {
+          finished = true;
+          const prevStreak = streak;
+          if (prevStreak > 0) {
+            window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: prevStreak, gameId: 'hangman' } }));
+          }
+          streak = 0;
+          streakEl.textContent = '0';
+          statusMsg.style.color = 'var(--pink)';
+          statusMsg.textContent = `PERDU ! LE MOT ÉTAIT : ${currentWord} — ENTRÉE POUR REJOUER`;
+          playSfx('gameover');
+        } else {
+          statusMsg.style.color = hit ? '#4ade80' : '#fb7185';
+          statusMsg.textContent = hit
+            ? `BIEN JOUÉ ! LA LETTRE ${letter} EST DANS LE MOT.`
+            : `RATÉ ! PAS DE ${letter} (${maxWrong - wrongCount} VIE${maxWrong - wrongCount > 1 ? 'S' : ''} RESTANTE${maxWrong - wrongCount > 1 ? 'S' : ''})`;
+        }
+
+        renderLivesPips();
+        drawGallows();
+        renderWord();
+        renderKeyboard();
+      }
+
+      function resetGame() {
+        maxWrong = MAX_LIVES;
+        currentWord = pickRandomWord();
+        guessed = new Set();
+        wrongCount = 0;
+        finished = false;
+        wordLangPill.textContent = langMode === 'fr' ? 'FRANÇAIS' : 'ANGLAIS';
+        wordLenPill.textContent = `${currentWord.length} LETTRES`;
+        statusMsg.style.color = 'var(--yellow)';
+        statusMsg.textContent = langMode === 'fr'
+          ? 'Tape une lettre au clavier (A-Z) ou clique ci-dessous.'
+          : 'Type a letter (A-Z) or click the virtual keyboard.';
+        renderLivesPips();
+        drawGallows();
+        renderWord();
+        renderKeyboard();
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        const k = String(e.key || '').toUpperCase();
+        if (/^[A-Z]$/.test(k)) {
+          tryLetter(k);
         }
       });
-    }
+
+      langBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const next = btn.dataset.lang === 'en' ? 'en' : 'fr';
+          if (next === langMode) return;
+          langMode = next;
+          syncLangButtons();
+          resetGame();
+        });
+      });
+
+      btnRestart.addEventListener('click', resetGame);
+
+      window.addEventListener('arcada-cloud-best', (ev) => {
+        const d = ev && ev.detail ? ev.detail : {};
+        if (d.gameId && d.gameId !== 'hangman') return;
+        const cb = Math.max(0, Math.round(Number(d.best) || 0));
+        if (cb > bestStreak) {
+          bestStreak = cb;
+          bestEl.textContent = String(bestStreak);
+          try { localStorage.setItem(BEST_KEY, String(bestStreak)); } catch (_) {}
+        }
+      });
+
+      if (window.ArcadaShop && typeof window.ArcadaShop.onChange === 'function') {
+        window.ArcadaShop.onChange(() => drawGallows());
+      }
+
+      syncLangButtons();
+      resetGame();
+      if (window.ArcadaSave) {
+        window.ArcadaSave.register({
+          isPlaying: () => !finished && (guessed.size > 0 || streak > 0),
+          capture: () => ({
+            score: streak,
+            summary: `SÉRIE ${streak} • ${Math.max(0, maxWrong - wrongCount)}/${maxWrong} VIES (${langMode.toUpperCase()})`,
+            state: { langMode, currentWord, guessed: [...guessed], wrongCount, maxWrong, streak }
+          }),
+          restore: (st) => {
+            if (!st || !st.currentWord) return;
+            langMode = st.langMode === 'en' ? 'en' : 'fr';
+            syncLangButtons();
+            currentWord = String(st.currentWord).replace(/[^A-Z]/g, '');
+            if (!currentWord) { resetGame(); return; }
+            guessed = new Set(Array.isArray(st.guessed) ? st.guessed : []);
+            maxWrong = MAX_LIVES;
+            wrongCount = Math.max(0, Math.min(maxWrong - 1, Number(st.wrongCount) || 0));
+            streak = Math.max(0, Number(st.streak) || 0);
+            finished = false;
+            streakEl.textContent = String(streak);
+            wordLangPill.textContent = langMode === 'fr' ? 'FRANÇAIS' : 'ANGLAIS';
+            wordLenPill.textContent = `${currentWord.length} LETTRES`;
+            statusMsg.style.color = 'var(--cyan)';
+            statusMsg.textContent = 'Partie reprise ! Continue à deviner les lettres.';
+            renderLivesPips();
+            drawGallows();
+            renderWord();
+            renderKeyboard();
+          }
+        });
+      }
     })();
   </script>
 </body>

@@ -9,14 +9,14 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23070919'/><rect x='2' y='2' width='1' height='1' fill='%2367e8f9'/><rect x='13' y='2' width='1' height='1' fill='%23facc15'/><rect x='12' y='3' width='3' height='2' fill='%23a855f7'/><rect x='5' y='4' width='6' height='7' fill='%230284c7'/><rect x='3' y='6' width='10' height='5' fill='%230369a1'/><rect x='5' y='4' width='3' height='2' fill='%2338bdf8'/><rect x='4' y='6' width='3' height='3' fill='%2322c55e'/><rect x='9' y='5' width='3' height='3' fill='%2322c55e'/><rect x='7' y='9' width='2' height='2' fill='%2316a34a'/><rect x='3' y='11' width='10' height='1' fill='%2322d3ee'/><rect x='0' y='10' width='3' height='2' fill='%23a855f7'/><rect x='2' y='9' width='3' height='2' fill='%2322d3ee'/><rect x='5' y='8' width='3' height='2' fill='%2367e8f9'/><rect x='8' y='7' width='3' height='2' fill='%2322d3ee'/><rect x='11' y='6' width='3' height='2' fill='%23a855f7'/><rect x='13' y='5' width='3' height='2' fill='%23ff2a85'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=23">
-  <link rel="stylesheet" href="css/account.css?v=31">
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=24">
+  <link rel="stylesheet" href="css/account.css?v=32">
 </head>
 <body>
   <header class="navbar">
     <div class="container navbar-inner">
-      <a href="index.html" class="brand" aria-label="Arcada">
+      <a href="village.html" class="brand" aria-label="Arcada">
         <svg class="brand-icon" viewBox="0 0 28 24" fill="none" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect x="3" y="3" width="1" height="1" fill="#67e8f9"/><rect x="24" y="3" width="1" height="1" fill="#facc15"/><rect x="25" y="16" width="1" height="1" fill="#e879f9"/>
           <rect x="2" y="13" width="3" height="1" fill="#7c3aed"/><rect x="1" y="14" width="3" height="2" fill="#6d28d9"/><rect x="3" y="12" width="3" height="1" fill="#a855f7"/>
@@ -42,7 +42,6 @@
       <div class="nav-right">
         <nav class="nav-links" aria-label="Navigation principale">
           <a href="village.html" class="nav-link">VILLAGE</a>
-          <a href="index.html" class="nav-link">LOCAL</a>
           <a href="online.html" class="nav-link">ONLINE</a>
           <a href="boutique.html" class="nav-link">BOUTIQUE</a>
           <a href="leaderboard.html" class="nav-link">CLASSEMENT</a>
@@ -77,7 +76,7 @@
           Titre obligatoire (4 à 80 car.) et explication obligatoire (15 à 500 car.). Seul l'administrateur peut répondre aux suggestions ; tu peux supprimer la tienne à tout moment.
         </p>
         <div class="bio-privacy-note" id="suggQuotaNote">
-          Anti-spam actif : 3 heures d'attente entre deux envois et 3 suggestions maximum par jour (remise à zéro à 00h00).
+          Envois illimités : partage autant de suggestions et d'idées que tu le souhaites, sans aucun temps d'attente !
         </div>
 
         <div id="suggGuestBox" style="display:none;flex-direction:column;gap:10px;">
@@ -144,10 +143,11 @@
   </main>
 
   <script src="config/supabase-config.js?v=6"></script>
-  <script src="js/pixel-icons.js?v=5"></script>
+  <script src="js/pixel-icons.js?v=6"></script>
   <script src="js/countries.js?v=8"></script>
-  <script src="js/ranks.js?v=29"></script>
-  <script src="js/arcada-auth.js?v=43"></script>
+  <script src="js/ranks.js?v=31"></script>
+  <script src="js/arcada-shop.js?v=1"></script>
+  <script src="js/arcada-auth.js?v=49"></script>
   <script>
     (function () {
       'use strict';
@@ -174,104 +174,11 @@
         suggHeroIcon.appendChild(window.ArcadaIcons.create('info-bulb', 24));
       }
 
-      const LOCAL_COOLDOWN_KEY = 'arcada_last_suggestion_ts';
-      const LOCAL_DAILY_KEY = 'arcada_sugg_daily_v2';
-      const COOLDOWN_MS = 3 * 60 * 60 * 1000; // 3 heures entre deux suggestions
-      const MAX_PER_DAY = 3; // max 3 par jour, remise à zéro à 00h00
-
       let allSuggestions = [];
-      let serverQuota = null;
-
-      function getLocalDayKey(dateObj = new Date()) {
-        try {
-          const fmt = new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Europe/Paris',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit'
-          });
-          return fmt.format(dateObj);
-        } catch (_) {
-          return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
-        }
-      }
-
-      function formatRemainingMs(ms) {
-        const totalMins = Math.max(1, Math.ceil(ms / 60000));
-        const hrs = Math.floor(totalMins / 60);
-        const mins = totalMins % 60;
-        if (hrs > 0) {
-          return `${hrs}h${String(mins).padStart(2, '0')}`;
-        }
-        return `${mins} minute${mins > 1 ? 's' : ''}`;
-      }
-
-      function readLocalDailyCount() {
-        try {
-          const raw = JSON.parse(localStorage.getItem(LOCAL_DAILY_KEY) || 'null');
-          if (raw && raw.day === getLocalDayKey()) return Number(raw.count || 0);
-        } catch (_) {}
-        return 0;
-      }
-
-      function recordLocalSubmission(ts) {
-        try {
-          localStorage.setItem(LOCAL_COOLDOWN_KEY, String(ts));
-          const today = getLocalDayKey();
-          const cur = readLocalDailyCount();
-          localStorage.setItem(LOCAL_DAILY_KEY, JSON.stringify({ day: today, count: cur + 1 }));
-        } catch (_) {}
-      }
-
-      function computeClientQuotaState() {
-        const snap = window.ArcadaAuth.getState();
-        const myId = snap && snap.user ? snap.user.id : null;
-        const todayKey = getLocalDayKey();
-        let usedToday = readLocalDailyCount();
-        let lastTs = Number(localStorage.getItem(LOCAL_COOLDOWN_KEY) || 0);
-
-        if (myId && Array.isArray(allSuggestions) && allSuggestions.length) {
-          const mine = allSuggestions.filter((s) => s.user_id === myId);
-          const mineToday = mine.filter((s) => s.created_at && getLocalDayKey(new Date(s.created_at)) === todayKey);
-          usedToday = Math.max(usedToday, mineToday.length);
-          mine.forEach((s) => {
-            const t = new Date(s.created_at).getTime();
-            if (Number.isFinite(t) && t > lastTs) lastTs = t;
-          });
-        }
-
-        if (serverQuota && serverQuota.authenticated) {
-          usedToday = Math.max(usedToday, Number(serverQuota.used_today || 0));
-          if (serverQuota.last_at) {
-            const t = new Date(serverQuota.last_at).getTime();
-            if (Number.isFinite(t) && t > lastTs) lastTs = t;
-          }
-        }
-
-        const nextAllowedMs = lastTs > 0 ? (lastTs + COOLDOWN_MS) : 0;
-        const remMs = Math.max(0, nextAllowedMs - Date.now());
-        return { usedToday, remMs };
-      }
 
       function updateQuotaBanner() {
         if (!suggQuotaNote) return;
-        const snap = window.ArcadaAuth.getState();
-        const isAdminMe = window.ArcadaAuth.isCurrentUserAdmin && window.ArcadaAuth.isCurrentUserAdmin();
-        if (!snap || !snap.user || isAdminMe) {
-          suggQuotaNote.textContent = 'Anti-spam actif : 3 heures d\'attente entre deux envois et 3 suggestions maximum par jour (remise à zéro à 00h00).';
-          return;
-        }
-        const q = computeClientQuotaState();
-        const left = Math.max(0, MAX_PER_DAY - q.usedToday);
-        let suffix = `Aujourd'hui : ${q.usedToday} / ${MAX_PER_DAY} envoyée${q.usedToday > 1 ? 's' : ''}`;
-        if (left === 0) {
-          suffix += ' — Limite atteinte (remise à zéro à 00h00).';
-        } else if (q.remMs > 0) {
-          suffix += ` — Prochain envoi possible dans ${formatRemainingMs(q.remMs)}.`;
-        } else {
-          suffix += ' — Prêt pour un nouvel envoi.';
-        }
-        suggQuotaNote.textContent = `Délai : 3h entre deux suggestions • Max 3/jour (RAZ 00h00). ${suffix}`;
+        suggQuotaNote.textContent = 'Envois illimités : partage autant de suggestions que tu le souhaites, sans aucun délai d\'attente.';
       }
 
       btnSuggLogin.addEventListener('click', () => window.ArcadaAuth.openAuthModal('login'));
@@ -338,6 +245,9 @@
           author.appendChild(window.ArcadaAuth.createFlagEl(s.country_code, 'sm'));
           const uSpan = document.createElement('span');
           uSpan.textContent = s.username;
+          if (window.ArcadaAuth.applyUsernameStyle) {
+            window.ArcadaAuth.applyUsernameStyle(uSpan, { user_id: s.user_id, username: s.username });
+          }
           author.appendChild(uSpan);
           const adm = window.ArcadaAuth.createAdminBadge(s.username, { compact: true });
           if (adm) author.appendChild(adm);
@@ -459,7 +369,13 @@
               delBtn.style.padding = '6px 10px';
               delBtn.textContent = 'SUPPRIMER';
               delBtn.addEventListener('click', async () => {
-                if (!window.confirm('Supprimer définitivement cette suggestion ?')) return;
+                const ok = await window.ArcadaAuth.confirmPixelModal({
+                  title: 'SUPPRIMER LA SUGGESTION',
+                  message: 'Êtes-vous sûr de vouloir supprimer définitivement cette suggestion ?',
+                  confirmLabel: 'SUPPRIMER',
+                  danger: true
+                });
+                if (!ok) return;
                 delBtn.disabled = true;
                 try {
                   await window.ArcadaAuth.deleteSuggestion(s.id);
@@ -478,13 +394,9 @@
       }
 
       async function loadSuggestions() {
-        const [res, quota] = await Promise.all([
-          window.ArcadaAuth.getSuggestions(80),
-          window.ArcadaAuth.getMySuggestionQuota ? window.ArcadaAuth.getMySuggestionQuota() : Promise.resolve(null)
-        ]);
+        const res = await window.ArcadaAuth.getSuggestions(80);
         suggSchemaWarn.style.display = res.missingSchema ? '' : 'none';
         allSuggestions = res.rows || [];
-        serverQuota = quota;
         renderList();
         updateQuotaBanner();
       }
@@ -493,30 +405,10 @@
         e.preventDefault();
         suggFormMsg.textContent = '';
 
-        const isAdminMe = window.ArcadaAuth.isCurrentUserAdmin && window.ArcadaAuth.isCurrentUserAdmin();
-        if (!isAdminMe) {
-          const q = computeClientQuotaState();
-          if (q.usedToday >= MAX_PER_DAY) {
-            const al = document.createElement('div');
-            al.className = 'arc-alert arc-alert-error';
-            al.textContent = 'Limite atteinte : maximum 3 suggestions par jour (remise à zéro à 00h00).';
-            suggFormMsg.appendChild(al);
-            return;
-          }
-          if (q.remMs > 0) {
-            const al = document.createElement('div');
-            al.className = 'arc-alert arc-alert-error';
-            al.textContent = `Anti-spam : attends encore ${formatRemainingMs(q.remMs)} avant d'envoyer une nouvelle suggestion (délai de 3 heures).`;
-            suggFormMsg.appendChild(al);
-            return;
-          }
-        }
-
         suggSubmitBtn.disabled = true;
         suggSubmitBtn.textContent = 'ENVOI EN COURS...';
         try {
           await window.ArcadaAuth.createSuggestion(suggTitleIn.value, suggBodyIn.value);
-          recordLocalSubmission(Date.now());
           suggTitleIn.value = '';
           suggBodyIn.value = '';
           suggTitleCnt.textContent = '0 / 80';

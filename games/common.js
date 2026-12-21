@@ -17,7 +17,7 @@
     ? `../../village.html?lobby=${encodeURIComponent(onlineLobbyCode)}&return=1`
     : (backLink ? backLink.getAttribute('href') : '../../index.html');
   const disableH = document.body && document.body.dataset.disableHShortcut === 'true';
-  const allowDuo = !(document.body && document.body.dataset.noDuo === 'true');
+  const allowDuo = false; // Recalculé ci-dessous uniquement pour les jeux 1v1 prévus pour le mode 2J
 
   // ==================== MODE INVITÉ & MODE 2J STRICTEMENT NON CLASSÉS ====================
   // Exécuté AVANT le script inline du jeu :
@@ -515,7 +515,6 @@
   let newRecordToastTimer = null;
   let endSaveStatusEl = null;
   const UNRANKED_GAMES = new Set([
-    'turbo-dash',
     'dungeon-rpg',
     'dungeon-quest',
     'sketch-rush',
@@ -577,6 +576,172 @@
       }
     `;
     document.head.appendChild(st);
+  }
+
+  let lastEndGamePopupAt = 0;
+
+  function showEndGameSummaryPopup({
+    score = 0,
+    scoreText = null,
+    targetGid = null,
+    mondialPts = 0,
+    recordPts = 0,
+    arcoinsEarned = 0,
+    recordArcoins = 0,
+    isNewRecord = false,
+    isRankUp = false,
+    newTier = null,
+    isGuest = false,
+    outcomeLabel = null
+  } = {}) {
+    if (isDuoChild || gameSlug === 'horror-terminal' || typeof document === 'undefined' || !document.body) return;
+    const now = Date.now();
+    if (now - lastEndGamePopupAt < 1200) return;
+    lastEndGamePopupAt = now;
+
+    const existing = document.getElementById('arcEndGamePopup');
+    if (existing) existing.remove();
+
+    const gid = targetGid || getEffectiveRankGameId();
+    const isOneVOne = ONE_V_ONE_GAMES.has(gameSlug);
+    const tier = newTier || (window.ArcadaRanks
+      ? (isOneVOne && window.ArcadaRanks.get1v1RankInfo
+          ? window.ArcadaRanks.get1v1RankInfo(oneVOneWinsCount).tier
+          : window.ArcadaRanks.getGameTier(gid, score))
+      : null);
+
+    // Calcule une estimation propre des Arcoins & points si la RPC serveur ne les a pas encore renvoyés
+    let totalPts = Math.max(0, Math.round(Number(mondialPts || 0) + Number(recordPts || 0)));
+    let totalAc = Math.max(0, Math.round(Number(arcoinsEarned || 0) + Number(recordArcoins || 0)));
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'arcEndGamePopup';
+    backdrop.className = 'arc-endgame-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+
+    const card = document.createElement('div');
+    card.className = 'arc-endgame-card' + (isNewRecord ? ' is-record' : '') + (isRankUp ? ' is-rankup' : '');
+
+    const head = document.createElement('div');
+    head.className = 'arc-endgame-head';
+    const title = document.createElement('h2');
+    title.className = 'arc-endgame-title';
+    title.textContent = outcomeLabel || (isRankUp ? 'PASSAGE DE RANG !' : (isNewRecord ? 'NOUVEAU RECORD PERSO !' : 'FIN DE PARTIE'));
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'arc-modal-close';
+    closeBtn.textContent = 'X';
+    closeBtn.setAttribute('aria-label', 'Fermer');
+    head.append(title, closeBtn);
+    card.appendChild(head);
+
+    if (isNewRecord || isRankUp) {
+      const ribbons = document.createElement('div');
+      ribbons.className = 'arc-endgame-ribbons';
+      if (isNewRecord) {
+        const rb = document.createElement('span');
+        rb.className = 'arc-endgame-ribbon is-record';
+        rb.textContent = 'NOUVEAU RECORD PERSO !';
+        ribbons.appendChild(rb);
+      }
+      if (isRankUp && tier && tier.name) {
+        const ru = document.createElement('span');
+        ru.className = 'arc-endgame-ribbon is-rankup';
+        ru.textContent = `PASSAGE AU RANG ${tier.name.toUpperCase()} !`;
+        ribbons.appendChild(ru);
+      }
+      card.appendChild(ribbons);
+    }
+
+    const metrics = document.createElement('div');
+    metrics.className = 'arc-endgame-metrics';
+
+    const mScore = document.createElement('div');
+    mScore.className = 'arc-endgame-metric';
+    const mScoreLbl = document.createElement('span');
+    mScoreLbl.textContent = gameSlug === 'rc-racing' ? 'CHRONO' : 'SCORE';
+    const mScoreVal = document.createElement('strong');
+    mScoreVal.style.color = '#facc15';
+    mScoreVal.textContent = scoreText || (gameSlug === 'rc-racing' && window.ArcadaAuth
+      ? window.ArcadaAuth.formatScore(score, 'cs', 'asc')
+      : Number(score || 0).toLocaleString('fr-FR'));
+    mScore.append(mScoreLbl, mScoreVal);
+
+    const mPts = document.createElement('div');
+    mPts.className = 'arc-endgame-metric';
+    const mPtsLbl = document.createElement('span');
+    mPtsLbl.textContent = 'SCORE MONDIAL';
+    const mPtsVal = document.createElement('strong');
+    mPtsVal.style.color = '#38bdf8';
+    mPtsVal.textContent = isGuest ? 'INVITÉ' : `+${totalPts.toLocaleString('fr-FR')} PTS`;
+    mPts.append(mPtsLbl, mPtsVal);
+
+    const mAc = document.createElement('div');
+    mAc.className = 'arc-endgame-metric';
+    const mAcLbl = document.createElement('span');
+    mAcLbl.textContent = 'ARCOINS GAGNÉS';
+    const mAcVal = document.createElement('strong');
+    mAcVal.style.color = '#4ade80';
+    mAcVal.style.display = 'inline-flex';
+    mAcVal.style.alignItems = 'center';
+    mAcVal.style.justifyContent = 'center';
+    mAcVal.style.gap = '5px';
+    if (!isGuest && window.ArcadaIcons && window.ArcadaIcons.has('arcoin')) {
+      mAcVal.appendChild(window.ArcadaIcons.create('arcoin', 14));
+    }
+    mAcVal.appendChild(document.createTextNode(isGuest ? 'INVITÉ' : `+${totalAc.toLocaleString('fr-FR')} AC`));
+    mAc.append(mAcLbl, mAcVal);
+
+    metrics.append(mScore, mPts, mAc);
+    card.appendChild(metrics);
+
+    if (tier && tier.id && tier.id !== 'unranked' && window.ArcadaRanks) {
+      const tierRow = document.createElement('div');
+      tierRow.className = 'arc-endgame-tier-row';
+      const tLbl = document.createElement('span');
+      tLbl.textContent = 'RANG ATTEINT :';
+      tierRow.append(tLbl, window.ArcadaRanks.createBadgeEl(tier));
+      card.appendChild(tierRow);
+    }
+
+    if (recordArcoins > 0 || recordPts > 0) {
+      const primeNote = document.createElement('div');
+      primeNote.className = 'arc-endgame-prime';
+      const parts = [];
+      if (recordPts > 0) parts.push(`+${Number(recordPts).toLocaleString('fr-FR')} PTS Capital Record`);
+      if (recordArcoins > 0) parts.push(`+${Number(recordArcoins).toLocaleString('fr-FR')} AC Prime Nouveau Record`);
+      primeNote.textContent = `PRIME DÉBLOQUÉE : ${parts.join(' • ')}`;
+      card.appendChild(primeNote);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'arc-endgame-actions';
+    const replayBtn = document.createElement('button');
+    replayBtn.type = 'button';
+    replayBtn.className = 'arc-btn arc-btn-green';
+    replayBtn.textContent = 'REJOUER';
+    const closeActionBtn = document.createElement('button');
+    closeActionBtn.type = 'button';
+    closeActionBtn.className = 'arc-btn';
+    closeActionBtn.textContent = 'FERMER';
+    actions.append(replayBtn, closeActionBtn);
+    card.appendChild(actions);
+
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+
+    const dismiss = () => backdrop.remove();
+    closeBtn.addEventListener('click', dismiss);
+    closeActionBtn.addEventListener('click', dismiss);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
+    replayBtn.addEventListener('click', () => {
+      dismiss();
+      const sBtn = document.getElementById('btnStart');
+      const rBtn = document.getElementById('btnRestart');
+      if (sBtn && window.getComputedStyle(sBtn).display !== 'none') sBtn.click();
+      else if (rBtn) rBtn.click();
+    });
   }
 
   function showScoreSavedToast(kind = 'record', labelText = null) {
@@ -799,6 +964,29 @@
             }
             if (showEndStatus) setEndGameSaveStatus('saved', label);
           }
+          {
+            const prevTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, runBaselineBest) : null;
+            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, targetScore) : null;
+            const rankedUp = Boolean(res.is_new_best && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
+            const acRun = Math.max(0, Number(res.arcoins_added || 0));
+            const acRec = Math.max(0, Number(res.arcoins_record_bonus || 0));
+            const ptsRun = res.global_awarded ? Math.max(0, Number(res.global_pts_added || 0)) : 0;
+            const ptsRec = Math.max(0, Number(res.record_pts_added || 0));
+            if (window.ArcadaAuth && typeof window.ArcadaAuth.reportQuestProgress === 'function') {
+              window.ArcadaAuth.reportQuestProgress('play', gameSlug, targetScore).catch(() => {});
+            }
+            showEndGameSummaryPopup({
+              score: targetScore,
+              targetGid,
+              mondialPts: ptsRun,
+              recordPts: ptsRec,
+              arcoinsEarned: acRun,
+              recordArcoins: acRec,
+              isNewRecord: Boolean(res.is_new_best),
+              isRankUp: rankedUp,
+              newTier: nextTierObj
+            });
+          }
           if (res.saved && window.ArcadaAchievements) {
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
@@ -891,6 +1079,31 @@
           if (typeof inGameLbRefresher === 'function') {
             inGameLbRefresher(targetGid);
           }
+          if (wasFinal) {
+            const prevTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, runBaselineBest) : null;
+            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(targetGid, targetScore) : null;
+            const rankedUp = Boolean(res.is_new_best && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
+            const acRun = Math.max(0, Number(res.arcoins_added || 0));
+            const acRec = Math.max(0, Number(res.arcoins_record_bonus || 0));
+            const ptsRun = res.global_awarded ? Math.max(0, Number(res.global_pts_added || 0)) : 0;
+            const ptsRec = Math.max(0, Number(res.record_pts_added || 0));
+            if (window.ArcadaAuth && typeof window.ArcadaAuth.reportQuestProgress === 'function') {
+              window.ArcadaAuth.reportQuestProgress('play', gameSlug, targetScore).catch(() => {});
+            }
+            if (!ONE_V_ONE_GAMES.has(gameSlug)) {
+              showEndGameSummaryPopup({
+                score: targetScore,
+                targetGid,
+                mondialPts: ptsRun,
+                recordPts: ptsRec,
+                arcoinsEarned: acRun,
+                recordArcoins: acRec,
+                isNewRecord: Boolean(res.is_new_best),
+                isRankUp: rankedUp,
+                newTier: nextTierObj
+              });
+            }
+          }
           if (res.saved && window.ArcadaAchievements) {
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
           }
@@ -971,6 +1184,29 @@
               showScoreSavedToast('saved', label);
             }
             if (showEndStatus) setEndGameSaveStatus('saved', label);
+          }
+          if (wasFinal) {
+            const prevTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(gameSlug, runBaselineBest) : null;
+            const nextTierObj = window.ArcadaRanks ? window.ArcadaRanks.getGameTier(gameSlug, targetScore) : null;
+            const rankedUp = Boolean(res.is_new_best && prevTierObj && nextTierObj && prevTierObj.id !== nextTierObj.id && nextTierObj.id !== 'unranked');
+            const acRun = Math.max(0, Number(res.arcoins_added || 0));
+            const acRec = Math.max(0, Number(res.arcoins_record_bonus || 0));
+            const ptsRun = res.global_awarded ? Math.max(0, Number(res.global_pts_added || 0)) : 0;
+            const ptsRec = Math.max(0, Number(res.record_pts_added || 0));
+            if (window.ArcadaAuth && typeof window.ArcadaAuth.reportQuestProgress === 'function') {
+              window.ArcadaAuth.reportQuestProgress('play', gameSlug, targetScore).catch(() => {});
+            }
+            showEndGameSummaryPopup({
+              score: targetScore,
+              targetGid: gameSlug,
+              mondialPts: ptsRun,
+              recordPts: ptsRec,
+              arcoinsEarned: acRun,
+              recordArcoins: acRec,
+              isNewRecord: Boolean(res.is_new_best),
+              isRankUp: rankedUp,
+              newTier: nextTierObj
+            });
           }
           if (res.saved && window.ArcadaAchievements) {
             setTimeout(() => window.ArcadaAchievements.checkAndNotifyCurrentUser(), 450);
@@ -1161,6 +1397,22 @@
           showScoreSavedToast(statusKind, msg);
           setEndGameSaveStatus(statusKind, msg);
         }
+        if (window.ArcadaAuth && typeof window.ArcadaAuth.reportQuestProgress === 'function') {
+          window.ArcadaAuth.reportQuestProgress(outcome === 'win' ? 'win' : 'play', gameSlug, outcome === 'win' ? 1 : 0).catch(() => {});
+        }
+        const outLbl = outcome === 'win' ? 'VICTOIRE !' : (outcome === 'draw' ? 'ÉGALITÉ' : 'DÉFAITE');
+        showEndGameSummaryPopup({
+          score: oneVOneWinsCount,
+          scoreText: `${oneVOneWinsCount} VICTOIRE${oneVOneWinsCount > 1 ? 'S' : ''}`,
+          targetGid: getEffectiveRankGameId(),
+          mondialPts: Number(res.points_added || 0),
+          recordPts: Number(res.record_pts_added || 0),
+          arcoinsEarned: Number(res.arcoins_added || 0),
+          recordArcoins: Number(res.arcoins_record_bonus || 0),
+          isNewRecord: Number(res.record_pts_added || 0) > 0,
+          isRankUp: Number(res.record_pts_added || 0) > 0,
+          outcomeLabel: outLbl
+        });
       }
       return res;
     } catch (_) {
@@ -1331,10 +1583,10 @@
         <rect x="3" y="15" width="2" height="1" fill="#67e8f9"/><rect x="7" y="13" width="3" height="1" fill="#cffafe"/><rect x="13" y="11" width="3" height="1" fill="#ffffff"/><rect x="19" y="9" width="2" height="1" fill="#e879f9"/>
       </svg>`;
     const link = document.createElement('a');
-    link.href = homeUrl;
+    link.href = '../../village.html';
     link.className = 'brand';
     link.setAttribute('aria-label', 'Arcada');
-    link.title = 'Retour au mode Local Arcada';
+    link.setAttribute('data-tooltip', 'Retour au Village Arcada');
     link.innerHTML = arcadeLogoSvg + '<div class="brand-text"><span class="brand-name">ARCADA</span><span class="brand-sub">GAME ARCADE</span></div>';
     brandMini.replaceWith(link);
   }
@@ -1611,7 +1863,7 @@
         saveUiCtrlBtn.type = 'button';
         saveUiCtrlBtn.className = 'ctrl-btn arc-ctrl-resume hidden';
         saveUiCtrlBtn.textContent = '▶ REPRENDRE';
-        saveUiCtrlBtn.title = 'Reprendre ta partie sauvegardée';
+        saveUiCtrlBtn.setAttribute('data-tooltip', 'Reprendre ta partie sauvegardée');
         saveUiCtrlBtn.addEventListener('click', () => resumeSavedProgressNow());
         cBar.prepend(saveUiCtrlBtn);
       }
@@ -1931,12 +2183,14 @@
     if (typeof ui._syncHostControls === 'function') ui._syncHostControls();
     ui.classList.remove('hidden');
     smartPauseOpen = true;
+    try { window.dispatchEvent(new CustomEvent('arcada-pause-change', { detail: { paused: true } })); } catch (_) {}
   }
 
   function closeSmartPause(shouldResumeGame = true) {
     if (smartPauseOpen && shouldResumeGame && window.ArcadaAudio) window.ArcadaAudio.playSfx('resume');
     if (smartPauseEl) smartPauseEl.classList.add('hidden');
     smartPauseOpen = false;
+    try { window.dispatchEvent(new CustomEvent('arcada-pause-change', { detail: { paused: false } })); } catch (_) {}
     if (shouldResumeGame) {
       const bp = document.getElementById('btnPause');
       if (bp && isNativeGamePaused()) {
@@ -1950,6 +2204,15 @@
     if (gameSlug === 'horror-terminal') return;
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       document.activeElement.blur();
+    }
+    const endPop = document.getElementById('arcEndGamePopup');
+    if (endPop) {
+      endPop.remove();
+      const sBtn = document.getElementById('btnStart');
+      const rBtn = document.getElementById('btnRestart');
+      if (sBtn && window.getComputedStyle(sBtn).display !== 'none') sBtn.click();
+      else if (rBtn) rBtn.click();
+      return;
     }
     if (smartPauseOpen) {
       closeSmartPause(true);
@@ -1973,7 +2236,7 @@
       }
       return;
     }
-    // En pleine partie -> PAUSE avec menu Reprendre / Rejouer / Quitter (zéro relance accidentelle !)
+    // En pleine partie -> PAUSE avec menu Reprendre / Rejouer / Quitter
     openSmartPause();
   }
 
@@ -2022,17 +2285,17 @@
     }
   });
 
-  // Bloque les touches de jeu qui traverseraient le menu Pause sur les jeux sans togglePause natif
+  // Bloque TOUTES les touches de jeu pendant que le menu Pause est ouvert (même sur les jeux sans togglePause natif)
   window.addEventListener('keydown', (e) => {
     if (!smartPauseOpen) return;
     const isOwnResume = isDuoChild
       ? ((duoPlayer === 'p1' && e.code === 'KeyR') || (duoPlayer === 'p2' && (e.code === 'Enter' || e.code === 'NumpadEnter')))
       : (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Escape' || e.code === 'KeyP');
     if (isOwnResume) return;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyZ', 'KeyQ'].includes(e.code)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
   }, { capture: true });
 
   // ==================== MODE DUO : COULEURS ALÉATOIRES HARMONIEUSES & ROUTAGE CLAVIER ====================
@@ -2128,14 +2391,153 @@
     return;
   }
 
-  // ==================== MODE SOLO : BOUTONS DUO, PLEIN ÉCRAN, RANGS & COMPTES ====================
+  // ==================== MODE SOLO : CASIER SKINS, DUO (1v1 UNIQUEMENT), PLEIN ÉCRAN, RANGS & COMPTES ====================
   const controlsBar = document.querySelector('.controls-bar');
-  if (allowDuo && controlsBar && gameSlug) {
+  const isNative1v1Game = ONE_V_ONE_GAMES.has(gameSlug) && !(document.body && document.body.dataset.noDuo === 'true');
+  if (isNative1v1Game && controlsBar && !document.getElementById('btnMode2P')) {
     const duoLink = document.createElement('a');
     duoLink.href = `../duo.html?game=${encodeURIComponent(gameSlug)}`;
     duoLink.className = 'ctrl-btn btn-duo-mode';
     duoLink.textContent = 'DUO 2J (VS)';
     controlsBar.appendChild(duoLink);
+  }
+
+  // Modale Casier Skins du jeu (accessible sur CHAQUE page de jeu, Local & Online)
+  function openGameSkinLockerModal() {
+    if (!window.ArcadaShop || !gameSlug) return;
+    const existing = document.getElementById('arcGameLockerModal');
+    if (existing) existing.remove();
+
+    const skins = window.ArcadaShop.getSkinsForGame(gameSlug);
+    const backdrop = document.createElement('div');
+    backdrop.id = 'arcGameLockerModal';
+    backdrop.className = 'arc-modal-backdrop';
+
+    const modal = document.createElement('div');
+    modal.className = 'arc-modal arc-locker-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+
+    const head = document.createElement('div');
+    head.className = 'arc-modal-head';
+    const title = document.createElement('h2');
+    title.className = 'arc-modal-title';
+    title.textContent = `CASIER SKINS — ${gameSlug.toUpperCase()}`;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'arc-modal-close';
+    closeBtn.textContent = 'X';
+    closeBtn.addEventListener('click', () => backdrop.remove());
+    head.append(title, closeBtn);
+
+    const msgBox = document.createElement('div');
+    const grid = document.createElement('div');
+    grid.className = 'arc-locker-grid';
+
+    function drawLocker() {
+      grid.textContent = '';
+      const owned = window.ArcadaShop.getOwnedSet();
+      const eq = window.ArcadaShop.getEquipped();
+      const curSkinId = (eq.game_skins && eq.game_skins[gameSlug]) || null;
+
+      // Option skin par défaut
+      const defCard = document.createElement('div');
+      defCard.className = 'arc-locker-card' + (!curSkinId ? ' is-equipped' : '');
+      const defNm = document.createElement('strong');
+      defNm.textContent = 'CLASSIQUE (DÉFAUT)';
+      const defDesc = document.createElement('span');
+      defDesc.className = 'arc-locker-desc';
+      defDesc.textContent = 'Apparence originale du jeu.';
+      const defBtn = document.createElement('button');
+      defBtn.type = 'button';
+      defBtn.className = 'arc-btn arc-btn-xs ' + (!curSkinId ? '' : 'arc-btn-cyan');
+      defBtn.textContent = !curSkinId ? 'ÉQUIPÉ' : 'ÉQUIPER';
+      defBtn.disabled = !curSkinId;
+      defBtn.addEventListener('click', async () => {
+        await window.ArcadaShop.unequipCategory('game_skin', gameSlug);
+        if (window.ArcadaSkinEngine) window.ArcadaSkinEngine.applyStageSkinAccent(gameSlug);
+        drawLocker();
+      });
+      defCard.append(defNm, defDesc, defBtn);
+      grid.appendChild(defCard);
+
+      skins.forEach((sk) => {
+        const isOwned = owned.has(sk.id);
+        const isEq = curSkinId === sk.id;
+        const rar = (window.ArcadaShop.RARITIES && window.ArcadaShop.RARITIES[sk.rarity]) || { label: 'COMMUN', color: '#94a3b8' };
+        const card = document.createElement('div');
+        card.className = 'arc-locker-card' + (isOwned ? ' is-owned' : '') + (isEq ? ' is-equipped' : '');
+        card.style.setProperty('--rarity-color', rar.color);
+
+        const cv = document.createElement('canvas');
+        cv.className = 'arc-locker-cv';
+        cv.width = 72;
+        cv.height = 72;
+        window.ArcadaShop.drawItemPreviewCanvas(cv, sk);
+
+        const nm = document.createElement('strong');
+        nm.textContent = sk.name;
+        const rTag = document.createElement('span');
+        rTag.className = 'arc-locker-rar';
+        rTag.style.color = rar.color;
+        rTag.textContent = isOwned ? `${rar.label} · POSSÉDÉ` : `${rar.label} · ${Number(sk.price).toLocaleString('fr-FR')} AC`;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        if (isOwned) {
+          btn.className = 'arc-btn arc-btn-xs ' + (isEq ? '' : 'arc-btn-cyan');
+          btn.textContent = isEq ? 'ÉQUIPÉ' : 'ÉQUIPER';
+          btn.disabled = isEq;
+          btn.addEventListener('click', async () => {
+            await window.ArcadaShop.equipItem(sk.id);
+            if (window.ArcadaSkinEngine) window.ArcadaSkinEngine.applyStageSkinAccent(gameSlug);
+            drawLocker();
+          });
+        } else {
+          btn.className = 'arc-btn arc-btn-xs arc-btn-green';
+          btn.textContent = `ACHETER ${Number(sk.price).toLocaleString('fr-FR')} AC`;
+          btn.addEventListener('click', async () => {
+            if (!window.ArcadaAuth || !window.ArcadaAuth.getState().user) {
+              window.ArcadaAuth.openAuthModal('login');
+              return;
+            }
+            const ok = await window.ArcadaAuth.confirmPixelModal({
+              title: 'ACHAT SKIN',
+              message: `Acheter "${sk.name}" pour ${Number(sk.price).toLocaleString('fr-FR')} AC ?`,
+              confirmLabel: 'ACHETER',
+              danger: false
+            });
+            if (!ok) return;
+            try {
+              await window.ArcadaShop.buyItem(sk.id);
+              await window.ArcadaShop.equipItem(sk.id);
+              if (window.ArcadaSkinEngine) window.ArcadaSkinEngine.applyStageSkinAccent(gameSlug);
+              msgBox.innerHTML = `<div class="arc-alert arc-alert-success">${sk.name} acheté et équipé !</div>`;
+              drawLocker();
+            } catch (err) {
+              msgBox.innerHTML = `<div class="arc-alert arc-alert-error">${String(err.message || 'Solde insuffisant')}</div>`;
+            }
+          });
+        }
+        card.append(cv, nm, rTag, btn);
+        grid.appendChild(card);
+      });
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'arc-row-actions';
+    foot.style.marginTop = '12px';
+    const shopBtn = document.createElement('a');
+    shopBtn.href = `../../boutique.html?game=${encodeURIComponent(gameSlug)}`;
+    shopBtn.className = 'arc-btn arc-btn-cyan';
+    shopBtn.textContent = 'OUVRIR TOUTE LA BOUTIQUE';
+    foot.appendChild(shopBtn);
+
+    modal.append(head, msgBox, grid, foot);
+    backdrop.appendChild(modal);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) backdrop.remove(); });
+    document.body.appendChild(backdrop);
+    drawLocker();
   }
 
   // ---- VRAI PLEIN ÉCRAN FIABLE + FALLBACK IMMERSIF ----
@@ -2184,11 +2586,12 @@
     document.body.classList.toggle('is-fullscreen', active);
     if (fsStageBtn) {
       fsStageBtn.innerHTML = active ? exitIcon : enterIcon;
-      fsStageBtn.title = active ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)';
+      fsStageBtn.setAttribute('data-tooltip', active ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)');
     }
     if (fsCtrlBtn) {
       fsCtrlBtn.textContent = active ? 'QUITTER PLEIN ÉCRAN' : 'PLEIN ÉCRAN';
     }
+    try { window.dispatchEvent(new Event('resize')); } catch (_) {}
   }
 
   function enterFullscreen() {
@@ -2253,7 +2656,7 @@
       backCatBtn.href = homeUrl;
       backCatBtn.className = 'ctrl-btn btn-back-catalog';
       backCatBtn.textContent = '← RETOUR';
-      backCatBtn.title = 'Retour au choix des jeux (H)';
+      backCatBtn.setAttribute('data-tooltip', 'Retour au choix des jeux (H)');
       const pauseBtnEl = controlsBar.querySelector('#btnPause');
       if (pauseBtnEl && pauseBtnEl.parentNode === controlsBar) {
         controlsBar.insertBefore(backCatBtn, pauseBtnEl);
@@ -2261,11 +2664,20 @@
         controlsBar.insertBefore(backCatBtn, controlsBar.firstChild);
       }
     }
+    if (!isDuoChild && gameSlug && gameSlug !== 'horror-terminal' && !controlsBar.querySelector('.btn-locker-ctrl')) {
+      const lockerBtn = document.createElement('button');
+      lockerBtn.type = 'button';
+      lockerBtn.className = 'ctrl-btn btn-locker-ctrl';
+      lockerBtn.textContent = 'CASIER';
+      lockerBtn.setAttribute('data-tooltip', 'Choisir un skin pour ce jeu (Local & Online)');
+      lockerBtn.addEventListener('click', openGameSkinLockerModal);
+      controlsBar.appendChild(lockerBtn);
+    }
     fsCtrlBtn = document.createElement('button');
     fsCtrlBtn.type = 'button';
     fsCtrlBtn.className = 'ctrl-btn btn-fs-ctrl';
     fsCtrlBtn.textContent = 'PLEIN ÉCRAN';
-    fsCtrlBtn.title = 'Activer le plein écran (F)';
+    fsCtrlBtn.setAttribute('data-tooltip', 'Activer le plein écran (F)');
     fsCtrlBtn.addEventListener('click', toggleFullscreen);
     controlsBar.appendChild(fsCtrlBtn);
   }
@@ -2342,18 +2754,23 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=31';
+  accCss.href = '../../css/account.css?v=32';
   document.head.appendChild(accCss);
 
-  // Chargement des modules Vague 1B (Audio modulaire, Paramètres Engrenage & Manette Gamepad API + Tactile)
+  // Chargement des modules (Audio, Paramètres, Boutique/Skins & Manette Gamepad API + Tactile)
   if (!isDuoChild) {
     const audioSc = document.createElement('script');
-    audioSc.src = '../../js/arcada-audio.js?v=1';
+    audioSc.src = '../../js/arcada-audio.js?v=3';
     audioSc.async = false;
     document.head.appendChild(audioSc);
 
+    const shopSc = document.createElement('script');
+    shopSc.src = '../../js/arcada-shop.js?v=1';
+    shopSc.async = false;
+    document.head.appendChild(shopSc);
+
     const setSc = document.createElement('script');
-    setSc.src = '../../js/arcada-settings.js?v=2';
+    setSc.src = '../../js/arcada-settings.js?v=5';
     setSc.async = false;
     document.head.appendChild(setSc);
 
@@ -2363,7 +2780,7 @@
     document.head.appendChild(gpSc);
   }
 
-  // Construire immédiatement la barre de navigation unifiée (zéro clignotement avant chargement auth)
+  // Construire immédiatement la barre de navigation unifiée (5 onglets sans LOCAL)
   let topbarStatusSlot = null;
   let topbarAccSlot = null;
   let topbarLbLink = null;
@@ -2379,13 +2796,8 @@
 
     const villageLink = document.createElement('a');
     villageLink.href = '../../village.html';
-    villageLink.className = 'nav-link';
+    villageLink.className = 'nav-link' + (isOnlineMatch ? '' : ' active');
     villageLink.textContent = 'VILLAGE';
-
-    const homeLink = document.createElement('a');
-    homeLink.href = '../../index.html';
-    homeLink.className = 'nav-link' + (isOnlineMatch ? '' : ' active');
-    homeLink.textContent = 'LOCAL';
 
     const onlineLink = document.createElement('a');
     onlineLink.href = '../../online.html';
@@ -2413,7 +2825,7 @@
     succesLink.className = 'nav-link';
     succesLink.textContent = 'SUCCÈS';
 
-    navBar.append(villageLink, homeLink, onlineLink, shopLink, lbLink, succesLink);
+    navBar.append(villageLink, onlineLink, shopLink, lbLink, succesLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
@@ -2425,11 +2837,11 @@
     existingNav.replaceWith(navWrap);
   }
 
-  // Rappel clair : en Mode Duo, les scores ne sont pas comptabilisés
-  if (controlsBar && !UNRANKED_GAMES.has(gameSlug) && allowDuo) {
+  // Rappel Duo uniquement sur les jeux 1v1
+  if (controlsBar && !UNRANKED_GAMES.has(gameSlug) && isNative1v1Game) {
     const duoNote = document.createElement('p');
     duoNote.className = 'duo-note-strip';
-    duoNote.textContent = 'Les scores sont comptabilisés uniquement en Mode Solo (en Mode Duo / 2 joueurs, les scores ne sont pas enregistrés).';
+    duoNote.textContent = 'Mode 1v1 : les victoires classées contre l\'IA ou en Online font progresser ton rang et tes Arcoins.';
     controlsBar.insertAdjacentElement('afterend', duoNote);
   }
 
@@ -2510,20 +2922,31 @@
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
+      const acEl = document.createElement('span');
+      acEl.className = 'rank-target-ac';
       const capStr = Number(capitalPts[idx] || 0).toLocaleString('fr-FR');
+      const soloAcArr = (window.ArcadaRanks && window.ArcadaRanks.SOLO_ARCOINS_PER_GAME) || [50, 100, 150, 225, 300, 400, 500, 600];
+      const soloRecAcArr = (window.ArcadaRanks && window.ArcadaRanks.SOLO_ARCOINS_NEW_RECORD) || [150, 300, 500, 800, 1200, 1800, 2500, 4000];
       if (isOneVOnePanel) {
         const m = Number(oneVOneMults[idx] || 0.5);
-        ptsEl.textContent = `${capStr} (x${Number.isInteger(m) ? `${m}.0` : m})`;
-        ptsEl.title = `Capital Record : ${capStr} PTS • Multiplicateur 1v1 : x${Number.isInteger(m) ? `${m}.0` : m}`;
+        const mStr = Number.isInteger(m) ? `${m}.0` : String(m);
+        const winAc = Math.round(200 * m);
+        const drawAc = Math.round(100 * m);
+        ptsEl.textContent = `+${winAc} PTS / VICT (×${mStr})`;
+        acEl.textContent = `+${winAc} AC / VICT`;
+        card.setAttribute('data-tooltip', `Capital Record : ${capStr} PTS • Victoire : +${winAc} PTS & +${winAc} AC • Égalité : +${drawAc} PTS & +${drawAc} AC • Prime Nouveau Rang : +${Number(soloRecAcArr[idx] || 0).toLocaleString('fr-FR')} AC`);
       } else {
         const rStr = Number(runPts[idx] || 0).toLocaleString('fr-FR');
-        ptsEl.textContent = `${capStr} (+${rStr})`;
-        ptsEl.title = `Capital Record : ${capStr} PTS • +${rStr} PTS par partie valide`;
+        const acRunVal = Number(soloAcArr[idx] || 50);
+        const acRecVal = Number(soloRecAcArr[idx] || 150);
+        ptsEl.textContent = `+${rStr} PTS / PARTIE`;
+        acEl.textContent = `+${acRunVal} AC / PARTIE`;
+        card.setAttribute('data-tooltip', `Capital Record : ${capStr} PTS • Par partie (≥15s) : +${rStr} PTS & +${acRunVal} AC • Prime Nouveau Record : +${acRecVal.toLocaleString('fr-FR')} AC`);
       }
 
       const chkEl = document.createElement('span');
       chkEl.className = 'rank-target-check';
-      card.append(iconEl, nameEl, divEl, scEl, ptsEl, chkEl);
+      card.append(iconEl, nameEl, divEl, scEl, ptsEl, acEl, chkEl);
       grid.appendChild(card);
       return { tier: t, thr, card, chkEl };
     });
@@ -2835,9 +3258,12 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=48&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=49&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
+    if (window.ArcadaSkinEngine && gameSlug) {
+      setTimeout(() => window.ArcadaSkinEngine.applyStageSkinAccent(gameSlug), 120);
+    }
     if (isOnlineRc || isOnlineMatch) window.dispatchEvent(new Event('arcada-online-auth-loaded'));
 
     if (topbarStatusSlot && window.ArcadaAuth.renderStatusPills) {
@@ -3226,7 +3652,13 @@
             const titleEl = document.getElementById('overlayTitle') || overlayEndObs.querySelector('.overlay-title');
             const subEl = document.getElementById('overlaySub') || overlayEndObs.querySelector('.overlay-sub');
             const fullTxt = `${titleEl ? titleEl.textContent : ''} ${subEl ? subEl.textContent : ''}`.toUpperCase();
-            if (isTwoPlayerActive() || !isLoggedInSync) return;
+            if (isTwoPlayerActive()) return;
+            if (!isLoggedInSync) {
+              if (/GAME OVER|ÉVASION STOPPÉE|PARTIE TERMIN|MORT AU COMBAT|VIRÉ|CHAUFFARD|INVASION|BLOQUÉ|ARRIVÉE|VICTOIRE|DÉFAITE|PERDU|MISSION ÉCHOUÉE|FIN DE PARTIE/.test(fullTxt)) {
+                showEndGameSummaryPopup({ score: lastObservedScore, isGuest: true });
+              }
+              return;
+            }
 
             if (ONE_V_ONE_GAMES.has(gameSlug) && !isOnlineMatch) {
               if (!oneVOneMatchAwardedThisRun) {
@@ -3311,6 +3743,11 @@
   // ==================== CONFINEMENT SOURIS (POINTER LOCK + FALLBACK CLAMPÉ) ====================
   (function initArcadaPointerLock() {
     const BLOCKED_SLUGS = new Set(['sketch-rush', 'chess']);
+    const NO_AUTO_LOCK_SLUGS = new Set([
+      'sketch-rush', 'chess', 'checkers', 'sudoku', 'hangman',
+      '2048', 'douane-express', 'piano-tiles', 'horror-terminal'
+    ]);
+    let hasExplicitAttach = false;
 
     function safeExitPointerLock() {
       if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
@@ -3320,12 +3757,17 @@
 
     function isAnyModalOpen() {
       if (smartPauseOpen) return true;
-      const authM = document.getElementById('arcAuthModal');
-      if (authM && !authM.classList.contains('hidden')) return true;
-      const setM = document.getElementById('arcSettingsModal');
-      if (setM && !setM.classList.contains('hidden')) return true;
+      const ids = ['arcAuthModal', 'arcSettingsModal', 'arcGameLockerModal', 'arcEndGamePopup', 'arcFriendsModal', 'arcAdminModal', 'arcConfirmModal'];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains('hidden')) return true;
+      }
       return false;
     }
+
+    window.addEventListener('arcada-pause-change', (ev) => {
+      if (ev && ev.detail && ev.detail.paused) safeExitPointerLock();
+    });
 
     function createPixelCursorEl(accentColor) {
       const wrap = document.createElement('div');
@@ -3360,10 +3802,33 @@
       return wrap;
     }
 
+    function getCanvasContentRect(canvas) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return { left: rect.left, top: rect.top, width: 0, height: 0 };
+      const cw = Number(canvas.width) || rect.width;
+      const ch = Number(canvas.height) || rect.height;
+      const fit = window.getComputedStyle(canvas).objectFit;
+      if (fit === 'contain') {
+        const canvasRatio = cw / ch;
+        const boxRatio = rect.width / rect.height;
+        if (boxRatio > canvasRatio) {
+          const drawW = rect.height * canvasRatio;
+          const offsetX = (rect.width - drawW) * 0.5;
+          return { left: rect.left + offsetX, top: rect.top, width: drawW, height: rect.height };
+        }
+        const drawH = rect.width / canvasRatio;
+        const offsetY = (rect.height - drawH) * 0.5;
+        return { left: rect.left, top: rect.top + offsetY, width: rect.width, height: drawH };
+      }
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+
     window.ArcadaPointerLock = {
       exit: safeExitPointerLock,
+      getContentRect: getCanvasContentRect,
       attach(canvas, opts = {}) {
         if (!canvas) return null;
+        if (!opts.__autoFallback) hasExplicitAttach = true;
         const allowLock = !BLOCKED_SLUGS.has(gameSlug) && opts.lockOnClick !== false;
         const isActiveFn = typeof opts.isActive === 'function'
           ? opts.isActive
@@ -3374,6 +3839,7 @@
         const onLockChange = typeof opts.onLockChange === 'function' ? opts.onLockChange : null;
         const showCursor = Boolean(opts.showCursor);
         const cursorColor = opts.cursorColor || '#38bdf8';
+        const clampRect = opts.clampRect || null;
 
         let vx = canvas.width * 0.5;
         let vy = canvas.height * 0.5;
@@ -3382,8 +3848,12 @@
         let cursorEl = showCursor ? createPixelCursorEl(cursorColor) : null;
 
         function clampPos(nx, ny) {
-          vx = Math.max(0, Math.min(canvas.width, nx));
-          vy = Math.max(0, Math.min(canvas.height, ny));
+          const minX = clampRect && Number.isFinite(clampRect.minX) ? clampRect.minX : 0;
+          const maxX = clampRect && Number.isFinite(clampRect.maxX) ? clampRect.maxX : canvas.width;
+          const minY = clampRect && Number.isFinite(clampRect.minY) ? clampRect.minY : 0;
+          const maxY = clampRect && Number.isFinite(clampRect.maxY) ? clampRect.maxY : canvas.height;
+          vx = Math.max(minX, Math.min(maxX, nx));
+          vy = Math.max(minY, Math.min(maxY, ny));
         }
 
         function isGameActive() {
@@ -3397,7 +3867,7 @@
             cursorEl.style.display = 'none';
             return;
           }
-          const rect = canvas.getBoundingClientRect();
+          const rect = getCanvasContentRect(canvas);
           if (!rect.width || !rect.height) {
             cursorEl.style.display = 'none';
             return;
@@ -3410,7 +3880,7 @@
         }
 
         function clientToCanvas(clientX, clientY) {
-          const rect = canvas.getBoundingClientRect();
+          const rect = getCanvasContentRect(canvas);
           if (!rect.width || !rect.height) return null;
           const sx = canvas.width / rect.width;
           const sy = canvas.height / rect.height;
@@ -3479,7 +3949,7 @@
             safeExitPointerLock();
             return;
           }
-          const rect = canvas.getBoundingClientRect();
+          const rect = getCanvasContentRect(canvas);
           const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
           const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
           const rawDx = Math.max(-240, Math.min(240, Number(e.movementX) || 0));
@@ -3583,6 +4053,20 @@
         };
       }
     };
+
+    // Confinement automatique de la souris pour les jeux d'action canvas qui n'ont pas déjà un attach dédié
+    if (!isDuoChild && gameSlug && !NO_AUTO_LOCK_SLUGS.has(gameSlug)) {
+      window.setTimeout(() => {
+        if (hasExplicitAttach) return;
+        const cv = document.getElementById('gameCanvas') || document.querySelector('.game-stage canvas');
+        if (!cv) return;
+        window.ArcadaPointerLock.attach(cv, {
+          __autoFallback: true,
+          showCursor: false,
+          lockOnClick: true
+        });
+      }, 650);
+    }
   })();
 
   // Empêcher un bouton cliqué de capturer Espace / Entrée (zéro perte de touche après LANCER / REJOUER)

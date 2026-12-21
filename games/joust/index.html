@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
 </head>
 <body>
   <header class="topbar">
@@ -82,7 +82,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (() => {
       const canvas = document.getElementById('gameCanvas');
@@ -111,7 +111,7 @@
       const urlParams = new URLSearchParams(window.location.search);
       const duoTheme = urlParams.get('theme'); // 'blue' | 'red' | null
 
-      // Palettes héros (Solo doré/royal, ou teinté subtilement en Mode Duo)
+      // Palettes héros (Solo doré/royal, Mode Duo, ou skin Boutique Arcada)
       const HERO_PAL = duoTheme === 'blue' ? {
         cape: '#06b6d4', capeDark: '#0e7490', plume: '#38bdf8', plumeHi: '#bae6fd', lanceTip: '#67e8f9'
       } : duoTheme === 'red' ? {
@@ -119,6 +119,36 @@
       } : {
         cape: '#2563eb', capeDark: '#1e3a8a', plume: '#facc15', plumeHi: '#fef9c3', lanceTip: '#7dd3fc'
       };
+
+      function getActiveHeroPal() {
+        if (!duoTheme && window.ArcadaSkinEngine) {
+          const sk = window.ArcadaSkinEngine.getEquippedGameSkin('joust');
+          const p = sk && (sk.palette || sk);
+          if (p && p.primary) {
+            return {
+              cape: p.primary,
+              capeDark: p.secondary || p.primary,
+              plume: p.accent || '#facc15',
+              plumeHi: '#ffffff',
+              lanceTip: p.accent || p.primary,
+              armor: p.primary,
+              armorHi: '#f8fafc',
+              armorDark: p.secondary || '#334155',
+              birdBody: p.secondary || '#e7d0ad',
+              birdLight: p.primary,
+              hasSkin: true
+            };
+          }
+        }
+        return Object.assign({
+          armor: '#cbd5e1',
+          armorHi: '#f8fafc',
+          armorDark: '#64748b',
+          birdBody: '#e7d0ad',
+          birdLight: '#f8ebd6',
+          hasSkin: false
+        }, HERO_PAL);
+      }
 
       // Paramètres par difficulté (calibrés pour l'arène agrandie 1080 × 620)
       const DIFFS = {
@@ -1746,8 +1776,11 @@
           e.vx += clamp(desiredVx - e.vx, -320 * dt, 320 * dt);
           if (Math.abs(e.vx) > 10) e.dir = e.vx >= 0 ? 1 : -1;
 
-          // Battement d'ailes IA : éviter la lave en priorité + atteindre targetY
-          const dangerLava = e.y > LAVA_Y - 76 && (e.x < 185 || e.x > 655 || wave >= 4);
+          // Battement d'ailes IA : éviter la lave en priorité + atteindre targetY (calibré sur la largeur réelle W)
+          const mainBridge = platforms.find((p) => p.isBridge);
+          const safeLeft = mainBridge ? mainBridge.x + 14 : W * 0.22;
+          const safeRight = mainBridge ? mainBridge.x + mainBridge.w - 14 : W * 0.78;
+          const dangerLava = e.y > LAVA_Y - 76 && (e.x < safeLeft || e.x > safeRight || wave >= 4);
           const wantUp = dangerLava || (e.y > e.targetY && e.vy > -45) || (e.grabbedBy !== null);
           if (wantUp && e.flapCd <= 0) {
             e.flapCd = (dangerLava ? 0.16 : spec.flapCd) / Math.min(1.25, e.speedMul);
@@ -1827,6 +1860,7 @@
         if (!player || !player.alive || player.spawnAnim > 0.1) return;
 
         const playerLanceY = player.y - 4;
+        const heroPal = getActiveHeroPal();
 
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
@@ -1834,17 +1868,31 @@
 
           const dx = wrapDx(player.x, e.x);
           const dy = e.y - player.y;
+          const forwardDx = dx * player.dir; // > 0 si l'ennemi est devant la lance du joueur
+          const enemyLanceY = e.y - 4;
+          const diffY = enemyLanceY - playerLanceY; // > 0 => joueur PLUS HAUT (y plus petit)
 
+          // 1. AVANTAGE DE PORTÉE : la longue lance frontale du joueur empale l'ennemi avant le corps-à-corps !
+          const lanceReachHit = forwardDx >= 24 && forwardDx <= 72 && Math.abs(dy) < 25;
+          if (lanceReachHit && diffY >= -10) {
+            const tipX = wrapX(player.x + player.dir * Math.min(62, Math.max(36, forwardDx)));
+            const tipY = player.y - 10;
+            spawnSparkBurst(tipX, tipY, 16, ['#ffffff', '#fef08a', heroPal.lanceTip], 220);
+            player.vy = Math.min(player.vy, -110);
+            player.vx = -player.dir * Math.max(70, Math.abs(player.vx) * 0.4);
+            defeatEnemy(i);
+            continue;
+          }
+
+          // 2. CORPS-À-CORPS RAPPROCHÉ
           if (Math.abs(dx) < 34 && Math.abs(dy) < 30) {
-            const enemyLanceY = e.y - 4;
-            const diffY = enemyLanceY - playerLanceY; // > 0 => joueur PLUS HAUT (y plus petit)
-
-            if (diffY > 4.5) {
+            const facingEnemy = forwardDx > 4;
+            if (diffY > 4.5 || (facingEnemy && diffY >= -2.5)) {
               // LE JOUEUR GAGNE LE DUEL DE LANCES !
               player.vy = Math.min(player.vy, -120);
               player.vx = (dx >= 0 ? -1 : 1) * Math.max(85, Math.abs(player.vx) * 0.55);
               defeatEnemy(i);
-            } else if (diffY < -4.5) {
+            } else if (diffY < -5.5) {
               // L'ENNEMI EST PLUS HAUT
               if (player.invuln > 0) {
                 // Bouclier d'apparition : rebond sans danger
@@ -2119,29 +2167,26 @@
           pt.y = clamp(pt.y + pt.vy * dt, CEIL_Y + 20, LAVA_Y - 40);
           if (Math.abs(pt.vx) > 20) pt.dir = pt.vx >= 0 ? 1 : -1;
 
-          // Collision avec le joueur
+          // Collision avec le joueur (longue lance efficace face à la gueule ouverte)
           if (player && player.alive && player.spawnAnim <= 0.1) {
             const dx = wrapDx(player.x, pt.x);
             const dy = pt.y - player.y;
+            const forwardDx = dx * player.dir;
+            const facingPtero = forwardDx > 0;
+            const pteroFacingPlayer = (pt.dir === -player.dir);
+            const longLanceKill = facingPtero && forwardDx <= 74 && Math.abs(dy) < 16 && (pteroFacingPlayer || Math.abs(dy) < 10);
 
-            if (Math.abs(dx) < 38 && Math.abs(dy) < 24) {
-              // Règle culte de Joust : le joueur tue le ptérodactyle s'il fait face à sa gueule ouverte au bon niveau !
-              const facingPtero = (player.dir === 1 && dx > 0) || (player.dir === -1 && dx < 0);
-              const pteroFacingPlayer = (pt.dir === -player.dir);
-              const mouthSweetSpot = facingPtero && pteroFacingPlayer && Math.abs(dy) < 9;
-
-              if (mouthSweetSpot) {
-                addScore(1000, pt.x, pt.y - 16, 'PTÉRO +1000 !', '#6ee71b');
-                spawnSparkBurst(pt.x, pt.y, 26, ['#22c55e', '#fde047', '#ffffff', '#ef4444'], 250);
-                triggerShake(6, 0.25);
-                hitstop = 0.06;
-                player.vx = -player.dir * 130;
-                player.vy = -120;
-                pteros.splice(i, 1);
-                continue;
-              } else if (player.invuln <= 0) {
-                killPlayer(false);
-              }
+            if (longLanceKill) {
+              addScore(1000, pt.x, pt.y - 16, 'PTÉRO +1000 !', '#6ee71b');
+              spawnSparkBurst(pt.x, pt.y, 26, ['#22c55e', '#fde047', '#ffffff', '#ef4444'], 250);
+              triggerShake(6, 0.25);
+              hitstop = 0.06;
+              player.vx = -player.dir * 130;
+              player.vy = -120;
+              pteros.splice(i, 1);
+              continue;
+            } else if (Math.abs(dx) < 36 && Math.abs(dy) < 22 && player.invuln <= 0) {
+              killPlayer(false);
             }
           }
         }
@@ -2223,8 +2268,8 @@
       // ============================================================
       function drawWithWrap(x, drawFn) {
         drawFn(x);
-        if (x < 52) drawFn(x + W);
-        else if (x > W - 52) drawFn(x - W);
+        if (x < 84) drawFn(x + W);
+        else if (x > W - 84) drawFn(x - W);
       }
 
       function drawDynamicLavaFalls() {
@@ -2395,8 +2440,9 @@
         }
       }
 
-      // Dessin détaillé en pixel art 2px du JOUEUR (chevalier scintillant + autruche volante)
+      // Dessin détaillé en pixel art 2px du JOUEUR (chevalier scintillant + autruche volante + longue lance)
       function drawPlayerSprite(cx, cy, p) {
+        const pal = getActiveHeroPal();
         ctx.save();
         ctx.translate(Math.round(cx), Math.round(cy));
         if (p.dir < 0) ctx.scale(-1, 1);
@@ -2405,7 +2451,7 @@
         if (p.spawnAnim > 0) {
           const reveal = clamp(1 - p.spawnAnim / 0.55, 0.1, 1);
           ctx.beginPath();
-          ctx.rect(-36, 18 - 44 * reveal, 72, 46 * reveal);
+          ctx.rect(-36, 18 - 44 * reveal, 114, 46 * reveal);
           ctx.clip();
         }
 
@@ -2419,9 +2465,9 @@
 
         // 1. Cape flottante derrière le chevalier
         const capeWave = Math.round(Math.sin(p.capePhase) * 1.4);
-        px(-12, -6 + bob + capeWave, 6, 3, HERO_PAL.cape);
-        px(-15, -5 + bob - capeWave, 5, 2, HERO_PAL.capeDark);
-        px(-10, -4 + bob, 4, 3, HERO_PAL.capeDark);
+        px(-12, -6 + bob + capeWave, 6, 3, pal.cape);
+        px(-15, -5 + bob - capeWave, 5, 2, pal.capeDark);
+        px(-10, -4 + bob, 4, 3, pal.capeDark);
 
         // 2. Pattes de l'autruche (course articulée au sol, dérapage ou repliées en vol)
         if (p.grounded) {
@@ -2450,62 +2496,72 @@
         // 3. Corps et plumes de queue de l'autruche
         px(-11, -1 + bob, 4, 4, '#29201b'); // Queue sombre
         px(-13, 0 + bob, 3, 2, '#4a3a30');
-        px(-8, -2 + bob, 14, 7, '#e7d0ad'); // Torse principal
-        px(-7, -3 + bob, 11, 2, '#f8ebd6'); // Dos clair
+        px(-8, -2 + bob, 14, 7, pal.birdBody); // Torse principal
+        px(-7, -3 + bob, 11, 2, pal.birdLight); // Dos clair
         px(-6, 3 + bob, 10, 2, lowLavaGlow ? '#ea580c' : '#b8956a'); // Ventre / reflet de lave
 
         // 4. Long cou élégant et tête de l'autruche
         const neckLean = p.grounded && Math.abs(p.vx) > 90 ? 1 : 0;
-        px(4 + neckLean, -8 + bob, 3, 8, '#e7d0ad');
+        px(4 + neckLean, -8 + bob, 3, 8, pal.birdBody);
         px(6 + neckLean, -8 + bob, 1, 7, '#c4a276');
-        px(4 + neckLean, -11 + bob, 5, 4, '#f8ebd6'); // Tête
-        px(5 + neckLean, -12 + bob, 3, 1, '#d6b489'); // Huppe
+        px(4 + neckLean, -11 + bob, 5, 4, pal.birdLight); // Tête
+        px(5 + neckLean, -12 + bob, 3, 1, pal.plume); // Huppe
         px(9 + neckLean, -10 + bob, 4, 2, '#f97316'); // Bec supérieur
         px(9 + neckLean, -8 + bob, 3, 1, '#fde047');  // Bec inférieur
         px(7 + neckLean, -10 + bob, 1, 1, '#090b1c'); // Œil
 
         // 5. Selle & jambe blindée du chevalier
         px(-5, -4 + bob, 8, 3, '#78350f');
-        px(-3, -3 + bob, 3, 5, '#94a3b8');
-        px(-2, 1 + bob, 3, 2, '#475569');
+        px(-3, -3 + bob, 3, 5, pal.armor);
+        px(-2, 1 + bob, 3, 2, pal.armorDark);
 
         // 6. Torse en armure scintillante & casque à panache
-        px(-5, -10 + bob, 7, 7, '#cbd5e1');  // Cuirasse argentée
-        px(-4, -10 + bob, 3, 5, '#f8fafc');  // Reflet brillant armure
-        px(-5, -5 + bob, 7, 2, lowLavaGlow ? '#fb923c' : '#64748b'); // Reflet lave bas armure
-        px(-4, -15 + bob, 6, 5, '#e2e8f0');  // Heaume
+        px(-5, -10 + bob, 7, 7, pal.armor);  // Cuirasse
+        px(-4, -10 + bob, 3, 5, pal.armorHi);  // Reflet brillant armure
+        px(-5, -5 + bob, 7, 2, lowLavaGlow ? '#fb923c' : pal.armorDark); // Reflet lave bas armure
+        px(-4, -15 + bob, 6, 5, pal.hasSkin ? pal.armor : '#e2e8f0');  // Heaume
         px(-3, -15 + bob, 3, 2, '#ffffff');  // Éclat casque
         px(0, -13 + bob, 2, 2, '#0f172a');   // Fente de visière
-        px(-5, -16 + bob, 6, 1, '#facc15');  // Couronne d'or
+        px(-5, -16 + bob, 6, 1, pal.plume);  // Couronne d'or / accent
         // Panache héroïque
-        px(-8, -17 + bob + capeWave, 5, 2, HERO_PAL.plume);
-        px(-10, -16 + bob + capeWave, 3, 2, HERO_PAL.plumeHi);
+        px(-8, -17 + bob + capeWave, 5, 2, pal.plume);
+        px(-10, -16 + bob + capeWave, 3, 2, pal.plumeHi);
 
         // 7. Ailes animées de l'autruche (3 phases fluides)
         if (p.wingPhase === 2) {
           // Puissant battement vers le bas
-          px(-7, 0 + bob, 10, 4, '#f8ebd6');
-          px(-6, 4 + bob, 9, 4, '#d6b489');
+          px(-7, 0 + bob, 10, 4, pal.birdLight);
+          px(-6, 4 + bob, 9, 4, pal.birdBody);
           px(-4, 7 + bob, 6, 2, '#9c7a52');
           px(-7, 2 + bob, 2, 4, '#ffffff');
         } else if (p.wingPhase === 1) {
           // Plané étendu
-          px(-11, -3 + bob, 12, 3, '#f8ebd6');
+          px(-11, -3 + bob, 12, 3, pal.birdLight);
           px(-10, 0 + bob, 10, 2, '#c4a276');
         } else {
           // Ailes relevées prêtes à battre
-          px(-9, -8 + bob, 7, 4, '#f8ebd6');
-          px(-8, -5 + bob, 7, 3, '#d6b489');
+          px(-9, -8 + bob, 7, 4, pal.birdLight);
+          px(-8, -5 + bob, 7, 3, pal.birdBody);
           px(-6, -2 + bob, 6, 2, '#b8956a');
         }
 
-        // 8. LANCE DE JOUTE SCINTILLANTE (exactement à la hauteur de duel !)
-        px(-3, -7 + bob, 3, 3, '#facc15');       // Garde-main doré
-        px(0, -6 + bob, 13, 2, '#e2e8f0');       // Hampe acier
-        px(0, -6 + bob, 12, 1, '#ffffff');       // Reflet métallique
-        px(13, -6 + bob, 4, 2, HERO_PAL.lanceTip); // Pointe acérée
+        // 8. LONGUE LANCE DE JOUTE SCINTILLANTE (nettement plus longue que celle des ennemis !)
+        px(-4, -8 + bob, 4, 4, '#facc15');            // Garde-main conique doré
+        px(-3, -7 + bob, 3, 2, '#fef08a');            // Reflet garde
+        px(0, -7 + bob, 3, 3, pal.cape);              // Bague décorative
+        px(3, -6 + bob, 21, 2, '#cbd5e1');            // Longue hampe acier renforcé
+        px(3, -6 + bob, 20, 1, '#ffffff');            // Reflet métallique supérieur
+        // Fanion flottant sous la hampe
+        const flagWave = Math.floor(animTime * 10) % 2 === 0 ? 0 : 1;
+        px(13, -4 + bob, 6, 2, pal.cape);
+        px(11, -3 + bob + flagWave, 5, 2, pal.plume);
+        // Pointe acérée longue (atteint gx=34 => 68 px devant le centre)
+        px(24, -7 + bob, 3, 3, pal.lanceTip);
+        px(27, -6 + bob, 5, 2, pal.lanceTip);
+        px(27, -6 + bob, 4, 1, '#ffffff');
+        px(32, -6 + bob, 2, 1, '#ffffff');
         if (Math.floor(animTime * 12) % 3 === 0) {
-          px(15, -7 + bob, 2, 1, '#ffffff');     // Scintillement de la pointe
+          px(33, -7 + bob, 2, 1, '#ffffff');          // Scintillement de la pointe
         }
 
         ctx.restore();

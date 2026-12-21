@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
 </head>
 <body>
   <header class="topbar">
@@ -80,7 +80,7 @@
 
   <a href="../../index.html" class="floating-back" data-home-link>&lsaquo; RETOUR <kbd>H</kbd></a>
 
-  <script src="../common.js?v=46"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
       'use strict';
@@ -116,7 +116,7 @@
       const DIFF_CONFIG = {
         easy: {
           label: 'FACILE',
-          lives: 5,
+          lives: 3,
           speedMult: 0.78,
           gravMult: 0.88,
           stageTime: 115,
@@ -134,7 +134,7 @@
         },
         hard: {
           label: 'DIFFICILE',
-          lives: 2,
+          lives: 3,
           speedMult: 1.24,
           gravMult: 1.12,
           stageTime: 80,
@@ -187,7 +187,6 @@
       let bestScore = loadBestScore();
       let level = 1;
       let lives = 3;
-      let nextExtraLifeScore = 20000;
       let stageTimer = 95;
       let stageClearTimer = 0;
       let stageClearBonus = 0;
@@ -1463,16 +1462,6 @@
           bestScore = score;
           saveBestScore(bestScore);
         }
-        if (score >= nextExtraLifeScore) {
-          nextExtraLifeScore += 20000;
-          if (lives < 6) {
-            lives++;
-            spawnFloatingText(player.x, player.y - 44, '1UP !', '#6ee71b', 1.25);
-          } else {
-            score += 2000;
-            spawnFloatingText(player.x, player.y - 44, '+2000 MAX VIES', '#facc15', 1.1);
-          }
-        }
         if (popupX !== undefined) {
           spawnFloatingText(popupX, popupY, customText || `+${pts}`, customColor || '#facc15', 1);
         }
@@ -2465,10 +2454,22 @@
         }
       }
 
+      function getSkinPal() {
+        const sk = window.ArcadaSkinEngine ? window.ArcadaSkinEngine.getEquippedGameSkin('pang') : null;
+        const p = sk && (sk.palette || sk);
+        if (!p || !p.primary) return null;
+        return {
+          primary: p.primary,
+          secondary: p.secondary || p.primary,
+          accent: p.accent || '#facc15'
+        };
+      }
+
       function drawHarpoon(h) {
         const x = Math.floor(h.x);
         const topY = Math.floor(h.tipY);
         const botY = Math.floor(h.baseY);
+        const skinPal = getSkinPal();
 
         // Clignotement de fin de piège pour Grappin Fixe
         if (h.stuck && h.stuckTimer < 1.1 && Math.floor(h.stuckTimer * 14) % 2 === 0) {
@@ -2478,8 +2479,9 @@
         const isDouble = h.kind === 'double';
         const isSticky = h.kind === 'sticky';
 
-        const linkA = isSticky ? '#38bdf8' : (isDouble ? '#facc15' : '#e2e8f0');
-        const linkB = isSticky ? '#0284c7' : (isDouble ? '#ea580c' : '#64748b');
+        const linkA = isSticky ? '#38bdf8' : (isDouble ? '#facc15' : (skinPal ? skinPal.primary : '#e2e8f0'));
+        const linkB = isSticky ? '#0284c7' : (isDouble ? '#ea580c' : (skinPal ? skinPal.secondary : '#64748b'));
+        const tipAccent = skinPal ? skinPal.accent : '#ffffff';
         const dark = '#0f172a';
 
         // Chaîne tressée pixel art du bas jusqu'à la pointe
@@ -2488,7 +2490,7 @@
           const zig = (idx & 1) === 0 ? -2 : 1;
           px(ctx, x - 3, y, 6, 6, dark);
           px(ctx, x + zig - 1, y + 1, 3, 4, (idx & 1) === 0 ? linkA : linkB);
-          px(ctx, x - zig - 1, y + 2, 2, 2, '#ffffff');
+          px(ctx, x - zig - 1, y + 2, 2, 2, tipAccent);
           idx++;
         }
 
@@ -2690,13 +2692,22 @@
         }
       }
 
-      // Explorateur / Aventurier pixel art détaillé avec casquette rouge et lance-grappin !
+      // Explorateur / Aventurier pixel art détaillé avec casquette et lance-grappin !
       function drawPlayer() {
         if (player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0) return;
 
         const cx = Math.round(player.x);
         const by = Math.round(player.y);
         const f = player.facing;
+        const skinPal = getSkinPal();
+
+        const jacketMain = skinPal ? skinPal.primary : '#1d4ed8';
+        const jacketLight = skinPal ? skinPal.secondary : '#3b82f6';
+        const armCol = skinPal ? skinPal.primary : '#2563eb';
+        const capMain = skinPal ? skinPal.accent : '#dc2626';
+        const capHi = skinPal ? skinPal.primary : '#ef4444';
+        const capBrim = skinPal ? skinPal.secondary : '#991b1b';
+        const scarfCol = skinPal ? skinPal.accent : '#f97316';
 
         // Ombre au sol
         ctx.fillStyle = 'rgba(7, 10, 22, 0.38)';
@@ -2727,19 +2738,19 @@
           // Pantalon kaki
           px(ctx, cx - 8, by - 14, 6, 9, '#a16207');
           px(ctx, cx + 2, by - 14, 6, 9, '#854d0e');
-          // Veste bleue + sac à dos d'explorateur
-          px(ctx, cx - 9, by - 26, 18, 13, '#1d4ed8');
+          // Veste + sac à dos d'explorateur
+          px(ctx, cx - 9, by - 26, 18, 13, jacketMain);
           px(ctx, cx - 6, by - 24, 12, 10, '#92400e');
           px(ctx, cx - 5, by - 23, 10, 3, '#d97706');
           // Bras qui agrippent les barreaux
-          px(ctx, cx - 12, by - 28 + (step > 0 ? -3 : 2), 4, 9, '#2563eb');
-          px(ctx, cx + 8,  by - 28 + (step < 0 ? -3 : 2), 4, 9, '#2563eb');
+          px(ctx, cx - 12, by - 28 + (step > 0 ? -3 : 2), 4, 9, armCol);
+          px(ctx, cx + 8,  by - 28 + (step < 0 ? -3 : 2), 4, 9, armCol);
           px(ctx, cx - 12, by - 30 + (step > 0 ? -3 : 2), 4, 3, '#fdba74');
           px(ctx, cx + 8,  by - 30 + (step < 0 ? -3 : 2), 4, 3, '#fdba74');
-          // Tête + casquette rouge vue de dos
+          // Tête + casquette vue de dos
           px(ctx, cx - 6, by - 35, 12, 8, '#3b2416');
-          px(ctx, cx - 7, by - 39, 14, 6, '#dc2626');
-          px(ctx, cx - 5, by - 40, 10, 3, '#ef4444');
+          px(ctx, cx - 7, by - 39, 14, 6, capMain);
+          px(ctx, cx - 5, by - 40, 10, 3, capHi);
           px(ctx, cx - 3, by - 35, 6, 2, '#f8fafc');
           return;
         }
@@ -2762,12 +2773,12 @@
         px(ctx, cx - 8, by - 16 + bob, 16, 3, '#451a03');
         px(ctx, cx - 2, by - 16 + bob, 4, 3, '#facc15');
 
-        // Torse : veste bleue d'aventurier + gilet clair + foulard
-        px(ctx, cx - 9, by - 27 + bob, 18, 12, '#1d4ed8');
-        px(ctx, cx - 5, by - 26 + bob, 10, 10, '#3b82f6');
+        // Torse : veste d'aventurier + gilet clair + foulard
+        px(ctx, cx - 9, by - 27 + bob, 18, 12, jacketMain);
+        px(ctx, cx - 5, by - 26 + bob, 10, 10, jacketLight);
         px(ctx, cx - 2, by - 26 + bob, 4, 10, '#e2e8f0');
-        // Foulard rouge-orange autour du cou
-        px(ctx, cx - 7, by - 28 + bob, 14, 3, '#f97316');
+        // Foulard autour du cou
+        px(ctx, cx - 7, by - 28 + bob, 14, 3, scarfCol);
 
         // Sac à dos grappin dans le dos
         const packX = f > 0 ? cx - 13 : cx + 8;
@@ -2784,21 +2795,21 @@
         px(ctx, eyeX, by - 33 + bob, 2, 3, '#0f172a');
         px(ctx, eyeX + (f > 0 ? 3 : -3), by - 33 + bob, 2, 3, '#0f172a');
 
-        // Casquette rouge emblématique avec visière & écusson blanc !
-        px(ctx, cx - 7, by - 41 + bob, 14, 6, '#dc2626');
-        px(ctx, cx - 5, by - 42 + bob, 10, 3, '#ef4444');
+        // Casquette emblématique avec visière & écusson blanc !
+        px(ctx, cx - 7, by - 41 + bob, 14, 6, capMain);
+        px(ctx, cx - 5, by - 42 + bob, 10, 3, capHi);
         // Écusson blanc frontal
         px(ctx, f > 0 ? cx + 1 : cx - 4, by - 40 + bob, 3, 3, '#ffffff');
         // Visière orientée vers le regard
-        px(ctx, f > 0 ? cx + 2 : cx - 11, by - 37 + bob, 9, 3, '#991b1b');
-        px(ctx, f > 0 ? cx + 2 : cx - 10, by - 37 + bob, 8, 1, '#f87171');
+        px(ctx, f > 0 ? cx + 2 : cx - 11, by - 37 + bob, 9, 3, capBrim);
+        px(ctx, f > 0 ? cx + 2 : cx - 10, by - 37 + bob, 8, 1, capHi);
 
         // Lance-grappin & bras
-        const gunColor = player.weapon === 'double' ? '#facc15' : (player.weapon === 'sticky' ? '#38bdf8' : '#94a3b8');
+        const gunColor = player.weapon === 'double' ? '#facc15' : (player.weapon === 'sticky' ? '#38bdf8' : (skinPal ? skinPal.primary : '#94a3b8'));
         if (player.shootAnim > 0) {
           // Pose de tir vers le haut !
-          px(ctx, cx - 10, by - 30 + bob, 4, 8, '#2563eb');
-          px(ctx, cx + 6,  by - 30 + bob, 4, 8, '#2563eb');
+          px(ctx, cx - 10, by - 30 + bob, 4, 8, armCol);
+          px(ctx, cx + 6,  by - 30 + bob, 4, 8, armCol);
           px(ctx, cx - 3, by - 44 + bob, 6, 16, '#334155');
           px(ctx, cx - 2, by - 44 + bob, 4, 14, gunColor);
           px(ctx, cx - 4, by - 46 + bob, 8, 3, '#fef08a');
@@ -2968,8 +2979,7 @@
         const cfg = DIFF_CONFIG[difficulty];
         score = 0;
         level = 1;
-        lives = cfg.lives;
-        nextExtraLifeScore = 20000;
+        lives = 3;
         lastComboBest = 0;
         hitFreezeTimer = 0;
         screenShake = 0;
@@ -3138,8 +3148,7 @@
             resetGame(true);
             score = Math.max(0, Number(st.score) || 0);
             level = Math.max(1, Number(st.level) || 1);
-            lives = Math.max(1, Math.min(5, Number(st.lives) || 3));
-            nextExtraLifeScore = (Math.floor(score / 20000) + 1) * 20000;
+            lives = Math.max(1, Math.min(3, Number(st.lives) || 3));
             buildStage(level);
             updateHUD();
           }

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=19">
+  <link rel="stylesheet" href="../common.css?v=32">
   <style>
     .ctrl-btn.ms-active {
       background-color: var(--pink);
@@ -134,7 +134,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=49"></script>
+  <script src="../common.js?v=50"></script>
   <script>
     (function () {
     const canvas = document.getElementById('gameCanvas');
@@ -1489,6 +1489,19 @@
       W: '#ffffff'
     };
 
+    function getPacPalette() {
+      const sk = window.ArcadaSkinEngine ? window.ArcadaSkinEngine.getEquippedGameSkin('pacman') : null;
+      const p = sk && (sk.palette || sk);
+      if (!p || !p.primary) return PAC_PALETTE;
+      return {
+        O: '#0b0f24',
+        D: p.secondary || p.primary,
+        Y: p.primary,
+        L: p.accent || '#fef08a',
+        W: '#ffffff'
+      };
+    }
+
     // 3 frames 14x14 de bouche (fermée, mi-ouverte, grande ouverte) orientées à droite
     const PAC_FRAMES = [
       // Frame 0 : bouche fermée
@@ -1873,6 +1886,7 @@
       const ox = cx - 7 * P; // 14x14 sprite centré (28x28 px)
       const oy = cy - 7 * P;
       const isMs = selectedChar === 'mspacman';
+      const activePal = getPacPalette();
 
       // Animation perte de vie 100 % pixel-art (pixels qui s'ouvrent puis s'écartent en étoile)
       if (deathTimer > 0) {
@@ -1886,7 +1900,7 @@
             for (let sx = 0; sx < 14; sx++) {
               const ch = row[sx];
               if (ch === '.') continue;
-              const col = PAC_PALETTE[ch];
+              const col = activePal[ch];
               let a = Math.atan2(sy - 6.5, sx - 6.5) + Math.PI / 2;
               while (a > Math.PI) a -= Math.PI * 2;
               while (a < -Math.PI) a += Math.PI * 2;
@@ -1897,7 +1911,7 @@
                 const drift = Math.round((openAngle - absA) * 14);
                 const dx = Math.round(Math.cos(a - Math.PI / 2) * drift);
                 const dy = Math.round(Math.sin(a - Math.PI / 2) * drift);
-                ctx.fillStyle = (sx + sy) % 2 === 0 ? '#fef08a' : col;
+                ctx.fillStyle = (sx + sy) % 2 === 0 ? activePal.L : col;
                 ctx.fillRect(ox + sx * P + dx, oy + sy * P + dy, P, P);
               } else {
                 ctx.fillStyle = col;
@@ -1934,7 +1948,7 @@
             const y1 = cy + Math.round(dy * dist1) - Math.floor(sz / 2);
             const x2 = cx + Math.round(dx * dist2) - 1;
             const y2 = cy + Math.round(dy * dist2) - 1;
-            ctx.fillStyle = (i % 2 === 0) ? '#fef08a' : (isMs ? '#ff1b7c' : '#facc15');
+            ctx.fillStyle = (i % 2 === 0) ? activePal.L : (isMs ? '#ff1b7c' : activePal.Y);
             ctx.fillRect(x1, y1, sz, sz);
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(x2, y2, 2, 2);
@@ -1955,13 +1969,13 @@
       const frameIdx = moving ? cycle[Math.floor(animTime * 15) % 4] : 1;
       const frame = PAC_FRAMES[frameIdx];
 
-      // Corps 16-bit 14x14 (ombrage jaune doré + reflet pixel blanc)
+      // Corps 16-bit 14x14 (ombrage jaune doré ou skin équipé + reflet pixel blanc)
       for (let sy = 0; sy < 14; sy++) {
         const row = frame[sy];
         for (let sx = 0; sx < 14; sx++) {
           const ch = row[sx];
           if (ch === '.') continue;
-          const col = PAC_PALETTE[ch];
+          const col = activePal[ch];
           if (col) drawPacPixel(ox, oy, sx, sy, dir, col);
         }
       }
