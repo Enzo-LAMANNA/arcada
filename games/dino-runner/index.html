@@ -1038,19 +1038,36 @@
         }
       }
 
+      // Tours de la skyline Night City avec grille de fenêtres figée une seule fois (zéro clignotement)
+      const NIGHTCITY_TOWERS = [
+        { x: 24, w: 54, h: 112, neon: '#38bdf8' }, { x: 96, w: 42, h: 78, neon: '#d9468f' },
+        { x: 164, w: 68, h: 138, neon: '#a855f7' }, { x: 256, w: 48, h: 94, neon: '#38bdf8' },
+        { x: 332, w: 76, h: 126, neon: '#d9468f' }, { x: 436, w: 44, h: 86, neon: '#d4b44a' },
+        { x: 506, w: 64, h: 146, neon: '#38bdf8' }, { x: 598, w: 52, h: 102, neon: '#d9468f' },
+        { x: 678, w: 72, h: 132, neon: '#a855f7' }, { x: 782, w: 58, h: 96, neon: '#38bdf8' }
+      ].map((tw, tIdx) => {
+        const windows = [];
+        let row = 0;
+        for (let oy = 12; oy < tw.h - 24; oy += 14, row++) {
+          let col = 0;
+          for (let ox = 8; ox < tw.w - 14; ox += 12, col++) {
+            const hVal = ((tIdx * 13 + row * 7 + col * 11) % 7);
+            if (hVal < 3) {
+              windows.push({ ox, oy, col: (hVal === 0) ? tw.neon : '#cbb25a' });
+            } else if (hVal === 3) {
+              windows.push({ ox, oy, col: '#1e2b4a' });
+            }
+          }
+        }
+        return { ...tw, windows };
+      });
+
       function drawFarParallax(biome) {
         const off = Math.round(farX);
         for (let tile = -1; tile <= 1; tile++) {
           const base = tile * 900 - off;
           if (biome.farStyle === 'nightcity') {
-            const towers = [
-              { x: 24, w: 54, h: 112, neon: '#22d3ee' }, { x: 96, w: 42, h: 78, neon: '#ff2a85' },
-              { x: 164, w: 68, h: 138, neon: '#a855f7' }, { x: 256, w: 48, h: 94, neon: '#22d3ee' },
-              { x: 332, w: 76, h: 126, neon: '#ff2a85' }, { x: 436, w: 44, h: 86, neon: '#facc15' },
-              { x: 506, w: 64, h: 146, neon: '#22d3ee' }, { x: 598, w: 52, h: 102, neon: '#ff2a85' },
-              { x: 678, w: 72, h: 132, neon: '#a855f7' }, { x: 782, w: 58, h: 96, neon: '#22d3ee' }
-            ];
-            for (const tw of towers) {
+            for (const tw of NIGHTCITY_TOWERS) {
               const tx = base + tw.x, ty = GROUND_Y - tw.h;
               px(tx, ty, tw.w, tw.h, biome.farCol);
               px(tx, ty, tw.w, 3, tw.neon);
@@ -1058,13 +1075,10 @@
               // Antenne toit
               px(tx + Math.floor(tw.w / 2), ty - 14, 2, 14, '#64748b');
               px(tx + Math.floor(tw.w / 2) - 1, ty - 16, 4, 4, tw.neon);
-              // Fenêtres néon pixel art
-              for (let wy = ty + 12; wy < GROUND_Y - 24; wy += 14) {
-                for (let wx = tx + 8; wx < tx + tw.w - 14; wx += 12) {
-                  if (((wx + wy) % 3) !== 0) {
-                    px(wx, wy, 6, 6, ((wx + wy) % 5 === 0) ? tw.neon : '#facc15');
-                  }
-                }
+              // Fenêtres néon pixel art fixes (pré-calculées par tour, zéro clignotement)
+              for (let i = 0; i < tw.windows.length; i++) {
+                const w = tw.windows[i];
+                px(tx + w.ox, ty + w.oy, 6, 6, w.col);
               }
             }
           } else if (biome.farStyle === 'mesas') {

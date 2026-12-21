@@ -303,12 +303,12 @@
     { x1: 152, y1: 1104, x2: 282, y2: 1104 }
   ];
   const SIGNPOSTS = [
-    { x: 726,  y: 556, lines: ['< JEUX', '^ CHATEAU'] },
-    { x: 1184, y: 556, lines: ['ARENE >', '^ SUCCES'] },
-    { x: 478,  y: 626, lines: ['< ATELIER', 'v TAVERNE'] },
-    { x: 754,  y: 1034, lines: ['< TAVERNE', 'BOUTIQUE >'] },
-    { x: 1152, y: 1034, lines: ['^ BAR', 'CAMP >'] },
-    { x: 1554, y: 552, lines: ['^ SUCCES', 'ARENE >'] }
+    { x: 714,  y: 552, lines: ['< JEUX', '^ CHATEAU'] },
+    { x: 1206, y: 552, lines: ['ARENE >', '^ SUCCES'] },
+    { x: 396,  y: 638, lines: ['< ATELIER', 'v TAVERNE'] },
+    { x: 750,  y: 1034, lines: ['< TAVERNE', 'BOUTIQUE >'] },
+    { x: 1170, y: 1032, lines: ['^ BAR', 'CAMP >'] },
+    { x: 1538, y: 638, lines: ['^ SUCCES', 'ARENE >'] }
   ];
 
   // Podium Top 3 Mondial (UNIQUEMENT en Village de base, bien détaché du Château au Nord)
@@ -342,13 +342,13 @@
     { id: 'bench_plaza_sw', x: 760, y: 792, w: 38, h: 15, seatX: 779, seatY: 799, dir: 'up', reservedNpc: false },
     { id: 'bench_plaza_se', x: 1122, y: 792, w: 38, h: 15, seatX: 1141, seatY: 799, dir: 'up', reservedNpc: false },
     // Allées & parvis
-    { id: 'bench_west_ave', x: 380, y: 694, w: 38, h: 15, seatX: 399, seatY: 701, dir: 'right', reservedNpc: true },
+    { id: 'bench_west_ave', x: 368, y: 716, w: 38, h: 15, seatX: 387, seatY: 723, dir: 'right', reservedNpc: true },
     { id: 'bench_xmas_s',   x: 590, y: 866, w: 38, h: 15, seatX: 609, seatY: 873, dir: 'up', reservedNpc: false },
-    { id: 'bench_royal_w',  x: 846, y: 296, w: 38, h: 15, seatX: 865, seatY: 303, dir: 'down', reservedNpc: false },
-    { id: 'bench_royal_e',  x: 1036, y: 296, w: 38, h: 15, seatX: 1055, seatY: 303, dir: 'down', reservedNpc: false },
+    { id: 'bench_royal_w',  x: 846, y: 248, w: 38, h: 15, seatX: 865, seatY: 255, dir: 'down', reservedNpc: false },
+    { id: 'bench_royal_e',  x: 1036, y: 248, w: 38, h: 15, seatX: 1055, seatY: 255, dir: 'down', reservedNpc: false },
     // Rive Ouest & Est (observation de la rivière)
     { id: 'bench_river_w',  x: 1324, y: 696, w: 38, h: 15, seatX: 1343, seatY: 703, dir: 'right', reservedNpc: true },
-    { id: 'bench_river_e',  x: 1530, y: 840, w: 38, h: 15, seatX: 1549, seatY: 847, dir: 'left', reservedNpc: false },
+    { id: 'bench_river_e',  x: 1516, y: 840, w: 38, h: 15, seatX: 1535, seatY: 847, dir: 'left', reservedNpc: false },
     // Rondins assis autour du feu de camp
     { id: 'log_camp_w',     x: 1720, y: 992, w: 30, h: 12, seatX: 1735, seatY: 998, dir: 'right', reservedNpc: true, isLog: true },
     { id: 'log_camp_e',     x: 1824, y: 992, w: 30, h: 12, seatX: 1839, seatY: 998, dir: 'left', reservedNpc: true, isLog: true },
@@ -374,7 +374,7 @@
     { x: 1612, y: 450, dir: 'down' }
   ];
 
-  // Lanternes espacées régulièrement aux carrefours, places, ponts et entrées (purement décoratives)
+  // Lanternes espacées régulièrement aux carrefours, places, ponts et entrées (zéro chevauchement)
   const LAMPS = [
     // 4 coins de la Place Centrale
     { x: 752, y: 530 }, { x: 1168, y: 530 },
@@ -384,101 +384,36 @@
     { x: 816, y: 368 }, { x: 1104, y: 368 },
     // Entrées des bâtiments
     { x: 396, y: 396 }, { x: 494, y: 396 }, // Arcade
-    { x: 228, y: 676 }, { x: 312, y: 676 }, // Atelier
-    { x: 374, y: 1032 }, { x: 466, y: 1032 }, // Taverne
+    { x: 228, y: 726 }, { x: 320, y: 726 }, // Atelier
+    { x: 374, y: 1038 }, { x: 486, y: 1038 }, // Taverne
     { x: 858, y: 1036 }, { x: 1062, y: 1036 }, // Boutique
-    { x: 1682, y: 356 }, { x: 1782, y: 356 }, // Hall des Succès
-    { x: 1692, y: 640 }, { x: 1792, y: 640 }, // Arène Online
+    { x: 1620, y: 350 }, { x: 1846, y: 350 }, // Hall des Succès
+    { x: 1692, y: 682 }, { x: 1792, y: 682 }, // Arène Online
     // Carrefours & Ponts
-    { x: 492, y: 556 }, { x: 492, y: 622 },
+    { x: 492, y: 552 }, { x: 492, y: 632 },
     { x: 544, y: 768 }, { x: 672, y: 768 }, // Esplanade Sapin
     { x: 1396, y: 556 }, { x: 1546, y: 556 }, // Pont Nord
     { x: 1326, y: 1036 }, { x: 1472, y: 1036 }, // Pont Sud
-    { x: 1624, y: 1036 }, { x: 1624, y: 1102 }, // Entrée Campement
+    { x: 1624, y: 1036 }, { x: 1624, y: 1112 }, // Entrée Campement
     // Terrasse Taverne
     { x: 544, y: 924 }, { x: 694, y: 924 }
   ];
 
-  // Bosquets naturels aléatoires & agrandis (5 essences : sapin, chêne, cerisier, saule, cyprès — zéro alignement rigide)
-  const TREES = (function buildNaturalTrees() {
-    const species = ['pine', 'oak', 'blossom', 'willow', 'cypress'];
-    const list = [];
-    const rng = (i) => {
-      const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
-      return s - Math.floor(s);
-    };
-    const isBlockedZone = (x, y) => {
-      if (x < 34 || x > WORLD_W - 64 || y < 28 || y > WORLD_H - 64) return true;
-      // Zone secrète Nord-Ouest
-      if (x < 330 && y < 320) return true;
-      // Place Centrale, Sapin, Cour Château, Terrasse Taverne, Campement
-      if (x > 640 && x < 1280 && y > 430 && y < 860) return true;
-      if (x > 520 && x < 700 && y > 730 && y < 910) return true;
-      if (x > 740 && x < 1170 && y > 30 && y < 480) return true;
-      if (x > 510 && x < 720 && y > 900 && y < 1030) return true;
-      if (Math.hypot(x - CAMP_CENTER.x, y - CAMP_CENTER.y) < 195) return true;
-      // Rivière agrandie
-      if (isNearRiver(x + 20, y + 24, 34)) return true;
-      // Grandes avenues principales
-      if (y > 530 && y < 646 && x > 390 && x < 1780) return true;
-      if (x > 394 && x < 498 && y > 350 && y < 1106) return true;
-      if (y > 1014 && y < 1118 && x > 360 && x < 1730) return true;
-      if (x > 1536 && x < 1640 && y > 320 && y < 1110) return true;
-      if (x > 748 && x < 848 && y > 810 && y < 1090) return true;
-      if (x > 1072 && x < 1172 && y > 810 && y < 1090) return true;
-      // Bâtiments réels, Bar, Fausses maisons
-      for (let i = 0; i < BUILDINGS.length; i++) {
-        const b = BUILDINGS[i];
-        if (x > b.x - 42 && x < b.x + b.w + 26 && y > b.y - 40 && y < b.y + b.h + 38) return true;
-      }
-      if (x > BAR_BUILDING.x - 42 && x < BAR_BUILDING.x + BAR_BUILDING.w + 26 && y > BAR_BUILDING.y - 38 && y < BAR_BUILDING.y + BAR_BUILDING.h + 34) return true;
-      for (let i = 0; i < DECOR_HOUSES.length; i++) {
-        const d = DECOR_HOUSES[i];
-        if (x > d.x - 40 && x < d.x + d.w + 24 && y > d.y - 36 && y < d.y + d.h + 32) return true;
-      }
-      // Coin caché PNJ triste
-      if (Math.hypot(x - 118, y - 1228) < 62) return true;
-      return false;
-    };
-    let attempt = 1;
-    while (list.length < 96 && attempt < 1800) {
-      const rx = Math.round(36 + rng(attempt * 3.1) * (WORLD_W - 102));
-      const ry = Math.round(30 + rng(attempt * 7.3) * (WORLD_H - 96));
-      attempt++;
-      if (isBlockedZone(rx, ry)) continue;
-      let tooClose = false;
-      for (let k = 0; k < list.length; k++) {
-        if (Math.hypot(list[k].x - rx, list[k].y - ry) < 46) { tooClose = true; break; }
-      }
-      if (tooClose) continue;
-      const spIdx = Math.floor(rng(attempt * 11.7) * species.length);
-      const scale = 1.25 + rng(attempt * 13.9) * 0.42;
-      list.push({
-        x: rx,
-        y: ry,
-        type: species[spIdx],
-        variant: Math.floor(rng(attempt * 19.3) * 3),
-        scale: Math.round(scale * 100) / 100
-      });
-    }
-    return list;
-  })();
-
-  // Buissons fleuris groupés autour des places, bâtiments et bosquets
+  // Buissons fleuris groupés autour des places, bâtiments et bosquets (zéro chevauchement)
   const BUSHES = [
     { x: 556, y: 344, flower: '#ff6b9d' }, { x: 316, y: 344, flower: '#fde047' },
     { x: 822, y: 204, flower: '#60a5fa' }, { x: 1068, y: 204, flower: '#60a5fa' },
-    { x: 716, y: 526, flower: '#fde047' }, { x: 1186, y: 526, flower: '#fde047' },
-    { x: 716, y: 816, flower: '#ff6b9d' }, { x: 1186, y: 816, flower: '#ff6b9d' },
-    { x: 516, y: 796, flower: '#60a5fa' }, { x: 684, y: 796, flower: '#fde047' },
-    { x: 164, y: 632, flower: '#ff6b9d' }, { x: 362, y: 632, flower: '#60a5fa' },
-    { x: 848, y: 994, flower: '#fde047' }, { x: 1054, y: 994, flower: '#ff6b9d' },
+    { x: 714, y: 690, flower: '#fde047' }, { x: 1188, y: 690, flower: '#fde047' },
+    { x: 716, y: 850, flower: '#ff6b9d' }, { x: 1186, y: 816, flower: '#ff6b9d' },
+    { x: 516, y: 796, flower: '#60a5fa' }, { x: 684, y: 774, flower: '#fde047' },
+    { x: 164, y: 598, flower: '#ff6b9d' }, { x: 358, y: 590, flower: '#60a5fa' },
+    { x: 846, y: 954, flower: '#fde047' }, { x: 1054, y: 954, flower: '#ff6b9d' },
     { x: 1606, y: 318, flower: '#fde047' }, { x: 1842, y: 318, flower: '#60a5fa' },
-    { x: 1622, y: 600, flower: '#22d3ee' }, { x: 1848, y: 600, flower: '#c084fc' },
-    { x: 1656, y: 1084, flower: '#fde047' }, { x: 1874, y: 1084, flower: '#ff6b9d' }
+    { x: 1622, y: 542, flower: '#22d3ee' }, { x: 1848, y: 600, flower: '#c084fc' },
+    { x: 1656, y: 1106, flower: '#fde047' }, { x: 1874, y: 1084, flower: '#ff6b9d' }
   ];
 
-  // Tonneaux, souches & rochers logiquement regroupés près des façades/berges
+  // Tonneaux, souches & rochers logiquement regroupés près des façades/berges (hors eau & hors routes)
   const DECOR_PROPS = [
     // Tonneaux près de la Taverne
     { type: 'barrel', x: 318, y: 978 }, { type: 'barrel', x: 318, y: 994 },
@@ -489,12 +424,134 @@
     // Tonneaux près de l'Atelier Avatar
     { type: 'barrel', x: 170, y: 630 }, { type: 'barrel', x: 170, y: 644 },
     // Souches près des bosquets & du campement
-    { type: 'stump', x: 1648, y: 1044 }, { type: 'stump', x: 504, y: 742 },
+    { type: 'stump', x: 1648, y: 1018 }, { type: 'stump', x: 504, y: 742 },
     { type: 'stump', x: 1278, y: 502 },
-    // Rochers près des berges de la rivière
-    { type: 'rock', x: 1356, y: 320 }, { type: 'rock', x: 1516, y: 454 },
-    { type: 'rock', x: 1332, y: 868 }, { type: 'rock', x: 1476, y: 938 }
+    // Rochers sur les berges sèches de la rivière
+    { type: 'rock', x: 1356, y: 320 }, { type: 'rock', x: 1540, y: 454 },
+    { type: 'rock', x: 1304, y: 808 }, { type: 'rock', x: 1476, y: 938 }
   ];
+
+  // Rectangles exacts des avenues pavées (partagés entre le rendu des routes et le placement anti-superposition des arbres)
+  const ROAD_RECTS = [
+    [422, 564, 1344, 48],
+    [422, 376, 48, 716],
+    [250, 668, 210, 42],
+    [760, 274, 44, 260],
+    [1116, 274, 44, 260],
+    [760, 270, 400, 44],
+    [776, 824, 44, 268],
+    [1100, 824, 44, 268],
+    [386, 1044, 1316, 48],
+    [1564, 356, 48, 736],
+    [1564, 356, 200, 42],
+    [1564, 624, 214, 42],
+    [588, 608, 40, 160],
+    [668, 804, 80, 40]
+  ];
+
+  // Bosquets naturels aléatoires & agrandis (5 essences, zéro chevauchement garanti par AABB exacte)
+  const TREES = (function buildNaturalTrees() {
+    const species = ['pine', 'oak', 'blossom', 'willow', 'cypress'];
+    const list = [];
+    const rng = (i) => {
+      const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const boxesOverlap = (ax, ay, ax2, ay2, bx, by, bx2, by2) => (
+      ax < bx2 && ax2 > bx && ay < by2 && ay2 > by
+    );
+    const isBlockedZone = (x, y, sc) => {
+      const tx0 = Math.round(x - 7 * sc) - 6;
+      const ty0 = Math.round(y - 14 * sc) - 6;
+      const tx1 = Math.round(x + 41 * sc) + 6;
+      const ty1 = Math.round(y + 42 * sc) + 6;
+      const cx = (tx0 + tx1) * 0.5;
+      const cy = (ty0 + ty1) * 0.5;
+      if (tx0 < 18 || tx1 > WORLD_W - 18 || ty0 < 18 || ty1 > WORLD_H - 18) return true;
+      // Zone secrète Nord-Ouest
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 0, 0, 326, 316)) return true;
+      // Place Centrale, Esplanade Sapin, Cour Château + Podium, Terrasse Taverne, Campement
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 636, 434, 1284, 854)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 526, 720, 696, 902)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 744, 34, 1176, 476)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 518, 904, 714, 1024)) return true;
+      if (Math.hypot(cx - CAMP_CENTER.x, cy - CAMP_CENTER.y) < 204) return true;
+      // Rivière agrandie (test haut, milieu, bas de l'arbre)
+      if (isNearRiver(cx, ty0, 26) || isNearRiver(cx, cy, 26) || isNearRiver(cx, ty1, 26)) return true;
+      // Toutes les avenues & routes pavées
+      for (let i = 0; i < ROAD_RECTS.length; i++) {
+        const r = ROAD_RECTS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, r[0] - 4, r[1] - 4, r[0] + r[2] + 4, r[1] + r[3] + 4)) return true;
+      }
+      // 7 bâtiments réels + Bar + 6 Fausses maisons + Tentes + Panneaux + Bancs + Lampadaires + Barrières + Buissons + Props
+      for (let i = 0; i < BUILDINGS.length; i++) {
+        const b = BUILDINGS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, b.x - 10, b.y - 16, b.x + b.w + 10, b.y + b.h + 16)) return true;
+      }
+      if (boxesOverlap(tx0, ty0, tx1, ty1, BAR_BUILDING.x - 12, BAR_BUILDING.y - 14, BAR_BUILDING.x + BAR_BUILDING.w + 12, BAR_BUILDING.y + BAR_BUILDING.h + 14)) return true;
+      for (let i = 0; i < DECOR_HOUSES.length; i++) {
+        const d = DECOR_HOUSES[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, d.x - 10, d.y - 12, d.x + d.w + 10, d.y + d.h + 12)) return true;
+      }
+      for (let i = 0; i < TENTS.length; i++) {
+        const tn = TENTS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, tn.x - 10, tn.y - 10, tn.x + tn.w + 10, tn.y + tn.h + 10)) return true;
+      }
+      for (let i = 0; i < BOARDS.length; i++) {
+        const bd = BOARDS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, bd.x - 10, bd.y - 10, bd.x + bd.w + 10, bd.y + bd.h + 10)) return true;
+      }
+      for (let i = 0; i < BENCHES.length; i++) {
+        const bn = BENCHES[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, bn.x - 8, bn.y - 8, bn.x + bn.w + 8, bn.y + bn.h + 8)) return true;
+      }
+      for (let i = 0; i < LAMPS.length; i++) {
+        const l = LAMPS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, l.x - 12, l.y - 44, l.x + 12, l.y + 8)) return true;
+      }
+      for (let i = 0; i < SIGNPOSTS.length; i++) {
+        const sg = SIGNPOSTS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, sg.x - 24, sg.y - 30, sg.x + 24, sg.y + 8)) return true;
+      }
+      for (let i = 0; i < FENCES.length; i++) {
+        const f = FENCES[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, Math.min(f.x1, f.x2) - 8, Math.min(f.y1, f.y2) - 10, Math.max(f.x1, f.x2) + 8, Math.max(f.y1, f.y2) + 8)) return true;
+      }
+      for (let i = 0; i < BUSHES.length; i++) {
+        const bu = BUSHES[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, bu.x - 6, bu.y - 6, bu.x + 24, bu.y + 20)) return true;
+      }
+      for (let i = 0; i < DECOR_PROPS.length; i++) {
+        const dp = DECOR_PROPS[i];
+        if (boxesOverlap(tx0, ty0, tx1, ty1, dp.x - 8, dp.y - 8, dp.x + 22, dp.y + 22)) return true;
+      }
+      // Coin caché PNJ triste
+      if (Math.hypot(cx - 118, cy - 1228) < 66) return true;
+      return false;
+    };
+    let attempt = 1;
+    while (list.length < 96 && attempt < 2600) {
+      const rx = Math.round(36 + rng(attempt * 3.1) * (WORLD_W - 102));
+      const ry = Math.round(30 + rng(attempt * 7.3) * (WORLD_H - 96));
+      const scale = Math.round((1.22 + rng(attempt * 13.9) * 0.40) * 100) / 100;
+      attempt++;
+      if (isBlockedZone(rx, ry, scale)) continue;
+      let tooClose = false;
+      for (let k = 0; k < list.length; k++) {
+        if (Math.hypot(list[k].x - rx, list[k].y - ry) < 52) { tooClose = true; break; }
+      }
+      if (tooClose) continue;
+      const spIdx = Math.floor(rng(attempt * 11.7) * species.length);
+      list.push({
+        x: rx,
+        y: ry,
+        type: species[spIdx],
+        variant: Math.floor(rng(attempt * 19.3) * 3),
+        scale
+      });
+    }
+    return list;
+  })();
 
   // ==================== POINTS DE PROMENADE SUR LES GRANDES AVENUES ====================
   const WANDER_WAYPOINTS = [
@@ -593,7 +650,7 @@
     },
     {
       id: 'vil_09', kind: 'idle', seated: true, scale: 0.96, elder: true,
-      x: 399, y: 701, dir: 'right', phase: 1.4,
+      x: 387, y: 723, dir: 'right', phase: 1.4,
       cfg: { gender: 'female', skin: 0, hairStyle: 4, hairColor: 7, outfit: 0, outfitColor: 5, accessory: 2 }
     },
     {
@@ -1945,31 +2002,13 @@
     drawOrganicRiverStatic(m);
     BRIDGES.forEach((br) => drawBridgeStatic(m, br));
 
-    // --- G. TERRASSE TAVERNE, SCÈNE DE FÊTE, PIQUE-NIQUE, BAR, FAUSSES MAISONS, BARRIÈRES, PANNEAUX DIRECTIONNELS ---
+    // --- G. ÉLÉMENTS AU SOL UNIQUEMENT (LES VOLUMES SONT Y-SORTÉS EN 2.5D DANS drawList) ---
     drawTavernTerraceStatic(m);
     drawPartyStageStatic(m);
-    PICNIC_TABLES.forEach((pt) => drawPicnicTableStatic(m, pt));
-    FENCES.forEach((fc) => drawFenceStatic(m, fc));
-    DECOR_HOUSES.forEach((dh) => drawDecorHouseStatic(m, dh));
-    drawBarBuildingStatic(m, BAR_BUILDING);
-    SIGNPOSTS.forEach((sg) => drawSignpostStatic(m, sg));
-    BUSHES.forEach((b) => drawBushStatic(m, b.x, b.y, b.flower));
-    DECOR_PROPS.forEach((p) => drawDecorPropStatic(m, p));
-
-    TAVERN_TABLES.forEach((tb) => drawTavernTableStatic(m, tb));
-    BENCHES.forEach((bn) => drawBenchStatic(m, bn));
     drawCampDetailsStatic(m);
-    TENTS.forEach((t) => drawTentStatic(m, t));
 
     if (!isPrivateLobby) {
-      BOARDS.forEach((bd) => drawBoardStatic(m, bd));
       drawPodiumBaseStatic(m);
-    }
-
-    if (isPrivateLobby) {
-      drawCyberFountainBaseStatic(m);
-    } else {
-      drawFountainBaseStatic(m);
     }
 
     // Voile atmosphérique global
@@ -1986,9 +2025,15 @@
     const mm = minimapOffscreen.getContext('2d');
     mm.imageSmoothingEnabled = false;
     mm.drawImage(logicCanvas, 0, 0, 180, 119);
-    // Marqueurs bâtiments lisibles sur la mini-map
+    // Marqueurs bâtiments & maisons décoratives lisibles sur la mini-map
     const sxMm = 180 / WORLD_W;
     const syMm = 119 / WORLD_H;
+    DECOR_HOUSES.forEach((dh) => {
+      mm.fillStyle = '#94a3b8';
+      mm.fillRect(Math.round(dh.x * sxMm), Math.round(dh.y * syMm), Math.max(3, Math.round(dh.w * sxMm)), Math.max(2, Math.round(dh.h * syMm)));
+    });
+    mm.fillStyle = '#f472b6';
+    mm.fillRect(Math.round(BAR_BUILDING.x * sxMm), Math.round(BAR_BUILDING.y * syMm), Math.max(4, Math.round(BAR_BUILDING.w * sxMm)), Math.max(3, Math.round(BAR_BUILDING.h * syMm)));
     BUILDINGS.forEach((b) => {
       mm.fillStyle = isPrivateLobby ? '#38bdf8' : '#facc15';
       mm.fillRect(Math.round(b.x * sxMm), Math.round(b.y * syMm), Math.max(4, Math.round(b.w * sxMm)), Math.max(3, Math.round(b.h * syMm)));
@@ -4661,8 +4706,10 @@
 
   function drawSpeechBubble(c, cx, cy, text) {
     if (!text) return;
-    c.font = 'bold 7px "Pixelify Sans", Silkscreen, monospace';
-    const maxW = 140;
+    // Police sans-sérif lisible préservant fidèlement majuscules ET minuscules (vrais "i" minuscules avec point)
+    c.font = '600 8px "Segoe UI", Tahoma, Verdana, Arial, sans-serif';
+    c.textBaseline = 'alphabetic';
+    const maxW = 148;
     const words = String(text).split(' ');
     const lines = [];
     let cur = '';
@@ -4678,11 +4725,11 @@
     }
     if (cur && lines.length < 3) lines.push(cur);
 
-    let w = 26;
-    lines.forEach((l) => { w = Math.max(w, Math.ceil(c.measureText(l).width) + 12); });
-    const h = lines.length * 10 + 7;
+    let w = 28;
+    lines.forEach((l) => { w = Math.max(w, Math.ceil(c.measureText(l).width) + 14); });
+    const h = lines.length * 11 + 7;
     const bx = Math.max(6, Math.min(WORLD_W - w - 6, Math.round(cx - w / 2)));
-    const by = Math.max(6, Math.round(cy) - 40 - h);
+    const by = Math.max(6, Math.round(cy) - 42 - h);
 
     c.fillStyle = '#070b18'; c.fillRect(bx - 1, by - 1, w + 2, h + 2);
     c.fillStyle = '#fefce8'; c.fillRect(bx, by, w, h);
@@ -4693,7 +4740,7 @@
     c.fillStyle = '#0f172a';
     c.textAlign = 'center';
     lines.forEach((l, idx) => {
-      c.fillText(l, Math.round(bx + w / 2), by + 10 + idx * 10);
+      c.fillText(l, Math.round(bx + w / 2), by + 11 + idx * 11);
     });
   }
 
@@ -5633,26 +5680,7 @@
       ctx.fillRect(mx + 4 + p, my - 2, 1, 5);
     }
 
-    // D. Animation Fontaine Centrale (Classique en Village / Cyber-Cristal en Online)
-    if (isPrivateLobby) {
-      drawCyberFountainAnimated(ctx);
-    } else {
-      const fx = FOUNTAIN.x, fy = FOUNTAIN.y;
-      const fTick = Math.floor(animTime * 8);
-      ctx.fillStyle = '#7dd3fc'; ctx.fillRect(fx - 1, fy - 28 - (fTick % 2), 2, 5);
-      ctx.fillStyle = '#e0f2fe';
-      ctx.fillRect(fx - 4 - (fTick % 2), fy - 26, 2, 2);
-      ctx.fillRect(fx + 2 + (fTick % 2), fy - 26, 2, 2);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(fx - 10, fy - 15 + (fTick % 3), 2, 5);
-      ctx.fillRect(fx + 8, fy - 15 + ((fTick + 1) % 3), 2, 5);
-      const rip = fTick % 6;
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
-      ctx.fillRect(fx - 11 - rip, fy - 2, 2, 1);
-      ctx.fillRect(fx + 9 + rip, fy + 1, 2, 1);
-    }
-
-    // E. Flammes réalistes + étincelles du Feu de Camp + Halo lanterne de camp
+    // E. Flammes réalistes + étincelles du Feu de Camp
     const cfx = CAMP_CENTER.x, cfy = CAMP_CENTER.y;
     const fl = Math.floor(animTime * 10) % 3;
     ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
@@ -5676,10 +5704,10 @@
       drawHoverHighlight(ctx, hoveredTarget);
     }
 
-    // G. Y-SORTING 2.5D COMPLET
+    // G. Y-SORTING 2.5D COMPLET (TOUS LES VOLUMES DU DÉCOR + PERSONNAGES)
     const drawList = [];
-    const visMinX = cam.x - 110, visMaxX = cam.x + cam.viewW + 110;
-    const visMinY = cam.y - 110, visMaxY = cam.y + cam.viewH + 110;
+    const visMinX = cam.x - 120, visMaxX = cam.x + cam.viewW + 120;
+    const visMinY = cam.y - 120, visMaxY = cam.y + cam.viewH + 120;
 
     // 7 bâtiments uniques
     BUILDINGS.forEach((b) => {
@@ -5702,13 +5730,97 @@
       });
     });
 
+    // Bar & 6 fausses maisons Y-sortés (pour passer proprement derrière leurs toits !)
+    if (BAR_BUILDING.x + BAR_BUILDING.w + 20 >= visMinX && BAR_BUILDING.x - 20 <= visMaxX && BAR_BUILDING.y + BAR_BUILDING.h + 20 >= visMinY && BAR_BUILDING.y - 20 <= visMaxY) {
+      drawList.push({ y: BAR_BUILDING.y + BAR_BUILDING.h, fn: () => drawBarBuildingStatic(ctx, BAR_BUILDING) });
+    }
+    DECOR_HOUSES.forEach((dh) => {
+      if (dh.x + dh.w + 20 < visMinX || dh.x - 20 > visMaxX || dh.y + dh.h + 20 < visMinY || dh.y - 20 > visMaxY) return;
+      drawList.push({ y: dh.y + dh.h, fn: () => drawDecorHouseStatic(ctx, dh) });
+    });
+
+    // Tentes du campement Y-sortées
+    TENTS.forEach((t) => {
+      if (t.x + t.w + 16 < visMinX || t.x - 16 > visMaxX || t.y + t.h + 16 < visMinY || t.y - 16 > visMaxY) return;
+      drawList.push({ y: t.y + t.h, fn: () => drawTentStatic(ctx, t) });
+    });
+
+    // Panneaux Quêtes & Idées Y-sortés (Village de base uniquement)
+    if (!isPrivateLobby) {
+      BOARDS.forEach((bd) => {
+        if (bd.x + bd.w + 16 < visMinX || bd.x - 16 > visMaxX || bd.y + bd.h + 16 < visMinY || bd.y - 16 > visMaxY) return;
+        drawList.push({ y: bd.y + bd.h, fn: () => drawBoardStatic(ctx, bd) });
+      });
+    }
+
+    // Fontaine Centrale Y-sortée (base + jets/cristal animés)
+    if (FOUNTAIN.x + 60 >= visMinX && FOUNTAIN.x - 60 <= visMaxX && FOUNTAIN.y + 44 >= visMinY && FOUNTAIN.y - 44 <= visMaxY) {
+      drawList.push({
+        y: FOUNTAIN.y + 22,
+        fn: () => {
+          if (isPrivateLobby) {
+            drawCyberFountainBaseStatic(ctx);
+            drawCyberFountainAnimated(ctx);
+          } else {
+            drawFountainBaseStatic(ctx);
+            const fx = FOUNTAIN.x, fy = FOUNTAIN.y;
+            const fTick = Math.floor(animTime * 8);
+            ctx.fillStyle = '#7dd3fc'; ctx.fillRect(fx - 1, fy - 28 - (fTick % 2), 2, 5);
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(fx - 4 - (fTick % 2), fy - 26, 2, 2);
+            ctx.fillRect(fx + 2 + (fTick % 2), fy - 26, 2, 2);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(fx - 10, fy - 15 + (fTick % 3), 2, 5);
+            ctx.fillRect(fx + 8, fy - 15 + ((fTick + 1) % 3), 2, 5);
+            const rip = fTick % 6;
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+            ctx.fillRect(fx - 11 - rip, fy - 2, 2, 1);
+            ctx.fillRect(fx + 9 + rip, fy + 1, 2, 1);
+          }
+        }
+      });
+    }
+
+    // Clôtures, Panneaux directionnels, Tables pique-nique & taverne, Bancs, Buissons, Tonneaux/Rochers Y-sortés
+    FENCES.forEach((fc) => {
+      const fx0 = Math.min(fc.x1, fc.x2), fx1 = Math.max(fc.x1, fc.x2);
+      const fy0 = Math.min(fc.y1, fc.y2), fy1 = Math.max(fc.y1, fc.y2);
+      if (fx1 + 10 < visMinX || fx0 - 10 > visMaxX || fy1 + 10 < visMinY || fy0 - 12 > visMaxY) return;
+      drawList.push({ y: fy1 + 2, fn: () => drawFenceStatic(ctx, fc) });
+    });
+    SIGNPOSTS.forEach((sg) => {
+      if (sg.x + 36 < visMinX || sg.x - 36 > visMaxX || sg.y + 10 < visMinY || sg.y - 34 > visMaxY) return;
+      drawList.push({ y: sg.y + 2, fn: () => drawSignpostStatic(ctx, sg) });
+    });
+    PICNIC_TABLES.forEach((pt) => {
+      if (pt.x + pt.w + 10 < visMinX || pt.x - 10 > visMaxX || pt.y + pt.h + 10 < visMinY || pt.y - 10 > visMaxY) return;
+      drawList.push({ y: pt.y + 18, fn: () => drawPicnicTableStatic(ctx, pt) });
+    });
+    TAVERN_TABLES.forEach((tb) => {
+      if (tb.x + tb.w + 10 < visMinX || tb.x - 10 > visMaxX || tb.y + tb.h + 10 < visMinY || tb.y - 10 > visMaxY) return;
+      drawList.push({ y: tb.y + 14, fn: () => drawTavernTableStatic(ctx, tb) });
+    });
+    BENCHES.forEach((bn) => {
+      if (bn.x + bn.w + 10 < visMinX || bn.x - 10 > visMaxX || bn.y + bn.h + 10 < visMinY || bn.y - 10 > visMaxY) return;
+      drawList.push({ y: bn.y + 4, fn: () => drawBenchStatic(ctx, bn) });
+    });
+    BUSHES.forEach((b) => {
+      if (b.x + 24 < visMinX || b.x - 8 > visMaxX || b.y + 20 < visMinY || b.y - 8 > visMaxY) return;
+      drawList.push({ y: b.y + 12, fn: () => drawBushStatic(ctx, b.x, b.y, b.flower) });
+    });
+    DECOR_PROPS.forEach((p) => {
+      if (p.x + 22 < visMinX || p.x - 8 > visMaxX || p.y + 22 < visMinY || p.y - 8 > visMaxY) return;
+      drawList.push({ y: p.y + 12, fn: () => drawDecorPropStatic(ctx, p) });
+    });
+
     // Grand Sapin de Noël lumineux (toujours présent)
     drawList.push({ y: XMAS_TREE.baseY, fn: () => drawChristmasTree(ctx) });
 
-    // Arbres du village & arbres morts de la zone secrète
+    // Arbres du village & arbres morts de la zone secrète (Y exact = base du tronc après scale)
     TREES.forEach((t) => {
-      if (t.x + 40 < visMinX || t.x > visMaxX || t.y + 44 < visMinY || t.y > visMaxY) return;
-      drawList.push({ y: t.y + 34, fn: () => drawTree(ctx, t) });
+      const sc = t.scale || 1.35;
+      if (t.x + 60 * sc < visMinX || t.x - 16 * sc > visMaxX || t.y + 60 * sc < visMinY || t.y - 24 * sc > visMaxY) return;
+      drawList.push({ y: Math.round(t.y + 35 * sc), fn: () => drawTree(ctx, t) });
     });
     if (!isPrivateLobby) {
       CULT_ZONE.deadTrees.forEach((dt) => {
@@ -5719,7 +5831,7 @@
 
     // Lampadaires
     LAMPS.forEach((l) => {
-      if (l.x + 20 < visMinX || l.x - 20 > visMaxX || l.y + 10 < visMinY || l.y - 30 > visMaxY) return;
+      if (l.x + 20 < visMinX || l.x - 20 > visMaxX || l.y + 10 < visMinY || l.y - 48 > visMaxY) return;
       drawList.push({ y: l.y + 2, fn: () => drawLamp(ctx, l) });
     });
 
@@ -5914,10 +6026,11 @@
       ctx.fillRect(Math.round(sp.x), Math.round(sp.y), 2, 2);
     });
 
-    // K. Bulles de tchat des joueurs + bulle spéciale du PNJ Cisco perdu
+    // K. Bulles de tchat des joueurs + bulle spéciale du PNJ Cisco perdu (UNIQUEMENT à proximité du joueur !)
     const ciscoNpc = VILLAGERS.find((v) => v.kind === 'cisco_lost');
     if (ciscoNpc && ciscoNpc.bubbleFixed) {
-      if (ciscoNpc.x + 120 >= visMinX && ciscoNpc.x - 120 <= visMaxX && ciscoNpc.y + 80 >= visMinY && ciscoNpc.y - 80 <= visMaxY) {
+      const distCisco = Math.hypot(me.x - ciscoNpc.x, me.y - ciscoNpc.y);
+      if (distCisco <= 95) {
         drawSpeechBubble(ctx, ciscoNpc.x, ciscoNpc.y, ciscoNpc.bubbleFixed);
       }
     }

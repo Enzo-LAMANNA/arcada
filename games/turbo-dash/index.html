@@ -273,6 +273,23 @@
     let lamps = [];
     let roadScroll = 0;
 
+    function buildBuildingWindows(bw, bh, seed, winCol) {
+      const wins = [];
+      let row = 0;
+      for (let oy = 14; oy < bh - 14; oy += 16, row++) {
+        let col = 0;
+        for (let ox = 12; ox < bw - 14; ox += 18, col++) {
+          const hVal = ((col * 31 + row * 17 + seed) >>> 0) % 9;
+          if (hVal < 3) {
+            wins.push({ ox, oy, col: winCol });
+          } else if (hVal === 3) {
+            wins.push({ ox, oy, col: '#1e293b' });
+          }
+        }
+      }
+      return wins;
+    }
+
     function initScenery() {
       buildings = [];
       lamps = [];
@@ -282,6 +299,7 @@
           const bh = randInt(110, 185);
           const bw = randInt(108, 146);
           const seed = randInt(1, 9999);
+          const winCol = ['#94844a', '#4b7a99', '#8a5473', '#966b4c'][(seed >> 3) % 4];
           buildings.push({
             side,
             y: yCursor,
@@ -289,7 +307,8 @@
             h: bh,
             baseCol: ['#101426', '#13182e', '#15142b', '#0f1729'][seed % 4],
             rimCol: ['#1e2747', '#242045', '#1a2d47', '#262552'][(seed >> 2) % 4],
-            winCol: ['#94844a', '#4b7a99', '#8a5473', '#966b4c'][(seed >> 3) % 4],
+            winCol,
+            windows: buildBuildingWindows(bw, bh, seed, winCol),
             hasSign: (seed % 4) === 0,
             signTxt: SIGN_LABELS[seed % SIGN_LABELS.length],
             signCol: SIGN_COLORS[seed % SIGN_COLORS.length],
@@ -843,7 +862,9 @@
         if (b.y > H + 60) {
           b.y -= (H + 340);
           b.seed = (b.seed * 1664525 + 1013904223) >>> 0;
-          b.hasSign = (b.seed % 3) === 0;
+          b.winCol = ['#94844a', '#4b7a99', '#8a5473', '#966b4c'][(b.seed >> 3) % 4];
+          b.windows = buildBuildingWindows(b.w, b.h, b.seed, b.winCol);
+          b.hasSign = (b.seed % 4) === 0;
           b.signTxt = SIGN_LABELS[b.seed % SIGN_LABELS.length];
           b.signCol = SIGN_COLORS[b.seed % SIGN_COLORS.length];
         }
@@ -875,16 +896,11 @@
         // Bordure façade néon discrète
         px(bx, by, b.w, 4, b.rimCol);
         px(b.side < 0 ? bx + b.w - 4 : bx, by, 4, b.h, b.rimCol);
-        // Fenêtres pixel art allumées
-        for (let wy = by + 14; wy < by + b.h - 14; wy += 16) {
-          for (let wx = bx + 12; wx < bx + b.w - 14; wx += 18) {
-            const hVal = ((wx * 31 + wy * 17 + b.seed) >>> 0) % 9;
-            if (hVal < 3) {
-              px(wx, wy, 8, 8, b.winCol);
-            } else if (hVal === 3) {
-              px(wx, wy, 8, 8, '#1e293b');
-            }
-          }
+        // Fenêtres pixel art fixes (état figé dès la création du bâtiment, zéro clignotement)
+        const wins = b.windows || [];
+        for (let wIdx = 0; wIdx < wins.length; wIdx++) {
+          const wn = wins[wIdx];
+          px(bx + wn.ox, by + wn.oy, 8, 8, wn.col);
         }
         // Enseigne néon pixel art en saillie
         if (b.hasSign) {

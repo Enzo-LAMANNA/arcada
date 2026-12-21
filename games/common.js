@@ -2862,7 +2862,7 @@
     succesLink.className = 'nav-link';
     succesLink.textContent = 'SUCCÈS';
 
-    navBar.append(localLink, villageLink, onlineLink, shopLink, lbLink, succesLink);
+    navBar.append(villageLink, localLink, onlineLink, shopLink, lbLink, succesLink);
 
     topbarStatusSlot = document.createElement('div');
     topbarStatusSlot.className = 'arc-status-group';
