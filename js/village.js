@@ -292,15 +292,15 @@
     { id: 'dh_e',  x: 1692, y: 696,  w: 106, h: 74, roof: '#581c87', roofHi: '#9333ea', wall: '#242d4f', win: '#f472b6' }
   ];
   const FENCES = [
-    // Clôtures logiques autour des jardins, prés et bords d'allées
-    { x1: 572, y1: 210, x2: 696, y2: 210 },
-    { x1: 1178, y1: 208, x2: 1304, y2: 208 },
-    { x1: 140, y1: 828, x2: 258, y2: 828 },
-    { x1: 492, y1: 1106, x2: 746, y2: 1106 },
-    { x1: 1170, y1: 974, x2: 1316, y2: 974 },
-    { x1: 1170, y1: 862, x2: 1170, y2: 974 },
-    { x1: 1684, y1: 780, x2: 1806, y2: 780 },
-    { x1: 152, y1: 1104, x2: 282, y2: 1104 }
+    // Clôtures décoratives courtes sur les flancs de jardins (zéro blocage de chemin, porte ou zone d'exploration)
+    { x1: 526,  y1: 176,  x2: 572,  y2: 176 },  // Jardin gauche maison NW
+    { x1: 1304, y1: 172,  x2: 1350, y2: 172 },  // Jardin droit maison NE
+    { x1: 258,  y1: 794,  x2: 306,  y2: 794 },  // Jardin droit maison W
+    { x1: 726,  y1: 1152, x2: 774,  y2: 1152 }, // Jardin droit maison S
+    { x1: 1244, y1: 856,  x2: 1308, y2: 856 },  // Arrière-cour du Bar
+    { x1: 1166, y1: 874,  x2: 1166, y2: 940 },  // Flanc gauche du Bar (avant 100 % ouvert)
+    { x1: 1806, y1: 742,  x2: 1862, y2: 742 },  // Jardin droit maison E
+    { x1: 278,  y1: 1148, x2: 332,  y2: 1148 }  // Jardin droit maison SW (accès coin Sud-Ouest libre)
   ];
   const SIGNPOSTS = [
     { x: 714,  y: 552, lines: ['< JEUX', '^ CHATEAU'] },
@@ -468,25 +468,32 @@
       const cx = (tx0 + tx1) * 0.5;
       const cy = (ty0 + ty1) * 0.5;
       if (tx0 < 18 || tx1 > WORLD_W - 18 || ty0 < 18 || ty1 > WORLD_H - 18) return true;
-      // Zone secrète Nord-Ouest
-      if (boxesOverlap(tx0, ty0, tx1, ty1, 0, 0, 326, 316)) return true;
+      // Zone secrète Nord-Ouest + tout le chemin cassé menant de l'Arcade à l'autel
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 0, 0, 344, 340)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 140, 150, 422, 412)) return true;
       // Place Centrale, Esplanade Sapin, Cour Château + Podium, Terrasse Taverne, Campement
       if (boxesOverlap(tx0, ty0, tx1, ty1, 636, 434, 1284, 854)) return true;
-      if (boxesOverlap(tx0, ty0, tx1, ty1, 526, 720, 696, 902)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 526, 720, 696, 906)) return true;
       if (boxesOverlap(tx0, ty0, tx1, ty1, 744, 34, 1176, 476)) return true;
       if (boxesOverlap(tx0, ty0, tx1, ty1, 518, 904, 714, 1024)) return true;
-      if (Math.hypot(cx - CAMP_CENTER.x, cy - CAMP_CENTER.y) < 204) return true;
+      if (Math.hypot(cx - CAMP_CENTER.x, cy - CAMP_CENTER.y) < 208) return true;
+      // Approches des 2 ponts & entrée du Campement & devant du Bar & accès coin Sud-Ouest
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 1280, 536, 1584, 642)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 1260, 1020, 1620, 1120)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 1136, 956, 1326, 1054)) return true;
+      if (boxesOverlap(tx0, ty0, tx1, ty1, 84, 1024, 426, 1270)) return true;
       // Rivière agrandie (test haut, milieu, bas de l'arbre)
-      if (isNearRiver(cx, ty0, 26) || isNearRiver(cx, cy, 26) || isNearRiver(cx, ty1, 26)) return true;
-      // Toutes les avenues & routes pavées
+      if (isNearRiver(cx, ty0, 28) || isNearRiver(cx, cy, 28) || isNearRiver(cx, ty1, 28)) return true;
+      // Toutes les avenues & routes pavées (marge stricte de 16 px : zéro débordement sur un chemin)
       for (let i = 0; i < ROAD_RECTS.length; i++) {
         const r = ROAD_RECTS[i];
-        if (boxesOverlap(tx0, ty0, tx1, ty1, r[0] - 4, r[1] - 4, r[0] + r[2] + 4, r[1] + r[3] + 4)) return true;
+        if (boxesOverlap(tx0, ty0, tx1, ty1, r[0] - 16, r[1] - 16, r[0] + r[2] + 16, r[1] + r[3] + 16)) return true;
       }
-      // 7 bâtiments réels + Bar + 6 Fausses maisons + Tentes + Panneaux + Bancs + Lampadaires + Barrières + Buissons + Props
+      // 7 bâtiments réels + leurs parvis/portes (marge stricte anti-obstruction)
       for (let i = 0; i < BUILDINGS.length; i++) {
         const b = BUILDINGS[i];
-        if (boxesOverlap(tx0, ty0, tx1, ty1, b.x - 10, b.y - 16, b.x + b.w + 10, b.y + b.h + 16)) return true;
+        if (boxesOverlap(tx0, ty0, tx1, ty1, b.x - 14, b.y - 18, b.x + b.w + 14, b.y + b.h + 20)) return true;
+        if (b.parvis && boxesOverlap(tx0, ty0, tx1, ty1, b.parvis.x - 24, b.parvis.y - 14, b.parvis.x + b.parvis.w + 24, b.parvis.y + b.parvis.h + 26)) return true;
       }
       if (boxesOverlap(tx0, ty0, tx1, ty1, BAR_BUILDING.x - 12, BAR_BUILDING.y - 14, BAR_BUILDING.x + BAR_BUILDING.w + 12, BAR_BUILDING.y + BAR_BUILDING.h + 14)) return true;
       for (let i = 0; i < DECOR_HOUSES.length; i++) {
@@ -1774,13 +1781,13 @@
           m.fillRect(gx, gy, 8, 8);
         }
       }
-      // Assombrissement inquiétant dans le coin secret Nord-Ouest
+      // Assombrissement subtil dans le coin secret Nord-Ouest (lisible et inquiétant)
       for (let gy = 0; gy < 280; gy += 8) {
         for (let gx = 0; gx < 310; gx += 8) {
           const dist = Math.hypot((gx - CULT_ZONE.cx) / 145, (gy - CULT_ZONE.cy) / 128);
           if (dist < 1.15) {
-            const dark = Math.max(0, Math.min(0.68, (1.15 - dist) * 0.62));
-            m.fillStyle = `rgba(18, 8, 28, ${dark.toFixed(2)})`;
+            const dark = Math.max(0, Math.min(0.34, (1.15 - dist) * 0.30));
+            m.fillStyle = `rgba(26, 8, 42, ${dark.toFixed(2)})`;
             m.fillRect(gx, gy, 8, 8);
           }
         }
@@ -1807,30 +1814,9 @@
       }
     }
 
-    // 1. Grande Avenue Est-Ouest (Rue Ouest -> Place Centrale -> Pont Nord -> Rue Est -> Arène Online)
-    markRoadRect(422, 564, 1344, 48, 2);
-    // 2. Avenue Ouest (Arcade -> Avenue Est-Ouest -> Taverne -> Avenue Sud)
-    markRoadRect(422, 376, 48, 716, 2);
-    // 3. Liaison Atelier Avatar <-> Avenue Ouest
-    markRoadRect(250, 668, 210, 42, 2);
-    // 4. Allées Royales Nord (Place Centrale -> contour Podium -> Cour du Château)
-    markRoadRect(760, 274, 44, 260, 2);
-    markRoadRect(1116, 274, 44, 260, 2);
-    markRoadRect(760, 270, 400, 44, 2);
-    // 5. Connecteurs Sud (Place Centrale <-> Avenue Sud, encadrant la Boutique)
-    markRoadRect(776, 824, 44, 268, 2);
-    markRoadRect(1100, 824, 44, 268, 2);
-    // 6. Grande Avenue Sud (Taverne -> Boutique -> Pont Sud -> Rue Est -> Campement)
-    markRoadRect(386, 1044, 1316, 48, 2);
-    // 7. Avenue Est (longe la rive Est : Hall des Succès -> Arène Online -> Campement)
-    markRoadRect(1564, 356, 48, 736, 2);
-    // 8. Branche vers Hall des Succès & Arène Online
-    markRoadRect(1564, 356, 200, 42, 2);
-    markRoadRect(1564, 624, 214, 42, 2);
-    // 9. Connexions Esplanade du Sapin de Noël
-    markRoadRect(588, 608, 40, 160, 2);
-    markRoadRect(668, 804, 80, 40, 2);
-    // 10. Parvis de chaque bâtiment
+    // Toutes les avenues & routes pavées (source unique ROAD_RECTS partagée avec l'anti-collision des arbres)
+    ROAD_RECTS.forEach((r) => markRoadRect(r[0], r[1], r[2], r[3], 2));
+    // Parvis de chaque bâtiment
     BUILDINGS.forEach((b) => {
       if (b.parvis) markRoadRect(b.parvis.x, b.parvis.y, b.parvis.w, b.parvis.h, 1);
     });
@@ -6086,23 +6072,42 @@
 
     ctx.restore();
 
-    // N. Ambiance noire/sombre progressive à l'approche de la zone de la secte (Base Village)
+    // N. Ambiance étrange & mystique à l'approche de la secte (parfaitement lisible : teinte subtile + vignettage doux + spores pixel art)
     if (!isPrivateLobby) {
       const distCult = Math.hypot(me.x - CULT_ZONE.cx, me.y - CULT_ZONE.cy);
       if (distCult < 380) {
-        const darkFactor = Math.max(0, Math.min(1, (380 - distCult) / 240));
-        const alpha = darkFactor * 0.72;
-        ctx.fillStyle = `rgba(3, 2, 10, ${alpha.toFixed(3)})`;
+        const cultFactor = Math.max(0, Math.min(1, (380 - distCult) / 240));
+        const pulse = 0.88 + Math.sin(animTime * 2.1) * 0.12;
+        // Léger voile pourpre-cramoisi très subtil (opacité <= 0.14 : tout reste 100 % clair et lisible)
+        ctx.fillStyle = `rgba(38, 8, 54, ${(cultFactor * 0.13 * pulse).toFixed(3)})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        // Vignette circulaire rouge-noir glaçante
+
+        // Vignettage doux sur les bords extérieurs uniquement (centre 100 % dégagé)
+        const minDim = Math.min(canvas.width, canvas.height);
+        const maxDim = Math.max(canvas.width, canvas.height);
         const grad = ctx.createRadialGradient(
-          canvas.width * 0.5, canvas.height * 0.5, Math.min(canvas.width, canvas.height) * 0.14,
-          canvas.width * 0.5, canvas.height * 0.5, Math.max(canvas.width, canvas.height) * 0.62
+          canvas.width * 0.5, canvas.height * 0.5, minDim * 0.36,
+          canvas.width * 0.5, canvas.height * 0.5, maxDim * 0.68
         );
         grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        grad.addColorStop(1, `rgba(2, 0, 8, ${(darkFactor * 0.85).toFixed(3)})`);
+        grad.addColorStop(0.65, `rgba(48, 10, 56, ${(cultFactor * 0.16).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(22, 4, 32, ${(cultFactor * 0.42).toFixed(3)})`);
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Petites particules / brume mystique pixel art dérivant doucement
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const pSize = Math.max(2, Math.round(2 * dpr));
+        for (let pi = 0; pi < 18; pi++) {
+          const seed = pi * 97.3;
+          const px = ((seed * 13.7 + animTime * (14 + (pi % 4) * 5) * (pi % 2 === 0 ? 1 : -1)) % canvas.width + canvas.width) % canvas.width;
+          const py = ((seed * 29.1 - animTime * (12 + (pi % 5) * 4)) % canvas.height + canvas.height) % canvas.height;
+          const pAlpha = cultFactor * (0.28 + Math.sin(animTime * 2.6 + pi) * 0.18);
+          ctx.fillStyle = pi % 3 === 0
+            ? `rgba(244, 63, 94, ${pAlpha.toFixed(3)})`
+            : `rgba(192, 132, 252, ${pAlpha.toFixed(3)})`;
+          ctx.fillRect(Math.round(px), Math.round(py), pSize, pSize);
+        }
       }
     }
 
@@ -7743,10 +7748,6 @@
       const chatTitleEl = document.getElementById('villageChatTitle');
       if (chatTitleEl) chatTitleEl.textContent = `TCHAT ARÈNE ${lobbyCode}`;
       if (chatInputEl) chatInputEl.placeholder = 'Message privé du salon (T)...';
-      const hintEl = document.getElementById('villageControlsHint');
-      if (hintEl) {
-        hintEl.innerHTML = 'ZQSD / FLÈCHES : MARCHER<br>CLIC SOL : ALLER<br>CLIC JOUEUR : PROFIL / AMI<br>TOUCHE T : TCHAT SALON';
-      }
       document.querySelectorAll('.nav-links .nav-link').forEach((lnk) => {
         const href = String(lnk.getAttribute('href') || '');
         lnk.classList.toggle('active', href.includes('online.html'));
