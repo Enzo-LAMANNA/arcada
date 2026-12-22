@@ -659,7 +659,10 @@
           scored: false,
           missed: false,
           touchedRim: false,
+          rimHits: 0,
+          rimGrace: 0,
           prevPerp: null,
+          prevAlong: 0,
           enteredFromBelow: false,
           netWave: 0,
           rimShake: 0,
@@ -701,7 +704,7 @@
         } else {
           mode = 'title';
           overlayTitle.textContent = 'FLAPPY DUNK';
-          overlaySub.textContent = 'Bats des ailes pour faire passer le ballon dans chaque panier ! Swish sans toucher l\'arceau pour t\'enflammer. 3 paniers manqués = Game Over.';
+          overlaySub.textContent = 'Bats des ailes pour faire passer le ballon dans chaque anneau ! Swish sans toucher le bord pour t\'enflammer. 3 anneaux manqués = Game Over.';
           btnStart.textContent = 'DUNK !';
           overlay.classList.remove('hidden');
         }
@@ -785,8 +788,9 @@
         });
       }
 
-      // ==================== COLLISION ARCEAU & PANIER ====================
-      function resolveCirclePointBounce(px, py, radius, curSpd, hoop) {
+      // ==================== COLLISION ANNEAU (ANTI-BLOCAGE & ANTI-TRAVERSÉE) ====================
+      function resolveCirclePointBounce(px, py, radius, curSpd, hoop, isLeftRim) {
+        if (hoop.scored || hoop.rimGrace > 0) return false;
         const dx = ball.x - px;
         const dy = ball.y - py;
         const distSq = dx * dx + dy * dy;
@@ -798,34 +802,48 @@
         const ny = dy / dist;
         const overlap = minDist - dist;
 
-        ball.x += nx * overlap;
-        ball.y += ny * overlap;
+        // Séparation franche pour qu'il soit impossible de rester coincé dans le bord
+        ball.x += nx * (overlap + 0.6);
+        ball.y += ny * (overlap + 0.6);
 
-        // Vitesse relative par rapport à l'arceau qui défile vers la gauche
+        // Vitesse relative par rapport à l'anneau qui défile vers la gauche
         const relVx = ball.vx + curSpd;
         const relVy = ball.vy;
         const vn = relVx * nx + relVy * ny;
 
         if (vn < 0) {
-          const restitution = 0.56;
+          const restitution = 0.50;
           const impulse = -(1 + restitution) * vn;
-          ball.vx += nx * impulse * 0.42;
-          ball.vy += ny * impulse;
-          ball.vy = Math.max(-360, Math.min(340, ball.vy));
-          ball.vx = Math.max(-180, Math.min(180, ball.vx));
-          ball.rotSpd = (nx >= 0 ? 1 : -1) * 8.5;
+          ball.vx += nx * impulse * 0.32;
+          ball.vy += ny * impulse * 0.88;
+          // Aide naturelle vers l'ouverture si le ballon tape le haut intérieur du bord
+          const inwardDir = isLeftRim ? 1 : -1;
+          if (ny < -0.25 && nx * inwardDir > 0) {
+            ball.vx += inwardDir * 32;
+          }
+          ball.vy = Math.max(-330, Math.min(340, ball.vy));
+          ball.vx = Math.max(-150, Math.min(150, ball.vx));
+          ball.rotSpd = (nx >= 0 ? 1 : -1) * 7.5;
         }
 
         hoop.touchedRim = true;
-        hoop.rimShake = 0.20;
+        hoop.rimHits = (hoop.rimHits || 0) + 1;
+        hoop.rimShake = 0.16;
+        // Sécurité anti-coincement : après 2 impacts très rapprochés, libère le ballon proprement
+        if (hoop.rimHits >= 2) {
+          hoop.rimGrace = 0.16;
+          ball.vy = Math.max(ball.vy, 115);
+          ball.x += (ball.x < hoop.x ? -3 : 3);
+        }
+
         if (ball.rimCooldown <= 0) {
-          ball.rimCooldown = 0.065;
+          ball.rimCooldown = 0.075;
           SFX.rim();
           spawnParticles(px, py, 5, ['#fde047', '#fb923c', '#ffffff'], {
             minSpd: 50,
             maxSpd: 140,
             minLife: 0.16,
-            maxLife: 0.32,
+            maxLife: 0.30,
             sizes: [2, 4],
             gravity: 220
           });
@@ -977,14 +995,111 @@
         lampX = (lampX + curSpd * 0.78 * dt) % 280;
         groundX = (groundX + curSpd * dt) % 48;
 
-        // Physique du ballon ailé
-        ball.vy = Math.min(MAX_FALL, ball.vy + GRAVITY * dt);
-        ball.y += ball.vy * dt;
+        // Physique du ballon ailé & anneaux en 4 substeps (zéro traversée buguée, zéro blocage)
+        const PHYS_SUBSTEPS = 4;
+        const subDt = dt / PHYS_SUBSTEPS;
 
-        // Retour élastique doux vers BALL_HOME_X après rebond horizontal sur arceau
-        ball.vx += (BALL_HOME_X - ball.x) * 16 * dt;
-        ball.vx *= Math.pow(0.05, dt);
-        ball.x = Math.max(130, Math.min(310, ball.x + ball.vx * dt));
+        // Génération continue des anneaux
+        const spacing = getCurrentSpacing();
+        if (!hoops.length || (W + 90 - hoops[hoops.length - 1].x) >= spacing) {
+          spawnHoop(W + 90);
+        }
+
+        for (let step = 0; step < PHYS_SUBSTEPS; step++) {
+          ball.vy = Math.min(MAX_FALL, ball.vy + GRAVITY * subDt);
+          ball.y += ball.vy * subDt;
+
+          // Retour élastique doux vers BALL_HOME_X
+          ball.vx += (BALL_HOME_X - ball.x) * 18 * subDt;
+          ball.vx *= Math.pow(0.03, subDt);
+          ball.x = Math.max(135, Math.min(305, ball.x + ball.vx * subDt));
+
+          // Plafond souple
+          if (ball.y - BALL_R < 6) {
+            ball.y = BALL_R + 6;
+            if (ball.vy < 0) ball.vy = 25;
+          }
+
+          // Sol du rooftop : rebond léger (ne tue pas — 3 anneaux manqués = défaite)
+          if (ball.y + BALL_R >= PLAY_H) {
+            ball.y = PLAY_H - BALL_R;
+            if (ball.vy > 75) {
+              ball.vy = -Math.min(255, Math.max(145, ball.vy * 0.44));
+              SFX.floor();
+              spawnParticles(ball.x, PLAY_H - 2, 5, ['#94a3b8', '#475569', '#38bdf8'], {
+                minSpd: 35, maxSpd: 110, minLife: 0.15, maxLife: 0.30,
+                sizes: [2, 4], gravity: 220, angleMin: Math.PI * 1.1, angleMax: Math.PI * 1.9
+              });
+            } else {
+              ball.vy = -120;
+            }
+          }
+
+          // Déplacement & collisions des anneaux simples
+          for (let i = hoops.length - 1; i >= 0; i--) {
+            const h = hoops[i];
+            h.x -= curSpd * subDt;
+            if (h.oscAmp > 0) {
+              h.oscPhase += h.oscSpd * subDt;
+              h.y = h.baseY + Math.sin(h.oscPhase) * h.oscAmp;
+            } else {
+              h.y = h.baseY;
+            }
+            if (h.rimGrace > 0) h.rimGrace = Math.max(0, h.rimGrace - subDt);
+
+            const cosT = Math.cos(h.tilt);
+            const sinT = Math.sin(h.tilt);
+            const leftX = h.x - cosT * RIM_HALF_W;
+            const leftY = h.y - sinT * RIM_HALF_W;
+            const rightX = h.x + cosT * RIM_HALF_W;
+            const rightY = h.y + sinT * RIM_HALF_W;
+
+            // Collisions douces uniquement avec les 2 bords de l'anneau (zéro panneau)
+            resolveCirclePointBounce(leftX, leftY, 4.5, curSpd, h, true);
+            resolveCirclePointBounce(rightX, rightY, 4.5, curSpd, h, false);
+
+            // Détection fiable du passage par le haut dans le rond de l'anneau
+            const relX = ball.x - h.x;
+            const relY = ball.y - h.y;
+            const along = relX * cosT + relY * sinT;
+            const perp = relX * (-sinT) + relY * cosT;
+
+            if (!h.scored && !h.missed) {
+              if (h.prevPerp !== null) {
+                // Empêche de tricher en remontant par-dessous le rond puis en retombant
+                if (h.prevPerp > 8 && perp <= 8 && Math.abs(along) < RIM_HALF_W - 2 && ball.vy < 0) {
+                  h.enteredFromBelow = true;
+                }
+                if (perp < -BALL_R - 2) {
+                  h.enteredFromBelow = false;
+                }
+
+                // Croisement descendant du plan de l'anneau
+                if (!h.enteredFromBelow && h.prevPerp <= 0 && perp > 0 && ball.vy > 0) {
+                  const denom = perp - h.prevPerp;
+                  const frac = denom > 0.0001 ? (0 - h.prevPerp) / denom : 1;
+                  const baseAlong = Number.isFinite(h.prevAlong) ? h.prevAlong : along;
+                  const crossAlong = baseAlong + (along - baseAlong) * frac;
+                  if (Math.abs(crossAlong) <= RIM_HALF_W + 2) {
+                    onHoopScored(h);
+                  }
+                } else if (!h.enteredFromBelow && ball.vy > 18 && Math.abs(along) <= RIM_HALF_W - 4 && perp >= -2 && perp <= 12) {
+                  // Filet de sécurité anti-raté quand le centre du ballon est franchement dans l'anneau
+                  onHoopScored(h);
+                }
+              }
+
+              // Anneau manqué uniquement s'il est complètement passé derrière le ballon sans être validé
+              if (!h.scored && h.x + RIM_HALF_W + 10 < ball.x - BALL_R) {
+                onHoopMissed(h);
+                if (mode === 'gameover') return;
+              }
+            }
+
+            h.prevPerp = perp;
+            h.prevAlong = along;
+          }
+        }
 
         ball.rot += ball.rotSpd * dt;
         ball.rotSpd += (2.8 - ball.rotSpd) * Math.min(1, dt * 3.5);
@@ -998,143 +1113,19 @@
             fireTrailTimer = 0.028;
             spawnParticles(ball.x - 10, ball.y + (Math.random() * 10 - 5), 2,
               ['#fef08a', '#fb923c', '#ff2a85', '#ef4444'], {
-                minSpd: 25,
-                maxSpd: 75,
-                minLife: 0.18,
-                maxLife: 0.34,
-                sizes: [4, 6],
-                gravity: -95,
-                biasVx: -curSpd * 0.45,
-                angleMin: Math.PI * 0.7,
-                angleMax: Math.PI * 1.3
+                minSpd: 25, maxSpd: 75, minLife: 0.18, maxLife: 0.34,
+                sizes: [4, 6], gravity: -95, biasVx: -curSpd * 0.45,
+                angleMin: Math.PI * 0.7, angleMax: Math.PI * 1.3
               });
           }
         }
 
-        // Plafond souple
-        if (ball.y - BALL_R < 6) {
-          ball.y = BALL_R + 6;
-          if (ball.vy < 0) ball.vy = 25;
-        }
-
-        // Sol du rooftop : rebond léger (ne tue pas — les 3 paniers manqués sont la vraie règle)
-        if (ball.y + BALL_R >= PLAY_H) {
-          ball.y = PLAY_H - BALL_R;
-          if (ball.vy > 75) {
-            ball.vy = -Math.min(255, Math.max(145, ball.vy * 0.44));
-            SFX.floor();
-            spawnParticles(ball.x, PLAY_H - 2, 5, ['#94a3b8', '#475569', '#38bdf8'], {
-              minSpd: 35,
-              maxSpd: 110,
-              minLife: 0.15,
-              maxLife: 0.30,
-              sizes: [2, 4],
-              gravity: 220,
-              angleMin: Math.PI * 1.1,
-              angleMax: Math.PI * 1.9
-            });
-          } else {
-            ball.vy = -120;
-          }
-        }
-
-        // Génération continue des paniers
-        const spacing = getCurrentSpacing();
-        if (!hoops.length || (W + 90 - hoops[hoops.length - 1].x) >= spacing) {
-          spawnHoop(W + 90);
-        }
-
-        // Mise à jour des paniers, collisions arceau & détection de passage
         for (let i = hoops.length - 1; i >= 0; i--) {
           const h = hoops[i];
-          h.x -= curSpd * dt;
-          if (h.oscAmp > 0) {
-            h.oscPhase += h.oscSpd * dt;
-            h.y = h.baseY + Math.sin(h.oscPhase) * h.oscAmp;
-          } else {
-            h.y = h.baseY;
-          }
-          if (h.netWave > 0) h.netWave = Math.max(0, h.netWave - dt * 1.9);
+          if (h.netWave > 0) h.netWave = Math.max(0, h.netWave - dt * 2.2);
           if (h.rimShake > 0) h.rimShake = Math.max(0, h.rimShake - dt);
           if (h.scoreFlash > 0) h.scoreFlash = Math.max(0, h.scoreFlash - dt);
-
-          const cosT = Math.cos(h.tilt);
-          const sinT = Math.sin(h.tilt);
-          const leftX = h.x - cosT * RIM_HALF_W;
-          const leftY = h.y - sinT * RIM_HALF_W;
-          const rightX = h.x + cosT * RIM_HALF_W;
-          const rightY = h.y + sinT * RIM_HALF_W;
-
-          // Collisions avec les 2 bords de l'arceau (rebonds précis)
-          resolveCirclePointBounce(leftX, leftY, RIM_TUBE_R, curSpd, h);
-          resolveCirclePointBounce(rightX, rightY, RIM_TUBE_R, curSpd, h);
-
-          // Rebond doux sur le panneau vertical (à droite de l'arceau)
-          const boardX = rightX + 8;
-          const boardTop = rightY - 48;
-          const boardBot = rightY + 12;
-          if (
-            ball.y + BALL_R > boardTop &&
-            ball.y - BALL_R < boardBot &&
-            ball.x < boardX &&
-            ball.x + BALL_R > boardX - 4
-          ) {
-            ball.x = boardX - 4 - BALL_R;
-            ball.vx = Math.min(ball.vx, -95);
-            if (ball.vy > 40) ball.vy *= 0.72;
-            h.touchedRim = true;
-            h.rimShake = 0.16;
-            if (ball.rimCooldown <= 0) {
-              ball.rimCooldown = 0.08;
-              SFX.backboard();
-            }
-          }
-
-          // Détection précise du croisement du plan incliné de l'arceau par le haut
-          const tx = cosT;
-          const ty = sinT;
-          const nx = -sinT;
-          const ny = cosT;
-          const relX = ball.x - h.x;
-          const relY = ball.y - h.y;
-          const along = relX * tx + relY * ty;
-          const perp = relX * nx + relY * ny;
-
-          if (!h.scored && !h.missed) {
-            if (h.prevPerp !== null) {
-              // Empêche de marquer en remontant par-dessous le filet puis en retombant sans passer au-dessus
-              if (h.prevPerp > 6 && perp <= 6 && Math.abs(along) < RIM_HALF_W - 4 && ball.vy < 0) {
-                h.enteredFromBelow = true;
-              }
-              if (perp < -BALL_R - 4) {
-                h.enteredFromBelow = false;
-              }
-
-              // Croisement descendant du plan de l'arceau
-              if (!h.enteredFromBelow && h.prevPerp <= 2 && perp > 2 && ball.vy > 0) {
-                const denom = perp - h.prevPerp;
-                const frac = denom > 0.0001 ? (2 - h.prevPerp) / denom : 1;
-                const prevAlong = h.prevAlong !== undefined ? h.prevAlong : along;
-                const crossAlong = prevAlong + (along - prevAlong) * frac;
-                if (Math.abs(crossAlong) <= RIM_HALF_W - 5) {
-                  onHoopScored(h);
-                }
-              }
-            }
-
-            // Panier manqué si sorti derrière le ballon sans être marqué
-            if (!h.scored && h.x + 50 < ball.x - 24) {
-              onHoopMissed(h);
-              if (mode === 'gameover') return;
-            }
-          }
-
-          h.prevPerp = perp;
-          h.prevAlong = along;
-
-          if (h.x < -140) {
-            hoops.splice(i, 1);
-          }
+          if (h.x < -140) hoops.splice(i, 1);
         }
       }
 
@@ -1324,72 +1315,52 @@
         }
       }
 
-      // Panier - Couche ARRIÈRE (support, panneau, arceau arrière, filet arrière)
+      // Anneau elliptique 100 % pixel art (arc arrière / arc avant net sans panneau ni filet)
+      function drawPixelRingArc(hx, hy, radX, radY, tilt, startAng, endAng, color, pxSize) {
+        const sz = pxSize || 2;
+        const cosT = Math.cos(tilt);
+        const sinT = Math.sin(tilt);
+        const steps = 28;
+        ctx.fillStyle = color;
+        let lastGx = null;
+        let lastGy = null;
+        for (let s = 0; s <= steps; s++) {
+          const a = startAng + ((endAng - startAng) * s) / steps;
+          const lx = Math.cos(a) * radX;
+          const ly = Math.sin(a) * radY;
+          const wx = hx + lx * cosT - ly * sinT;
+          const wy = hy + lx * sinT + ly * cosT;
+          const gx = Math.round(wx / sz) * sz;
+          const gy = Math.round(wy / sz) * sz;
+          if (gx !== lastGx || gy !== lastGy) {
+            ctx.fillRect(gx - Math.floor(sz / 2), gy - Math.floor(sz / 2), sz, sz);
+            lastGx = gx;
+            lastGy = gy;
+          }
+        }
+      }
+
+      // Anneau simple - Couche ARRIÈRE (demi-rond arrière derrière le ballon)
       function drawHoopBack(h) {
         const shakeOff = h.rimShake > 0 ? Math.round(Math.sin(animTime * 90) * 2) : 0;
         const hx = Math.round(h.x) + shakeOff;
         const hy = Math.round(h.y);
-        const cosT = Math.cos(h.tilt);
-        const sinT = Math.sin(h.tilt);
-        const lx = hx - cosT * RIM_HALF_W;
-        const ly = hy - sinT * RIM_HALF_W;
-        const rx = hx + cosT * RIM_HALF_W;
-        const ry = hy + sinT * RIM_HALF_W;
+        const ringBackCol = h.scoreFlash > 0
+          ? '#fde047'
+          : (h.scored ? '#15803d' : (h.oscAmp > 0 ? '#0e7490' : '#c2410c'));
 
-        // Support métallique vertical vers le haut ou discret derrière le panneau
-        const bx = Math.round(rx + 6);
-        const by = Math.round(ry - 48);
-
-        // Bras d'attache vers le panneau
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(bx - 4, Math.round(ry) - 3, 12, 8);
-        ctx.fillStyle = '#64748b';
-        ctx.fillRect(bx - 2, Math.round(ry) - 1, 8, 4);
-
-        // Panneau (backboard) pixel art verre teinté + cadre néon
-        ctx.fillStyle = '#090d22';
-        ctx.fillRect(bx + 2, by - 2, 12, 62);
-        ctx.fillStyle = h.scored ? '#22c55e' : (h.oscAmp > 0 ? '#22d3ee' : '#e2e8f0');
-        ctx.fillRect(bx + 4, by, 8, 58);
-        ctx.fillStyle = '#1e294f';
-        ctx.fillRect(bx + 6, by + 4, 4, 50);
-        // Carré de visée orange/magenta sur le panneau
-        ctx.fillStyle = h.scored ? '#fde047' : '#ff2a85';
-        ctx.fillRect(bx + 4, Math.round(ry) - 22, 4, 18);
-
-        // Petite LED cyan sur les paniers mobiles (>= 15 pts)
-        if (h.oscAmp > 0) {
-          const ledOn = Math.floor(animTime * 6) % 2 === 0;
-          ctx.fillStyle = ledOn ? '#22d3ee' : '#0e7490';
-          ctx.fillRect(bx + 4, by - 6, 8, 4);
+        // Halo doux discret autour de l'anneau
+        if (h.scoreFlash > 0 || h.oscAmp > 0) {
+          ctx.fillStyle = h.scoreFlash > 0 ? 'rgba(250, 204, 21, 0.16)' : 'rgba(34, 211, 238, 0.10)';
+          ctx.fillRect(hx - RIM_HALF_W - 4, hy - 14, (RIM_HALF_W + 4) * 2, 28);
         }
 
-        // Filet ARRIÈRE (cordes grises légèrement plus sombres pour la profondeur)
-        const netH = 38;
-        const wave = Math.sin(animTime * 22) * h.netWave * 8;
-        const nx = -sinT;
-        const ny = cosT;
-        const bLx = hx - cosT * (RIM_HALF_W - 12) + nx * netH + wave * 0.7;
-        const bLy = hy - sinT * (RIM_HALF_W - 12) + ny * netH;
-        const bRx = hx + cosT * (RIM_HALF_W - 12) + nx * netH + wave * 0.7;
-        const bRy = hy + sinT * (RIM_HALF_W - 12) + ny * netH;
-
-        for (let k = 0; k <= 4; k++) {
-          const t = k / 4;
-          const topX = lx + (rx - lx) * t;
-          const topY = ly + (ry - ly) * t;
-          const botX = bLx + (bRx - bLx) * t;
-          const botY = bLy + (bRy - bLy) * t;
-          drawPixelLine(topX, topY + 2, botX, botY, '#94a3b8', 2);
-        }
-
-        // Demi-arceau ARRIÈRE (plus foncé)
-        const rimBackCol = h.scoreFlash > 0 ? '#fde047' : '#c2410c';
-        drawPixelLine(lx, ly - 2, rx, ry - 2, '#090d22', 4);
-        drawPixelLine(lx, ly - 2, rx, ry - 2, rimBackCol, 2);
+        // Arc supérieur arrière de l'anneau (PI -> 2*PI)
+        drawPixelRingArc(hx, hy, RIM_HALF_W, 12, h.tilt, Math.PI, Math.PI * 2, '#070a18', 6);
+        drawPixelRingArc(hx, hy, RIM_HALF_W, 12, h.tilt, Math.PI, Math.PI * 2, ringBackCol, 4);
       }
 
-      // Panier - Couche AVANT (filet avant ondulant + demi-arceau avant lumineux)
+      // Anneau simple - Couche AVANT (demi-rond avant devant le ballon + 2 plots nets)
       function drawHoopFront(h) {
         const shakeOff = h.rimShake > 0 ? Math.round(Math.sin(animTime * 90) * 2) : 0;
         const hx = Math.round(h.x) + shakeOff;
@@ -1401,52 +1372,28 @@
         const rx = hx + cosT * RIM_HALF_W;
         const ry = hy + sinT * RIM_HALF_W;
 
-        const netH = 38;
-        const wave = Math.sin(animTime * 24) * h.netWave * 10;
-        const nx = -sinT;
-        const ny = cosT;
-        const bLx = hx - cosT * (RIM_HALF_W - 12) + nx * netH + wave;
-        const bLy = hy - sinT * (RIM_HALF_W - 12) + ny * netH;
-        const bRx = hx + cosT * (RIM_HALF_W - 12) + nx * netH + wave;
-        const bRy = hy + sinT * (RIM_HALF_W - 12) + ny * netH;
+        const ringCol = h.scoreFlash > 0
+          ? '#fde047'
+          : (h.scored ? '#4ade80' : (h.oscAmp > 0 ? '#22d3ee' : '#ff5a1f'));
+        const ringHi = h.scoreFlash > 0
+          ? '#ffffff'
+          : (h.scored ? '#bbf7d0' : (h.oscAmp > 0 ? '#cffafe' : '#fed7aa'));
 
-        const netColor = h.scoreFlash > 0 ? '#fef08a' : '#e2e8f0';
-        // Maille croisée avant du filet pixel art
-        for (let k = 0; k < 4; k++) {
-          const t0 = k / 4;
-          const t1 = (k + 1) / 4;
-          const top0X = lx + (rx - lx) * t0;
-          const top0Y = ly + (ry - ly) * t0 + 2;
-          const top1X = lx + (rx - lx) * t1;
-          const top1Y = ly + (ry - ly) * t1 + 2;
-          const bot0X = bLx + (bRx - bLx) * t0;
-          const bot0Y = bLy + (bRy - bLy) * t0;
-          const bot1X = bLx + (bRx - bLx) * t1;
-          const bot1Y = bLy + (bRy - bLy) * t1;
+        // Arc inférieur avant de l'anneau (0 -> PI)
+        drawPixelRingArc(hx, hy, RIM_HALF_W, 12, h.tilt, 0, Math.PI, '#070a18', 6);
+        drawPixelRingArc(hx, hy, RIM_HALF_W, 12, h.tilt, 0, Math.PI, ringCol, 4);
+        drawPixelRingArc(hx, hy - 1, RIM_HALF_W - 2, 10, h.tilt, 0.2, Math.PI - 0.2, ringHi, 2);
 
-          drawPixelLine(top0X, top0Y, bot1X, bot1Y, netColor, 2);
-          drawPixelLine(top1X, top1Y, bot0X, bot0Y, netColor, 2);
-        }
-        // Bordure basse du filet
-        drawPixelLine(bLx, bLy, bRx, bRy, '#cbd5e1', 2);
-
-        // Barre avant de l'arceau + points de collision gauche & droite bien lisibles
-        const rimCol = h.scoreFlash > 0 ? '#fde047' : (h.scored ? '#4ade80' : '#ff5a1f');
-        const rimHi = h.scoreFlash > 0 ? '#ffffff' : '#fdba74';
-        drawPixelLine(lx, ly + 2, rx, ry + 2, '#090d22', 6);
-        drawPixelLine(lx, ly + 2, rx, ry + 2, rimCol, 4);
-        drawPixelLine(lx + cosT * 4, ly + sinT * 4 + 1, rx - cosT * 4, ry - sinT * 4 + 1, rimHi, 2);
-
-        // Embouts circulaires pixelisés des 2 points de l'arceau
-        ctx.fillStyle = '#090d22';
-        ctx.fillRect(Math.round(lx) - 5, Math.round(ly) - 3, 10, 10);
-        ctx.fillRect(Math.round(rx) - 5, Math.round(ry) - 3, 10, 10);
-        ctx.fillStyle = rimCol;
-        ctx.fillRect(Math.round(lx) - 3, Math.round(ly) - 1, 6, 6);
-        ctx.fillRect(Math.round(rx) - 3, Math.round(ry) - 1, 6, 6);
-        ctx.fillStyle = rimHi;
-        ctx.fillRect(Math.round(lx) - 2, Math.round(ly) - 1, 2, 2);
-        ctx.fillRect(Math.round(rx) - 2, Math.round(ry) - 1, 2, 2);
+        // Plots pixel art aux 2 bords exacts de collision
+        ctx.fillStyle = '#070a18';
+        ctx.fillRect(Math.round(lx) - 5, Math.round(ly) - 5, 10, 10);
+        ctx.fillRect(Math.round(rx) - 5, Math.round(ry) - 5, 10, 10);
+        ctx.fillStyle = ringCol;
+        ctx.fillRect(Math.round(lx) - 3, Math.round(ly) - 3, 6, 6);
+        ctx.fillRect(Math.round(rx) - 3, Math.round(ry) - 3, 6, 6);
+        ctx.fillStyle = ringHi;
+        ctx.fillRect(Math.round(lx) - 2, Math.round(ly) - 2, 2, 2);
+        ctx.fillRect(Math.round(rx) - 2, Math.round(ry) - 2, 2, 2);
       }
 
       // ==================== BALLON DE BASKET AILÉ PIXEL ART ====================
@@ -1891,8 +1838,10 @@
                 missed: Boolean(h.missed),
                 touchedRim: Boolean(h.touchedRim),
                 prevPerp: h.prevPerp === null || h.prevPerp === undefined ? null : Number(h.prevPerp),
-                prevAlong: h.prevAlong === undefined ? undefined : Number(h.prevAlong),
+                prevAlong: Number.isFinite(Number(h.prevAlong)) ? Number(h.prevAlong) : 0,
                 enteredFromBelow: Boolean(h.enteredFromBelow),
+                rimHits: 0,
+                rimGrace: 0,
                 netWave: 0,
                 rimShake: 0,
                 scoreFlash: 0

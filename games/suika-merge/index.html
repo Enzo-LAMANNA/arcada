@@ -930,11 +930,16 @@
         if (f.vy > 0) {
           f.vy = f.vy > 110 ? -f.vy * 0.14 : 0;
         }
-        f.vx *= 0.945;
-        if (Math.abs(f.vx) < 2.2) f.vx = 0;
-        // Roulement naturel au sol
-        const targetOmega = f.vx / Math.max(12, f.r);
-        f.omega += (targetOmega - f.omega) * 0.35;
+        f.vx *= 0.90;
+        if (Math.abs(f.vx) < 4.0) f.vx = 0;
+        // Roulement naturel uniquement si le fruit roule vraiment, sinon arrêt net
+        if (Math.abs(f.vx) >= 4.0) {
+          const targetOmega = f.vx / Math.max(14, f.r);
+          f.omega += (targetOmega - f.omega) * 0.35;
+        } else {
+          f.omega *= 0.65;
+          if (Math.abs(f.omega) < 0.25) f.omega = 0;
+        }
       }
     }
 
@@ -1038,14 +1043,17 @@
     function stepPhysics(dt) {
       const subDt = dt / SUBSTEPS;
 
+      const angularDamping = Math.pow(0.06, subDt);
+
       for (let step = 0; step < SUBSTEPS; step++) {
         // 1. Intégration
         for (let i = 0; i < fruits.length; i++) {
           const f = fruits[i];
           f.vy += GRAVITY * subDt;
-          f.vx *= 0.9992;
-          f.vy *= 0.9992;
-          f.omega *= 0.992;
+          f.vx *= 0.998;
+          f.vy *= 0.999;
+          f.omega *= angularDamping;
+          if (Math.abs(f.omega) < 0.12) f.omega = 0;
 
           // Clamp vitesse anti-tunneling
           const speedSq = f.vx * f.vx + f.vy * f.vy;
@@ -1053,6 +1061,12 @@
             const s = MAX_VEL / Math.sqrt(speedSq);
             f.vx *= s;
             f.vy *= s;
+          }
+
+          // Amortissement supplémentaire si le fruit est quasiment immobile / posé
+          if (speedSq < 196) {
+            f.omega *= 0.72;
+            if (Math.abs(f.omega) < 0.45) f.omega = 0;
           }
 
           f.x += f.vx * subDt;
@@ -1140,11 +1154,18 @@
               b.vx += jt * tx * b.invMass;
               b.vy += jt * ty * b.invMass;
 
-              // Transfert angulaire doux
-              const spinA = -(jt / (a.mass * Math.max(10, a.r))) * 22;
-              const spinB = (jt / (b.mass * Math.max(10, b.r))) * 22;
-              a.omega = Math.max(-5, Math.min(5, a.omega + spinA));
-              b.omega = Math.max(-5, Math.min(5, b.omega + spinB));
+              // Transfert angulaire doux uniquement sur un vrai glissement (jamais au repos)
+              if (Math.abs(vt) > 22) {
+                const spinA = -(jt / (a.mass * Math.max(14, a.r))) * 5.5;
+                const spinB = (jt / (b.mass * Math.max(14, b.r))) * 5.5;
+                a.omega = Math.max(-3.2, Math.min(3.2, a.omega + spinA));
+                b.omega = Math.max(-3.2, Math.min(3.2, b.omega + spinB));
+              } else {
+                a.omega *= 0.78;
+                b.omega *= 0.78;
+                if (Math.abs(a.omega) < 0.28) a.omega = 0;
+                if (Math.abs(b.omega) < 0.28) b.omega = 0;
+              }
             }
           }
         }

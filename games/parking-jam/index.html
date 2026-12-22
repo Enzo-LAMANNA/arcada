@@ -584,24 +584,62 @@
     }
 
     const levelCache = new Map();
+    const usedBoardSignatures = new Set();
+    let sessionSeed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1337;
+
+    function boardSignature(vehicles) {
+      return vehicles.map((v) => `${v.dir}${v.r}${v.c}${v.len}`).sort().join('|');
+    }
 
     function generateProceduralLevel(levelIndex) {
-      const tier = Math.max(0, levelIndex - CURATED_LEVELS.length);
-      const minTarget = Math.min(20, 12 + Math.floor(tier / 8));
-      const seed = (((levelIndex + 1) * 2654435761) ^ 0x9E3779B9) >>> 0;
+      // Progression douce de la difficulté sur des niveaux 100 % aléatoires par session
+      let minMoves, maxMoves, minCars, maxCars;
+      if (levelIndex < 3) {
+        minMoves = 3; maxMoves = 7; minCars = 6; maxCars = 8;
+      } else if (levelIndex < 8) {
+        minMoves = 6; maxMoves = 11; minCars = 8; maxCars = 10;
+      } else if (levelIndex < 16) {
+        minMoves = 9; maxMoves = 16; minCars = 9; maxCars = 12;
+      } else {
+        minMoves = Math.min(20, 12 + Math.floor((levelIndex - 16) / 6));
+        maxMoves = 40;
+        minCars = 10;
+        maxCars = 13;
+      }
+
+      const seed = (((sessionSeed + (levelIndex + 1) * 2654435761) ^ 0x9E3779B9) >>> 0);
       const rng = mulberry32(seed);
 
       let best = null;
-      const maxAttempts = 30;
+      let bestDist = 9999;
+      const targetMid = Math.round((minMoves + Math.min(maxMoves, minMoves + 6)) * 0.5);
+      const maxAttempts = 42;
 
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const grid = new Int8Array(36).fill(-1);
-        const heroC = Math.floor(rng() * 2); // 0 ou 1
+        const heroC = Math.floor(rng() * 3); // 0, 1 ou 2
         const vehicles = [{ r: 2, c: heroC, len: 2, dir: 'H' }];
         grid[2 * 6 + heroC] = 0;
         grid[2 * 6 + heroC + 1] = 0;
 
-        const targetCars = 10 + Math.floor(rng() * 4); // 10..13
+        // Place au moins 1 bloqueur vertical devant la voiture principale pour garantir un vrai puzzle
+        const blockC = heroC + 2 + Math.floor(rng() * Math.max(1, 4 - heroC));
+        if (blockC < 6) {
+          const bLen = rng() < 0.4 ? 3 : 2;
+          const bMinR = Math.max(0, 2 - bLen + 1);
+          const bMaxR = Math.min(6 - bLen, 2);
+          const bR = bMinR + Math.floor(rng() * (bMaxR - bMinR + 1));
+          let bOk = true;
+          for (let k = 0; k < bLen; k++) {
+            if (grid[(bR + k) * 6 + blockC] !== -1) bOk = false;
+          }
+          if (bOk) {
+            vehicles.push({ r: bR, c: blockC, len: bLen, dir: 'V' });
+            for (let k = 0; k < bLen; k++) grid[(bR + k) * 6 + blockC] = 1;
+          }
+        }
+
+        const targetCars = minCars + Math.floor(rng() * (maxCars - minCars + 1));
         let fails = 0;
         while (vehicles.length < targetCars && fails < 95) {
           const dir = rng() < 0.48 ? 'H' : 'V';
@@ -632,24 +670,30 @@
         }
 
         const res = findHardestSolvableState(vehicles, 1800);
-        if (res && res.moves >= 6) {
-          if (!best || res.moves > best.moves) {
-            best = res;
+        if (res && res.moves >= 3) {
+          const sig = boardSignature(res.vehicles);
+          if (usedBoardSignatures.has(sig)) continue;
+          const dist = Math.abs(res.moves - targetMid);
+          const inBand = res.moves >= minMoves && res.moves <= maxMoves;
+          if (!best || (inBand && bestDist > dist) || (!best.inBand && (inBand || dist < bestDist))) {
+            best = { vehicles: res.vehicles, moves: res.moves, sig, inBand };
+            bestDist = dist;
           }
-          if (res.moves >= minTarget) {
+          if (inBand && dist <= 1) {
             break;
           }
         }
       }
 
       if (!best) {
-        // Repli garanti solvable sur un niveau expert deterministe
-        const fallbackIdx = 16 + (levelIndex % (CURATED_LEVELS.length - 16));
-        const parsed = parseCompactLevel(CURATED_LEVELS[fallbackIdx], seed);
+        // Repli aléatoire garanti solvable sur le pool varié (jamais dans le même ordre)
+        const poolIdx = Math.floor(rng() * CURATED_LEVELS.length);
+        const parsed = parseCompactLevel(CURATED_LEVELS[poolIdx], seed);
         const solved = solveBoardBFS(parsed, 45000);
         return { vehicles: parsed, optimalMoves: solved.moves };
       }
 
+      usedBoardSignatures.add(best.sig);
       const styled = styleRawVehicles(best.vehicles, seed ^ 0x55AA55AA);
       return { vehicles: styled, optimalMoves: best.moves };
     }
@@ -662,14 +706,7 @@
           optimalMoves: cached.optimalMoves
         };
       }
-      let built;
-      if (levelIndex < CURATED_LEVELS.length) {
-        const parsed = parseCompactLevel(CURATED_LEVELS[levelIndex], (levelIndex + 1) * 7919);
-        const solved = solveBoardBFS(parsed, 45000);
-        built = { vehicles: parsed, optimalMoves: solved.moves };
-      } else {
-        built = generateProceduralLevel(levelIndex);
-      }
+      const built = generateProceduralLevel(levelIndex);
       levelCache.set(levelIndex, {
         vehicles: built.vehicles.map((v) => ({ ...v })),
         optimalMoves: built.optimalMoves
@@ -1004,6 +1041,9 @@
     }
 
     function startNewSession() {
+      sessionSeed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1337;
+      levelCache.clear();
+      usedBoardSignatures.clear();
       puzzlesSolved = 0;
       levelIndex = 0;
       totalMoves = 0;
@@ -2112,6 +2152,7 @@
           score: puzzlesSolved,
           summary: `RÉSOLUS ${puzzlesSolved} • NIV. ${levelIndex + 1} (${moves} COUPS)`,
           state: {
+            sessionSeed,
             puzzlesSolved,
             levelIndex,
             moves,
@@ -2125,6 +2166,11 @@
         }),
         restore: (st) => {
           if (!st || !Array.isArray(st.vehicles) || st.vehicles.length === 0) return;
+          if (Number.isFinite(Number(st.sessionSeed)) && Number(st.sessionSeed) > 0) {
+            sessionSeed = (Number(st.sessionSeed) >>> 0) || sessionSeed;
+          }
+          levelCache.clear();
+          usedBoardSignatures.clear();
           puzzlesSolved = Math.max(0, Math.round(Number(st.puzzlesSolved) || 0));
           levelIndex = Math.max(0, Math.round(Number(st.levelIndex) || 0));
           moves = Math.max(0, Math.round(Number(st.moves) || 0));
@@ -2134,6 +2180,7 @@
           initialVehicles = Array.isArray(st.initialVehicles) && st.initialVehicles.length === st.vehicles.length
             ? st.initialVehicles.map(cloneVehicleState)
             : st.vehicles.map(cloneVehicleState);
+          usedBoardSignatures.add(boardSignature(initialVehicles));
           undoStack = Array.isArray(st.undoStack) ? st.undoStack.map((u) => ({ ...u })) : [];
           const check = solveBoardBFS(initialVehicles, 45000);
           optimalMoves = check.solvable ? check.moves : Math.max(1, Number(st.optimalMoves) || 6);
