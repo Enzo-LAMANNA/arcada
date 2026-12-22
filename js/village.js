@@ -815,6 +815,83 @@
     }
   ];
 
+  // 16 PNJ originaux Chibi Pixel Art (Aventuriers RPG, Royal Rétro & Créatures Décalées — Village + Carte Online)
+  let chibiNpcs = [];
+
+  function isSafeChibiNpcSpot(x, y) {
+    if (x < 48 || x > WORLD_W - 48 || y < 52 || y > WORLD_H - 48) return false;
+    // Zone secrète Nord-Ouest & chemin fissuré réservés à la secte
+    if (x < 340 && y < 332) return false;
+    if (x >= 140 && x <= 422 && y >= 150 && y <= 388) return false;
+    // Jamais dans ou trop près de la rivière ni sur le feu de camp
+    if (isNearRiver(x, y, 22)) return false;
+    if (Math.hypot(x - CAMP_CENTER.x, y - CAMP_CENTER.y) < 38) return false;
+    // Jamais sur la grille solide (bâtiments, clôtures, bancs, tentes, tables, fontaine, podium, sapin...)
+    const gx = Math.floor(x / COLL_CELL);
+    const gy = Math.floor(y / COLL_CELL);
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (isCellBlocked(gx + ox, gy + oy)) return false;
+      }
+    }
+    // Jamais sur les chemins pavés (zéro blocage de passage)
+    for (let i = 0; i < ROAD_RECTS.length; i++) {
+      const r = ROAD_RECTS[i];
+      if (x >= r[0] - 10 && x <= r[0] + r[2] + 10 && y >= r[1] - 10 && y <= r[1] + r[3] + 10) return false;
+    }
+    // Jamais devant une porte / parvis ni collé à un bâtiment ou fausse maison
+    for (let i = 0; i < BUILDINGS.length; i++) {
+      const b = BUILDINGS[i];
+      if (x >= b.x - 10 && x <= b.x + b.w + 10 && y >= b.y - 8 && y <= b.y + b.h + 14) return false;
+      if (b.parvis && x >= b.parvis.x - 14 && x <= b.parvis.x + b.parvis.w + 14 && y >= b.parvis.y - 10 && y <= b.parvis.y + b.parvis.h + 16) return false;
+    }
+    if (x >= BAR_BUILDING.x - 12 && x <= BAR_BUILDING.x + BAR_BUILDING.w + 12 && y >= BAR_BUILDING.y - 10 && y <= BAR_BUILDING.y + BAR_BUILDING.h + 16) return false;
+    for (let i = 0; i < DECOR_HOUSES.length; i++) {
+      const d = DECOR_HOUSES[i];
+      if (x >= d.x - 10 && x <= d.x + d.w + 10 && y >= d.y - 8 && y <= d.y + d.h + 14) return false;
+    }
+    for (let i = 0; i < BOARDS.length; i++) {
+      const bd = BOARDS[i];
+      if (x >= bd.x - 12 && x <= bd.x + bd.w + 12 && y >= bd.y - 10 && y <= bd.y + bd.h + 16) return false;
+    }
+    if (x >= PODIUM.x - 14 && x <= PODIUM.x + PODIUM.w + 14 && y >= PODIUM.y - 18 && y <= PODIUM.y + PODIUM.h + 16) return false;
+    if (Math.hypot(x - FOUNTAIN.x, y - FOUNTAIN.y) < 58) return false;
+    if (Math.hypot(x - XMAS_TREE.cx, y - XMAS_TREE.baseY) < 42) return false;
+    // Jamais superposé aux arbres (empreinte tronc + feuillage)
+    for (let i = 0; i < TREES.length; i++) {
+      const t = TREES[i];
+      const sc = t.scale || 1.35;
+      const tx0 = t.x - 4 * sc;
+      const ty0 = t.y - 6 * sc;
+      const tx1 = t.x + 38 * sc;
+      const ty1 = t.y + 40 * sc;
+      if (x >= tx0 && x <= tx1 && y >= ty0 && y <= ty1) return false;
+    }
+    // Jamais collé aux barrières, lampadaires, panneaux directionnels ou buissons
+    for (let i = 0; i < FENCES.length; i++) {
+      const f = FENCES[i];
+      if (x >= Math.min(f.x1, f.x2) - 10 && x <= Math.max(f.x1, f.x2) + 10 && y >= Math.min(f.y1, f.y2) - 10 && y <= Math.max(f.y1, f.y2) + 12) return false;
+    }
+    for (let i = 0; i < LAMPS.length; i++) {
+      if (Math.hypot(x - LAMPS[i].x, y - LAMPS[i].y) < 18) return false;
+    }
+    for (let i = 0; i < SIGNPOSTS.length; i++) {
+      if (Math.hypot(x - SIGNPOSTS[i].x, y - SIGNPOSTS[i].y) < 22) return false;
+    }
+    for (let i = 0; i < BUSHES.length; i++) {
+      if (Math.hypot(x - (BUSHES[i].x + 8), y - (BUSHES[i].y + 8)) < 18) return false;
+    }
+    // Distance propre avec les PNJ existants & musiciens
+    for (let i = 0; i < MUSICIANS.length; i++) {
+      if (Math.hypot(x - MUSICIANS[i].x, y - MUSICIANS[i].y) < 24) return false;
+    }
+    for (let i = 0; i < VILLAGERS.length; i++) {
+      const v = VILLAGERS[i];
+      if (v.kind !== 'wander' && Math.hypot(x - v.x, y - v.y) < 24) return false;
+    }
+    return true;
+  }
+
   // ==================== CHASSE AU SECRET : CERTIFICATION CISCO (12 CACHETTES ALÉATOIRES) ====================
   const CISCO_HIDDEN_SPOTS = [
     { x: 146,  y: 1212 },
@@ -5581,8 +5658,11 @@
       }
     });
 
-    // PNJ vivants + notes de musique (présents en Village de base ET sur la carte Online !)
+    // PNJ vivants + 16 PNJ Chibi originaux + notes de musique (présents en Village de base ET sur la carte Online !)
     VILLAGERS.forEach((v) => stepWanderingVillager(v, dt));
+    if (chibiNpcs.length && window.ArcadaChibiNpcs) {
+      window.ArcadaChibiNpcs.stepChibiNpcs(chibiNpcs, dt, isSafeChibiNpcSpot);
+    }
     if (Math.random() < dt * 3.8 && musicNotes.length < 14) {
       const mus = MUSICIANS[Math.floor(Math.random() * MUSICIANS.length)];
       const cols = ['#facc15', '#38bdf8', '#f472b6', '#a855f7', '#4ade80'];
@@ -6286,6 +6366,18 @@
         }
       });
     });
+
+    // 16 PNJ originaux Chibi Pixel Art (Y-sortés, sans nom flottant, Village + Carte Online, cache offscreen 60 FPS)
+    if (chibiNpcs.length && window.ArcadaChibiNpcs) {
+      for (let ci = 0; ci < chibiNpcs.length; ci++) {
+        const cn = chibiNpcs[ci];
+        if (cn.x + 24 < visMinX || cn.x - 24 > visMaxX || cn.y + 24 < visMinY || cn.y - 24 > visMaxY) continue;
+        drawList.push({
+          y: cn.y,
+          fn: () => window.ArcadaChibiNpcs.drawChibiNpc(ctx, cn, animTime)
+        });
+      }
+    }
 
     if (!isPrivateLobby) {
       // Joueurs actifs sur d'autres pages du site
@@ -8759,6 +8851,9 @@
     }
 
     buildCollisionGrid();
+    if (window.ArcadaChibiNpcs && typeof window.ArcadaChibiNpcs.createInstances === 'function') {
+      chibiNpcs = window.ArcadaChibiNpcs.createInstances(isSafeChibiNpcSpot);
+    }
     buildStaticMap();
     initParticlesAndFauna();
     syncWeatherBadge();
