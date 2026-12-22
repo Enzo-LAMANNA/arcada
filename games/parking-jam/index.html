@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=33">
+  <link rel="stylesheet" href="../common.css?v=34">
   <style>
     #gameCanvas {
       image-rendering: pixelated;
@@ -20,13 +20,6 @@
     }
     #gameCanvas.dragging {
       cursor: grabbing;
-    }
-    .btn-hint {
-      border-color: #22d3ee !important;
-      color: #67e8f9 !important;
-    }
-    .btn-hint:hover {
-      background: rgba(34, 211, 238, 0.16) !important;
     }
     .btn-finish {
       border-color: #4ade80 !important;
@@ -63,7 +56,6 @@
     <div class="controls-bar">
       <button type="button" id="btnResetLevel" class="ctrl-btn" data-tooltip="Remettre ce casse-tête à zéro (R)">RÉINITIALISER</button>
       <button type="button" id="btnUndo" class="ctrl-btn btn-undo" data-tooltip="Annuler le dernier coup (Ctrl+Z)">ANNULER</button>
-      <button type="button" id="btnHint" class="ctrl-btn btn-hint" data-tooltip="Afficher le prochain coup optimal (I)">INDICE</button>
       <button type="button" id="btnPause" class="ctrl-btn" data-tooltip="Mettre en pause ou reprendre (Entrée / P)">PAUSE</button>
       <button type="button" id="btnFinish" class="ctrl-btn btn-finish" data-tooltip="Valider tes casse-têtes résolus et terminer la session">VALIDER &amp; TERMINER</button>
       <button type="button" id="btnRestart" class="ctrl-btn hidden-ctrl" aria-hidden="true" tabindex="-1">NOUVELLE SESSION</button>
@@ -100,7 +92,7 @@
     <div class="keys-help" style="max-width: 680px;">
       <span><strong>GLISSER :</strong> Souris ou Tactile sur un véhicule</span>
       <span><strong>CLAVIER :</strong> Tab (choisir) + Flèches / ZQSD</span>
-      <span><strong>AIDE :</strong> Ctrl+Z Annuler • R Reset • I Indice</span>
+      <span><strong>COMMANDES :</strong> Ctrl+Z Annuler • R Reset</span>
       <span><strong>ENTRÉE :</strong> Pause • <strong>F :</strong> Plein écran</span>
     </div>
   </main>
@@ -109,7 +101,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=53"></script>
+  <script src="../common.js?v=54"></script>
   <script>
   (function () {
     'use strict';
@@ -140,7 +132,6 @@
     const btnStart = document.getElementById('btnStart');
     const btnResetLevel = document.getElementById('btnResetLevel');
     const btnUndo = document.getElementById('btnUndo');
-    const btnHint = document.getElementById('btnHint');
     const btnPause = document.getElementById('btnPause');
     const btnFinish = document.getElementById('btnFinish');
     const btnRestart = document.getElementById('btnRestart');
@@ -940,10 +931,9 @@
     let dragLastTickCell = -1;
     let pointerPos = { x: W / 2, y: H / 2 };
 
-    // Animation de sortie, particules, bandeau niveau, indice BFS
+    // Animation de sortie, particules, bandeau niveau
     let exitingAnim = null;     // { t, duration, heroStartX, awarded }
     let barrierOpen = 0;        // 0..1
-    let activeHint = null;      // { id, fromPos, toPos, dir, fixed, len, timer }
     let levelBanner = null;     // { text, sub, timer, maxTimer }
     let particles = [];
     let popups = [];
@@ -994,7 +984,6 @@
       optimalMoves = data.optimalMoves;
       moves = 0;
       undoStack = [];
-      activeHint = null;
       exitingAnim = null;
       draggingId = -1;
       selectedId = 0;
@@ -1033,7 +1022,6 @@
       vehicles = hydrateVehicles(initialVehicles);
       moves = 0;
       undoStack = [];
-      activeHint = null;
       draggingId = -1;
       selectedId = 0;
       canvas.classList.remove('dragging');
@@ -1051,29 +1039,9 @@
       v.targetPx = (v.dir === 'H' ? v.c : v.r) * CELL;
       moves = Math.max(0, moves - 1);
       totalMoves = Math.max(0, totalMoves - 1);
-      activeHint = null;
       selectedId = v.id;
       playSfx('undo');
       updateHud();
-    }
-
-    function showOptimalHint() {
-      if (gameOver || paused || exitingAnim) return;
-      const res = solveBoardBFS(vehicles, 45000);
-      if (!res.solvable || !res.firstMove) return;
-      const v = vehicles[res.firstMove.index];
-      if (!v) return;
-      activeHint = {
-        id: v.id,
-        fromPos: v.dir === 'H' ? v.c : v.r,
-        toPos: res.firstMove.to,
-        dir: v.dir,
-        fixed: v.dir === 'H' ? v.r : v.c,
-        len: v.len,
-        timer: 0
-      };
-      selectedId = v.id;
-      playSfx('hint');
     }
 
     function finishSession() {
@@ -1237,7 +1205,6 @@
         duration: 0.85,
         heroStartPx: hero.px
       };
-      activeHint = null;
       draggingId = -1;
       canvas.classList.remove('dragging');
       setTimeout(() => { getLevelData(levelIndex + 1); }, 30);
@@ -1258,7 +1225,6 @@
         });
         moves++;
         totalMoves++;
-        activeHint = null;
         playSfx('snap');
         updateHud();
 
@@ -1450,9 +1416,6 @@
       } else if (e.code === 'KeyR') {
         e.preventDefault();
         resetCurrentLevel();
-      } else if (e.code === 'KeyI') {
-        e.preventDefault();
-        showOptimalHint();
       } else if (e.code === 'Backspace' || e.code === 'KeyU') {
         e.preventDefault();
         undoLastMove();
@@ -1471,7 +1434,6 @@
 
     btnResetLevel.addEventListener('click', resetCurrentLevel);
     btnUndo.addEventListener('click', undoLastMove);
-    btnHint.addEventListener('click', showOptimalHint);
     btnPause.addEventListener('click', togglePause);
     btnFinish.addEventListener('click', finishSession);
     btnRestart.addEventListener('click', startNewSession);
@@ -1852,64 +1814,6 @@
       }
     }
 
-    function drawHintOverlay(c, time) {
-      if (!activeHint) return;
-      const v = vehicles.find((item) => item.id === activeHint.id);
-      if (!v) return;
-
-      const pulse = 0.55 + Math.sin(time * 8) * 0.35;
-      const pad = 5;
-      const destRect = activeHint.dir === 'H'
-        ? {
-            x: GRID_X + activeHint.toPos * CELL + pad,
-            y: GRID_Y + activeHint.fixed * CELL + pad,
-            w: activeHint.len * CELL - pad * 2,
-            h: CELL - pad * 2
-          }
-        : {
-            x: GRID_X + activeHint.fixed * CELL + pad,
-            y: GRID_Y + activeHint.toPos * CELL + pad,
-            w: CELL - pad * 2,
-            h: activeHint.len * CELL - pad * 2
-          };
-
-      // Silhouette cible clignotante
-      c.save();
-      c.fillStyle = `rgba(34, 211, 238, ${0.16 * pulse})`;
-      c.fillRect(destRect.x, destRect.y, destRect.w, destRect.h);
-      c.strokeStyle = `rgba(103, 232, 249, ${pulse})`;
-      c.lineWidth = 3;
-      c.setLineDash([8, 6]);
-      c.strokeRect(destRect.x + 1, destRect.y + 1, destRect.w - 2, destRect.h - 2);
-      c.setLineDash([]);
-
-      // Fleche pixel animee entre position actuelle et destination
-      const srcRect = getVehicleRect(v);
-      const sx = srcRect.x + srcRect.w * 0.5;
-      const sy = srcRect.y + srcRect.h * 0.5;
-      const dx = destRect.x + destRect.w * 0.5;
-      const dy = destRect.y + destRect.h * 0.5;
-
-      c.strokeStyle = '#facc15';
-      c.lineWidth = 4;
-      c.beginPath();
-      c.moveTo(Math.round(sx), Math.round(sy));
-      c.lineTo(Math.round(dx), Math.round(dy));
-      c.stroke();
-
-      // Pointe de fleche
-      const ang = Math.atan2(dy - sy, dx - sx);
-      const headLen = 12;
-      c.fillStyle = '#facc15';
-      c.beginPath();
-      c.moveTo(dx, dy);
-      c.lineTo(dx - headLen * Math.cos(ang - 0.55), dy - headLen * Math.sin(ang - 0.55));
-      c.lineTo(dx - headLen * Math.cos(ang + 0.55), dy - headLen * Math.sin(ang + 0.55));
-      c.closePath();
-      c.fill();
-      c.restore();
-    }
-
     function drawExitGateAndTopBar(c, time) {
       const exitY = GRID_Y + EXIT_ROW * CELL;
       const pathClear = isHeroPathClear() || Boolean(exitingAnim);
@@ -2013,10 +1917,7 @@
       c.font = 'bold 10px "Silkscreen", monospace';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      if (activeHint) {
-        c.fillStyle = '#67e8f9';
-        c.fillText('INDICE ACTIF : FAIS GLISSER LE VÉHICULE VERS LA ZONE CYAN', W * 0.5, footY);
-      } else if (pathClear) {
+      if (pathClear) {
         c.fillStyle = '#4ade80';
         c.fillText('VOIE LIBRE ! FAIS SORTIR LA VOITURE PRINCIPALE PAR LA DROITE', W * 0.5, footY);
       } else {
@@ -2031,9 +1932,6 @@
 
       // Portail de sortie & bandeaux UI pixel art
       drawExitGateAndTopBar(ctx, time);
-
-      // Indice sous les vehicules (zone destination)
-      if (activeHint) drawHintOverlay(ctx, time);
 
       // Dessiner les vehicules (le vehicule en cours de drag par-dessus)
       const order = vehicles.slice().sort((a, b) => {
@@ -2068,11 +1966,6 @@
         } else if (v.id === selectedId && !exitingAnim) {
           drawSelectionBrackets(ctx, rect, 'rgba(248, 250, 252, 0.55)', false);
         }
-      }
-
-      // Si indice actif, re-dessiner la fleche par-dessus les voitures pour une lisibilite parfaite
-      if (activeHint) {
-        drawHintOverlay(ctx, time);
       }
 
       // Particules pixel art
@@ -2247,7 +2140,6 @@
           paused = false;
           gameOver = false;
           exitingAnim = null;
-          activeHint = null;
           draggingId = -1;
           selectedId = 0;
           btnPause.textContent = 'PAUSE';

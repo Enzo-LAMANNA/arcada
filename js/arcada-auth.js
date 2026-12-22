@@ -5489,6 +5489,400 @@
     return data;
   }
 
+  // ==================== V5.4 : COMPARATEUR FACE-À-FACE, ACTUS VILLAGE, MUR 24H & SECRET CISCO ====================
+  async function getVillageNews(limit = 35) {
+    await init();
+    if (!state.configured || !client) return [];
+    try {
+      const { data, error } = await client.rpc('get_village_news', { p_limit: Math.max(5, Math.min(80, Number(limit) || 35)) });
+      if (error || !Array.isArray(data)) return [];
+      return data;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function getVillageWallPosts() {
+    await init();
+    if (!state.configured || !client) return { posts: [], reset_in_sec: 86400, day_bucket: 0 };
+    try {
+      const { data, error } = await client.rpc('get_village_wall_posts');
+      if (error || !data) return { posts: [], reset_in_sec: 86400, day_bucket: 0 };
+      return {
+        posts: Array.isArray(data.posts) ? data.posts : [],
+        reset_in_sec: Math.max(0, Number(data.reset_in_sec || 0)),
+        day_bucket: Number(data.day_bucket || 0)
+      };
+    } catch (_) {
+      return { posts: [], reset_in_sec: 86400, day_bucket: 0 };
+    }
+  }
+
+  async function createVillageWallPost({ kind = 'note', text = '', pixelData = null, color = '#fef08a' } = {}) {
+    await init();
+    if (!state.configured || !client || !state.user) {
+      throw new Error('Connecte-toi pour laisser un post-it ou un graffiti sur le mur.');
+    }
+    const { data, error } = await client.rpc('create_village_wall_post', {
+      p_kind: kind === 'graffiti' ? 'graffiti' : 'note',
+      p_text: String(text || '').trim().slice(0, 140),
+      p_pixel_data: pixelData ? String(pixelData).slice(0, 1200) : null,
+      p_color: String(color || '#fef08a').slice(0, 24)
+    });
+    if (error) throw new Error(error.message || 'Impossible de publier sur le mur.');
+    if (data && data.ok === false) throw new Error(data.error || 'Publication refusée.');
+    return data || { ok: true };
+  }
+
+  async function getCiscoSecretStatus() {
+    await init();
+    const uid = state.user ? state.user.id : null;
+    if (!uid) return { found: false, authenticated: false };
+    let localFound = false;
+    try { localFound = window.localStorage.getItem('arcada_cisco_found_' + uid) === '1'; } catch (_) {}
+    if (state.profile && state.profile.cisco_secret_found) {
+      try { window.localStorage.setItem('arcada_cisco_found_' + uid, '1'); } catch (_) {}
+      return { found: true, authenticated: true };
+    }
+    if (!state.configured || !client) return { found: localFound, authenticated: true };
+    try {
+      const { data, error } = await client.rpc('get_cisco_secret_status');
+      if (!error && data && typeof data.found === 'boolean') {
+        if (data.found) {
+          try { window.localStorage.setItem('arcada_cisco_found_' + uid, '1'); } catch (_) {}
+          if (state.profile) state.profile.cisco_secret_found = true;
+        }
+        return { found: Boolean(data.found), authenticated: true };
+      }
+    } catch (_) {}
+    return { found: localFound, authenticated: true };
+  }
+
+  async function claimCiscoSecret() {
+    await init();
+    if (!state.configured || !client || !state.user) {
+      return { ok: false, error: 'Connecte-toi pour valider la chasse au secret Cisco et recevoir ta récompense.' };
+    }
+    const { data, error } = await client.rpc('claim_cisco_secret');
+    if (error) return { ok: false, error: error.message || 'Erreur lors de la validation Cisco.' };
+    if (data && data.ok) {
+      try { window.localStorage.setItem('arcada_cisco_found_' + state.user.id, '1'); } catch (_) {}
+      if (state.profile) {
+        state.profile.cisco_secret_found = true;
+        if (typeof data.arcoins === 'number') state.profile.arcoins = Number(data.arcoins);
+      }
+      notify();
+    } else if (data && data.already_found) {
+      try { window.localStorage.setItem('arcada_cisco_found_' + state.user.id, '1'); } catch (_) {}
+      if (state.profile) state.profile.cisco_secret_found = true;
+    }
+    return data || { ok: false };
+  }
+
+  function buildCompareGameCatalog() {
+    const baseList = Array.isArray(window.ARCADA_GAMES) ? window.ARCADA_GAMES : [];
+    const rcTracks = [
+      { id: 'rc-racing-stade8',   name: 'RC Racing — Grand Stade (8)',  asc: true, unit: 'cs' },
+      { id: 'rc-racing-desert',   name: 'RC Racing — Désert Canyon',    asc: true, unit: 'cs' },
+      { id: 'rc-racing-neoncity', name: 'RC Racing — Néon City',        asc: true, unit: 'cs' },
+      { id: 'rc-racing-forest',   name: 'RC Racing — Forêt Rallye',     asc: true, unit: 'cs' },
+      { id: 'rc-racing-clover',   name: 'RC Racing — Arène Trèfle',     asc: true, unit: 'cs' },
+      { id: 'rc-racing-rainbow',  name: 'RC Racing — Route Arc-en-Ciel',asc: true, unit: 'cs' }
+    ];
+    const diffBases = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey', 'brick-duel']);
+    const diffs = [
+      { key: 'easy', label: 'Facile' },
+      { key: 'medium', label: 'Moyen' },
+      { key: 'hard', label: 'Difficile' }
+    ];
+    const out = [];
+    const seen = new Set();
+    baseList.forEach((g) => {
+      if (!g || !g.id || REWORK_EXCLUDED_GAMES.has(g.id)) {
+        if (g && g.id === 'rc-racing') {
+          rcTracks.forEach((t) => {
+            if (!seen.has(t.id)) { seen.add(t.id); out.push(t); }
+          });
+        }
+        return;
+      }
+      if (diffBases.has(g.id)) {
+        diffs.forEach((d) => {
+          const sid = `${g.id}-${d.key}`;
+          if (!seen.has(sid)) {
+            seen.add(sid);
+            out.push({ id: sid, name: `${g.name} — ${d.label}`, asc: false, unit: normalizeScoreUnit(sid, 'pts') });
+          }
+        });
+      } else if (!seen.has(g.id)) {
+        seen.add(g.id);
+        out.push({ id: g.id, name: g.name, asc: false, unit: normalizeScoreUnit(g.id, g.id === 'horror-terminal' ? 'codes' : 'pts') });
+      }
+    });
+    return out;
+  }
+
+  async function openCompareModal(targetUserId, prefetchedTargetData = null) {
+    await init();
+    if (!state.user || !state.profile) {
+      openAuthModal('login');
+      return;
+    }
+    if (!targetUserId || targetUserId === state.user.id) return;
+
+    let backdrop = document.getElementById('arcCompareModal');
+    if (backdrop) backdrop.remove();
+    backdrop = document.createElement('div');
+    backdrop.id = 'arcCompareModal';
+    backdrop.className = 'arc-modal-backdrop';
+
+    const modal = document.createElement('div');
+    modal.className = 'arc-modal arc-compare-modal';
+
+    const head = document.createElement('div');
+    head.className = 'arc-modal-head';
+    const title = document.createElement('h2');
+    title.className = 'arc-modal-title';
+    title.textContent = 'COMPARATEUR FACE-À-FACE';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'arc-modal-close';
+    closeBtn.textContent = 'X';
+    const closeMe = () => backdrop.remove();
+    closeBtn.addEventListener('click', closeMe);
+    head.append(title, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'arc-cmp-body';
+    body.innerHTML = '<div class="lb-grid-empty">Chargement du duel jeu par jeu...</div>';
+
+    modal.append(head, body);
+    backdrop.appendChild(modal);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeMe(); });
+    document.body.appendChild(backdrop);
+
+    const [myData, theirData] = await Promise.all([
+      getPlayerPublicCard(state.user.id),
+      prefetchedTargetData ? Promise.resolve(prefetchedTargetData) : getPlayerPublicCard(targetUserId)
+    ]);
+
+    if (!myData || !theirData || !theirData.profile) {
+      body.innerHTML = '<div class="arc-alert arc-alert-err">Impossible de charger les profils à comparer.</div>';
+      return;
+    }
+
+    const meP = myData.profile;
+    const themP = theirData.profile;
+    title.textContent = `DUEL : ${meP.username} VS ${themP.username}`;
+
+    const myScoreMap = new Map((myData.scores || []).map((s) => [s.game_id, s]));
+    const theirScoreMap = new Map((theirData.scores || []).map((s) => [s.game_id, s]));
+    const catalog = buildCompareGameCatalog();
+    const knownIds = new Set(catalog.map((g) => g.id));
+    [...myScoreMap.keys(), ...theirScoreMap.keys()].forEach((gid) => {
+      if (!knownIds.has(gid) && !REWORK_EXCLUDED_GAMES.has(gid)) {
+        knownIds.add(gid);
+        catalog.push({ id: gid, name: gid, asc: gid.startsWith('rc-racing-'), unit: normalizeScoreUnit(gid, 'pts') });
+      }
+    });
+
+    let myWins = 0;
+    let theirWins = 0;
+    let tiesCount = 0;
+
+    const rows = catalog.map((g) => {
+      const ms = myScoreMap.get(g.id) || null;
+      const ts = theirScoreMap.get(g.id) || null;
+      const mv = ms ? Number(ms.best_score || 0) : 0;
+      const tv = ts ? Number(ts.best_score || 0) : 0;
+      const isAsc = g.asc || (ms && ms.sort_order === 'asc') || (ts && ts.sort_order === 'asc');
+      const unit = (ms && ms.score_unit) || (ts && ts.score_unit) || g.unit || 'pts';
+      let outcome = 'none'; // 'win' | 'lose' | 'tie' | 'none'
+      if (mv > 0 && tv > 0) {
+        if (mv === tv) { outcome = 'tie'; tiesCount++; }
+        else if (isAsc ? (mv < tv) : (mv > tv)) { outcome = 'win'; myWins++; }
+        else { outcome = 'lose'; theirWins++; }
+      } else if (mv > 0 && tv <= 0) {
+        outcome = 'win'; myWins++;
+      } else if (tv > 0 && mv <= 0) {
+        outcome = 'lose'; theirWins++;
+      }
+      return { game: g, ms, ts, mv, tv, isAsc, unit, outcome, hasAny: mv > 0 || tv > 0, hasBoth: mv > 0 && tv > 0 };
+    });
+
+    // Tri par pertinence : jeux joués en commun d'abord, puis joués par l'un des deux, puis non joués
+    rows.sort((a, b) => {
+      const rankOf = (r) => (r.hasBoth ? 0 : (r.hasAny ? 1 : 2));
+      return rankOf(a) - rankOf(b) || a.game.name.localeCompare(b.game.name);
+    });
+
+    body.innerHTML = '';
+
+    // 1. Bannière Face-à-Face
+    const banner = document.createElement('div');
+    banner.className = 'arc-cmp-banner';
+
+    const leftSide = document.createElement('div');
+    leftSide.className = 'arc-cmp-side';
+    leftSide.appendChild(createAvatarEl(meP));
+    const leftInfo = document.createElement('div');
+    const leftName = document.createElement('div');
+    leftName.className = 'arc-cmp-player-name';
+    leftName.textContent = meP.username;
+    applyUsernameStyle(leftName, meP, myData.global ? myData.global.rank : null);
+    const leftSub = document.createElement('div');
+    leftSub.className = 'arc-cmp-player-sub';
+    leftSub.textContent = `${Number((myData.global && myData.global.global_score) || 0).toLocaleString('fr-FR')} PTS MONDIAL`;
+    leftInfo.append(leftName, leftSub);
+    leftSide.appendChild(leftInfo);
+
+    const vsBox = document.createElement('div');
+    vsBox.className = 'arc-cmp-vs-box';
+    const scLine = document.createElement('div');
+    scLine.className = 'arc-cmp-scoreline';
+    scLine.innerHTML = `<span class="cmp-me">${myWins}</span><span class="cmp-sep">VS</span><span class="cmp-them">${theirWins}</span>`;
+    const tieLine = document.createElement('div');
+    tieLine.className = 'arc-cmp-ties';
+    tieLine.textContent = `${tiesCount} ÉGALITÉ${tiesCount > 1 ? 'S' : ''}`;
+    vsBox.append(scLine, tieLine);
+
+    const rightSide = document.createElement('div');
+    rightSide.className = 'arc-cmp-side is-right';
+    rightSide.appendChild(createAvatarEl(themP));
+    const rightInfo = document.createElement('div');
+    const rightName = document.createElement('div');
+    rightName.className = 'arc-cmp-player-name';
+    rightName.textContent = themP.username;
+    applyUsernameStyle(rightName, themP, theirData.global ? theirData.global.rank : null);
+    const rightSub = document.createElement('div');
+    rightSub.className = 'arc-cmp-player-sub';
+    rightSub.textContent = `${Number((theirData.global && theirData.global.global_score) || 0).toLocaleString('fr-FR')} PTS MONDIAL`;
+    rightInfo.append(rightName, rightSub);
+    rightSide.appendChild(rightInfo);
+
+    banner.append(leftSide, vsBox, rightSide);
+    body.appendChild(banner);
+
+    // 2. Barre visuelle de domination
+    const totalDecided = myWins + theirWins;
+    const barWrap = document.createElement('div');
+    barWrap.className = 'arc-cmp-bar-wrap';
+    const barMe = document.createElement('div');
+    barMe.className = 'arc-cmp-bar-me';
+    barMe.style.width = totalDecided > 0 ? `${Math.round((myWins / totalDecided) * 100)}%` : '50%';
+    const barThem = document.createElement('div');
+    barThem.className = 'arc-cmp-bar-them';
+    barThem.style.width = totalDecided > 0 ? `${100 - Math.round((myWins / totalDecided) * 100)}%` : '50%';
+    barWrap.append(barMe, barThem);
+    body.appendChild(barWrap);
+
+    // 3. Filtres rapides
+    let activeFilter = 'played';
+    const filterRow = document.createElement('div');
+    filterRow.className = 'arc-cmp-filters';
+    const filters = [
+      { id: 'played', label: `JEUX JOUÉS (${rows.filter((r) => r.hasAny).length})` },
+      { id: 'common', label: `EN COMMUN (${rows.filter((r) => r.hasBoth).length})` },
+      { id: 'win',    label: `TES AVANTAGES (${myWins})` },
+      { id: 'lose',   label: `SES AVANTAGES (${theirWins})` },
+      { id: 'all',    label: `TOUS (${rows.length})` }
+    ];
+
+    const table = document.createElement('div');
+    table.className = 'arc-cmp-table';
+
+    function renderRows() {
+      table.innerHTML = '';
+      const headRow = document.createElement('div');
+      headRow.className = 'arc-cmp-head';
+      headRow.innerHTML = `<span>JEU</span><span>${escapeHtml(meP.username)} (TOI)</span><span style="text-align:center;">DUEL</span><span style="text-align:right;">${escapeHtml(themP.username)}</span>`;
+      table.appendChild(headRow);
+
+      const list = rows.filter((r) => {
+        if (activeFilter === 'played') return r.hasAny;
+        if (activeFilter === 'common') return r.hasBoth;
+        if (activeFilter === 'win') return r.outcome === 'win';
+        if (activeFilter === 'lose') return r.outcome === 'lose';
+        return true;
+      });
+
+      if (!list.length) {
+        const emp = document.createElement('div');
+        emp.className = 'lb-grid-empty';
+        emp.textContent = 'Aucun jeu dans cette catégorie de comparaison.';
+        table.appendChild(emp);
+        return;
+      }
+
+      list.forEach((r) => {
+        const rowEl = document.createElement('div');
+        rowEl.className = `arc-cmp-row is-${r.outcome === 'none' ? 'tie' : r.outcome}`;
+
+        const gEl = document.createElement('div');
+        gEl.className = 'arc-cmp-game-name';
+        gEl.textContent = r.game.name;
+
+        const cMe = document.createElement('div');
+        cMe.className = 'arc-cmp-cell';
+        if (r.mv > 0) {
+          if (window.ArcadaRanks) {
+            cMe.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(r.game.id, r.mv), { iconOnly: true, size: 15 }));
+          }
+          const v = document.createElement('span');
+          v.className = 'arc-cmp-val';
+          v.textContent = formatScore(r.mv, r.unit, r.isAsc ? 'asc' : 'desc');
+          cMe.appendChild(v);
+        } else {
+          const v = document.createElement('span');
+          v.style.color = '#64748b';
+          v.textContent = '—';
+          cMe.appendChild(v);
+        }
+
+        const cSt = document.createElement('div');
+        cSt.className = `arc-cmp-status is-${r.outcome === 'none' ? 'tie' : r.outcome}`;
+        cSt.textContent = r.outcome === 'win' ? 'DEVANT' : (r.outcome === 'lose' ? 'DERRIÈRE' : (r.outcome === 'tie' ? 'ÉGALITÉ' : 'NON JOUÉ'));
+
+        const cThem = document.createElement('div');
+        cThem.className = 'arc-cmp-cell is-right';
+        if (r.tv > 0) {
+          const v = document.createElement('span');
+          v.className = 'arc-cmp-val';
+          v.textContent = formatScore(r.tv, r.unit, r.isAsc ? 'asc' : 'desc');
+          cThem.appendChild(v);
+          if (window.ArcadaRanks) {
+            cThem.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(r.game.id, r.tv), { iconOnly: true, size: 15 }));
+          }
+        } else {
+          const v = document.createElement('span');
+          v.style.color = '#64748b';
+          v.textContent = '—';
+          cThem.appendChild(v);
+        }
+
+        rowEl.append(gEl, cMe, cSt, cThem);
+        table.appendChild(rowEl);
+      });
+    }
+
+    filters.forEach((f) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'arc-cmp-filter-btn' + (f.id === activeFilter ? ' active' : '');
+      b.textContent = f.label;
+      b.addEventListener('click', () => {
+        activeFilter = f.id;
+        filterRow.querySelectorAll('.arc-cmp-filter-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        renderRows();
+      });
+      filterRow.appendChild(b);
+    });
+
+    body.append(filterRow, table);
+    renderRows();
+  }
+
   window.ArcadaAuth = Object.freeze({
     init,
     ready: init,
@@ -5616,6 +6010,12 @@
     closeAuthModal,
     openAdminModal,
     closeAdminModal,
+    openCompareModal,
+    getVillageNews,
+    getVillageWallPosts,
+    createVillageWallPost,
+    getCiscoSecretStatus,
+    claimCiscoSecret,
     renderNavbarAccount
   });
 })();

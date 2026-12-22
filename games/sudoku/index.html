@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../common.css?v=33">
+  <link rel="stylesheet" href="../common.css?v=34">
   <style>
     .sudoku-stage {
       padding: 24px;
@@ -68,9 +68,7 @@
     }
 
     .num-btn:hover { border-color: var(--cyan); color: var(--cyan); }
-    .num-btn.erase { width: auto; padding: 0 14px; color: var(--pink); }
-    .num-btn.hint { width: auto; padding: 0 14px; color: var(--green); }
-    .num-btn.hint:disabled { opacity: 0.45; cursor: not-allowed; border-color: #262c54; color: #94a3b8; }
+    .num-btn.erase { width: auto; padding: 0 18px; color: var(--pink); }
 
     .sudoku-msg {
       font-size: 0.76rem;
@@ -173,7 +171,6 @@
         <button type="button" class="num-btn" data-num="8">8</button>
         <button type="button" class="num-btn" data-num="9">9</button>
         <button type="button" class="num-btn erase" id="btnErase">EFFACER</button>
-        <button type="button" class="num-btn hint" id="btnHint">INDICE (3/3)</button>
       </div>
       <div class="overlay" id="overlay">
         <h2 class="overlay-title" id="overlayTitle">SUDOKU</h2>
@@ -198,7 +195,7 @@
     &lsaquo; RETOUR <kbd>H</kbd>
   </a>
 
-  <script src="../common.js?v=53"></script>
+  <script src="../common.js?v=54"></script>
   <script>
     (function () {
     const gridEl = document.getElementById('gridEl');
@@ -210,12 +207,10 @@
     const btnRestart = document.getElementById('btnRestart');
     const btnAutoCheck = document.getElementById('btnAutoCheck');
     const btnErase = document.getElementById('btnErase');
-    const btnHint = document.getElementById('btnHint');
     const overlay = document.getElementById('overlay');
     const overlayTitle = document.getElementById('overlayTitle');
     const overlaySub = document.getElementById('overlaySub');
     const btnStart = document.getElementById('btnStart');
-    const MAX_HINTS = 3;
 
     const DIFFS = {
       easy: { label: 'FACILE', blanks: 32, clues: 49, cellPts: 30, mult: 0.6, desc: '49 cases pré-remplies — plus d’indices au départ.' },
@@ -325,12 +320,6 @@
       return `${m}:${sec}`;
     }
 
-    function updateHintBtn() {
-      const rem = Math.max(0, MAX_HINTS - hintsUsed);
-      btnHint.textContent = `INDICE (${rem}/${MAX_HINTS})`;
-      btnHint.disabled = won || rem <= 0;
-    }
-
     function updateAutoCheckBtn() {
       if (!btnAutoCheck) return;
       btnAutoCheck.textContent = autoCheckErrors ? 'VÉRIF ERREURS : ON' : 'VÉRIF ERREURS : OFF';
@@ -369,7 +358,7 @@
       }
     }
 
-    function inputNumber(num, isHint = false) {
+    function inputNumber(num) {
       if (!started || won || !selected) return;
       const { r, c } = selected;
       if (puzzle[r][c] !== 0) return;
@@ -386,12 +375,12 @@
           msgEl.textContent = 'Chiffre placé.';
         }
       } else {
-        if (num !== 0 && num === solution[r][c] && !isHint && scoredCells[r] && !scoredCells[r][c]) {
+        if (num !== 0 && num === solution[r][c] && scoredCells[r] && !scoredCells[r][c]) {
           scoredCells[r][c] = true;
           addScore(DIFFS[diff].cellPts);
         }
         msgEl.style.color = 'var(--yellow)';
-        msgEl.textContent = isHint ? `Indice utilisé (${Math.max(0, MAX_HINTS - hintsUsed)}/${MAX_HINTS} restant${MAX_HINTS - hintsUsed > 1 ? 's' : ''}).` : 'Continue !';
+        msgEl.textContent = 'Continue !';
       }
 
       // Vérifier victoire
@@ -411,39 +400,13 @@
         won = true;
         clearInterval(timerId);
         const cfg = DIFFS[diff];
-        const bonus = Math.max(200, Math.round(cfg.mult * (3000 + Math.max(0, 600 - seconds) * 8) - errors * 180 - hintsUsed * 250));
+        const bonus = Math.max(200, Math.round(cfg.mult * (3000 + Math.max(0, 600 - seconds) * 8) - errors * 180));
         addScore(bonus);
         if (score > 0) window.dispatchEvent(new CustomEvent('arcada-game-over', { detail: { score: Math.round(score), diff, gameId: `sudoku-${diff}` } }));
         msgEl.style.color = 'var(--green)';
         msgEl.textContent = `BRAVO ! GRILLE ${cfg.label} RÉSOLUE EN ${formatTime(seconds)} (+${bonus.toLocaleString('fr-FR')} PTS • TOTAL : ${score.toLocaleString('fr-FR')}) !`;
-        updateHintBtn();
       }
       render();
-    }
-
-    function giveHint() {
-      if (!started || won) return;
-      if (hintsUsed >= MAX_HINTS) {
-        msgEl.style.color = 'var(--pink)';
-        msgEl.textContent = `Plus d'indices disponibles (${MAX_HINTS}/${MAX_HINTS} utilisés sur cette grille).`;
-        updateHintBtn();
-        return;
-      }
-      const empties = [];
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
-          if (board[r][c] !== solution[r][c]) empties.push({ r, c });
-        }
-      }
-      if (empties.length === 0) return;
-      const pick = selected && board[selected.r][selected.c] !== solution[selected.r][selected.c]
-        ? selected
-        : empties[Math.floor(Math.random() * empties.length)];
-      selected = pick;
-      hintsUsed++;
-      updateHintBtn();
-      if (scoredCells[pick.r]) scoredCells[pick.r][pick.c] = true;
-      inputNumber(solution[pick.r][pick.c], true);
     }
 
     function syncDiffUI() {
@@ -479,7 +442,6 @@
       timeEl.textContent = '00:00';
       msgEl.style.color = 'var(--yellow)';
       msgEl.textContent = `Nouvelle grille ${cfg.label} (${cfg.clues} cases pré-remplies) générée !`;
-      updateHintBtn();
       updateAutoCheckBtn();
       if (overlay) overlay.classList.toggle('hidden', started);
       syncDiffUI();
@@ -499,7 +461,6 @@
       btn.addEventListener('click', () => inputNumber(Number(btn.dataset.num)));
     });
     btnErase.addEventListener('click', () => inputNumber(0));
-    btnHint.addEventListener('click', giveHint);
     if (btnAutoCheck) {
       btnAutoCheck.addEventListener('click', () => {
         autoCheckErrors = !autoCheckErrors;
@@ -591,7 +552,6 @@
           timeEl.textContent = formatTime(seconds);
           msgEl.style.color = 'var(--cyan)';
           msgEl.textContent = 'Partie reprise exactement où tu t\'étais arrêté !';
-          updateHintBtn();
           updateAutoCheckBtn();
           render();
         }

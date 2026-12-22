@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=26">
-  <link rel="stylesheet" href="css/account.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=27">
+  <link rel="stylesheet" href="css/account.css?v=35">
   <style>
     .game-card-v5 {
       content-visibility: auto;
@@ -186,6 +186,18 @@
             <div id="searchDropdown" class="local-search-dropdown hidden" role="listbox" aria-label="Résultats de recherche"></div>
           </div>
           <div class="local-hero-actions">
+            <button type="button" id="btnRandomGame" class="local-quick-link local-random-btn" data-tooltip="Lancer un jeu actif aléatoire du catalogue">
+              <svg class="arc-px-icon" width="13" height="13" viewBox="0 0 12 12" fill="none" shape-rendering="crispEdges" aria-hidden="true">
+                <rect x="1" y="1" width="10" height="10" fill="#060918"/>
+                <rect x="2" y="2" width="8" height="8" fill="#4ade80"/>
+                <rect x="3" y="3" width="2" height="2" fill="#060918"/>
+                <rect x="7" y="3" width="2" height="2" fill="#060918"/>
+                <rect x="5" y="5" width="2" height="2" fill="#060918"/>
+                <rect x="3" y="7" width="2" height="2" fill="#060918"/>
+                <rect x="7" y="7" width="2" height="2" fill="#060918"/>
+              </svg>
+              <span>JEU AU HASARD</span>
+            </button>
             <a href="village.html" class="local-quick-link is-cyan">EXPLORER LE VILLAGE</a>
             <a href="online.html" class="local-quick-link is-pink">MODE ONLINE</a>
             <a href="boutique.html" class="local-quick-link is-gold">BOUTIQUE &amp; CASIER</a>
@@ -286,36 +298,39 @@
         return 'EN MAINTENANCE POUR REWORK';
       }
 
-      // Mélange équilibré pour "Tous les jeux" : répartit les genres afin de ne jamais empiler une même catégorie à la suite
-      function buildInterleavedShuffle(list) {
+      // Ordre FIXE et définitif bien réparti par genre (ne change jamais d'une visite à l'autre)
+      function buildFixedInterleavedOrder(list) {
+        const genrePriority = ['action', 'puzzle', 'sport', 'plateforme', 'course', 'aventure', 'rpg'];
         const byGenre = new Map();
+        genrePriority.forEach((g) => byGenre.set(g, []));
         list.forEach((g) => {
           if (!byGenre.has(g.genre)) byGenre.set(g.genre, []);
           byGenre.get(g.genre).push(g);
         });
-        for (const arr of byGenre.values()) {
-          for (let i = arr.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [arr[i], arr[j]] = [arr[j], arr[i]];
-          }
-        }
+        // Déterministe : met en tête les nouveautés puis répartit sans jamais coller 2 jeux du même genre
+        const queues = [...byGenre.entries()].map(([genre, arr]) => [genre, arr.slice()]);
         const out = [];
         let lastGenre = null;
+        let cursor = 0;
         while (true) {
-          const candidates = [...byGenre.entries()].filter(([, arr]) => arr.length > 0);
-          if (!candidates.length) break;
-          candidates.sort((a, b) => b[1].length - a[1].length);
-          let pick = candidates.find(([g]) => g !== lastGenre) || candidates[0];
-          // Ajoute un peu de variété entre les genres à taille proche
-          const alt = candidates.filter(([g, arr]) => g !== lastGenre && arr.length >= pick[1].length - 2);
-          if (alt.length > 1) pick = alt[Math.floor(Math.random() * alt.length)];
-          out.push(pick[1].pop());
+          const active = queues.filter(([, arr]) => arr.length > 0);
+          if (!active.length) break;
+          // Priorité au genre le plus fourni différent du précédent, avec rotation fixe sur les ex-aequo
+          active.sort((a, b) => (b[1].length - a[1].length) || (queues.indexOf(a) - queues.indexOf(b)));
+          const diffGenre = active.filter(([g]) => g !== lastGenre);
+          let pick = diffGenre.length ? diffGenre[cursor % Math.min(diffGenre.length, 3)] : active[0];
+          // Préserve l'équilibre global si un genre est beaucoup plus nombreux
+          if (diffGenre.length && diffGenre[0][1].length >= pick[1].length + 4) {
+            pick = diffGenre[0];
+          }
+          out.push(pick[1].shift());
           lastGenre = pick[0];
+          cursor++;
         }
         return out;
       }
 
-      const mixedGames = buildInterleavedShuffle(rawGames);
+      const mixedGames = buildFixedInterleavedOrder(rawGames);
       const cardsById = new Map();
       const emptyStateEl = document.createElement('p');
       emptyStateEl.className = 'empty-state hidden';
@@ -614,6 +629,16 @@
         renderGamesList();
       });
 
+      const btnRandomGame = document.getElementById('btnRandomGame');
+      if (btnRandomGame) {
+        btnRandomGame.addEventListener('click', () => {
+          const playable = rawGames.filter((g) => !MAINTENANCE_GAME_IDS.has(g.id) && /^games\/[a-z0-9-]+\/index\.html$/.test(g.url));
+          if (!playable.length) return;
+          const pick = playable[Math.floor(Math.random() * playable.length)];
+          window.location.href = pick.url;
+        });
+      }
+
       syncGenreButtons();
       renderGamesList();
     })();
@@ -622,8 +647,8 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=32"></script>
   <script src="js/arcada-shop.js?v=4"></script>
-  <script src="js/achievements.js?v=10"></script>
-  <script src="js/arcada-auth.js?v=52"></script>
+  <script src="js/achievements.js?v=11"></script>
+  <script src="js/arcada-auth.js?v=53"></script>
   <script src="js/friends.js?v=4"></script>
   <script>
     if (window.ArcadaAuth) {

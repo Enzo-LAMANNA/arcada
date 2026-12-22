@@ -2822,7 +2822,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=34';
+  accCss.href = '../../css/account.css?v=35';
   document.head.appendChild(accCss);
 
   // Chargement des modules (Audio, Paramètres, Boutique/Skins, Amis & Manette Gamepad API + Tactile)
@@ -3348,7 +3348,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=52&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=53&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (window.ArcadaSkinEngine && gameSlug) {

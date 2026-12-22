@@ -272,6 +272,22 @@
       x: 1188, y: 450, w: 78, h: 56,
       color: '#facc15', label: 'QUETES',
       action: 'open_quests'
+    },
+    {
+      id: 'news',
+      name: 'FIL D\'ACTUALITÉS DU SERVEUR',
+      subtitle: 'Exploits récents de tous les joueurs en direct — Cliquer pour ouvrir',
+      x: 632, y: 626, w: 80, h: 54,
+      color: '#ff2a85', label: 'ACTUS',
+      action: 'open_news'
+    },
+    {
+      id: 'wall',
+      name: 'MUR DE POST-IT & GRAFFITIS (24H)',
+      subtitle: 'Laisse un post-it ou un mini dessin pixel art — Reset toutes les 24 h',
+      x: 1192, y: 740, w: 84, h: 54,
+      color: '#4ade80', label: 'MUR 24H',
+      action: 'open_wall'
     }
   ];
 
@@ -790,14 +806,36 @@
       cfg: { gender: 'male', skin: 5, hairStyle: 0, hairColor: 0, outfit: 4, outfitColor: 7, accessory: 0 }
     },
 
-    // 1 PNJ perdu avec bulle de texte : "J'ai perdu ma certification Cisco, je la cherche !"
+    // 1 PNJ perdu avec bulle de texte pour la chasse au secret Cisco
     {
       id: 'vil_32', kind: 'cisco_lost', seated: false, scale: 1.0,
       x: 682, y: 590, dir: 'down', phase: 0.0,
-      bubbleFixed: "J'ai perdu ma certification Cisco, je la cherche !",
+      bubbleFixed: "J'ai perdu ma certification Cisco, aide-moi à la trouver !",
       cfg: { gender: 'male', skin: 0, hairStyle: 1, hairColor: 0, outfit: 1, outfitColor: 5, accessory: 2 }
     }
   ];
+
+  // ==================== CHASSE AU SECRET : CERTIFICATION CISCO (12 CACHETTES ALÉATOIRES) ====================
+  const CISCO_HIDDEN_SPOTS = [
+    { x: 146,  y: 1212 },
+    { x: 636,  y: 214 },
+    { x: 1244, y: 214 },
+    { x: 542,  y: 834 },
+    { x: 1326, y: 844 },
+    { x: 1756, y: 924 },
+    { x: 1872, y: 1120 },
+    { x: 162,  y: 842 },
+    { x: 668,  y: 1214 },
+    { x: 1742, y: 790 },
+    { x: 1528, y: 794 },
+    { x: 1094, y: 256 }
+  ];
+  let ciscoSecretSpot = CISCO_HIDDEN_SPOTS[Math.floor(Math.random() * CISCO_HIDDEN_SPOTS.length)];
+  let ciscoSecretFound = false;    // déjà validée en base / localStorage
+  let ciscoSecretCarried = false;  // ramassée sur la map, à rapporter au PNJ Cisco
+  let ciscoClaimInFlight = false;
+  let wallCountdownInterval = null;
+  let activeBoardPrompt = null;
 
   // ==================== POOL DES QUÊTES HORAIRES (RENOUVELÉES TOUTES LES 1 H) ====================
   const HOURLY_SHORT_POOL = [
@@ -3729,6 +3767,111 @@
   }
 
   function drawBoardStatic(m, bd) {
+    if (bd.id === 'news') {
+      // Panneau d'actualités du serveur : écran néon CLIGNOTANT pixel art Night City
+      const pulse = Math.floor(animTime * 4) % 2 === 0;
+      const ledColors = ['#22d3ee', '#ff2a85', '#facc15', '#4ade80'];
+      const ledIdx = Math.floor(animTime * 5) % ledColors.length;
+      const glowCol = pulse ? '#ff2a85' : '#22d3ee';
+
+      m.fillStyle = 'rgba(0,0,0,0.52)';
+      m.fillRect(bd.x + 2, bd.y + bd.h - 2, bd.w - 2, 6);
+      // Poteaux acier
+      m.fillStyle = '#0f172a';
+      m.fillRect(bd.x + 8, bd.y + 34, 7, 20);
+      m.fillRect(bd.x + bd.w - 15, bd.y + 34, 7, 20);
+      m.fillStyle = '#475569';
+      m.fillRect(bd.x + 9, bd.y + 34, 5, 19);
+      m.fillRect(bd.x + bd.w - 14, bd.y + 34, 5, 19);
+
+      // Halo clignotant autour du cadre
+      m.fillStyle = pulse ? 'rgba(255, 42, 133, 0.24)' : 'rgba(34, 211, 238, 0.24)';
+      m.fillRect(bd.x - 5, bd.y - 4, bd.w + 10, 44);
+
+      // Cadre écran néon
+      m.fillStyle = '#050816';
+      m.fillRect(bd.x - 1, bd.y + 1, bd.w + 2, 36);
+      m.fillStyle = glowCol;
+      m.fillRect(bd.x, bd.y + 2, bd.w, 34);
+      m.fillStyle = '#090e24';
+      m.fillRect(bd.x + 3, bd.y + 5, bd.w - 6, 28);
+
+      // Guirlande de LED clignotantes en haut du panneau
+      for (let li = 0; li < 6; li++) {
+        m.fillStyle = ledColors[(li + ledIdx) % ledColors.length];
+        m.fillRect(bd.x + 6 + li * 12, bd.y + 7, 5, 3);
+      }
+
+      // Lignes d'actualités défilantes sur l'écran pixel art
+      const scanShift = Math.floor(animTime * 10) % 12;
+      m.fillStyle = '#38bdf8';
+      m.fillRect(bd.x + 7, bd.y + 14, bd.w - 20 - (scanShift % 6), 3);
+      m.fillStyle = '#facc15';
+      m.fillRect(bd.x + 7, bd.y + 20, bd.w - 16, 3);
+      m.fillStyle = '#4ade80';
+      m.fillRect(bd.x + 7, bd.y + 26, bd.w - 26 + (scanShift % 8), 3);
+
+      // Enseigne clignotante LIVE au sommet
+      m.fillStyle = '#070b18';
+      m.fillRect(bd.x + 2, bd.y - 16, bd.w - 4, 15);
+      m.strokeStyle = glowCol;
+      m.lineWidth = 1;
+      m.strokeRect(bd.x + 2.5, bd.y - 15.5, bd.w - 5, 14);
+      m.fillStyle = pulse ? '#fef08a' : '#67e8f9';
+      m.font = 'bold 8px Silkscreen, monospace';
+      m.textAlign = 'center';
+      m.fillText(pulse ? 'ACTUS LIVE' : '* ACTUS *', bd.x + bd.w / 2, bd.y - 6);
+      return;
+    }
+
+    if (bd.id === 'wall') {
+      // Mur de Post-it & Graffitis 24h (briques nocturnes + post-its multicolores + graffiti néon)
+      m.fillStyle = 'rgba(0,0,0,0.5)';
+      m.fillRect(bd.x + 2, bd.y + bd.h - 2, bd.w - 2, 6);
+      // Socle & mur de briques sombres
+      m.fillStyle = '#090d1f';
+      m.fillRect(bd.x - 1, bd.y + 2, bd.w + 2, bd.h - 4);
+      m.fillStyle = '#1e2444';
+      m.fillRect(bd.x + 1, bd.y + 4, bd.w - 2, bd.h - 8);
+      // Joints de briques pixel art
+      m.fillStyle = '#121730';
+      for (let by = bd.y + 10; by < bd.y + bd.h - 6; by += 8) {
+        m.fillRect(bd.x + 1, by, bd.w - 2, 1);
+      }
+      // Post-its colorés collés sur le mur
+      const notes = [
+        [8, 10, '#fef08a'], [22, 14, '#f472b6'], [38, 9, '#67e8f9'],
+        [56, 12, '#4ade80'], [12, 26, '#fb923c'], [28, 30, '#c084fc'], [64, 26, '#fef08a']
+      ];
+      notes.forEach(([nx, ny, col]) => {
+        m.fillStyle = 'rgba(0,0,0,0.45)';
+        m.fillRect(bd.x + nx + 1, bd.y + ny + 1, 10, 10);
+        m.fillStyle = col;
+        m.fillRect(bd.x + nx, bd.y + ny, 10, 10);
+        m.fillStyle = 'rgba(0,0,0,0.28)';
+        m.fillRect(bd.x + nx + 2, bd.y + ny + 3, 6, 1);
+        m.fillRect(bd.x + nx + 2, bd.y + ny + 6, 5, 1);
+      });
+      // Mini tag graffiti néon au centre-bas
+      m.fillStyle = '#22d3ee';
+      m.fillRect(bd.x + 42, bd.y + 25, 16, 4);
+      m.fillStyle = '#ff2a85';
+      m.fillRect(bd.x + 45, bd.y + 29, 12, 5);
+      m.fillStyle = '#facc15';
+      m.fillRect(bd.x + 48, bd.y + 34, 8, 3);
+      // Enseigne MUR 24H au sommet
+      m.fillStyle = '#070b18';
+      m.fillRect(bd.x + 4, bd.y - 16, bd.w - 8, 14);
+      m.strokeStyle = '#4ade80';
+      m.lineWidth = 1;
+      m.strokeRect(bd.x + 4.5, bd.y - 15.5, bd.w - 9, 13);
+      m.fillStyle = '#4ade80';
+      m.font = 'bold 8px Silkscreen, monospace';
+      m.textAlign = 'center';
+      m.fillText(bd.label, bd.x + bd.w / 2, bd.y - 6);
+      return;
+    }
+
     m.fillStyle = 'rgba(0,0,0,0.48)';
     m.fillRect(bd.x + 2, bd.y + bd.h - 2, bd.w - 2, 6);
     m.fillStyle = '#1f120b';
@@ -5200,6 +5343,33 @@
     // Détection proximité porte active (pour affichage [E] ENTRER)
     activeDoorBuilding = (!isPrivateLobby && !modalOpen && !doorEntering) ? getDoorBuildingAtPlayer() : null;
 
+    // Détection proximité panneau interactif (Quêtes, Actus, Mur 24h, Idées)
+    activeBoardPrompt = null;
+    if (!isPrivateLobby && !modalOpen && !activeDoorBuilding) {
+      let bestBd = null, bestD = 68;
+      for (let i = 0; i < BOARDS.length; i++) {
+        const bd = BOARDS[i];
+        const d = Math.hypot(me.x - (bd.x + bd.w * 0.5), me.y - (bd.y + bd.h));
+        if (d < bestD) { bestD = d; bestBd = bd; }
+      }
+      activeBoardPrompt = bestBd;
+    }
+
+    // Chasse au secret Cisco : ramassage automatique + remise au PNJ Cisco
+    if (!isPrivateLobby && !ciscoSecretFound) {
+      if (!ciscoSecretCarried && ciscoSecretSpot) {
+        const dCert = Math.hypot(me.x - ciscoSecretSpot.x, me.y - ciscoSecretSpot.y);
+        if (dCert <= 28) {
+          pickupCiscoCertificate();
+        }
+      } else if (ciscoSecretCarried && !ciscoClaimInFlight) {
+        const ciscoNpcRef = VILLAGERS.find((v) => v.kind === 'cisco_lost');
+        if (ciscoNpcRef && Math.hypot(me.x - ciscoNpcRef.x, me.y - ciscoNpcRef.y) <= 92) {
+          completeCiscoQuest();
+        }
+      }
+    }
+
     if (clickMarker) {
       clickMarker.life -= dt;
       if (clickMarker.life <= 0) clickMarker = null;
@@ -5784,12 +5954,53 @@
       drawList.push({ y: t.y + t.h, fn: () => drawTentStatic(ctx, t) });
     });
 
-    // Panneaux Quêtes & Idées Y-sortés (Village de base uniquement)
+    // Panneaux Quêtes, Idées, Fil d'Actu & Mur 24h Y-sortés (Village de base uniquement)
     if (!isPrivateLobby) {
       BOARDS.forEach((bd) => {
         if (bd.x + bd.w + 16 < visMinX || bd.x - 16 > visMaxX || bd.y + bd.h + 16 < visMinY || bd.y - 16 > visMaxY) return;
         drawList.push({ y: bd.y + bd.h, fn: () => drawBoardStatic(ctx, bd) });
       });
+
+      // Objet caché au sol : Certification Cisco (si pas encore ramassée ni validée)
+      if (!ciscoSecretFound && !ciscoSecretCarried && ciscoSecretSpot) {
+        const cx = ciscoSecretSpot.x;
+        const cy = ciscoSecretSpot.y;
+        if (cx + 24 >= visMinX && cx - 24 <= visMaxX && cy + 24 >= visMinY && cy - 24 <= visMaxY) {
+          drawList.push({
+            y: cy + 6,
+            fn: () => {
+              const bob = Math.round(Math.sin(animTime * 4.5) * 2);
+              const glint = Math.floor(animTime * 5) % 2 === 0;
+              // Ombre & lueur discrète
+              ctx.fillStyle = 'rgba(0,0,0,0.45)';
+              ctx.fillRect(cx - 8, cy + 3, 16, 4);
+              ctx.fillStyle = glint ? 'rgba(56, 189, 248, 0.34)' : 'rgba(250, 204, 21, 0.24)';
+              ctx.fillRect(cx - 10, cy - 11 + bob, 20, 15);
+              // Parchemin / Carte Certification Cisco pixel art
+              ctx.fillStyle = '#050816';
+              ctx.fillRect(cx - 8, cy - 9 + bob, 16, 11);
+              ctx.fillStyle = '#e0f2fe';
+              ctx.fillRect(cx - 7, cy - 8 + bob, 14, 9);
+              ctx.fillStyle = '#0284c7';
+              ctx.fillRect(cx - 6, cy - 7 + bob, 12, 2);
+              ctx.fillStyle = '#38bdf8';
+              ctx.fillRect(cx - 5, cy - 4 + bob, 6, 1);
+              ctx.fillRect(cx - 5, cy - 2 + bob, 5, 1);
+              // Sceau doré Cisco
+              ctx.fillStyle = '#facc15';
+              ctx.fillRect(cx + 3, cy - 4 + bob, 3, 3);
+              ctx.fillStyle = '#ef4444';
+              ctx.fillRect(cx + 4, cy - 1 + bob, 1, 2);
+              // Petit éclat pixel
+              if (glint) {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(cx - 8, cy - 11 + bob, 2, 2);
+                ctx.fillRect(cx + 7, cy - 10 + bob, 2, 2);
+              }
+            }
+          });
+        }
+      }
     }
 
     // Fontaine Centrale Y-sortée (base + jets/cristal animés)
@@ -6155,12 +6366,24 @@
     if (ciscoNpc && ciscoNpc.bubbleFixed) {
       const distCisco = Math.hypot(me.x - ciscoNpc.x, me.y - ciscoNpc.y);
       if (distCisco <= 95) {
-        drawSpeechBubble(ctx, ciscoNpc.x, ciscoNpc.y, ciscoNpc.bubbleFixed, {
-          borderCol: '#22d3ee',
+        const msgCisco = ciscoSecretFound
+          ? 'Merci infiniment ! Tu as retrouvé ma certification Cisco !'
+          : (ciscoSecretCarried
+            ? 'Tu l\'as trouvée ! Donne-moi vite ma certification Cisco !'
+            : ciscoNpc.bubbleFixed);
+        drawSpeechBubble(ctx, ciscoNpc.x, ciscoNpc.y, msgCisco, {
+          borderCol: ciscoSecretFound ? '#4ade80' : '#22d3ee',
           bgCol: '#0b1028',
           textCol: '#f8fafc'
         });
       }
+    }
+    if (ciscoSecretCarried && !ciscoSecretFound) {
+      drawSpeechBubble(ctx, me.x, me.y - 12, 'Certification Cisco trouvée ! Rapporte-la au PNJ Cisco', {
+        borderCol: '#facc15',
+        bgCol: '#0b1028',
+        textCol: '#fef08a'
+      });
     }
     remotePlayers.forEach((rp) => {
       const ns = window.NetSmooth ? window.NetSmooth.getState(rp.id) : null;
@@ -6295,7 +6518,20 @@
       }
     }
 
-    // 6. Panneaux des Quêtes Horaires & Suggestions (Base Village uniquement)
+    // 6. Panneaux (Quêtes, Suggestions, Fil d'Actu, Mur 24h) + Objet caché Cisco
+    if (!ciscoSecretFound && !ciscoSecretCarried && ciscoSecretSpot) {
+      if (Math.hypot(wx - ciscoSecretSpot.x, wy - ciscoSecretSpot.y) <= 18) {
+        return {
+          type: 'cisco_item',
+          layer: 'top',
+          data: ciscoSecretSpot,
+          title: 'CERTIFICATION CISCO',
+          subtitle: 'Objet caché ! Cliquer ou marcher dessus pour ramasser',
+          bounds: { x: ciscoSecretSpot.x - 10, y: ciscoSecretSpot.y - 12, w: 20, h: 18 }
+        };
+      }
+    }
+
     for (let i = 0; i < BOARDS.length; i++) {
       const bd = BOARDS[i];
       if (wx >= bd.x - 4 && wx <= bd.x + bd.w + 4 && wy >= bd.y - 10 && wy <= bd.y + bd.h + 4) {
@@ -6391,11 +6627,26 @@
       return;
     }
 
+    if (hit.type === 'cisco_item') {
+      if (Math.hypot(me.x - hit.data.x, me.y - hit.data.y) <= 78) {
+        pickupCiscoCertificate();
+      } else {
+        const path = findPathTo(me.x, me.y, hit.data.x, hit.data.y);
+        if (path.length > 0) {
+          walkPath = path;
+          clickMarker = { x: hit.data.x, y: hit.data.y, life: 1.5 };
+        }
+      }
+      return;
+    }
+
     if (hit.type === 'board') {
       if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
       const bd = hit.data;
       if (bd.action === 'href' && bd.href) window.location.href = bd.href;
       else if (bd.action === 'open_quests') openQuestsModal();
+      else if (bd.action === 'open_news') openServerNewsModal();
+      else if (bd.action === 'open_wall') openWallModal();
       return;
     }
 
@@ -6429,6 +6680,10 @@
       clearInterval(questCountdownInterval);
       questCountdownInterval = null;
     }
+    if (wallCountdownInterval) {
+      clearInterval(wallCountdownInterval);
+      wallCountdownInterval = null;
+    }
     const cardEl = modalBackdropEl.querySelector('.village-modal-card');
     if (cardEl) cardEl.classList.remove('is-wide-picker');
     modalTitleEl.textContent = title;
@@ -6441,6 +6696,10 @@
     if (questCountdownInterval) {
       clearInterval(questCountdownInterval);
       questCountdownInterval = null;
+    }
+    if (wallCountdownInterval) {
+      clearInterval(wallCountdownInterval);
+      wallCountdownInterval = null;
     }
     if (modalBackdropEl) modalBackdropEl.classList.add('hidden');
   }
@@ -6714,6 +6973,472 @@
     });
   }
 
+  // ==================== CHASSE AU SECRET : CERTIFICATION CISCO ====================
+  function syncCiscoSecretFromServer() {
+    if (!window.ArcadaAuth || typeof window.ArcadaAuth.getCiscoSecretStatus !== 'function') return;
+    window.ArcadaAuth.getCiscoSecretStatus().then((st) => {
+      if (st && st.found) {
+        ciscoSecretFound = true;
+        ciscoSecretCarried = false;
+      }
+    }).catch(() => {});
+  }
+
+  function pickupCiscoCertificate() {
+    if (ciscoSecretFound || ciscoSecretCarried) return;
+    ciscoSecretCarried = true;
+    if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
+    spawnSparkles(me.x, me.y - 12, '#38bdf8', 18);
+    spawnSparkles(me.x, me.y - 16, '#facc15', 14);
+    showToast('CERTIFICATION CISCO TROUVÉE !', 'Rapporte-la vite au PNJ Cisco près de la Place Centrale !');
+  }
+
+  async function completeCiscoQuest() {
+    if (ciscoSecretFound || ciscoClaimInFlight) return;
+    ciscoClaimInFlight = true;
+    const ciscoNpcRef = VILLAGERS.find((v) => v.kind === 'cisco_lost');
+    if (ciscoNpcRef) {
+      spawnSparkles(ciscoNpcRef.x, ciscoNpcRef.y - 14, '#4ade80', 22);
+      spawnSparkles(ciscoNpcRef.x, ciscoNpcRef.y - 18, '#facc15', 18);
+    }
+    if (!me.userId || !window.ArcadaAuth || typeof window.ArcadaAuth.claimCiscoSecret !== 'function') {
+      ciscoSecretCarried = false;
+      ciscoClaimInFlight = false;
+      showToast('QUÊTE SECRÈTE CISCO', 'Connecte-toi pour valider le succès « Certifié Cisco » et recevoir +1 500 AC !');
+      if (window.ArcadaAuth && window.ArcadaAuth.openAuthModal) window.ArcadaAuth.openAuthModal('login');
+      return;
+    }
+    try {
+      const res = await window.ArcadaAuth.claimCiscoSecret();
+      if (res && res.ok) {
+        ciscoSecretFound = true;
+        ciscoSecretCarried = false;
+        const rewardAc = Number(res.reward_ac || 1500);
+        showToast('QUÊTE SECRÈTE VALIDÉE !', `+${rewardAc.toLocaleString('fr-FR')} AC • Trophée « Certifié Cisco » débloqué !`);
+        openModal('QUÊTE SECRÈTE ACCOMPLIE', (body) => {
+          const box = document.createElement('div');
+          box.style.cssText = 'display:flex;flex-direction:column;gap:12px;text-align:center;padding:8px 4px;';
+          const h = document.createElement('div');
+          h.style.cssText = 'font-size:0.9rem;font-weight:700;color:#4ade80;';
+          h.textContent = 'CERTIFICATION CISCO RETROUVÉE !';
+          const p = document.createElement('p');
+          p.style.cssText = 'font-family:Pixelify Sans,Silkscreen,monospace;font-size:0.92rem;color:#e2e8f0;line-height:1.45;';
+          p.textContent = 'Tu as retrouvé la certification Cisco perdue dans le Village et aidé le PNJ !';
+          const rew = document.createElement('div');
+          rew.style.cssText = 'padding:10px 14px;background:#0d1638;border:2px solid #facc15;color:#fef08a;font-size:0.72rem;font-weight:700;';
+          rew.textContent = `RÉCOMPENSE : +${rewardAc.toLocaleString('fr-FR')} ARCOINS • TROPHÉE « CERTIFIÉ CISCO » DÉBLOQUÉ`;
+          const okBtn = document.createElement('button');
+          okBtn.type = 'button';
+          okBtn.className = 'arc-btn arc-btn-green';
+          okBtn.textContent = 'SUPER !';
+          okBtn.addEventListener('click', closeModal);
+          box.append(h, p, rew, okBtn);
+          body.appendChild(box);
+        });
+      } else if (res && res.already_found) {
+        ciscoSecretFound = true;
+        ciscoSecretCarried = false;
+        showToast('CERTIFICATION CISCO', 'Tu as déjà accompli cette quête secrète !');
+      } else {
+        ciscoSecretCarried = false;
+        showToast('CERTIFICATION CISCO', (res && res.error) || 'Validation impossible pour le moment.');
+      }
+    } catch (err) {
+      ciscoSecretCarried = false;
+      showToast('CERTIFICATION CISCO', (err && err.message) || 'Erreur lors de la validation.');
+    } finally {
+      ciscoClaimInFlight = false;
+    }
+  }
+
+  // ==================== FIL D'ACTUALITÉS DU SERVEUR (PANNEAU CLIGNOTANT) ====================
+  function formatRelativeTimeFr(iso) {
+    if (!iso) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diffSec < 60) return 'à l\'instant';
+    if (diffSec < 3600) return `il y a ${Math.floor(diffSec / 60)} min`;
+    if (diffSec < 86400) return `il y a ${Math.floor(diffSec / 3600)} h`;
+    return `il y a ${Math.floor(diffSec / 86400)} j`;
+  }
+
+  function openServerNewsModal() {
+    openModal('FIL D\'ACTUALITÉS DU SERVEUR', (body) => {
+      const cardEl = modalBackdropEl && modalBackdropEl.querySelector('.village-modal-card');
+      if (cardEl) cardEl.classList.add('is-wide-picker');
+
+      const head = document.createElement('div');
+      head.className = 'vnews-head-bar';
+      const info = document.createElement('span');
+      info.style.cssText = 'font-size:0.54rem;color:#cbd5e1;';
+      info.textContent = 'EXPLOITS RÉCENTS DE TOUS LES JOUEURS EN DIRECT';
+      const refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.className = 'arc-btn arc-btn-cyan';
+      refBtn.textContent = 'ACTUALISER';
+      head.append(info, refBtn);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'vnews-list';
+      listEl.innerHTML = '<div class="arc-friends-empty">Chargement des actualités du serveur...</div>';
+
+      body.append(head, listEl);
+
+      const EVENT_META = {
+        rank_1:       { label: 'TOP 1 MONDIAL', color: '#facc15' },
+        rank_up:      { label: 'NOUVEAU RANG',  color: '#22d3ee' },
+        record:       { label: 'NOUVEAU RECORD',color: '#4ade80' },
+        cisco_secret: { label: 'SECRET CISCO',  color: '#38bdf8' },
+        win_1v1:      { label: 'DUEL 1V1',      color: '#ff2a85' },
+        achievement:  { label: 'SUCCÈS',        color: '#a855f7' }
+      };
+
+      async function loadNews() {
+        listEl.innerHTML = '<div class="arc-friends-empty">Actualisation...</div>';
+        const rows = (window.ArcadaAuth && typeof window.ArcadaAuth.getVillageNews === 'function')
+          ? await window.ArcadaAuth.getVillageNews(45)
+          : [];
+        listEl.innerHTML = '';
+        if (!rows.length) {
+          const emp = document.createElement('div');
+          emp.className = 'arc-friends-empty';
+          emp.textContent = 'Aucune actualité enregistrée pour le moment. Bats un record ou monte de rang pour apparaître ici !';
+          listEl.appendChild(emp);
+          return;
+        }
+        rows.forEach((r) => {
+          const meta = EVENT_META[r.event_type] || { label: 'EXPLOIT', color: '#22d3ee' };
+          const item = document.createElement('div');
+          item.className = 'vnews-item';
+          item.style.setProperty('--news-accent', meta.color);
+
+          const main = document.createElement('div');
+          main.className = 'vnews-item-main';
+          const tag = document.createElement('span');
+          tag.className = 'vnews-tag';
+          tag.textContent = meta.label;
+          const msg = document.createElement('div');
+          msg.className = 'vnews-msg';
+          msg.textContent = String(r.message || '');
+          main.append(tag, msg);
+
+          const tm = document.createElement('span');
+          tm.className = 'vnews-time';
+          tm.textContent = formatRelativeTimeFr(r.created_at);
+
+          item.append(main, tm);
+          listEl.appendChild(item);
+        });
+      }
+
+      refBtn.addEventListener('click', loadNews);
+      loadNews();
+    });
+  }
+
+  // ==================== MUR DE POST-IT & GRAFFITIS ÉPHÉMÈRES (RESET 24H + TIMER) ====================
+  const WALL_NOTE_COLORS = ['#fef08a', '#f9a8d4', '#67e8f9', '#86efac', '#fdba74', '#d8b4fe'];
+  const WALL_GRAFF_PALETTE = [
+    null, '#ffffff', '#22d3ee', '#ff2a85', '#facc15',
+    '#4ade80', '#a855f7', '#fb923c', '#ef4444', '#38bdf8', '#0f172a'
+  ];
+
+  function renderGraffitiPixelsToCanvas(cv, pixelData) {
+    const c = cv.getContext('2d');
+    if (!c) return;
+    c.imageSmoothingEnabled = false;
+    c.fillStyle = '#070a1c';
+    c.fillRect(0, 0, cv.width, cv.height);
+    const str = String(pixelData || '');
+    const cell = cv.width / 16;
+    for (let i = 0; i < 256 && i < str.length; i++) {
+      const idx = parseInt(str[i], 36);
+      if (idx > 0 && WALL_GRAFF_PALETTE[idx]) {
+        const gx = i % 16;
+        const gy = Math.floor(i / 16);
+        c.fillStyle = WALL_GRAFF_PALETTE[idx];
+        c.fillRect(Math.floor(gx * cell), Math.floor(gy * cell), Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+  }
+
+  function openWallModal() {
+    openModal('MUR DE POST-IT & GRAFFITIS (24H)', (body) => {
+      const cardEl = modalBackdropEl && modalBackdropEl.querySelector('.village-modal-card');
+      if (cardEl) cardEl.classList.add('is-wide-picker');
+
+      let remainSec = 86400;
+      const head = document.createElement('div');
+      head.className = 'vwall-head-bar';
+      const headInfo = document.createElement('span');
+      headInfo.style.cssText = 'font-size:0.54rem;color:#cbd5e1;';
+      headInfo.textContent = 'PARTAGÉ PAR TOUS LES JOUEURS • EFFACÉ AUTOMATIQUEMENT TOUTES LES 24H';
+      const timerPill = document.createElement('span');
+      timerPill.className = 'quest-countdown-pill';
+      timerPill.textContent = 'RESET : 24:00:00';
+      head.append(headInfo, timerPill);
+
+      function updateWallTimer() {
+        const s = Math.max(0, Math.floor(remainSec));
+        const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+        const ss = String(s % 60).padStart(2, '0');
+        timerPill.textContent = `RESET : ${hh}:${mm}:${ss}`;
+        if (remainSec > 0) remainSec--;
+      }
+
+      // Composer (Post-it ou Graffiti 16x16)
+      const tabsRow = document.createElement('div');
+      tabsRow.className = 'vwall-tabs';
+      const tabNote = document.createElement('button');
+      tabNote.type = 'button'; tabNote.className = 'vwall-tab active'; tabNote.textContent = 'LAISSER UN POST-IT';
+      const tabGraff = document.createElement('button');
+      tabGraff.type = 'button'; tabGraff.className = 'vwall-tab'; tabGraff.textContent = 'PEINDRE UN GRAFFITI 16X16';
+      tabsRow.append(tabNote, tabGraff);
+
+      const composer = document.createElement('div');
+      composer.className = 'vwall-composer';
+
+      // --- Panel Post-it ---
+      const notePanel = document.createElement('div');
+      notePanel.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      let selectedNoteColor = WALL_NOTE_COLORS[0];
+      const noteSwatches = document.createElement('div');
+      noteSwatches.className = 'vwall-swatches';
+      WALL_NOTE_COLORS.forEach((col, idx) => {
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.className = 'vwall-swatch' + (idx === 0 ? ' active' : '');
+        sw.style.background = col;
+        sw.setAttribute('aria-label', 'Couleur post-it');
+        sw.addEventListener('click', () => {
+          selectedNoteColor = col;
+          noteSwatches.querySelectorAll('.vwall-swatch').forEach((x) => x.classList.remove('active'));
+          sw.classList.add('active');
+        });
+        noteSwatches.appendChild(sw);
+      });
+      const noteInput = document.createElement('input');
+      noteInput.type = 'text';
+      noteInput.className = 'arc-input';
+      noteInput.maxLength = 120;
+      noteInput.placeholder = 'Ton message éphémère sur le mur (120 car. max)...';
+      const noteSubmit = document.createElement('button');
+      noteSubmit.type = 'button';
+      noteSubmit.className = 'arc-btn arc-btn-green';
+      noteSubmit.textContent = 'COLLER LE POST-IT';
+      notePanel.append(noteSwatches, noteInput, noteSubmit);
+
+      // --- Panel Graffiti 16x16 ---
+      const graffPanel = document.createElement('div');
+      graffPanel.style.cssText = 'display:none;flex-direction:column;gap:10px;';
+      const pixels = new Uint8Array(256);
+      let activeBrush = 2; // cyan par défaut
+      const drawRow = document.createElement('div');
+      drawRow.className = 'vwall-canvas-row';
+      const drawCv = document.createElement('canvas');
+      drawCv.width = 192;
+      drawCv.height = 192;
+      drawCv.className = 'vwall-draw-canvas';
+      const drawCtx = drawCv.getContext('2d');
+
+      function redrawEditor() {
+        drawCtx.imageSmoothingEnabled = false;
+        drawCtx.fillStyle = '#070a1c';
+        drawCtx.fillRect(0, 0, 192, 192);
+        for (let y = 0; y < 16; y++) {
+          for (let x = 0; x < 16; x++) {
+            const v = pixels[y * 16 + x];
+            if (v > 0 && WALL_GRAFF_PALETTE[v]) {
+              drawCtx.fillStyle = WALL_GRAFF_PALETTE[v];
+              drawCtx.fillRect(x * 12, y * 12, 12, 12);
+            }
+            drawCtx.strokeStyle = 'rgba(148,163,184,0.12)';
+            drawCtx.strokeRect(x * 12 + 0.5, y * 12 + 0.5, 11, 11);
+          }
+        }
+      }
+      redrawEditor();
+
+      let painting = false;
+      function paintAtEvent(ev) {
+        const rect = drawCv.getBoundingClientRect();
+        const gx = Math.floor(((ev.clientX - rect.left) / rect.width) * 16);
+        const gy = Math.floor(((ev.clientY - rect.top) / rect.height) * 16);
+        if (gx >= 0 && gx < 16 && gy >= 0 && gy < 16) {
+          pixels[gy * 16 + gx] = activeBrush;
+          redrawEditor();
+        }
+      }
+      drawCv.addEventListener('pointerdown', (ev) => { painting = true; drawCv.setPointerCapture(ev.pointerId); paintAtEvent(ev); });
+      drawCv.addEventListener('pointermove', (ev) => { if (painting) paintAtEvent(ev); });
+      drawCv.addEventListener('pointerup', () => { painting = false; });
+      drawCv.addEventListener('pointercancel', () => { painting = false; });
+
+      const graffSide = document.createElement('div');
+      graffSide.style.cssText = 'display:flex;flex-direction:column;gap:8px;flex:1;min-width:180px;';
+      const graffSwatches = document.createElement('div');
+      graffSwatches.className = 'vwall-swatches';
+      WALL_GRAFF_PALETTE.forEach((col, idx) => {
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.className = 'vwall-swatch' + (idx === activeBrush ? ' active' : '');
+        if (idx === 0) {
+          sw.style.background = 'repeating-linear-gradient(45deg,#1e293b 0 4px,#0f172a 4px 8px)';
+          sw.textContent = 'X';
+          sw.style.fontSize = '0.5rem';
+          sw.style.color = '#f43f5e';
+          sw.setAttribute('data-tooltip', 'Gomme');
+        } else {
+          sw.style.background = col;
+        }
+        sw.addEventListener('click', () => {
+          activeBrush = idx;
+          graffSwatches.querySelectorAll('.vwall-swatch').forEach((x) => x.classList.remove('active'));
+          sw.classList.add('active');
+        });
+        graffSwatches.appendChild(sw);
+      });
+      const graffCaption = document.createElement('input');
+      graffCaption.type = 'text';
+      graffCaption.className = 'arc-input';
+      graffCaption.maxLength = 60;
+      graffCaption.placeholder = 'Titre optionnel (60 car. max)...';
+      const graffBtns = document.createElement('div');
+      graffBtns.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button'; clearBtn.className = 'arc-btn'; clearBtn.textContent = 'EFFACER';
+      clearBtn.addEventListener('click', () => { pixels.fill(0); redrawEditor(); });
+      const graffSubmit = document.createElement('button');
+      graffSubmit.type = 'button'; graffSubmit.className = 'arc-btn arc-btn-cyan'; graffSubmit.textContent = 'PEINDRE SUR LE MUR';
+      graffBtns.append(graffSubmit, clearBtn);
+      graffSide.append(graffSwatches, graffCaption, graffBtns);
+      drawRow.append(drawCv, graffSide);
+      graffPanel.appendChild(drawRow);
+
+      const statusMsg = document.createElement('div');
+      statusMsg.style.cssText = 'font-size:0.56rem;color:#facc15;min-height:14px;';
+
+      composer.append(tabsRow, notePanel, graffPanel, statusMsg);
+
+      tabNote.addEventListener('click', () => {
+        tabNote.classList.add('active'); tabGraff.classList.remove('active');
+        notePanel.style.display = 'flex'; graffPanel.style.display = 'none';
+      });
+      tabGraff.addEventListener('click', () => {
+        tabGraff.classList.add('active'); tabNote.classList.remove('active');
+        graffPanel.style.display = 'flex'; notePanel.style.display = 'none';
+      });
+
+      const gridEl = document.createElement('div');
+      gridEl.className = 'vwall-grid';
+      gridEl.innerHTML = '<div class="arc-friends-empty">Chargement du mur...</div>';
+
+      body.append(head, composer, gridEl);
+
+      async function loadWall() {
+        const res = (window.ArcadaAuth && typeof window.ArcadaAuth.getVillageWallPosts === 'function')
+          ? await window.ArcadaAuth.getVillageWallPosts()
+          : { posts: [], reset_in_sec: 86400 };
+        remainSec = Math.max(0, Number(res.reset_in_sec || 0));
+        updateWallTimer();
+        gridEl.innerHTML = '';
+        if (!res.posts || !res.posts.length) {
+          const emp = document.createElement('div');
+          emp.className = 'arc-friends-empty';
+          emp.style.gridColumn = '1 / -1';
+          emp.textContent = 'Le mur vient d\'être nettoyé ! Sois le premier à coller un post-it ou peindre un graffiti aujourd\'hui.';
+          gridEl.appendChild(emp);
+          return;
+        }
+        res.posts.forEach((post) => {
+          const card = document.createElement('div');
+          const isGraff = post.kind === 'graffiti';
+          card.className = 'vwall-post ' + (isGraff ? 'is-graffiti' : 'is-note');
+          if (!isGraff) card.style.background = post.color || '#fef08a';
+
+          const authRow = document.createElement('div');
+          authRow.className = 'vwall-post-author';
+          const nm = document.createElement('span');
+          nm.textContent = post.username || 'JOUEUR';
+          const tm = document.createElement('span');
+          tm.textContent = formatRelativeTimeFr(post.created_at);
+          authRow.append(nm, tm);
+          card.appendChild(authRow);
+
+          if (isGraff && post.pixel_data) {
+            const art = document.createElement('canvas');
+            art.width = 128;
+            art.height = 128;
+            art.className = 'vwall-post-art';
+            renderGraffitiPixelsToCanvas(art, post.pixel_data);
+            card.appendChild(art);
+          }
+          if (post.content) {
+            const txt = document.createElement('div');
+            txt.className = 'vwall-post-text';
+            txt.textContent = post.content;
+            card.appendChild(txt);
+          }
+          gridEl.appendChild(card);
+        });
+      }
+
+      noteSubmit.addEventListener('click', async () => {
+        if (!me.userId) {
+          if (window.ArcadaAuth && window.ArcadaAuth.openAuthModal) window.ArcadaAuth.openAuthModal('login');
+          return;
+        }
+        const val = noteInput.value.trim();
+        if (val.length < 2) { statusMsg.textContent = 'Écris au moins 2 caractères.'; return; }
+        noteSubmit.disabled = true;
+        statusMsg.textContent = 'Publication du post-it...';
+        try {
+          await window.ArcadaAuth.createVillageWallPost({ kind: 'note', text: val, color: selectedNoteColor });
+          noteInput.value = '';
+          statusMsg.textContent = 'Post-it collé sur le mur !';
+          if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
+          await loadWall();
+        } catch (err) {
+          statusMsg.textContent = (err && err.message) || 'Erreur de publication.';
+        } finally {
+          noteSubmit.disabled = false;
+        }
+      });
+
+      graffSubmit.addEventListener('click', async () => {
+        if (!me.userId) {
+          if (window.ArcadaAuth && window.ArcadaAuth.openAuthModal) window.ArcadaAuth.openAuthModal('login');
+          return;
+        }
+        let nonEmpty = 0;
+        let encoded = '';
+        for (let i = 0; i < 256; i++) {
+          if (pixels[i] > 0) nonEmpty++;
+          encoded += pixels[i].toString(36);
+        }
+        if (nonEmpty < 3) { statusMsg.textContent = 'Dessine au moins 3 pixels avant de publier !'; return; }
+        graffSubmit.disabled = true;
+        statusMsg.textContent = 'Publication du graffiti...';
+        try {
+          await window.ArcadaAuth.createVillageWallPost({ kind: 'graffiti', text: graffCaption.value.trim(), pixelData: encoded });
+          pixels.fill(0);
+          redrawEditor();
+          graffCaption.value = '';
+          statusMsg.textContent = 'Graffiti peint sur le mur !';
+          if (window.ArcadaAudio) window.ArcadaAudio.playSfx('ui_click');
+          await loadWall();
+        } catch (err) {
+          statusMsg.textContent = (err && err.message) || 'Erreur de publication.';
+        } finally {
+          graffSubmit.disabled = false;
+        }
+      });
+
+      loadWall();
+      wallCountdownInterval = setInterval(updateWallTimer, 1000);
+    });
+  }
+
   // ==================== ATELIER AVATAR (SKIN DÉPART HOMME / FEMME + PERSONNALISATION) ====================
   function openCabinModal() {
     const draft = Object.assign({}, me.cfg);
@@ -6924,6 +7649,18 @@
         actions.appendChild(window.ArcadaFriends.createFriendActionButton({ id: rp.userId, username: rp.username }));
       }
       if (rp.userId) {
+        const curSnap = window.ArcadaAuth ? window.ArcadaAuth.getState() : null;
+        if (curSnap && curSnap.user && curSnap.user.id !== rp.userId && typeof window.ArcadaAuth.openCompareModal === 'function') {
+          const cmpBtn = document.createElement('button');
+          cmpBtn.type = 'button';
+          cmpBtn.className = 'arc-btn arc-btn-green';
+          cmpBtn.textContent = 'COMPARER';
+          cmpBtn.addEventListener('click', () => {
+            closeModal();
+            window.ArcadaAuth.openCompareModal(rp.userId);
+          });
+          actions.appendChild(cmpBtn);
+        }
         const profileLink = document.createElement('a');
         profileLink.href = `profile.html?user=${encodeURIComponent(rp.userId)}`;
         profileLink.className = 'village-btn village-btn-gold';
@@ -7937,12 +8674,20 @@
         chatInputEl.focus();
         return;
       }
-      // Touche E / Entrée devant une porte de bâtiment (Village de base)
-      if (!isPrivateLobby && (e.code === 'KeyE' || e.code === 'Enter') && activeDoorBuilding) {
+      // Touche E / Entrée devant une porte de bâtiment ou un panneau (Village de base)
+      if (!isPrivateLobby && (e.code === 'KeyE' || e.code === 'Enter')) {
         const modalOpen = modalBackdropEl && !modalBackdropEl.classList.contains('hidden');
-        if (!modalOpen) {
+        if (!modalOpen && activeDoorBuilding) {
           e.preventDefault();
           enterBuilding(activeDoorBuilding);
+          return;
+        }
+        if (!modalOpen && activeBoardPrompt) {
+          e.preventDefault();
+          if (activeBoardPrompt.action === 'href' && activeBoardPrompt.href) window.location.href = activeBoardPrompt.href;
+          else if (activeBoardPrompt.action === 'open_quests') openQuestsModal();
+          else if (activeBoardPrompt.action === 'open_news') openServerNewsModal();
+          else if (activeBoardPrompt.action === 'open_wall') openWallModal();
           return;
         }
       }
@@ -7998,6 +8743,7 @@
       syncIdentityFromAuth();
       window.ArcadaAuth.ready().then(() => {
         syncIdentityFromAuth();
+        syncCiscoSecretFromServer();
         loadTop3Leaderboard();
         connectVillageRealtime();
         syncSiteActivityAvatars();
@@ -8006,6 +8752,7 @@
       window.ArcadaAuth.onChange(() => {
         const prevId = me.id;
         syncIdentityFromAuth();
+        syncCiscoSecretFromServer();
         if (me.id !== prevId || !villageChannel) {
           connectVillageRealtime();
         } else {
@@ -8027,6 +8774,7 @@
       villageChannelSubscribed = false;
       if (rafId) { window.cancelAnimationFrame(rafId); rafId = null; }
       if (questCountdownInterval) { clearInterval(questCountdownInterval); questCountdownInterval = null; }
+      if (wallCountdownInterval) { clearInterval(wallCountdownInterval); wallCountdownInterval = null; }
       if (rainAudioCtx) { try { rainAudioCtx.close(); } catch (_) {} }
       if (window.ArcadaAudio && typeof window.ArcadaAudio.stopVillageAmbience === 'function') {
         window.ArcadaAudio.stopVillageAmbience();
@@ -8050,6 +8798,8 @@
   window.ArcadaVillage = Object.freeze({
     openCabinModal,
     openQuestsModal,
+    openServerNewsModal,
+    openWallModal,
     openPodiumModal
   });
 })();

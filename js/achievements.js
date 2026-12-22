@@ -114,6 +114,11 @@
     const country = profile && profile.country_code ? String(profile.country_code).toUpperCase() : 'FR';
     const playtimeSec = Number((profile && profile.playtime_seconds) || 0);
     const arcoins = Number((profile && profile.arcoins) || 0);
+    let ciscoLocal = false;
+    try {
+      if (profile && profile.id) ciscoLocal = window.localStorage.getItem('arcada_cisco_found_' + profile.id) === '1';
+    } catch (_) {}
+    const ciscoSecretFound = Boolean((profile && profile.cisco_secret_found) || ciscoLocal);
 
     let genresPlayedCount = 0;
     Object.values(GENRE_GROUPS).forEach((arr) => {
@@ -127,6 +132,7 @@
       country,
       playtimeSec,
       arcoins,
+      ciscoSecretFound,
       founderRank,
       scoreMap,
       baseGamesCount: baseGamesSet.size,
@@ -558,6 +564,15 @@
       title: 'Entrée au Panthéon',
       desc: 'Apparaître au Classement Mondial (au moins 1 score classé — rang Bronze).',
       check: (c) => c.globalTierOrder >= 1
+    },
+    {
+      id: 'secret_cisco_cert',
+      tier: 'or',
+      category: 'fun',
+      iconId: 'ach-passport',
+      title: 'Certifié Cisco',
+      desc: 'Retrouver la certification Cisco cachée dans le Village et la rapporter au PNJ perdu.',
+      check: (c) => Boolean(c.ciscoSecretFound)
     }
   ];
 

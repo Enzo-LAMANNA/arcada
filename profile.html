@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=26">
-  <link rel="stylesheet" href="css/account.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=27">
+  <link rel="stylesheet" href="css/account.css?v=35">
 </head>
 <body>
   <header class="navbar">
@@ -82,8 +82,8 @@
   <script src="js/countries.js?v=8"></script>
   <script src="js/ranks.js?v=32"></script>
   <script src="js/arcada-shop.js?v=4"></script>
-  <script src="js/achievements.js?v=10"></script>
-  <script src="js/arcada-auth.js?v=52"></script>
+  <script src="js/achievements.js?v=11"></script>
+  <script src="js/arcada-auth.js?v=53"></script>
   <script src="js/friends.js?v=4"></script>
   <script>
     const RC_TRACK_ENTRIES = [
@@ -118,8 +118,138 @@
       ...DIFF_VARIANT_ENTRIES
     ].map((g) => [g.id, g]));
     const profileRoot = document.getElementById('profileRoot');
+    const urlParams = new URLSearchParams(window.location.search);
+    const viewedUserIdParam = String(urlParams.get('user') || '').trim();
     window.ArcadaAuth.renderStatusPills(document.getElementById('navStatusSlot'));
     window.ArcadaAuth.renderNavbarAccount(document.getElementById('navAccountSlot'));
+
+    async function renderOtherPlayerProfile(targetUid, snap) {
+      profileRoot.innerHTML = '<div class="panel-card"><p style="font-size:0.72rem;color:#94a3c4;">Chargement du profil joueur...</p></div>';
+      const data = await window.ArcadaAuth.getPlayerPublicCard(targetUid);
+      profileRoot.innerHTML = '';
+      if (!data || !data.profile) {
+        const card = document.createElement('div');
+        card.className = 'panel-card';
+        card.innerHTML = '<h2>JOUEUR INTROUVABLE</h2><p style="font-size:0.7rem;color:#94a3c4;margin-bottom:12px;">Ce profil n\'existe pas ou n\'est plus disponible.</p><a href="profile.html" class="arc-btn arc-btn-cyan">RETOUR À MON PROFIL</a>';
+        profileRoot.appendChild(card);
+        return;
+      }
+      const p = data.profile;
+      const gRow = data.global;
+      const scores = Array.isArray(data.scores) ? data.scores : [];
+      const cosInfo = window.ArcadaAuth.getPlayerCosmetics ? window.ArcadaAuth.getPlayerCosmetics(p) : { equipped_cosmetics: {} };
+      const themeItem = cosInfo.equipped_cosmetics && cosInfo.equipped_cosmetics.theme && window.ArcadaShop
+        ? window.ArcadaShop.getItemById(cosInfo.equipped_cosmetics.theme)
+        : null;
+      const bannerItem = cosInfo.equipped_cosmetics && cosInfo.equipped_cosmetics.banner && window.ArcadaShop
+        ? window.ArcadaShop.getItemById(cosInfo.equipped_cosmetics.banner)
+        : null;
+
+      Array.from(document.body.classList).forEach((cls) => {
+        if (cls.startsWith('arc-profile-theme-')) document.body.classList.remove(cls);
+      });
+      if (themeItem && themeItem.themeClass) document.body.classList.add(themeItem.themeClass);
+
+      const shell = document.createElement('div');
+      shell.style.display = 'flex';
+      shell.style.flexDirection = 'column';
+      shell.style.gap = '18px';
+
+      const card = document.createElement('section');
+      card.className = 'panel-card' + (themeItem && themeItem.themeClass ? ` ${themeItem.themeClass}` : '');
+      if (bannerItem) {
+        const bStrip = document.createElement('div');
+        bStrip.className = 'profile-banner-strip';
+        bStrip.style.background = bannerItem.bg || '#16184a';
+        if (bannerItem.accent) bStrip.style.borderColor = bannerItem.accent;
+        card.appendChild(bStrip);
+      }
+
+      const topRow = document.createElement('div');
+      topRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;' + (bannerItem ? 'margin-top:10px;' : '');
+      const left = document.createElement('div');
+      left.style.cssText = 'display:flex;align-items:center;gap:16px;';
+      left.appendChild(window.ArcadaAuth.createAvatarEl(p, 'arc-avatar-lg'));
+      const info = document.createElement('div');
+      const h2 = document.createElement('h2');
+      h2.style.margin = '0 0 6px 0';
+      h2.textContent = p.username;
+      if (window.ArcadaAuth.applyUsernameStyle) window.ArcadaAuth.applyUsernameStyle(h2, p, gRow ? gRow.rank : null);
+      const pills = document.createElement('div');
+      pills.className = 'profile-meta-pills';
+      const acChip = document.createElement('span');
+      acChip.className = 'profile-stat-chip is-arcoins';
+      acChip.textContent = `${Number(p.arcoins || 0).toLocaleString('fr-FR')} AC`;
+      const ptChip = document.createElement('span');
+      ptChip.className = 'profile-stat-chip is-playtime';
+      ptChip.textContent = `TEMPS DE JEU : ${window.ArcadaAuth.formatPlaytime ? window.ArcadaAuth.formatPlaytime(p.playtime_seconds) : '0m'}`;
+      pills.append(acChip, ptChip);
+      info.append(h2, pills);
+      if (p.bio) {
+        const bioP = document.createElement('p');
+        bioP.style.cssText = 'font-size:0.66rem;color:#cbd5e1;margin-top:8px;';
+        bioP.textContent = p.bio;
+        info.appendChild(bioP);
+      }
+      left.appendChild(info);
+
+      const acts = document.createElement('div');
+      acts.className = 'arc-row-actions';
+      if (snap.user && snap.user.id !== p.id && typeof window.ArcadaAuth.openCompareModal === 'function') {
+        const cmpBtn = document.createElement('button');
+        cmpBtn.type = 'button';
+        cmpBtn.className = 'arc-btn arc-btn-green';
+        cmpBtn.textContent = 'COMPARER';
+        cmpBtn.setAttribute('data-tooltip', `Comparer tes scores jeu par jeu avec ${p.username}`);
+        cmpBtn.addEventListener('click', () => window.ArcadaAuth.openCompareModal(p.id, data));
+        acts.appendChild(cmpBtn);
+      }
+      if (window.ArcadaFriends && snap.user && snap.user.id !== p.id) {
+        acts.appendChild(window.ArcadaFriends.createFriendActionButton(p));
+      }
+      const backBtn = document.createElement('a');
+      backBtn.href = 'profile.html';
+      backBtn.className = 'arc-btn arc-btn-cyan';
+      backBtn.textContent = 'MON PROFIL';
+      acts.appendChild(backBtn);
+
+      topRow.append(left, acts);
+      card.appendChild(topRow);
+      shell.appendChild(card);
+
+      const scCard = document.createElement('section');
+      scCard.className = 'panel-card' + (themeItem && themeItem.themeClass ? ` ${themeItem.themeClass}` : '');
+      const scTitle = document.createElement('h2');
+      scTitle.textContent = `RECORDS DE ${p.username} (${scores.length} JEU${scores.length > 1 ? 'X' : ''})`;
+      scCard.appendChild(scTitle);
+      if (scores.length) {
+        const wrap = document.createElement('div');
+        wrap.className = 'lb-table-wrap';
+        const tbl = document.createElement('table');
+        tbl.className = 'lb-table';
+        tbl.innerHTML = '<thead><tr><th>JEU</th><th>RANG</th><th>SCORE</th></tr></thead>';
+        const tbody = document.createElement('tbody');
+        scores.forEach((s) => {
+          const g = gamesById.get(s.game_id);
+          const tr = document.createElement('tr');
+          const tdN = document.createElement('td'); tdN.textContent = g ? g.name : s.game_id;
+          const tdT = document.createElement('td'); tdT.appendChild(window.ArcadaRanks.createBadgeEl(window.ArcadaRanks.getGameTier(s.game_id, s.best_score)));
+          const tdS = document.createElement('td'); tdS.style.color = '#facc15'; tdS.style.fontWeight = '700'; tdS.textContent = window.ArcadaAuth.formatScore(s.best_score, s.score_unit, s.sort_order);
+          tr.append(tdN, tdT, tdS);
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        scCard.appendChild(wrap);
+      } else {
+        const emp = document.createElement('p');
+        emp.style.cssText = 'font-size:0.7rem;color:#94a3c4;';
+        emp.textContent = 'Aucun score classé enregistré pour le moment.';
+        scCard.appendChild(emp);
+      }
+      shell.appendChild(scCard);
+      profileRoot.appendChild(shell);
+    }
 
     async function renderProfilePage(snap) {
       profileRoot.innerHTML = '';
@@ -132,6 +262,11 @@
         warn.textContent = 'Backend Supabase non encore activé : renseigne config/supabase-config.js (voir SUPABASE_SETUP.md).';
         card.appendChild(warn);
         profileRoot.appendChild(card);
+        return;
+      }
+
+      if (viewedUserIdParam && (!snap.user || viewedUserIdParam !== snap.user.id)) {
+        await renderOtherPlayerProfile(viewedUserIdParam, snap);
         return;
       }
 
