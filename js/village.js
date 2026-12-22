@@ -1004,6 +1004,7 @@
     seated: false,
     activityState: 'village',
     cfg: Object.assign({}, DEFAULT_AVATAR_CFG),
+    auraId: null,
     bubbleText: '',
     bubbleTimer: 0
   };
@@ -4358,6 +4359,136 @@
     }
   }
 
+  // ==================== AURA / PETITE FLAMME PIXEL ART SUR LES PERSONNAGES (VILLAGE & ONLINE) ====================
+  const AURA_VILLAGE_PALETTES = {
+    au_cyan_halo:      { outer: '#0891b2', mid: '#22d3ee', core: '#e0f2fe', spark: '#67e8f9', style: 'halo' },
+    au_emerald_sparks: { outer: '#15803d', mid: '#22c55e', core: '#dcfce7', spark: '#4ade80', style: 'orbs' },
+    au_flame_crimson:  { outer: '#dc2626', mid: '#f97316', core: '#fef08a', spark: '#ef4444', style: 'flames' },
+    au_frost_orbit:    { outer: '#0284c7', mid: '#38bdf8', core: '#f0f9ff', spark: '#bae6fd', style: 'orbs' },
+    au_plasma_orbs:    { outer: '#7e22ce', mid: '#a855f7', core: '#e0f2fe', spark: '#22d3ee', style: 'orbs' },
+    au_solar_crown:    { outer: '#d97706', mid: '#facc15', core: '#fef9c3', spark: '#fb923c', style: 'flames' },
+    au_void_pulse:     { outer: '#1e1b4b', mid: '#ff2a85', core: '#22d3ee', spark: '#ff2a85', style: 'void' },
+    au_prism_nova:     { outer: '#22d3ee', mid: '#ff2a85', core: '#fef08a', spark: '#4ade80', style: 'prism' }
+  };
+  const AURA_PRISM_COLS = ['#22d3ee', '#ff2a85', '#facc15', '#4ade80', '#a855f7'];
+
+  function resolveVillageAuraPalette(auraId) {
+    if (!auraId || typeof auraId !== 'string') return null;
+    const base = AURA_VILLAGE_PALETTES[auraId];
+    if (base) {
+      if (base.style === 'prism') {
+        const idx = Math.floor(animTime * 6) % AURA_PRISM_COLS.length;
+        return {
+          outer: AURA_PRISM_COLS[idx],
+          mid: AURA_PRISM_COLS[(idx + 1) % AURA_PRISM_COLS.length],
+          core: '#ffffff',
+          spark: AURA_PRISM_COLS[(idx + 2) % AURA_PRISM_COLS.length],
+          style: 'prism'
+        };
+      }
+      return base;
+    }
+    if (window.ArcadaShop && typeof window.ArcadaShop.getItemById === 'function') {
+      const item = window.ArcadaShop.getItemById(auraId);
+      if (item && item.category === 'aura' && Array.isArray(item.colors)) {
+        return {
+          outer: item.colors[0] || '#22d3ee',
+          mid: item.colors[1] || '#38bdf8',
+          core: item.colors[2] || '#ffffff',
+          spark: item.colors[1] || '#22d3ee',
+          style: item.style || 'flames'
+        };
+      }
+    }
+    return null;
+  }
+
+  function drawCharacterAuraBack(c, x, y, auraId, bob) {
+    const pal = resolveVillageAuraPalette(auraId);
+    if (!pal) return;
+    const fTick = Math.floor(animTime * 10);
+    const flickerA = fTick & 1;
+    const flickerB = (fTick + 1) % 3;
+
+    // 1. Discret anneau d'aura lumineux au sol sous les pieds
+    c.globalAlpha = 0.34;
+    c.fillStyle = pal.outer;
+    c.fillRect(x + 1, y + 19, 14, 3);
+    c.globalAlpha = 0.55;
+    c.fillStyle = pal.mid;
+    c.fillRect(x + 2 + flickerA, y + 20, 12 - flickerA * 2, 1);
+    c.globalAlpha = 1;
+
+    // 2. Petites flammèches pixel art de fond qui ondulent autour de la silhouette
+    const lH = 3 + (fTick % 3);
+    const rH = 3 + ((fTick + 1) % 3);
+    // Flanc gauche (derrière l'épaule)
+    c.fillStyle = pal.outer;
+    c.fillRect(x - 1, y + 14 - lH + bob, 3, lH + 2);
+    c.fillStyle = pal.mid;
+    c.fillRect(x, y + 15 - lH + bob, 2, Math.max(2, lH));
+    // Flanc droit (derrière l'épaule)
+    c.fillStyle = pal.outer;
+    c.fillRect(x + 14, y + 14 - rH + bob, 3, rH + 2);
+    c.fillStyle = pal.mid;
+    c.fillRect(x + 14, y + 15 - rH + bob, 2, Math.max(2, rH));
+
+    // Effet spécifique halo / néant : fines décharges pixel en haut-arrière
+    if (pal.style === 'halo' || pal.style === 'void' || pal.style === 'prism') {
+      c.globalAlpha = 0.72;
+      c.fillStyle = pal.spark;
+      c.fillRect(x + 2, y - 1 - flickerA + bob, 2, 1);
+      c.fillRect(x + 12, y - 2 + (flickerB === 0 ? 0 : 1) + bob, 2, 1);
+      c.globalAlpha = 1;
+    }
+  }
+
+  function drawCharacterAuraFront(c, x, y, auraId, bob) {
+    const pal = resolveVillageAuraPalette(auraId);
+    if (!pal) return;
+    const fTick = Math.floor(animTime * 11);
+    const fStep = fTick % 4;
+    const sway = fStep === 1 ? 1 : (fStep === 3 ? -1 : 0);
+    const hover = Math.round(Math.sin(animTime * 5.2) * 1);
+
+    // Petite flamme pixel art animée bien visible flottant au côté du personnage
+    const fx = x + 15;
+    const fy = y + 8 + bob + hover;
+    // Base sombre / contour léger (pour ressortir sur tout fond)
+    c.fillStyle = pal.outer;
+    c.fillRect(fx, fy + 2, 4, 4);
+    c.fillRect(fx + 1, fy + 1, 2, 5);
+    // Pointe qui vacille
+    c.fillRect(fx + 1 + (sway > 0 ? 1 : 0), fy - (fStep & 1), 2, 2);
+    // Corps lumineux de la flamme
+    c.fillStyle = pal.mid;
+    c.fillRect(fx + 1, fy + 2, 2, 3);
+    c.fillRect(fx + 1 + (sway < 0 ? 0 : 1), fy + 1, 1, 2);
+    // Cœur brillant 1x2
+    c.fillStyle = pal.core;
+    c.fillRect(fx + 1, fy + 3, 2, 2);
+
+    // Micro-braise qui s'élève en boucle au-dessus de la petite flamme
+    const emberProg = (animTime * 1.65) % 1;
+    const emberY = Math.round(fy - 1 - emberProg * 7);
+    const emberX = fx + 1 + (Math.floor(animTime * 6) & 1);
+    c.globalAlpha = Math.max(0.15, 1 - emberProg);
+    c.fillStyle = pal.spark;
+    c.fillRect(emberX, emberY, 1, 1);
+    c.globalAlpha = 1;
+
+    // 2e petite braise / orbe pixel en orbite douce devant le personnage
+    const orbAng = animTime * 3.1;
+    if (Math.sin(orbAng) > -0.15) {
+      const ox = Math.round(x + 8 + Math.cos(orbAng) * 9);
+      const oy = Math.round(y + 13 + bob + Math.sin(orbAng * 2) * 2);
+      c.fillStyle = pal.mid;
+      c.fillRect(ox - 1, oy, 2, 2);
+      c.fillStyle = pal.core;
+      c.fillRect(ox - 1, oy, 1, 1);
+    }
+  }
+
   // ==================== SPRITE RPG 16-BIT (SILHOUETTE HOMME / FEMME + TAILLE ENFANT/ÂGÉ + INSTRUMENTS) ====================
   function drawPixelCharacter(c, cx, cy, cfg, dir, walkFrame, isWalking, opts = null) {
     const scale = (opts && typeof opts.scale === 'number') ? opts.scale : 1.0;
@@ -4379,6 +4510,7 @@
     const isFemale = Boolean(cfg && cfg.gender === 'female');
     const instrument = (opts && opts.instrument) || null;
     const rodDir = (opts && opts.rodDir) || 0;
+    const auraId = (opts && opts.auraId) || null;
 
     const x = Math.round(cx) - 8;
     const y = Math.round(cy) - 20 + (seated ? 2 : 0);
@@ -4395,6 +4527,10 @@
       c.fillStyle = 'rgba(0, 0, 0, 0.45)';
       c.fillRect(x + 3, y + 20, 10, 3);
       c.fillRect(x + 4, y + 19, 8, 4);
+    }
+
+    if (auraId) {
+      drawCharacterAuraBack(c, x, y, auraId, bob);
     }
 
     if (isSide) {
@@ -4726,6 +4862,10 @@
       c.fillStyle = '#b45309'; c.fillRect(cxMug + 1, cyMug + 2, 3, 3);
       c.fillStyle = '#fef9c3'; c.fillRect(cxMug + 1, cyMug + 1, 3, 2);
     }
+
+    if (auraId) {
+      drawCharacterAuraFront(c, x, y, auraId, bob);
+    }
   }
 
   function drawAccessorySide(c, x, y, bob, cfg, dir, eyeX) {
@@ -4936,8 +5076,20 @@
       const map = await window.ArcadaAuth.getProfilesAvatarConfigs(missing);
       Object.keys(map).forEach((uid) => profileAvatarCache.set(uid, map[uid]));
       siteActivityPlayers.forEach((sp) => {
-        if (sp.userId && map[sp.userId] && map[sp.userId].avatar_config) {
-          sp.cfg = normalizeAvatarCfg(map[sp.userId].avatar_config, sp.username);
+        if (sp.userId && map[sp.userId]) {
+          if (map[sp.userId].avatar_config) {
+            sp.cfg = normalizeAvatarCfg(map[sp.userId].avatar_config, sp.username);
+          }
+          if (map[sp.userId].equipped_cosmetics && map[sp.userId].equipped_cosmetics.aura) {
+            sp.auraId = map[sp.userId].equipped_cosmetics.aura;
+          }
+        }
+      });
+      remotePlayers.forEach((rp) => {
+        if (rp.userId && map[rp.userId]) {
+          if (!rp.auraId && map[rp.userId].equipped_cosmetics && map[rp.userId].equipped_cosmetics.aura) {
+            rp.auraId = map[rp.userId].equipped_cosmetics.aura;
+          }
         }
       });
     } catch (_) {}
@@ -5023,7 +5175,10 @@
         ? normalizeAvatarCfg(cached.avatar_config)
         : normalizeAvatarCfg(null, p.username);
 
-      drawPixelCharacter(c, slot.x, slot.y, cfg, 'down', 0, false, { scale: slot.scale });
+      const pAuraId = (p.equipped_cosmetics && p.equipped_cosmetics.aura)
+        || (cached && cached.equipped_cosmetics && cached.equipped_cosmetics.aura)
+        || null;
+      drawPixelCharacter(c, slot.x, slot.y, cfg, 'down', 0, false, { scale: slot.scale, auraId: pAuraId });
 
       // Petit poussin jaune pixel art animé directement posé sur la tête du 1er agrandi !
       if (slot.isFirst) {
@@ -6140,7 +6295,8 @@
           fn: () => {
             drawPixelCharacter(ctx, sp.x, sp.y, sp.cfg, sp.dir, 0, false, {
               seated: sp.seated,
-              activityState: sp.activityState
+              activityState: sp.activityState,
+              auraId: sp.auraId || null
             });
             drawNameAndBadges(ctx, sp.x, sp.y - 23, sp.username, false, sp.activityState === 'playing' ? '#4ade80' : '#c084fc');
           }
@@ -6158,7 +6314,8 @@
         fn: () => {
           drawPixelCharacter(ctx, dx, dy, rp.cfg || DEFAULT_AVATAR_CFG, rp.dir, rp.walkFrame, rp.isWalking, {
             seated: false,
-            activityState: rp.activityState || 'village'
+            activityState: rp.activityState || 'village',
+            auraId: rp.auraId || null
           });
           const isRpHost = isPrivateLobby && lobbyHostKey && rp.id === lobbyHostKey;
           drawNameAndBadges(ctx, dx, dy - 23, rp.username, false, isRpHost ? '#facc15' : null);
@@ -6173,7 +6330,8 @@
       fn: () => {
         drawPixelCharacter(ctx, me.x, me.y, me.cfg, me.dir, me.walkFrame, me.isWalking, {
           seated: me.seated,
-          activityState: me.activityState
+          activityState: me.activityState,
+          auraId: me.auraId || null
         });
         const isMeHost = isPrivateLobby && lobbyHostKey && me.id === lobbyHostKey;
         drawNameAndBadges(ctx, me.x, me.y - 23, me.username, true, isMeHost ? '#facc15' : null);
@@ -8247,6 +8405,9 @@
       } else {
         me.cfg = loadLocalAvatarCfg();
       }
+      const eq = (prof.equipped_cosmetics && typeof prof.equipped_cosmetics === 'object') ? prof.equipped_cosmetics : {};
+      const shopSnap = (window.ArcadaShop && typeof window.ArcadaShop.getSnapshot === 'function') ? window.ArcadaShop.getSnapshot() : null;
+      me.auraId = eq.aura || (shopSnap && shopSnap.equipped && shopSnap.equipped.aura) || null;
     } else {
       me.userId = null;
       if (isPrivateLobby && window.ArcadaOnline) {
@@ -8257,6 +8418,7 @@
       }
       me.avatarUrl = null;
       me.cfg = loadLocalAvatarCfg();
+      me.auraId = null;
     }
   }
 
@@ -8265,7 +8427,8 @@
     try {
       const trackPayload = {
         key: me.id, userId: me.userId, username: me.username,
-        avatarUrl: me.avatarUrl, activityState: me.activityState, cfg: me.cfg
+        avatarUrl: me.avatarUrl, activityState: me.activityState, cfg: me.cfg,
+        auraId: me.auraId || null
       };
       if (isPrivateLobby) {
         trackPayload.joinedAt = lobbyJoinedAt;
@@ -8294,7 +8457,8 @@
           vy: forceZeroVel ? 0 : (Math.round(me.vy * 10) / 10),
           angle: Math.round(ang * 100) / 100, dir: me.dir,
           isWalking: forceZeroVel ? false : me.isWalking,
-          activityState: me.activityState, cfg: me.cfg
+          activityState: me.activityState, cfg: me.cfg,
+          auraId: me.auraId || null
         }
       });
       if (window.NetSmooth) window.NetSmooth.recordTx();
@@ -8307,11 +8471,14 @@
     const cfg = info.cfg
       ? normalizeAvatarCfg(info.cfg, uname)
       : (cached && cached.avatar_config ? normalizeAvatarCfg(cached.avatar_config, uname) : normalizeAvatarCfg(null, uname));
-    if (info.userId && !info.cfg) hydrateAvatarConfigs([info.userId]);
+    const auraId = (info.auraId !== undefined ? info.auraId : null)
+      || (cached && cached.equipped_cosmetics && cached.equipped_cosmetics.aura)
+      || null;
+    if (info.userId && (!info.cfg || info.auraId === undefined)) hydrateAvatarConfigs([info.userId]);
     const rp = {
       id: key, userId: info.userId || null, username: uname, avatarUrl: info.avatarUrl || null,
       dir: info.dir || 'down', walkFrame: 0, isWalking: false, remoteWalking: Boolean(info.isWalking),
-      activityState: info.activityState || 'village', cfg, bubbleText: '', bubbleTimer: 0, lastSyncAt: performance.now()
+      activityState: info.activityState || 'village', cfg, auraId, bubbleText: '', bubbleTimer: 0, lastSyncAt: performance.now()
     };
     if (allowCoords && typeof info.x === 'number' && typeof info.y === 'number' && window.NetSmooth) {
       const cx = Math.max(20, Math.min(WORLD_W - 20, info.x));
@@ -8343,13 +8510,14 @@
       const cfg = u.avatarConfig
         ? normalizeAvatarCfg(u.avatarConfig, u.username)
         : (cached && cached.avatar_config ? normalizeAvatarCfg(cached.avatar_config, u.username) : normalizeAvatarCfg(null, u.username));
-      if (u.userId && !u.avatarConfig && !cached) idsToHydrate.push(u.userId);
+      const spAuraId = (cached && cached.equipped_cosmetics && cached.equipped_cosmetics.aura) || null;
+      if (u.userId && !cached) idsToHydrate.push(u.userId);
 
       siteActivityPlayers.set(u.key, {
         id: u.key, userId: u.userId || null, username: sanitizeText(u.username || 'JOUEUR', 24),
         avatarUrl: u.avatarUrl || null, x: spot.x, y: spot.y, dir: spot.dir || 'down',
         seated: Boolean(isPlaying), activityState: isPlaying ? 'playing' : 'browsing',
-        activityLabel: u.activity || (isPlaying ? 'En partie' : 'Explore Arcada'), cfg
+        activityLabel: u.activity || (isPlaying ? 'En partie' : 'Explore Arcada'), cfg, auraId: spAuraId
       });
     });
 
@@ -8392,6 +8560,7 @@
           if (info.avatarUrl) existing.avatarUrl = info.avatarUrl;
           if (info.cfg) existing.cfg = normalizeAvatarCfg(info.cfg, existing.username);
           if (info.activityState) existing.activityState = info.activityState;
+          if (info.auraId !== undefined) existing.auraId = info.auraId || null;
         } else {
           newPeerDetected = true;
           remotePlayers.set(k, createRemotePlayer(k, info, false));
@@ -8425,6 +8594,7 @@
         if (typeof p.isWalking === 'boolean') existing.remoteWalking = p.isWalking;
         if (p.activityState) existing.activityState = p.activityState;
         if (p.cfg) existing.cfg = normalizeAvatarCfg(p.cfg, existing.username);
+        if (p.auraId !== undefined) existing.auraId = p.auraId || null;
         if (p.username) existing.username = sanitizeText(p.username, 24);
         if (p.avatarUrl) existing.avatarUrl = p.avatarUrl;
         existing.lastSyncAt = performance.now();
@@ -8764,6 +8934,16 @@
       });
       if (typeof window.ArcadaAuth.onOnlineCount === 'function') {
         window.ArcadaAuth.onOnlineCount(() => syncSiteActivityAvatars());
+      }
+      if (window.ArcadaShop && typeof window.ArcadaShop.onChange === 'function') {
+        window.ArcadaShop.onChange((snap) => {
+          const nextAura = (snap && snap.equipped && snap.equipped.aura) || null;
+          if (nextAura !== me.auraId) {
+            me.auraId = nextAura;
+            syncPresenceTrack();
+            broadcastMyPosition(true);
+          }
+        });
       }
     } else {
       me.cfg = loadLocalAvatarCfg();

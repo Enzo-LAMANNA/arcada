@@ -469,8 +469,14 @@
     try {
       let { data, error } = await client
         .from('profiles')
-        .select('id, username, avatar_url, avatar_config')
+        .select('id, username, avatar_url, avatar_config, equipped_cosmetics, admin_custom_tag, admin_custom_tag_color')
         .in('id', cleanIds);
+      if (error) {
+        ({ data, error } = await client
+          .from('profiles')
+          .select('id, username, avatar_url, avatar_config')
+          .in('id', cleanIds));
+      }
       if (error) {
         ({ data, error } = await client
           .from('profiles')
@@ -481,11 +487,21 @@
       const out = {};
       data.forEach((row) => {
         if (row && row.id) {
-          out[String(row.id)] = {
+          const eq = (row.equipped_cosmetics && typeof row.equipped_cosmetics === 'object') ? row.equipped_cosmetics : {};
+          const uidStr = String(row.id);
+          out[uidStr] = {
             username: row.username || '',
             avatar_url: row.avatar_url || null,
-            avatar_config: (row.avatar_config && typeof row.avatar_config === 'object') ? row.avatar_config : null
+            avatar_config: (row.avatar_config && typeof row.avatar_config === 'object') ? row.avatar_config : null,
+            equipped_cosmetics: eq
           };
+          const prevCos = playerCosmeticsMap.get(uidStr) || {};
+          playerCosmeticsMap.set(uidStr, {
+            ...prevCos,
+            equipped_cosmetics: Object.keys(eq).length ? eq : (prevCos.equipped_cosmetics || {}),
+            admin_custom_tag: row.admin_custom_tag ?? prevCos.admin_custom_tag ?? null,
+            admin_custom_tag_color: row.admin_custom_tag_color ?? prevCos.admin_custom_tag_color ?? null
+          });
         }
       });
       return out;
@@ -1115,7 +1131,7 @@
       }
       const isDuoFrame = /[?&]duo=/.test(window.location.search || '');
       if (!window.ArcadaChat && !isDuoFrame) {
-        loadScriptOnce(`${root}js/chat.js?v=11`).catch(() => {});
+        loadScriptOnce(`${root}js/chat.js?v=12`).catch(() => {});
       }
 
       if (!isConfigured()) {

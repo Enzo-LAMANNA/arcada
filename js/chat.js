@@ -273,7 +273,7 @@
         const row = document.createElement('div');
         row.className = 'arc-chat-msg' + (mentionedMe ? ' is-mention-me' : (isMine ? ' is-mine' : ''));
 
-        row.appendChild(window.ArcadaAuth.createAvatarEl({ username: m.username, avatar_url: m.avatar_url }));
+        row.appendChild(window.ArcadaAuth.createAvatarEl({ id: m.sender_id, username: m.username, avatar_url: m.avatar_url }));
 
         const col = document.createElement('div');
         col.className = 'arc-chat-msg-col';
@@ -472,7 +472,7 @@
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'arc-dm-conv-item';
-        item.appendChild(window.ArcadaAuth.createAvatarEl({ username: c.username, avatar_url: c.avatar_url }));
+        item.appendChild(window.ArcadaAuth.createAvatarEl({ id: c.other_user_id, username: c.username, avatar_url: c.avatar_url }));
         const info = document.createElement('div');
         info.className = 'arc-dm-conv-info';
 
@@ -482,6 +482,9 @@
         nm.appendChild(window.ArcadaAuth.createFlagEl(c.country_code, 'sm'));
         const sp = document.createElement('span');
         sp.textContent = c.username;
+        if (window.ArcadaAuth && window.ArcadaAuth.applyUsernameStyle) {
+          window.ArcadaAuth.applyUsernameStyle(sp, { id: c.other_user_id, username: c.username });
+        }
         nm.appendChild(sp);
         const spb = window.ArcadaAuth.createSpecialBadge && window.ArcadaAuth.createSpecialBadge(c.username, { compact: true });
         if (spb) nm.appendChild(spb);
@@ -654,6 +657,10 @@
     const res = await window.ArcadaAuth.getGlobalChat(60);
     schemaMissing = Boolean(res.missingSchema);
     globalMessages = res.rows || [];
+    if (globalMessages.length && window.ArcadaAuth && typeof window.ArcadaAuth.getProfilesAvatarConfigs === 'function') {
+      const senderIds = [...new Set(globalMessages.map((m) => m && m.sender_id).filter(Boolean))];
+      if (senderIds.length) await window.ArcadaAuth.getProfilesAvatarConfigs(senderIds).catch(() => {});
+    }
     if (isOpen && activeTab === 'global') {
       renderGlobalTab();
       const snap = window.ArcadaAuth.getState();
@@ -665,6 +672,10 @@
 
   async function refreshDmConversations() {
     dmConversations = await window.ArcadaAuth.getDmConversations();
+    if (dmConversations.length && window.ArcadaAuth && typeof window.ArcadaAuth.getProfilesAvatarConfigs === 'function') {
+      const otherIds = [...new Set(dmConversations.map((c) => c && c.other_user_id).filter(Boolean))];
+      if (otherIds.length) await window.ArcadaAuth.getProfilesAvatarConfigs(otherIds).catch(() => {});
+    }
     if (isOpen && activeTab === 'dm' && !activePartner) {
       renderDmListTab();
     }

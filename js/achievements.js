@@ -230,9 +230,9 @@
       tier: 'arcadien',
       category: 'general',
       iconId: 'tier-x',
-      title: 'Anomalie Rang X',
-      desc: 'Atteindre le rang mondial ultime X à 5 000 000 PTS.',
-      rewardAc: 3000,
+      title: 'X',
+      desc: 'Atteindre le rang mondial ultime X (5 000 000+ PTS au Score Mondial).',
+      rewardAc: 1000000,
       check: (c) => c.globalTierOrder >= 9 || c.globalScore >= 5000000
     },
     {
