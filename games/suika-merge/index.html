@@ -1,0 +1,1874 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Jeu de la Pastèque — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='4' y='2' width='8' height='12' fill='%2316a34a'/><rect x='2' y='4' width='12' height='8' fill='%2316a34a'/><rect x='3' y='3' width='10' height='10' fill='%2322c55e'/><rect x='5' y='3' width='2' height='10' fill='%2314532d'/><rect x='9' y='3' width='2' height='10' fill='%2314532d'/><rect x='4' y='5' width='8' height='6' fill='%23ff2a6d'/><rect x='6' y='6' width='1' height='1' fill='%23090d22'/><rect x='9' y='6' width='1' height='1' fill='%23090d22'/><rect x='7' y='9' width='2' height='1' fill='%23ffe4e6'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=33">
+  <style>
+    #gameCanvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .suika-stage {
+      max-width: 800px;
+    }
+    .suika-hud {
+      max-width: 800px;
+    }
+    .suika-keys {
+      max-width: 800px;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ JEU DE LA PASTÈQUE</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>JEU DE LA PASTÈQUE</h1>
+      <p>Catégorie PUZZLE — Fusionne les fruits pixel art Night City pour créer un maximum de Pastèques</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnPause" class="ctrl-btn" data-tooltip="Mettre la partie en pause (P ou Entrée)">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart" data-tooltip="Recommencer une nouvelle partie">REJOUER</button>
+    </div>
+
+    <div class="hud-bar suika-hud">
+      <div class="hud-item">
+        <span class="hud-label">PASTÈQUES</span>
+        <span class="hud-value" style="color: var(--green)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">POINTS</span>
+        <span class="hud-value" style="color: var(--yellow)" id="visualPtsEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">MEILLEUR</span>
+        <span class="hud-value" style="color: var(--cyan)" id="bestEl">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage suika-stage">
+      <canvas id="gameCanvas" width="780" height="620"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">JEU DE LA PASTÈQUE</h2>
+        <p class="overlay-sub" id="overlaySub">Lâche les fruits dans le bocal néon et fusionne deux fruits identiques jusqu'à la Pastèque.<br>Seul le nombre de Pastèques réalisées compte pour le classement Arcada !</p>
+        <button type="button" class="btn-start" id="btnStart">JOUER</button>
+      </div>
+    </div>
+
+    <div class="keys-help suika-keys">
+      <span><strong>VISER :</strong> Souris ou Flèches / A-D / Q-D</span>
+      <span><strong>LÂCHER :</strong> Clic ou Espace / Bas</span>
+      <span><strong>PAUSE :</strong> P ou Entrée</span>
+      <span><strong>PLEIN ÉCRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=53"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const GAME_ID = 'suika-merge';
+    const BEST_KEY = 'arcada_suika_merge_best';
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const visualPtsEl = document.getElementById('visualPtsEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const btnRestart = document.getElementById('btnRestart');
+
+    const W = canvas.width;   // 780
+    const H = canvas.height;  // 620
+
+    // Géométrie du bocal central
+    const JAR_LEFT = 210;
+    const JAR_RIGHT = 570;
+    const JAR_TOP = 96;
+    const JAR_BOTTOM = 584;
+    const JAR_W = JAR_RIGHT - JAR_LEFT; // 360
+    const JAR_H = JAR_BOTTOM - JAR_TOP; // 488
+    const DANGER_Y = 128;
+    const DROPPER_Y = 56;
+
+    // Constantes physiques
+    const SUBSTEPS = 6;
+    const GRAVITY = 1080;
+    const MAX_VEL = 1100;
+    const DROP_COOLDOWN = 0.42;
+    const DANGER_LIMIT = 2.2;
+    const GRACE_AGE = 1.2;
+
+    // 11 fruits de la Cerise à la Pastèque
+    const FRUITS = [
+      {
+        tier: 0, name: 'CERISE', r: 14, grid: 20, pts: 2,
+        out: '#5b0b1b', dark: '#991b1b', main: '#dc2626', hi: '#fca5a5', cheek: '#fda4af',
+        juice: '#ef4444', type: 'cherry'
+      },
+      {
+        tier: 1, name: 'FRAISE', r: 19, grid: 24, pts: 4,
+        out: '#660c1f', dark: '#b91c1c', main: '#f43f5e', hi: '#fecdd3', cheek: '#fde047',
+        juice: '#fb7185', type: 'strawberry'
+      },
+      {
+        tier: 2, name: 'RAISIN', r: 24, grid: 26, pts: 8,
+        out: '#2e0854', dark: '#6b21a8', main: '#9333ea', hi: '#d8b4fe', cheek: '#f0abfc',
+        juice: '#a855f7', type: 'grape'
+      },
+      {
+        tier: 3, name: 'MANDARINE', r: 29, grid: 28, pts: 16,
+        out: '#662605', dark: '#c2410c', main: '#f59e0b', hi: '#fde047', cheek: '#fb7185',
+        juice: '#fbbf24', type: 'tangerine'
+      },
+      {
+        tier: 4, name: 'ORANGE', r: 35, grid: 32, pts: 32,
+        out: '#692004', dark: '#c2410c', main: '#f97316', hi: '#fed7aa', cheek: '#fda4af',
+        juice: '#fb923c', type: 'orange'
+      },
+      {
+        tier: 5, name: 'POMME', r: 42, grid: 36, pts: 64,
+        out: '#59081b', dark: '#9f1239', main: '#e11d48', hi: '#ffe4e6', cheek: '#fda4af',
+        juice: '#f43f5e', type: 'apple'
+      },
+      {
+        tier: 6, name: 'POIRE', r: 49, grid: 38, pts: 128,
+        out: '#283d09', dark: '#4d7c0f', main: '#a3e635', hi: '#ecfccb', cheek: '#fde047',
+        juice: '#bef264', type: 'pear'
+      },
+      {
+        tier: 7, name: 'PÊCHE', r: 56, grid: 42, pts: 256,
+        out: '#6e112b', dark: '#e11d48', main: '#fb7185', hi: '#fff1f2', cheek: '#fda4af',
+        juice: '#fda4af', type: 'peach'
+      },
+      {
+        tier: 8, name: 'ANANAS', r: 64, grid: 44, pts: 512,
+        out: '#573204', dark: '#b45309', main: '#eab308', hi: '#fef08a', cheek: '#fb923c',
+        juice: '#facc15', type: 'pineapple'
+      },
+      {
+        tier: 9, name: 'MELON', r: 74, grid: 48, pts: 1024,
+        out: '#0d3d22', dark: '#15803d', main: '#4ade80', hi: '#dcfce7', cheek: '#f9a8d4',
+        juice: '#86efac', type: 'melon'
+      },
+      {
+        tier: 10, name: 'PASTÈQUE', r: 86, grid: 52, pts: 2048,
+        out: '#052e16', dark: '#14532d', main: '#22c55e', hi: '#86efac', cheek: '#ff2a85',
+        juice: '#ff2a6d', type: 'watermelon'
+      }
+    ];
+
+    // Couleurs du skin équipé
+    function getSkinPalette() {
+      const sk = window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function'
+        ? window.ArcadaSkinEngine.getEquippedGameSkin(GAME_ID)
+        : null;
+      if (sk && sk.palette) {
+        return {
+          primary: sk.palette.primary || '#22d3ee',
+          secondary: sk.palette.secondary || '#a855f7',
+          accent: sk.palette.accent || '#4ade80',
+          glow: sk.palette.glow || sk.palette.primary || '#22d3ee'
+        };
+      }
+      return {
+        primary: '#22d3ee',
+        secondary: '#a855f7',
+        accent: '#4ade80',
+        glow: '#22d3ee'
+      };
+    }
+
+    // ==================== SYNTHÉTISEUR WEBAUDIO 8-BIT ====================
+    let audioCtx = null;
+
+    function isSoundMuted() {
+      try {
+        if (window.ArcadaAudio && typeof window.ArcadaAudio.isMuted === 'function') {
+          return Boolean(window.ArcadaAudio.isMuted());
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function ensureAudio() {
+      if (isSoundMuted()) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, dur, type, vol, slideTo, delaySec) {
+      const ac = ensureAudio();
+      if (!ac) return;
+      const now = ac.currentTime + (delaySec || 0);
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = type || 'square';
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + dur);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol || 0.08, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    function sfxDrop(tier) {
+      const base = 300 - tier * 18;
+      playTone(base, 0.075, 'triangle', 0.09, base * 0.65, 0);
+    }
+
+    function sfxMerge(newTier, combo) {
+      const notes = [330, 370, 415, 440, 494, 554, 622, 659, 740, 831, 988];
+      const base = (notes[Math.min(notes.length - 1, newTier)] || 440) * (1 + Math.min(combo, 6) * 0.04);
+      playTone(base, 0.11, 'triangle', 0.11, base * 1.35, 0);
+      playTone(base * 1.5, 0.09, 'square', 0.045, base * 1.75, 0.03);
+    }
+
+    function sfxWatermelon(isSuper) {
+      const arp = isSuper
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+        : [523.25, 659.25, 783.99, 987.77, 1046.5];
+      for (let i = 0; i < arp.length; i++) {
+        playTone(arp[i], 0.16, i % 2 === 0 ? 'square' : 'triangle', 0.075, null, i * 0.055);
+      }
+    }
+
+    function sfxDangerTick() {
+      playTone(190, 0.07, 'square', 0.045, 140, 0);
+    }
+
+    function sfxGameOver() {
+      const seq = [392, 349.23, 311.13, 261.63];
+      for (let i = 0; i < seq.length; i++) {
+        playTone(seq[i], 0.22, 'triangle', 0.09, seq[i] * 0.92, i * 0.12);
+      }
+    }
+
+    // ==================== PRÉ-RENDU 100% PIXEL ART DES 11 FRUITS ====================
+    const fruitSprites = [];
+
+    function buildFruitSprite(def) {
+      const size = def.grid;
+      const off = document.createElement('canvas');
+      off.width = size;
+      off.height = size;
+      const g = off.getContext('2d');
+      g.imageSmoothingEnabled = false;
+
+      const cx = (size - 1) * 0.5;
+      const cy = (size - 1) * 0.5;
+      // Rayon du corps en pixels dans la grille offscreen (aligné avec la hitbox circulaire)
+      const bodyR = size * 0.455;
+
+      function px(x, y, col) {
+        const ix = Math.floor(x);
+        const iy = Math.floor(y);
+        if (ix < 0 || iy < 0 || ix >= size || iy >= size) return;
+        g.fillStyle = col;
+        g.fillRect(ix, iy, 1, 1);
+      }
+
+      // 1. Corps circulaire pixel par pixel avec ombrage & motifs spécifiques
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > bodyR) continue;
+
+          let col = def.main;
+          const normDist = dist / bodyR;
+          const lightDot = (-dx * 0.65 - dy * 0.75) / bodyR;
+
+          // Contour sombre 1 pixel net
+          if (dist >= bodyR - 1.15) {
+            col = def.out;
+          } else {
+            // Motifs propres à chaque fruit
+            if (def.type === 'watermelon') {
+              // Rayures zigzag verticales vert foncé / émeraude
+              const wave = Math.sin(y * 0.55) * 1.1;
+              const stripe = Math.floor((x + wave) / 4.2) % 2 === 0;
+              col = stripe ? '#14532d' : '#16a34a';
+              if (lightDot > 0.32 && !stripe) col = '#4ade80';
+              if (lightDot < -0.35) col = '#0d3b1e';
+            } else if (def.type === 'melon') {
+              // Filet croisé pixel art
+              const gridA = Math.abs((x + y) % 6) === 0;
+              const gridB = Math.abs((x - y + 60) % 6) === 0;
+              col = def.main;
+              if (lightDot < -0.25) col = '#22c55e';
+              if (lightDot < -0.52) col = def.dark;
+              if (gridA || gridB) col = lightDot > 0 ? '#bbf7d0' : '#166534';
+            } else if (def.type === 'pineapple') {
+              // Quadrillage losanges dorés
+              const d1 = Math.abs((x + y) % 5) === 0;
+              const d2 = Math.abs((x - y + 60) % 5) === 0;
+              col = def.main;
+              if (lightDot < -0.32) col = '#ca8a04';
+              if (d1 || d2) col = '#92400e';
+              if (d1 && d2) col = '#fef08a';
+            } else if (def.type === 'peach') {
+              // Dégradé pêche rosé -> crème dorée + petite fente en haut
+              col = (y < cy - bodyR * 0.1 || x < cx) ? '#fda4af' : '#fb7185';
+              if (lightDot > 0.25) col = '#fed7aa';
+              if (lightDot < -0.38) col = def.dark;
+              if (Math.abs(dx) < 1.0 && dy < -bodyR * 0.25 && dy > -bodyR * 0.78) {
+                col = '#be123c';
+              }
+            } else if (def.type === 'pear') {
+              // Teinte vert pomme avec joue dorée
+              col = def.main;
+              if (dx > 0 && dy > 0 && normDist < 0.78) col = '#bef264';
+              if (dx > bodyR * 0.18 && dy > bodyR * 0.05 && normDist < 0.65) col = '#fde047';
+              if (lightDot < -0.38) col = def.dark;
+            } else if (def.type === 'grape') {
+              // Reflets multiples de grain de raisin
+              const cell = ((x >> 2) + (y >> 2)) % 2;
+              col = cell === 0 ? def.main : '#7e22ce';
+              if (lightDot < -0.35) col = def.dark;
+              if (lightDot > 0.35) col = '#a855f7';
+            } else if (def.type === 'strawberry') {
+              col = def.main;
+              if (lightDot < -0.35) col = def.dark;
+              // Graines jaunes pixel art
+              if (normDist < 0.78 && y > cy - bodyR * 0.35 && ((x + (y % 4 === 0 ? 2 : 0)) % 4 === 0) && (y % 4 === 0)) {
+                col = '#fef08a';
+              }
+            } else if (def.type === 'tangerine' || def.type === 'orange') {
+              col = def.main;
+              if (lightDot < -0.35) col = def.dark;
+              if (lightDot > 0.35) col = def.type === 'orange' ? '#fb923c' : '#fbbf24';
+              // Petits pores d'agrume discrets
+              if (normDist < 0.82 && ((x * 7 + y * 13) % 19 === 0)) {
+                col = def.dark;
+              }
+            } else {
+              // Cerise, Pomme
+              col = def.main;
+              if (lightDot < -0.34) col = def.dark;
+            }
+
+            // Reflet spéculaire pixel art en haut à gauche
+            const hx = cx - bodyR * 0.40;
+            const hy = cy - bodyR * 0.40;
+            const hDist = Math.sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy));
+            const hSize = Math.max(1.25, size * 0.075);
+            if (hDist <= hSize) {
+              col = def.hi;
+            } else if (hDist <= hSize + 1.1 && x <= hx + 1 && y <= hy + 1 && def.type !== 'pineapple') {
+              col = '#ffffff';
+            }
+          }
+
+          px(x, y, col);
+        }
+      }
+
+      // 2. Petites feuilles / tiges / couronnes en haut (dans le haut du sprite)
+      const topY = Math.round(cy - bodyR);
+      const midX = Math.round(cx);
+
+      if (def.type === 'strawberry') {
+        // Calice de feuilles vertes au sommet
+        for (let ox = -4; ox <= 4; ox++) {
+          px(midX + ox, topY + 1, '#15803d');
+          if (Math.abs(ox) <= 3) px(midX + ox, topY + 2, '#22c55e');
+          if (Math.abs(ox) % 2 === 0 && Math.abs(ox) <= 4) px(midX + ox, topY + 3, '#4ade80');
+        }
+        px(midX, topY, '#14532d');
+      } else if (def.type === 'pineapple') {
+        // Touffe verte d'ananas pixel art
+        const crownCols = ['#14532d', '#16a34a', '#4ade80'];
+        for (let ox = -5; ox <= 5; ox++) {
+          const h = 4 - Math.floor(Math.abs(ox) * 0.55);
+          for (let oy = 0; oy < h; oy++) {
+            px(midX + ox, topY + 2 - oy, crownCols[Math.min(2, oy)]);
+          }
+        }
+      } else if (def.type === 'melon') {
+        // Tige en T classique du melon
+        px(midX, topY + 1, '#14532d');
+        px(midX, topY + 2, '#166534');
+        px(midX - 2, topY, '#4ade80');
+        px(midX - 1, topY, '#22c55e');
+        px(midX, topY, '#166534');
+        px(midX + 1, topY, '#22c55e');
+        px(midX + 2, topY, '#4ade80');
+      } else if (def.type === 'watermelon') {
+        // Petite couronne / tige brillante de Pastèque
+        px(midX, topY, '#4ade80');
+        px(midX - 1, topY + 1, '#15803d');
+        px(midX, topY + 1, '#86efac');
+        px(midX + 1, topY + 1, '#15803d');
+      } else {
+        // Petite tige + feuille mignonne (cerise, raisin, mandarine, orange, pomme, poire, pêche)
+        px(midX, topY + 1, '#713f12');
+        px(midX, topY, '#854d0e');
+        px(midX + 1, topY, '#22c55e');
+        px(midX + 2, topY, '#4ade80');
+        px(midX + 2, topY + 1, '#16a34a');
+        if (size >= 32) {
+          px(midX + 3, topY + 1, '#4ade80');
+          px(midX - 1, topY + 1, '#15803d');
+        }
+      }
+
+      // 3. Visage kawaii discret en pixels (yeux + petites joues + sourire)
+      const eyeOffsetX = Math.max(2, Math.round(bodyR * 0.28));
+      const eyeY = Math.round(cy + bodyR * 0.04);
+      const eyeSize = size >= 38 ? 2 : 1;
+      const eyeCol = '#111827';
+
+      // Yeux
+      for (let ey = 0; ey < eyeSize; ey++) {
+        for (let ex = 0; ex < eyeSize; ex++) {
+          px(midX - eyeOffsetX + ex - (eyeSize > 1 ? 1 : 0), eyeY + ey, eyeCol);
+          px(midX + eyeOffsetX + ex, eyeY + ey, eyeCol);
+        }
+      }
+      // Mini éclat blanc dans les yeux pour les gros fruits
+      if (size >= 36) {
+        px(midX - eyeOffsetX - 1, eyeY, '#ffffff');
+        px(midX + eyeOffsetX, eyeY, '#ffffff');
+      }
+
+      // Joues rosées / lumineuses
+      const cheekX = eyeOffsetX + (eyeSize > 1 ? 2 : 1);
+      px(midX - cheekX, eyeY + eyeSize, def.cheek);
+      px(midX + cheekX + (eyeSize > 1 ? 1 : 0), eyeY + eyeSize, def.cheek);
+      if (size >= 42) {
+        px(midX - cheekX - 1, eyeY + eyeSize, def.cheek);
+        px(midX + cheekX + 2, eyeY + eyeSize, def.cheek);
+      }
+
+      // Sourire kawaii discret
+      const mouthY = eyeY + eyeSize + 1;
+      if (def.type === 'watermelon') {
+        // Grand sourire joyeux de la Pastèque
+        px(midX - 2, mouthY, eyeCol);
+        px(midX - 1, mouthY + 1, eyeCol);
+        px(midX, mouthY + 1, eyeCol);
+        px(midX + 1, mouthY + 1, eyeCol);
+        px(midX + 2, mouthY, eyeCol);
+        px(midX, mouthY, '#ff2a6d');
+      } else if (size >= 32) {
+        px(midX - 1, mouthY, eyeCol);
+        px(midX, mouthY + 1, eyeCol);
+        px(midX + 1, mouthY, eyeCol);
+      } else {
+        px(midX, mouthY, eyeCol);
+      }
+
+      return { canvas: off, size, bodyR };
+    }
+
+    for (let i = 0; i < FRUITS.length; i++) {
+      fruitSprites.push(buildFruitSprite(FRUITS[i]));
+    }
+
+    // ==================== DÉCOR NIGHT CITY LO-FI PRÉ-RENDU ====================
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    const bgCtx = bgCanvas.getContext('2d');
+    bgCtx.imageSmoothingEnabled = false;
+
+    const bgStars = [];
+    const bgWindows = [];
+
+    function buildNightCityBackground() {
+      // Ciel en bandes pixelisées Night City Lo-Fi
+      const bands = [
+        { y: 0, h: 110, col: '#050817' },
+        { y: 110, h: 110, col: '#080e24' },
+        { y: 220, h: 120, col: '#0c1433' },
+        { y: 340, h: 130, col: '#111a42' },
+        { y: 470, h: 150, col: '#161b47' }
+      ];
+      for (const b of bands) {
+        bgCtx.fillStyle = b.col;
+        bgCtx.fillRect(0, b.y, W, b.h);
+      }
+
+      // Effet dithering pixelisé entre les bandes de ciel
+      for (let i = 1; i < bands.length; i++) {
+        const y = bands[i].y;
+        bgCtx.fillStyle = bands[i].col;
+        for (let x = 0; x < W; x += 4) {
+          bgCtx.fillRect(x, y - 4, 2, 2);
+          bgCtx.fillRect(x + 2, y - 2, 2, 2);
+        }
+      }
+
+      // Lune pixel art croissante en haut à gauche du ciel
+      bgCtx.fillStyle = '#fef08a';
+      bgCtx.fillRect(154, 16, 10, 10);
+      bgCtx.fillRect(152, 18, 14, 6);
+      bgCtx.fillRect(156, 14, 6, 14);
+      bgCtx.fillStyle = '#050817';
+      bgCtx.fillRect(158, 15, 8, 8);
+      bgCtx.fillRect(160, 17, 6, 6);
+
+      // Étoiles fixes + étoiles scintillantes
+      let seed = 4219;
+      function rng() {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+
+      for (let i = 0; i < 65; i++) {
+        const sx = Math.floor(rng() * (W / 2)) * 2;
+        const sy = Math.floor(rng() * 140) * 2;
+        const twinkle = rng() > 0.55;
+        const col = rng() > 0.7 ? '#38bdf8' : (rng() > 0.5 ? '#f0abfc' : '#e2e8f0');
+        if (twinkle) {
+          bgStars.push({ x: sx, y: sy, col, phase: rng() * Math.PI * 2 });
+        } else {
+          bgCtx.fillStyle = col;
+          bgCtx.fillRect(sx, sy, 2, 2);
+        }
+      }
+
+      // Ligne d'horizon : gratte-ciels pixel art (2 plans)
+      const farBuildings = [
+        { x: 0, w: 54, h: 175 }, { x: 50, w: 68, h: 215 }, { x: 116, w: 48, h: 165 },
+        { x: 162, w: 60, h: 240 }, { x: 558, w: 64, h: 230 }, { x: 620, w: 54, h: 185 },
+        { x: 672, w: 66, h: 245 }, { x: 736, w: 44, h: 195 }
+      ];
+      bgCtx.fillStyle = '#0b1029';
+      for (const b of farBuildings) {
+        bgCtx.fillRect(b.x, H - b.h - 24, b.w, b.h + 24);
+        // Antenne pixel
+        if (b.h > 200) {
+          bgCtx.fillRect(b.x + Math.floor(b.w / 2), H - b.h - 40, 2, 16);
+          bgCtx.fillStyle = '#ff2a85';
+          bgCtx.fillRect(b.x + Math.floor(b.w / 2), H - b.h - 42, 2, 2);
+          bgCtx.fillStyle = '#0b1029';
+        }
+      }
+
+      // Fenêtres lumineuses sur les bâtiments
+      const winColors = ['#22d3ee', '#facc15', '#ff2a85', '#4ade80', '#a855f7'];
+      for (const b of farBuildings) {
+        for (let wy = H - b.h - 14; wy < H - 36; wy += 12) {
+          for (let wx = b.x + 6; wx < b.x + b.w - 8; wx += 10) {
+            if (rng() < 0.34) {
+              const c = winColors[Math.floor(rng() * winColors.length)];
+              if (rng() < 0.25) {
+                bgWindows.push({ x: wx, y: wy, col: c, phase: rng() * 6.28 });
+              } else {
+                bgCtx.fillStyle = c;
+                bgCtx.globalAlpha = 0.45;
+                bgCtx.fillRect(wx, wy, 4, 6);
+                bgCtx.globalAlpha = 1;
+              }
+            }
+          }
+        }
+      }
+
+      // Sol néon rétro en bas du canvas
+      bgCtx.fillStyle = '#070b1c';
+      bgCtx.fillRect(0, H - 28, W, 28);
+      bgCtx.fillStyle = '#1e2959';
+      bgCtx.fillRect(0, H - 28, W, 2);
+      for (let x = 0; x < W; x += 24) {
+        bgCtx.fillStyle = '#141d42';
+        bgCtx.fillRect(x, H - 26, 2, 26);
+      }
+    }
+    buildNightCityBackground();
+
+    // ==================== ÉTAT DU JEU ====================
+    let fruits = [];
+    let nextFruitId = 1;
+    let particles = [];
+    let shockwaves = [];
+    let floatTexts = [];
+
+    let watermelonsCount = 0; // SCORE OFFICIEL CLASSÉ UNIQUEMENT !
+    let visualPts = 0;        // Score arcade secondaire indicatif
+    let bestWatermelons = Number(localStorage.getItem(BEST_KEY) || 0);
+    if (!Number.isFinite(bestWatermelons) || bestWatermelons < 0) bestWatermelons = 0;
+    bestEl.textContent = String(bestWatermelons);
+
+    let currentTier = 0;
+    let nextTier = 1;
+    let dropX = (JAR_LEFT + JAR_RIGHT) * 0.5;
+    let dropCooldown = 0;
+    let dangerTimer = 0;
+    let dangerBeepCooldown = 0;
+    let maxTierReached = 0;
+
+    let comboCount = 0;
+    let comboTimer = 0;
+    let celebrateFlash = 0;
+    let celebrateColor = '#4ade80';
+    let celebrateBannerText = '';
+    let celebrateBannerTimer = 0;
+    let shakeTimer = 0;
+    let shakeMag = 0;
+    let nextPreviewPop = 0;
+
+    let started = false;
+    let paused = false;
+    let gameOver = false;
+
+    const keys = { left: false, right: false };
+    let lastTime = 0;
+    let animClock = 0;
+
+    function randomDroppableTier() {
+      // Seuls les tiers 0 à 4 sont lâchés (pondération équilibrée façon Suika Game)
+      const roll = Math.random();
+      if (roll < 0.28) return 0;
+      if (roll < 0.54) return 1;
+      if (roll < 0.76) return 2;
+      if (roll < 0.91) return 3;
+      return 4;
+    }
+
+    function clampDropX(x, tier) {
+      const r = FRUITS[tier].r;
+      const minX = JAR_LEFT + r + 2;
+      const maxX = JAR_RIGHT - r - 2;
+      return Math.max(minX, Math.min(maxX, x));
+    }
+
+    function updateHud() {
+      scoreEl.textContent = String(watermelonsCount);
+      visualPtsEl.textContent = String(visualPts);
+      bestEl.textContent = String(bestWatermelons);
+    }
+
+    function recordWatermelonScore() {
+      watermelonsCount++;
+      if (watermelonsCount > bestWatermelons) {
+        bestWatermelons = watermelonsCount;
+        try { localStorage.setItem(BEST_KEY, String(bestWatermelons)); } catch (_) {}
+      }
+      updateHud();
+      window.dispatchEvent(new CustomEvent('arcada-score-update', {
+        detail: { score: watermelonsCount, gameId: GAME_ID, immediate: true }
+      }));
+    }
+
+    function spawnJuiceParticles(x, y, col, hiCol, count, speedScale) {
+      const n = count || 12;
+      const spdMult = speedScale || 1;
+      for (let i = 0; i < n; i++) {
+        const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.45;
+        const spd = (75 + Math.random() * 145) * spdMult;
+        particles.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          size: Math.random() > 0.45 ? 4 : 6,
+          col: i % 3 === 0 ? hiCol : col,
+          life: 0.42 + Math.random() * 0.35,
+          maxLife: 0.77,
+          grav: 360
+        });
+      }
+    }
+
+    function spawnWatermelonExplosion(x, y, isSuper) {
+      const cols = isSuper
+        ? ['#4ade80', '#ff2a6d', '#facc15', '#22d3ee', '#ffffff', '#14532d']
+        : ['#4ade80', '#ff2a6d', '#86efac', '#fef08a', '#ffffff'];
+      const count = isSuper ? 48 : 30;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (110 + Math.random() * (isSuper ? 290 : 210));
+        particles.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 65,
+          size: i % 5 === 0 ? 6 : 4,
+          col: cols[i % cols.length],
+          life: 0.7 + Math.random() * 0.55,
+          maxLife: 1.25,
+          grav: 320
+        });
+      }
+      shockwaves.push({ x, y, r: 16, maxR: isSuper ? 185 : 135, col: '#4ade80', life: 0.45, maxLife: 0.45 });
+      shockwaves.push({ x, y, r: 8, maxR: isSuper ? 145 : 100, col: '#ff2a6d', life: 0.38, maxLife: 0.38 });
+    }
+
+    function addFloatText(x, y, text, col, scale) {
+      floatTexts.push({
+        x, y,
+        text,
+        col: col || '#facc15',
+        scale: scale || 1,
+        life: 0.95,
+        maxLife: 0.95
+      });
+    }
+
+    function createFruit(tier, x, y, vx, vy, angle, omega, age) {
+      const def = FRUITS[tier];
+      const mass = def.r * def.r;
+      return {
+        id: nextFruitId++,
+        tier,
+        r: def.r,
+        mass,
+        invMass: 1 / mass,
+        x, y,
+        vx: vx || 0,
+        vy: vy || 0,
+        angle: angle || 0,
+        omega: omega || 0,
+        age: age || 0,
+        popScale: 0.72,
+        merged: false
+      };
+    }
+
+    function tryDropFruit() {
+      if (!started || paused || gameOver) return;
+      if (dropCooldown > 0) return;
+
+      const t = currentTier;
+      const x = clampDropX(dropX, t);
+      const f = createFruit(t, x, DROPPER_Y, (Math.random() - 0.5) * 4, 40, 0, 0, 0);
+      f.popScale = 1.0;
+      fruits.push(f);
+      if (t > maxTierReached) maxTierReached = t;
+
+      sfxDrop(t);
+      dropCooldown = DROP_COOLDOWN;
+      currentTier = nextTier;
+      nextTier = randomDroppableTier();
+      dropX = clampDropX(dropX, currentTier);
+      nextPreviewPop = 1.0;
+    }
+
+    function resetGame(autoStart) {
+      fruits = [];
+      particles = [];
+      shockwaves = [];
+      floatTexts = [];
+      nextFruitId = 1;
+
+      watermelonsCount = 0;
+      visualPts = 0;
+      currentTier = randomDroppableTier();
+      nextTier = randomDroppableTier();
+      dropX = clampDropX((JAR_LEFT + JAR_RIGHT) * 0.5, currentTier);
+      dropCooldown = 0.15;
+      dangerTimer = 0;
+      dangerBeepCooldown = 0;
+      maxTierReached = currentTier;
+      comboCount = 0;
+      comboTimer = 0;
+      celebrateFlash = 0;
+      celebrateBannerTimer = 0;
+      shakeTimer = 0;
+      nextPreviewPop = 0;
+
+      gameOver = false;
+      paused = false;
+      btnPause.textContent = 'PAUSE';
+      btnPause.classList.remove('active');
+
+      updateHud();
+
+      if (autoStart) {
+        started = true;
+        overlay.classList.add('hidden');
+      } else {
+        started = false;
+        overlayTitle.textContent = 'JEU DE LA PASTÈQUE';
+        overlaySub.innerHTML = 'Lâche les fruits dans le bocal néon et fusionne deux fruits identiques jusqu\'à la Pastèque.<br>Seul le nombre de Pastèques réalisées compte pour le classement Arcada !';
+        btnStart.textContent = 'JOUER';
+        overlay.classList.remove('hidden');
+      }
+    }
+
+    function restoreFromState(st) {
+      if (!st || typeof st !== 'object') return;
+      fruits = [];
+      particles = [];
+      shockwaves = [];
+      floatTexts = [];
+      nextFruitId = 1;
+
+      watermelonsCount = Math.max(0, Math.round(Number(st.watermelonsCount) || 0));
+      visualPts = Math.max(0, Math.round(Number(st.visualPts) || 0));
+      if (watermelonsCount > bestWatermelons) {
+        bestWatermelons = watermelonsCount;
+        try { localStorage.setItem(BEST_KEY, String(bestWatermelons)); } catch (_) {}
+      }
+
+      currentTier = Math.max(0, Math.min(4, Math.round(Number(st.currentTier) || 0)));
+      nextTier = Math.max(0, Math.min(4, Math.round(Number(st.nextTier) || 0)));
+      dropX = clampDropX(Number.isFinite(Number(st.dropX)) ? Number(st.dropX) : (JAR_LEFT + JAR_RIGHT) * 0.5, currentTier);
+      dropCooldown = Math.max(0, Math.min(DROP_COOLDOWN, Number(st.dropCooldown) || 0));
+      dangerTimer = Math.max(0, Math.min(DANGER_LIMIT - 0.1, Number(st.dangerTimer) || 0));
+      maxTierReached = Math.max(0, Math.min(10, Math.round(Number(st.maxTierReached) || 0)));
+
+      if (Array.isArray(st.fruits)) {
+        for (const item of st.fruits) {
+          if (!item || typeof item !== 'object') continue;
+          const t = Math.max(0, Math.min(10, Math.round(Number(item.tier) || 0)));
+          const r = FRUITS[t].r;
+          const fx = Math.max(JAR_LEFT + r, Math.min(JAR_RIGHT - r, Number(item.x) || (JAR_LEFT + JAR_RIGHT) * 0.5));
+          const fy = Math.max(DROPPER_Y, Math.min(JAR_BOTTOM - r, Number(item.y) || JAR_BOTTOM - r));
+          const fvx = Math.max(-MAX_VEL, Math.min(MAX_VEL, Number(item.vx) || 0));
+          const fvy = Math.max(-MAX_VEL, Math.min(MAX_VEL, Number(item.vy) || 0));
+          const fang = Number.isFinite(Number(item.angle)) ? Number(item.angle) : 0;
+          const fom = Number.isFinite(Number(item.omega)) ? Number(item.omega) : 0;
+          const fage = Math.max(0, Number(item.age) || 1.5);
+          const f = createFruit(t, fx, fy, fvx, fvy, fang, fom, fage);
+          f.popScale = 1.0;
+          fruits.push(f);
+          if (t > maxTierReached) maxTierReached = t;
+        }
+      }
+
+      gameOver = false;
+      paused = false;
+      started = true;
+      btnPause.textContent = 'PAUSE';
+      btnPause.classList.remove('active');
+      overlay.classList.add('hidden');
+      updateHud();
+    }
+
+    function setPaused(nextPaused) {
+      if (!started || gameOver) return;
+      paused = Boolean(nextPaused);
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      btnPause.classList.toggle('active', paused);
+      if (paused && window.ArcadaPointerLock && typeof window.ArcadaPointerLock.exit === 'function') {
+        window.ArcadaPointerLock.exit();
+      }
+    }
+
+    function triggerGameOver() {
+      if (gameOver) return;
+      gameOver = true;
+      paused = false;
+      btnPause.textContent = 'PAUSE';
+      btnPause.classList.remove('active');
+      if (window.ArcadaPointerLock && typeof window.ArcadaPointerLock.exit === 'function') {
+        window.ArcadaPointerLock.exit();
+      }
+
+      sfxGameOver();
+      overlayTitle.textContent = 'GAME OVER';
+      const plural = watermelonsCount > 1 ? 's' : '';
+      overlaySub.innerHTML = `<strong>${watermelonsCount} PASTÈQUE${plural.toUpperCase()}</strong> réalisée${plural} (Score classé)<br>Points arcade : ${visualPts.toLocaleString('fr-FR')} — Record : ${bestWatermelons}`;
+      btnStart.textContent = 'REJOUER';
+      overlay.classList.remove('hidden');
+
+      window.dispatchEvent(new CustomEvent('arcada-game-over', {
+        detail: { score: watermelonsCount, gameId: GAME_ID }
+      }));
+      if (window.ArcadaSave && typeof window.ArcadaSave.clear === 'function') {
+        window.ArcadaSave.clear();
+      }
+    }
+
+    // ==================== MOTEUR PHYSIQUE SUIKA (6 SUBSTEPS) ====================
+    function clampFruitToJar(f) {
+      if (f.x - f.r < JAR_LEFT) {
+        f.x = JAR_LEFT + f.r;
+        if (f.vx < 0) f.vx = -f.vx * 0.16;
+        f.vy *= 0.985;
+      } else if (f.x + f.r > JAR_RIGHT) {
+        f.x = JAR_RIGHT - f.r;
+        if (f.vx > 0) f.vx = -f.vx * 0.16;
+        f.vy *= 0.985;
+      }
+
+      if (f.y + f.r > JAR_BOTTOM) {
+        f.y = JAR_BOTTOM - f.r;
+        if (f.vy > 0) {
+          f.vy = f.vy > 110 ? -f.vy * 0.14 : 0;
+        }
+        f.vx *= 0.945;
+        if (Math.abs(f.vx) < 2.2) f.vx = 0;
+        // Roulement naturel au sol
+        const targetOmega = f.vx / Math.max(12, f.r);
+        f.omega += (targetOmega - f.omega) * 0.35;
+      }
+    }
+
+    function applyRadialPush(cx, cy, radius, strength) {
+      for (let i = 0; i < fruits.length; i++) {
+        const f = fruits[i];
+        if (f.merged) continue;
+        const dx = f.x - cx;
+        const dy = f.y - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > 1 && dist < radius + f.r) {
+          const factor = (1 - dist / (radius + f.r)) * strength;
+          f.vx += (dx / dist) * factor;
+          f.vy += (dy / dist) * factor - factor * 0.18;
+        }
+      }
+    }
+
+    function processMerges(pendingMerges) {
+      if (!pendingMerges.length) return;
+      const spawned = [];
+
+      for (let m = 0; m < pendingMerges.length; m++) {
+        const { a, b } = pendingMerges[m];
+        const tier = a.tier;
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+
+        comboCount = comboTimer > 0 ? comboCount + 1 : 1;
+        comboTimer = 0.9;
+        const comboMult = Math.min(5, comboCount);
+
+        if (tier < 10) {
+          const newTier = tier + 1;
+          const def = FRUITS[newTier];
+          const clampedX = Math.max(JAR_LEFT + def.r + 1, Math.min(JAR_RIGHT - def.r - 1, mx));
+          const clampedY = Math.min(JAR_BOTTOM - def.r, my);
+          const avgVx = (a.vx + b.vx) * 0.35;
+          const avgVy = Math.min((a.vy + b.vy) * 0.35, 60) - 35;
+          const nf = createFruit(newTier, clampedX, clampedY, avgVx, avgVy, (a.angle + b.angle) * 0.5, 0, 0.45);
+          nf.popScale = 0.62;
+          spawned.push(nf);
+
+          if (newTier > maxTierReached) maxTierReached = newTier;
+
+          const ptsGain = def.pts * comboMult;
+          visualPts += ptsGain;
+          updateHud();
+
+          if (newTier === 10) {
+            // PASTÈQUE CRÉÉE !
+            recordWatermelonScore();
+            sfxWatermelon(false);
+            spawnWatermelonExplosion(clampedX, clampedY, false);
+            applyRadialPush(clampedX, clampedY, def.r * 2.2, 130);
+            celebrateFlash = 0.7;
+            celebrateColor = '#4ade80';
+            celebrateBannerText = '+1 PASTÈQUE !';
+            celebrateBannerTimer = 1.9;
+            shakeTimer = 0.28;
+            shakeMag = 6;
+            addFloatText(clampedX, clampedY - 26, '+1 PASTÈQUE !', '#4ade80', 1.45);
+          } else {
+            sfxMerge(newTier, comboCount);
+            spawnJuiceParticles(clampedX, clampedY, def.juice, def.hi, 10 + newTier * 2, 0.85 + newTier * 0.08);
+            shockwaves.push({
+              x: clampedX, y: clampedY,
+              r: Math.max(8, def.r * 0.45),
+              maxR: def.r * 1.65,
+              col: def.hi,
+              life: 0.28, maxLife: 0.28
+            });
+            applyRadialPush(clampedX, clampedY, def.r * 1.8, 45 + newTier * 7);
+            const label = comboCount >= 2 ? `+${ptsGain} x${comboCount}` : `+${ptsGain}`;
+            addFloatText(clampedX, clampedY - def.r * 0.4, label, comboCount >= 2 ? '#22d3ee' : '#facc15', comboCount >= 2 ? 1.15 : 1);
+          }
+        } else {
+          // SUPER FUSION PASTÈQUE + PASTÈQUE !
+          visualPts += 5000 * comboMult;
+          recordWatermelonScore();
+          sfxWatermelon(true);
+          spawnWatermelonExplosion(mx, my, true);
+          applyRadialPush(mx, my, 250, 220);
+          celebrateFlash = 0.95;
+          celebrateColor = '#ff2a85';
+          celebrateBannerText = 'SUPER FUSION ! +1 PASTÈQUE';
+          celebrateBannerTimer = 2.4;
+          shakeTimer = 0.36;
+          shakeMag = 8;
+          addFloatText(mx, my - 20, 'SUPER FUSION +1 !', '#ff2a85', 1.5);
+        }
+      }
+
+      // Retirer les fruits fusionnés et ajouter les nouveaux
+      fruits = fruits.filter(f => !f.merged);
+      for (let i = 0; i < spawned.length; i++) {
+        fruits.push(spawned[i]);
+      }
+    }
+
+    function stepPhysics(dt) {
+      const subDt = dt / SUBSTEPS;
+
+      for (let step = 0; step < SUBSTEPS; step++) {
+        // 1. Intégration
+        for (let i = 0; i < fruits.length; i++) {
+          const f = fruits[i];
+          f.vy += GRAVITY * subDt;
+          f.vx *= 0.9992;
+          f.vy *= 0.9992;
+          f.omega *= 0.992;
+
+          // Clamp vitesse anti-tunneling
+          const speedSq = f.vx * f.vx + f.vy * f.vy;
+          if (speedSq > MAX_VEL * MAX_VEL) {
+            const s = MAX_VEL / Math.sqrt(speedSq);
+            f.vx *= s;
+            f.vy *= s;
+          }
+
+          f.x += f.vx * subDt;
+          f.y += f.vy * subDt;
+          f.angle += f.omega * subDt;
+          f.age += subDt;
+
+          clampFruitToJar(f);
+        }
+
+        // 2. Collisions cercle-cercle et détection des fusions
+        const pendingMerges = [];
+        const n = fruits.length;
+
+        for (let i = 0; i < n; i++) {
+          const a = fruits[i];
+          if (a.merged) continue;
+          for (let j = i + 1; j < n; j++) {
+            const b = fruits[j];
+            if (b.merged) continue;
+
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const minDist = a.r + b.r;
+            const distSq = dx * dx + dy * dy;
+
+            if (distSq >= minDist * minDist) continue;
+
+            // Même tier -> Fusion immédiate
+            if (a.tier === b.tier) {
+              a.merged = true;
+              b.merged = true;
+              pendingMerges.push({ a, b });
+              continue;
+            }
+
+            let dist = Math.sqrt(distSq);
+            let nx, ny;
+            if (dist < 0.0001) {
+              nx = (i % 2 === 0 ? 1 : -1) * 0.01;
+              ny = -0.9999;
+              dist = 0.0001;
+            } else {
+              nx = dx / dist;
+              ny = dy / dist;
+            }
+
+            const overlap = minDist - dist;
+            const invMassSum = a.invMass + b.invMass;
+
+            // Séparation de position souple (sans vibration)
+            const sep = Math.max(0, overlap - 0.06) * 0.84 / invMassSum;
+            a.x -= nx * sep * a.invMass;
+            a.y -= ny * sep * a.invMass;
+            b.x += nx * sep * b.invMass;
+            b.y += ny * sep * b.invMass;
+
+            // Impulsion de vitesse normale
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const velAlongNormal = rvx * nx + rvy * ny;
+
+            if (velAlongNormal < 0) {
+              const restitution = Math.abs(velAlongNormal) > 95 ? 0.11 : 0;
+              const jImp = -(1 + restitution) * velAlongNormal / invMassSum;
+              const ix = jImp * nx;
+              const iy = jImp * ny;
+
+              a.vx -= ix * a.invMass;
+              a.vy -= iy * a.invMass;
+              b.vx += ix * b.invMass;
+              b.vy += iy * b.invMass;
+
+              // Friction tangentielle & couple de rotation
+              const tx = -ny;
+              const ty = nx;
+              const vt = rvx * tx + rvy * ty;
+              let jt = (-vt * 0.18) / invMassSum;
+              const maxJt = Math.abs(jImp) * 0.28;
+              if (jt > maxJt) jt = maxJt;
+              else if (jt < -maxJt) jt = -maxJt;
+
+              a.vx -= jt * tx * a.invMass;
+              a.vy -= jt * ty * a.invMass;
+              b.vx += jt * tx * b.invMass;
+              b.vy += jt * ty * b.invMass;
+
+              // Transfert angulaire doux
+              const spinA = -(jt / (a.mass * Math.max(10, a.r))) * 22;
+              const spinB = (jt / (b.mass * Math.max(10, b.r))) * 22;
+              a.omega = Math.max(-5, Math.min(5, a.omega + spinA));
+              b.omega = Math.max(-5, Math.min(5, b.omega + spinB));
+            }
+          }
+        }
+
+        if (pendingMerges.length > 0) {
+          processMerges(pendingMerges);
+        }
+
+        // 3. Passe de relaxation des parois pour empêcher toute sortie du bocal
+        for (let i = 0; i < fruits.length; i++) {
+          clampFruitToJar(fruits[i]);
+        }
+      }
+    }
+
+    // ==================== MISE À JOUR LOGIQUE ====================
+    function update(dt) {
+      animClock += dt;
+
+      if (celebrateFlash > 0) celebrateFlash = Math.max(0, celebrateFlash - dt * 1.4);
+      if (celebrateBannerTimer > 0) celebrateBannerTimer = Math.max(0, celebrateBannerTimer - dt);
+      if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
+      if (nextPreviewPop > 0) nextPreviewPop = Math.max(0, nextPreviewPop - dt * 4);
+
+      // Particules, ondes et textes flottants
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vy += p.grav * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const s = shockwaves[i];
+        s.life -= dt;
+        if (s.life <= 0) {
+          shockwaves.splice(i, 1);
+          continue;
+        }
+        const t = 1 - s.life / s.maxLife;
+        s.r = s.r + (s.maxR - s.r) * Math.min(1, dt * 12 + t * 0.1);
+      }
+
+      for (let i = floatTexts.length - 1; i >= 0; i--) {
+        const ft = floatTexts[i];
+        ft.life -= dt;
+        if (ft.life <= 0) {
+          floatTexts.splice(i, 1);
+          continue;
+        }
+        ft.y -= 38 * dt;
+      }
+
+      if (!started || paused || gameOver) return;
+
+      // Mouvement clavier du dropper
+      const moveSpeed = 350;
+      if (keys.left && !keys.right) {
+        dropX = clampDropX(dropX - moveSpeed * dt, currentTier);
+      } else if (keys.right && !keys.left) {
+        dropX = clampDropX(dropX + moveSpeed * dt, currentTier);
+      }
+
+      if (dropCooldown > 0) {
+        dropCooldown = Math.max(0, dropCooldown - dt);
+      }
+      if (comboTimer > 0) {
+        comboTimer = Math.max(0, comboTimer - dt);
+        if (comboTimer === 0) comboCount = 0;
+      }
+
+      // Animation pop-in des fruits
+      for (let i = 0; i < fruits.length; i++) {
+        const f = fruits[i];
+        if (f.popScale < 1) {
+          f.popScale = Math.min(1, f.popScale + dt * 5.2);
+        }
+      }
+
+      stepPhysics(dt);
+
+      // Détection ligne de danger (hors fruit lâché depuis moins de 1.2s)
+      let inDanger = false;
+      for (let i = 0; i < fruits.length; i++) {
+        const f = fruits[i];
+        if (f.age >= GRACE_AGE && (f.y - f.r) < DANGER_Y) {
+          inDanger = true;
+          break;
+        }
+      }
+
+      if (inDanger) {
+        dangerTimer += dt;
+        dangerBeepCooldown -= dt;
+        if (dangerTimer > 0.45 && dangerBeepCooldown <= 0) {
+          sfxDangerTick();
+          dangerBeepCooldown = Math.max(0.18, 0.45 - (dangerTimer / DANGER_LIMIT) * 0.25);
+        }
+        if (dangerTimer >= DANGER_LIMIT) {
+          triggerGameOver();
+        }
+      } else {
+        dangerTimer = Math.max(0, dangerTimer - dt * 0.85);
+        dangerBeepCooldown = 0;
+      }
+    }
+
+    // ==================== RENDU 100% PIXEL ART ====================
+    function drawPixelPanel(x, y, w, h, borderCol, accentCol, headerText) {
+      // Ombre portée pixelisée
+      ctx.fillStyle = 'rgba(2, 4, 14, 0.72)';
+      ctx.fillRect(x + 4, y + 4, w, h);
+
+      // Fond sombre translucide Night City
+      ctx.fillStyle = 'rgba(10, 15, 38, 0.90)';
+      ctx.fillRect(x, y, w, h);
+
+      // Bordure pixelisée (coins coupés 2px)
+      ctx.fillStyle = borderCol;
+      ctx.fillRect(x + 2, y, w - 4, 2);
+      ctx.fillRect(x + 2, y + h - 2, w - 4, 2);
+      ctx.fillRect(x, y + 2, 2, h - 4);
+      ctx.fillRect(x + w - 2, y + 2, 2, h - 4);
+
+      // Liseré interne sombre
+      ctx.fillStyle = '#070b1e';
+      ctx.fillRect(x + 2, y + 2, w - 4, 2);
+      ctx.fillRect(x + 2, y + h - 4, w - 4, 2);
+
+      // Barre d'en-tête
+      if (headerText) {
+        ctx.fillStyle = 'rgba(24, 34, 78, 0.92)';
+        ctx.fillRect(x + 4, y + 4, w - 8, 24);
+        ctx.fillStyle = accentCol;
+        ctx.fillRect(x + 4, y + 28, w - 8, 2);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 12px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(headerText, x + w * 0.5, y + 16);
+      }
+    }
+
+    function drawFruitSprite(tier, cx, cy, radius, angle, scale) {
+      const sp = fruitSprites[tier];
+      const s = scale || 1;
+      const drawSize = Math.round((radius / sp.bodyR) * sp.size * s);
+      const half = Math.floor(drawSize * 0.5);
+
+      ctx.save();
+      ctx.translate(Math.round(cx), Math.round(cy));
+      if (angle) ctx.rotate(angle);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sp.canvas, -half, -half, drawSize, drawSize);
+      ctx.restore();
+    }
+
+    function drawJar(skin) {
+      // Fond intérieur du bocal en verre néon translucide
+      ctx.fillStyle = 'rgba(7, 11, 28, 0.80)';
+      ctx.fillRect(JAR_LEFT, JAR_TOP, JAR_W, JAR_H);
+
+      // Quadrillage subtil pixelisé à l'intérieur du bocal
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
+      for (let gx = JAR_LEFT + 36; gx < JAR_RIGHT; gx += 36) {
+        ctx.fillRect(gx, JAR_TOP, 2, JAR_H);
+      }
+      for (let gy = JAR_TOP + 40; gy < JAR_BOTTOM; gy += 40) {
+        ctx.fillRect(JAR_LEFT, gy, JAR_W, 2);
+      }
+
+      // Reflets verticaux de verre pixelisés sur les bords internes
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.08)';
+      ctx.fillRect(JAR_LEFT + 6, JAR_TOP + 12, 4, JAR_H - 24);
+      ctx.fillRect(JAR_LEFT + 12, JAR_TOP + 24, 2, JAR_H - 60);
+      ctx.fillRect(JAR_RIGHT - 10, JAR_TOP + 12, 4, JAR_H - 24);
+
+      // Flash célébratoire de Pastèque (sans interruption !)
+      if (celebrateFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = celebrateFlash * 0.25;
+        ctx.fillStyle = celebrateColor;
+        ctx.fillRect(JAR_LEFT, JAR_TOP, JAR_W, JAR_H);
+        ctx.restore();
+      }
+
+      // Ligne de danger pointillée rouge en haut du bocal
+      const dangerRatio = Math.min(1, dangerTimer / DANGER_LIMIT);
+      const dangerPulse = dangerRatio > 0 ? (0.55 + 0.45 * Math.sin(animClock * (10 + dangerRatio * 14))) : 0.42;
+      ctx.save();
+      ctx.globalAlpha = dangerPulse;
+      ctx.fillStyle = dangerRatio > 0 ? '#ff2a6d' : '#f43f5e';
+      for (let x = JAR_LEFT + 6; x < JAR_RIGHT - 6; x += 14) {
+        ctx.fillRect(x, DANGER_Y, 8, 2);
+      }
+      ctx.restore();
+
+      // Fil à plomb vertical pointillé & fruit prêt à être lâché
+      if (started && !gameOver) {
+        const curDef = FRUITS[currentTier];
+        const aimX = Math.round(clampDropX(dropX, currentTier));
+
+        // Fil à plomb pointillé jusqu'au bas du bocal
+        ctx.fillStyle = skin.primary;
+        ctx.globalAlpha = dropCooldown > 0 ? 0.16 : 0.42;
+        for (let y = DROPPER_Y + curDef.r + 4; y < JAR_BOTTOM - 4; y += 10) {
+          ctx.fillRect(aimX - 1, y, 2, 5);
+        }
+        ctx.globalAlpha = 1;
+
+        // Griffe pixelisée Night City en haut du dropper
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(aimX - 14, 10, 28, 12);
+        ctx.fillStyle = skin.primary;
+        ctx.fillRect(aimX - 12, 12, 24, 4);
+        ctx.fillRect(aimX - 4, 16, 8, 8);
+        ctx.fillStyle = skin.accent;
+        ctx.fillRect(aimX - 2, 13, 4, 2);
+
+        // Aperçu du fruit courant dans le dropper (uniquement prêt à lâcher)
+        if (dropCooldown <= 0.08) {
+          const readyScale = dropCooldown > 0 ? (1 - dropCooldown / 0.08) * 0.4 + 0.6 : 1;
+          drawFruitSprite(currentTier, aimX, DROPPER_Y, curDef.r, 0, readyScale);
+        }
+      }
+
+      // Fruits physiques à l'intérieur du bocal
+      for (let i = 0; i < fruits.length; i++) {
+        const f = fruits[i];
+        const popS = f.popScale < 1 ? (0.7 + 0.3 * Math.sin(f.popScale * Math.PI * 0.5) + 0.08 * Math.sin(f.popScale * Math.PI)) : 1;
+        drawFruitSprite(f.tier, f.x, f.y, f.r, f.angle, popS);
+
+        // Halo clignotant sur un fruit posé qui dépasse la ligne de danger
+        if (f.age >= GRACE_AGE && (f.y - f.r) < DANGER_Y && !gameOver) {
+          ctx.save();
+          ctx.strokeStyle = '#ff2a6d';
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.5 + 0.5 * Math.sin(animClock * 16);
+          ctx.beginPath();
+          ctx.arc(Math.round(f.x), Math.round(f.y), f.r + 2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Ondes de choc de fusion
+      for (let i = 0; i < shockwaves.length; i++) {
+        const s = shockwaves[i];
+        const alpha = Math.max(0, s.life / s.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = s.col;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(Math.round(s.x), Math.round(s.y), Math.round(s.r), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Particules pixel art
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / (p.maxLife * 0.7)));
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x - p.size * 0.5), Math.round(p.y - p.size * 0.5), p.size, p.size);
+        ctx.restore();
+      }
+
+      // Cadre néon pixel art du bocal (par-dessus les bords des fruits)
+      const frameW = 8;
+      // Ombre extérieure
+      ctx.fillStyle = '#040712';
+      ctx.fillRect(JAR_LEFT - frameW - 2, JAR_TOP - 2, frameW + 2, JAR_H + frameW + 4);
+      ctx.fillRect(JAR_RIGHT, JAR_TOP - 2, frameW + 2, JAR_H + frameW + 4);
+      ctx.fillRect(JAR_LEFT - frameW - 2, JAR_BOTTOM, JAR_W + frameW * 2 + 4, frameW + 2);
+
+      // Corps du cadre
+      ctx.fillStyle = '#18244d';
+      ctx.fillRect(JAR_LEFT - frameW, JAR_TOP, frameW, JAR_H + frameW);
+      ctx.fillRect(JAR_RIGHT, JAR_TOP, frameW, JAR_H + frameW);
+      ctx.fillRect(JAR_LEFT - frameW, JAR_BOTTOM, JAR_W + frameW * 2, frameW);
+
+      // Tube néon couleur du skin
+      ctx.fillStyle = skin.primary;
+      ctx.fillRect(JAR_LEFT - 4, JAR_TOP + 2, 2, JAR_H + 2);
+      ctx.fillRect(JAR_RIGHT + 2, JAR_TOP + 2, 2, JAR_H + 2);
+      ctx.fillRect(JAR_LEFT - 4, JAR_BOTTOM + 2, JAR_W + 8, 2);
+
+      // Caps / embouts pixelisés en haut du bocal
+      ctx.fillStyle = skin.accent;
+      ctx.fillRect(JAR_LEFT - frameW - 2, JAR_TOP - 4, frameW + 4, 6);
+      ctx.fillRect(JAR_RIGHT - 2, JAR_TOP - 4, frameW + 4, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(JAR_LEFT - frameW, JAR_TOP - 2, 4, 2);
+      ctx.fillRect(JAR_RIGHT, JAR_TOP - 2, 4, 2);
+
+      // Jauge d'alerte de danger si un fruit dépasse la ligne
+      if (dangerRatio > 0 && !gameOver) {
+        const barW = 190;
+        const barH = 14;
+        const bx = Math.round(JAR_LEFT + (JAR_W - barW) * 0.5);
+        const by = JAR_TOP + 4;
+
+        ctx.fillStyle = '#090d22';
+        ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
+        ctx.fillStyle = '#ff2a6d';
+        ctx.fillRect(bx, by, Math.round(barW * dangerRatio), barH);
+        ctx.strokeStyle = '#fda4af';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx - 1, by - 1, barW + 2, barH + 2);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const secsLeft = Math.max(0, DANGER_LIMIT - dangerTimer).toFixed(1);
+        ctx.fillText(`DANGER ${secsLeft}S`, bx + barW * 0.5, by + barH * 0.5 + 1);
+      }
+
+      // Textes flottants de fusion
+      for (let i = 0; i < floatTexts.length; i++) {
+        const ft = floatTexts[i];
+        const alpha = Math.max(0, Math.min(1, ft.life / (ft.maxLife * 0.6)));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const sz = Math.round(13 * ft.scale);
+        ctx.font = `bold ${sz}px "Silkscreen", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#050817';
+        ctx.fillText(ft.text, Math.round(ft.x) + 2, Math.round(ft.y) + 2);
+        ctx.fillStyle = ft.col;
+        ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+        ctx.restore();
+      }
+
+      // Bannière non-bloquante lors d'une Pastèque ou Super Fusion
+      if (celebrateBannerTimer > 0 && celebrateBannerText) {
+        const a = Math.min(1, celebrateBannerTimer * 2);
+        ctx.save();
+        ctx.globalAlpha = a;
+        const bw = 310;
+        const bh = 34;
+        const bx = Math.round(JAR_LEFT + (JAR_W - bw) * 0.5);
+        const by = 152;
+        ctx.fillStyle = 'rgba(7, 11, 28, 0.92)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = celebrateColor;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+        ctx.fillStyle = celebrateColor;
+        ctx.font = 'bold 13px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(celebrateBannerText, bx + bw * 0.5, by + bh * 0.5 + 1);
+        ctx.restore();
+      }
+    }
+
+    function drawLeftPanels(skin) {
+      const lx = 16;
+      const lw = 176;
+
+      // 1. Panneau PROCHAIN FRUIT
+      drawPixelPanel(lx, 36, lw, 178, skin.primary, skin.primary, 'PROCHAIN');
+
+      // Vitrine interne du prochain fruit
+      ctx.fillStyle = '#060a1c';
+      ctx.fillRect(lx + 18, 76, lw - 36, 98);
+      ctx.fillStyle = '#1d2b5e';
+      ctx.fillRect(lx + 18, 76, lw - 36, 2);
+      ctx.fillRect(lx + 18, 172, lw - 36, 2);
+
+      const nextDef = FRUITS[nextTier];
+      const previewR = Math.min(34, Math.max(16, nextDef.r));
+      const bounce = nextPreviewPop > 0 ? 1 + Math.sin(nextPreviewPop * Math.PI) * 0.2 : 1;
+      drawFruitSprite(nextTier, lx + lw * 0.5, 125, previewR, 0, bounce);
+
+      ctx.fillStyle = nextDef.hi;
+      ctx.font = 'bold 12px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nextDef.name, lx + lw * 0.5, 194);
+
+      // 2. Panneau COMPTEUR PASTÈQUES GÉANT (score officiel classé)
+      const wmPulse = celebrateFlash > 0 ? '#4ade80' : skin.accent;
+      drawPixelPanel(lx, 228, lw, 194, wmPulse, '#4ade80', 'PASTÈQUES');
+
+      const wmScale = 1 + (celebrateFlash > 0 ? Math.sin(celebrateFlash * Math.PI) * 0.16 : 0);
+      drawFruitSprite(10, lx + lw * 0.5, 304, 34, Math.sin(animClock * 1.5) * 0.08, wmScale);
+
+      ctx.fillStyle = '#4ade80';
+      ctx.font = 'bold 34px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(watermelonsCount), lx + lw * 0.5, 368);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 10px "Pixelify Sans", monospace';
+      ctx.fillText('SCORE CLASSÉ ARCADA', lx + lw * 0.5, 404);
+
+      // 3. Panneau INFOS / COMBO & POINTS ARCADE
+      drawPixelPanel(lx, 436, lw, 148, skin.secondary, skin.secondary, 'ARCADE');
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('POINTS', lx + lw * 0.5, 482);
+
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 18px "Silkscreen", monospace';
+      ctx.fillText(visualPts.toLocaleString('fr-FR'), lx + lw * 0.5, 504);
+
+      if (comboCount >= 2 && comboTimer > 0) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = 'bold 12px "Silkscreen", monospace';
+        ctx.fillText(`COMBO x${comboCount}`, lx + lw * 0.5, 532);
+      } else {
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 10px "Pixelify Sans", monospace';
+        ctx.fillText('2 PASTÈQUES =', lx + lw * 0.5, 534);
+        ctx.fillStyle = '#ff2a85';
+        ctx.fillText('SUPER FUSION +1 !', lx + lw * 0.5, 552);
+      }
+    }
+
+    function drawRightEvolutionPanel(skin) {
+      const rx = 588;
+      const rw = 176;
+      const ry = 36;
+      const rh = 548;
+
+      drawPixelPanel(rx, ry, rw, rh, skin.primary, skin.accent, 'ÉVOLUTION');
+
+      const startY = ry + 42;
+      const rowH = 45;
+
+      for (let i = 0; i < FRUITS.length; i++) {
+        const def = FRUITS[i];
+        const cy = startY + i * rowH + 16;
+        const isCurrent = started && !gameOver && i === currentTier;
+        const isWatermelon = i === 10;
+        const isUnlocked = i <= maxTierReached;
+
+        // Surlignage ligne active ou Pastèque
+        if (isWatermelon) {
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+          ctx.fillRect(rx + 8, cy - 17, rw - 16, 34);
+          ctx.fillStyle = '#4ade80';
+          ctx.fillRect(rx + 8, cy - 17, 3, 34);
+        } else if (isCurrent) {
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+          ctx.fillRect(rx + 8, cy - 17, rw - 16, 34);
+          ctx.fillStyle = skin.primary;
+          ctx.fillRect(rx + 8, cy - 17, 3, 34);
+        }
+
+        // Petit sprite pixel art net
+        const iconR = Math.min(13, 8 + i * 0.55);
+        drawFruitSprite(i, rx + 30, cy, iconR, 0, 1);
+
+        // Nom du fruit
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = isWatermelon ? 'bold 11px "Silkscreen", monospace' : 'bold 10px "Silkscreen", monospace';
+        ctx.fillStyle = isWatermelon ? '#4ade80' : (isUnlocked ? '#f1f5f9' : '#64748b');
+        ctx.fillText(def.name, rx + 50, cy - 1);
+
+        // Numéro de palier discret à droite
+        ctx.textAlign = 'right';
+        ctx.font = 'bold 9px "Pixelify Sans", monospace';
+        ctx.fillStyle = isWatermelon ? '#ff2a85' : '#475569';
+        ctx.fillText(isWatermelon ? 'MAX' : `${i + 1}`, rx + rw - 12, cy - 1);
+
+        // Petite flèche verticale pixelisée entre les paliers
+        if (i < FRUITS.length - 1) {
+          ctx.fillStyle = i < maxTierReached ? skin.accent : '#334155';
+          ctx.fillRect(rx + 29, cy + 17, 2, 5);
+          ctx.fillRect(rx + 27, cy + 20, 6, 2);
+        }
+      }
+    }
+
+    function render() {
+      const skin = getSkinPalette();
+
+      ctx.save();
+      if (shakeTimer > 0) {
+        const sx = Math.round((Math.random() - 0.5) * 2 * shakeMag * (shakeTimer / 0.35));
+        const sy = Math.round((Math.random() - 0.5) * 2 * shakeMag * (shakeTimer / 0.35));
+        ctx.translate(sx, sy);
+      }
+
+      // 1. Fond Night City Lo-Fi
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bgCanvas, 0, 0);
+
+      // Étoiles & fenêtres scintillantes
+      for (let i = 0; i < bgStars.length; i++) {
+        const st = bgStars[i];
+        const a = 0.35 + 0.65 * Math.abs(Math.sin(animClock * 1.8 + st.phase));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = st.col;
+        ctx.fillRect(st.x, st.y, 2, 2);
+      }
+      for (let i = 0; i < bgWindows.length; i++) {
+        const w = bgWindows[i];
+        const on = Math.sin(animClock * 0.7 + w.phase) > -0.25;
+        if (on) {
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = w.col;
+          ctx.fillRect(w.x, w.y, 4, 6);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // 2. Panneaux latéraux
+      drawLeftPanels(skin);
+      drawRightEvolutionPanel(skin);
+
+      // 3. Bocal central & fruits
+      drawJar(skin);
+
+      ctx.restore();
+    }
+
+    // ==================== BOUCLE PRINCIPALE ====================
+    function loop(ts) {
+      if (!lastTime) lastTime = ts;
+      const rawDt = (ts - lastTime) / 1000;
+      lastTime = ts;
+      const dt = Math.max(0, Math.min(0.033, rawDt));
+
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    // ==================== CONTRÔLES & POINTER LOCK ====================
+    function setAimFromCanvasX(cx) {
+      if (!started || paused || gameOver) return;
+      dropX = clampDropX(cx, currentTier);
+    }
+
+    let touchDragging = false;
+
+    if (window.ArcadaPointerLock && typeof window.ArcadaPointerLock.attach === 'function') {
+      window.ArcadaPointerLock.attach(canvas, {
+        isActive: () => started && !paused && !gameOver,
+        showCursor: true,
+        lockOnClick: true,
+        cursorColor: '#4ade80',
+        onMove: (x) => {
+          setAimFromCanvasX(x);
+        },
+        onDown: (x, y, e) => {
+          setAimFromCanvasX(x);
+          if (e && e.pointerType === 'touch') {
+            touchDragging = true;
+          } else {
+            tryDropFruit();
+          }
+        },
+        onUp: (x, y, e) => {
+          if (touchDragging && e && e.pointerType === 'touch') {
+            touchDragging = false;
+            setAimFromCanvasX(x);
+            tryDropFruit();
+          }
+        }
+      });
+    } else {
+      function clientToCanvasX(clientX) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return dropX;
+        return ((clientX - rect.left) / rect.width) * W;
+      }
+      canvas.addEventListener('pointermove', (e) => {
+        setAimFromCanvasX(clientToCanvasX(e.clientX));
+      });
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        setAimFromCanvasX(clientToCanvasX(e.clientX));
+        if (e.pointerType === 'touch') {
+          touchDragging = true;
+        } else {
+          tryDropFruit();
+        }
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (touchDragging && e.pointerType === 'touch') {
+          touchDragging = false;
+          setAimFromCanvasX(clientToCanvasX(e.clientX));
+          tryDropFruit();
+        }
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const code = e.code;
+      const key = e.key;
+
+      if (code === 'ArrowLeft' || key === 'a' || key === 'A' || key === 'q' || key === 'Q') {
+        keys.left = true;
+        if (started && !paused && !gameOver) e.preventDefault();
+        return;
+      }
+      if (code === 'ArrowRight' || key === 'd' || key === 'D') {
+        keys.right = true;
+        if (started && !paused && !gameOver) e.preventDefault();
+        return;
+      }
+      if (code === 'Space' || code === 'ArrowDown' || key === 's' || key === 'S') {
+        if (started && !paused && !gameOver) {
+          e.preventDefault();
+          if (!e.repeat) tryDropFruit();
+        }
+        return;
+      }
+      if (key === 'p' || key === 'P') {
+        if (started && !gameOver && !e.repeat) {
+          e.preventDefault();
+          setPaused(!paused);
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const code = e.code;
+      const key = e.key;
+      if (code === 'ArrowLeft' || key === 'a' || key === 'A' || key === 'q' || key === 'Q') {
+        keys.left = false;
+      }
+      if (code === 'ArrowRight' || key === 'd' || key === 'D') {
+        keys.right = false;
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      keys.left = false;
+      keys.right = false;
+    });
+
+    // Synchronisation boutons & pause universelle Arcada
+    btnStart.addEventListener('click', () => {
+      ensureAudio();
+      resetGame(true);
+    });
+
+    btnRestart.addEventListener('click', () => {
+      ensureAudio();
+      resetGame(true);
+    });
+
+    btnPause.addEventListener('click', () => {
+      if (!started || gameOver) return;
+      setPaused(!paused);
+    });
+
+    window.addEventListener('arcada-pause-change', (ev) => {
+      if (!started || gameOver) return;
+      const p = Boolean(ev && ev.detail && ev.detail.paused);
+      if (p !== paused) {
+        paused = p;
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        btnPause.classList.toggle('active', paused);
+      }
+    });
+
+    // ==================== SAUVEGARDE / REPRISE ARCADA ====================
+    if (window.ArcadaSave && typeof window.ArcadaSave.register === 'function') {
+      window.ArcadaSave.register({
+        isPlaying() {
+          return started && !gameOver && (fruits.length > 0 || watermelonsCount > 0 || visualPts > 0);
+        },
+        capture() {
+          const plural = watermelonsCount > 1 ? 's' : '';
+          return {
+            score: watermelonsCount,
+            summary: `${watermelonsCount} pastèque${plural} • ${visualPts} pts • ${fruits.length} fruits`,
+            state: {
+              v: 1,
+              watermelonsCount,
+              visualPts,
+              currentTier,
+              nextTier,
+              dropX: Math.round(dropX * 100) / 100,
+              dropCooldown: Math.round(dropCooldown * 100) / 100,
+              dangerTimer: Math.round(dangerTimer * 100) / 100,
+              maxTierReached,
+              fruits: fruits.map((f) => ({
+                tier: f.tier,
+                x: Math.round(f.x * 100) / 100,
+                y: Math.round(f.y * 100) / 100,
+                vx: Math.round(f.vx * 100) / 100,
+                vy: Math.round(f.vy * 100) / 100,
+                angle: Math.round(f.angle * 1000) / 1000,
+                omega: Math.round(f.omega * 1000) / 1000,
+                age: Math.round(f.age * 100) / 100
+              }))
+            }
+          };
+        },
+        restore(st) {
+          restoreFromState(st);
+        }
+      });
+    }
+
+    // Initialisation écran titre
+    resetGame(false);
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

@@ -98,6 +98,16 @@
       hasVariant: true
     },
     {
+      id: 'brick-duel',
+      name: 'BRICK DUEL 1V1',
+      minPlayers: 1,
+      maxPlayers: 2,
+      playersLabel: '1 À 2 JOUEURS',
+      tag: 'CASSE-BRIQUES VS',
+      desc: 'Casse-briques 1v1 vertical à 2 balles simultanées, mur de briques central et vitesse croissante.',
+      path: 'games/brick-duel/index.html'
+    },
+    {
       id: 'snake',
       name: 'SNAKE DUEL',
       minPlayers: 1,

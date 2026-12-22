@@ -305,6 +305,26 @@ window.ARCADA_GAMES = [
     defaultRating: 4.7,
     description: 'Fusionne les nombres aléatoires pour atteindre la tuile légendaire 2048.'
   },
+  {
+    id: 'suika-merge',
+    name: 'Pastèque Merge',
+    genre: 'puzzle',
+    genreLabel: 'PUZZLE',
+    accent: 'green',
+    url: 'games/suika-merge/index.html',
+    defaultRating: 4.9,
+    description: 'Lâche et fusionne des fruits en pixel art dans le bocal pour former un maximum de pastèques.'
+  },
+  {
+    id: 'parking-jam',
+    name: 'Parking Puzzle',
+    genre: 'puzzle',
+    genreLabel: 'PUZZLE',
+    accent: 'blue',
+    url: 'games/parking-jam/index.html',
+    defaultRating: 4.8,
+    description: 'Fais glisser voitures et camions garés dans leur axe pour libérer la sortie à la voiture principale.'
+  },
 
   // PLATEFORME
   {
@@ -441,6 +461,26 @@ window.ARCADA_GAMES = [
     url: 'games/breakout/index.html',
     defaultRating: 4.8,
     description: 'Détruis tous les murs de briques néon à la souris ou au clavier avec des bonus.'
+  },
+  {
+    id: 'brick-duel',
+    name: 'Brick Duel 1v1',
+    genre: 'sport',
+    genreLabel: 'SPORT',
+    accent: 'pink',
+    url: 'games/brick-duel/index.html',
+    defaultRating: 4.9,
+    description: 'Casse-briques 1v1 vertical à 2 balles simultanées : détruis le mur central et accélère pour battre l\'adversaire.'
+  },
+  {
+    id: 'flappy-dunk',
+    name: 'Basket Ailé',
+    genre: 'sport',
+    genreLabel: 'SPORT',
+    accent: 'orange',
+    url: 'games/flappy-dunk/index.html',
+    defaultRating: 4.9,
+    description: 'Fais voler un ballon de basket ailé à travers des paniers infinis avec combos swish et 3 vies.'
   },
 
   // COURSE

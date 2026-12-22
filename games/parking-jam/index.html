@@ -1,0 +1,2266 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>PARKING PUZZLE — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23090d22'/><rect x='1' y='1' width='14' height='14' fill='%23161e35'/><rect x='1' y='1' width='14' height='1' fill='%23facc15'/><rect x='1' y='14' width='14' height='1' fill='%23facc15'/><rect x='1' y='1' width='1' height='14' fill='%23facc15'/><rect x='14' y='1' width='1' height='5' fill='%23facc15'/><rect x='14' y='10' width='1' height='5' fill='%23facc15'/><rect x='3' y='6' width='7' height='4' fill='%23ef4444'/><rect x='4' y='7' width='5' height='2' fill='%23ffffff'/><rect x='8' y='6' width='2' height='4' fill='%2367e8f9'/><rect x='11' y='3' width='2' height='5' fill='%2322d3ee'/><rect x='4' y='11' width='6' height='2' fill='%23eab308'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=33">
+  <style>
+    #gameCanvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      touch-action: none;
+      cursor: grab;
+    }
+    #gameCanvas.dragging {
+      cursor: grabbing;
+    }
+    .btn-hint {
+      border-color: #22d3ee !important;
+      color: #67e8f9 !important;
+    }
+    .btn-hint:hover {
+      background: rgba(34, 211, 238, 0.16) !important;
+    }
+    .btn-finish {
+      border-color: #4ade80 !important;
+      color: #86efac !important;
+      background: rgba(22, 163, 74, 0.18) !important;
+    }
+    .btn-finish:hover {
+      background: rgba(34, 197, 94, 0.30) !important;
+      color: #ffffff !important;
+    }
+    .btn-undo:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .hidden-ctrl {
+      display: none !important;
+    }
+  </style>
+</head>
+<body data-no-duo="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ PARKING PUZZLE</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1>PARKING PUZZLE</h1>
+      <p>Catégorie PUZZLE — Débloque la sortie nocturne en faisant glisser les véhicules, 100 % solvable</p>
+    </div>
+
+    <div class="controls-bar">
+      <button type="button" id="btnResetLevel" class="ctrl-btn" data-tooltip="Remettre ce casse-tête à zéro (R)">RÉINITIALISER</button>
+      <button type="button" id="btnUndo" class="ctrl-btn btn-undo" data-tooltip="Annuler le dernier coup (Ctrl+Z)">ANNULER</button>
+      <button type="button" id="btnHint" class="ctrl-btn btn-hint" data-tooltip="Afficher le prochain coup optimal (I)">INDICE</button>
+      <button type="button" id="btnPause" class="ctrl-btn" data-tooltip="Mettre en pause ou reprendre (Entrée / P)">PAUSE</button>
+      <button type="button" id="btnFinish" class="ctrl-btn btn-finish" data-tooltip="Valider tes casse-têtes résolus et terminer la session">VALIDER &amp; TERMINER</button>
+      <button type="button" id="btnRestart" class="ctrl-btn hidden-ctrl" aria-hidden="true" tabindex="-1">NOUVELLE SESSION</button>
+    </div>
+
+    <div class="hud-bar" style="max-width: 680px;">
+      <div class="hud-item">
+        <span class="hud-label">RÉSOLUS</span>
+        <span class="hud-value" style="color: var(--yellow)" id="scoreEl">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">NIVEAU</span>
+        <span class="hud-value" style="color: var(--cyan)" id="levelEl">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">COUPS / PAR</span>
+        <span class="hud-value" style="color: #f472b6" id="movesEl">0 / 3</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">RECORD</span>
+        <span class="hud-value" style="color: var(--green)" id="bestEl">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage" style="max-width: 710px;">
+      <canvas id="gameCanvas" width="680" height="620"></canvas>
+      <div class="overlay hidden" id="overlay">
+        <h2 class="overlay-title" id="overlayTitle">PARTIE TERMINÉE</h2>
+        <p class="overlay-sub" id="overlaySub"></p>
+        <button type="button" class="btn-start" id="btnStart">NOUVELLE PARTIE</button>
+      </div>
+    </div>
+
+    <div class="keys-help" style="max-width: 680px;">
+      <span><strong>GLISSER :</strong> Souris ou Tactile sur un véhicule</span>
+      <span><strong>CLAVIER :</strong> Tab (choisir) + Flèches / ZQSD</span>
+      <span><strong>AIDE :</strong> Ctrl+Z Annuler • R Reset • I Indice</span>
+      <span><strong>ENTRÉE :</strong> Pause • <strong>F :</strong> Plein écran</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=53"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const GAME_ID = 'parking-jam';
+    const BEST_KEY = 'arcada_parking_jam_best';
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = canvas.width;   // 680
+    const H = canvas.height;  // 620
+    const GRID_SIZE = 6;
+    const CELL = 76;
+    const GRID_X = 72;
+    const GRID_Y = 92;
+    const GRID_PX = GRID_SIZE * CELL; // 456
+    const EXIT_ROW = 2;
+
+    const scoreEl = document.getElementById('scoreEl');
+    const levelEl = document.getElementById('levelEl');
+    const movesEl = document.getElementById('movesEl');
+    const bestEl = document.getElementById('bestEl');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlaySub = document.getElementById('overlaySub');
+    const btnStart = document.getElementById('btnStart');
+    const btnResetLevel = document.getElementById('btnResetLevel');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnHint = document.getElementById('btnHint');
+    const btnPause = document.getElementById('btnPause');
+    const btnFinish = document.getElementById('btnFinish');
+    const btnRestart = document.getElementById('btnRestart');
+
+    // ==================== AUDIO RETRO 16-BIT LEGER ====================
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (window.ArcadaAudio && typeof window.ArcadaAudio.isMuted === 'function' && window.ArcadaAudio.isMuted()) {
+        return null;
+      }
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        try { audioCtx = new AC(); } catch (_) { return null; }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, dur, type, vol, slideTo) {
+      const ac = getAudioCtx();
+      if (!ac) return;
+      try {
+        const now = ac.currentTime;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type || 'square';
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+        gain.gain.setValueAtTime(vol || 0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.01);
+      } catch (_) {}
+    }
+
+    function playSfx(kind) {
+      if (kind === 'slide') {
+        playTone(170, 0.04, 'triangle', 0.04, 210);
+      } else if (kind === 'snap') {
+        playTone(220, 0.055, 'square', 0.038, 150);
+      } else if (kind === 'undo') {
+        playTone(300, 0.07, 'triangle', 0.045, 210);
+      } else if (kind === 'hint') {
+        playTone(520, 0.07, 'square', 0.04, 680);
+      } else if (kind === 'reset') {
+        playTone(260, 0.08, 'sawtooth', 0.035, 140);
+      } else if (kind === 'win') {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((n, idx) => {
+          setTimeout(() => playTone(n, 0.14, 'square', 0.045), idx * 70);
+        });
+      }
+    }
+
+    // ==================== PRNG DETERMINISTE ====================
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // ==================== PALETTES VEHICULES & SKINS ====================
+    function clampByte(v) {
+      return Math.max(0, Math.min(255, Math.round(v)));
+    }
+
+    function shadeHex(hex, pct) {
+      if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return hex || '#ef4444';
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+      const mix = pct >= 0 ? 255 : 0;
+      const a = Math.abs(pct);
+      const nr = clampByte(r + (mix - r) * a);
+      const ng = clampByte(g + (mix - g) * a);
+      const nb = clampByte(b + (mix - b) * a);
+      return '#' + [nr, ng, nb].map((x) => x.toString(16).padStart(2, '0')).join('');
+    }
+
+    function getHeroSkinColors() {
+      const sk = window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function'
+        ? window.ArcadaSkinEngine.getEquippedGameSkin(GAME_ID)
+        : null;
+      if (sk && sk.palette && sk.palette.primary) {
+        const primary = sk.palette.primary;
+        const accent = sk.palette.accent || '#ffffff';
+        const secondary = sk.palette.secondary || accent;
+        return {
+          body: primary,
+          dark: shadeHex(primary, -0.45),
+          hi: shadeHex(primary, 0.36),
+          stripe: accent,
+          glow: secondary,
+          wind: '#7dd3fc'
+        };
+      }
+      return {
+        body: '#ef4444',
+        dark: '#991b1b',
+        hi: '#fca5a5',
+        stripe: '#ffffff',
+        glow: '#ff2a85',
+        wind: '#7dd3fc'
+      };
+    }
+
+    let heroColors = getHeroSkinColors();
+    window.addEventListener('arcada-skin-change', () => {
+      heroColors = getHeroSkinColors();
+    });
+
+    const CAR_STYLES_2 = ['cyan', 'taxi', 'violet', 'emerald', 'police', 'orange', 'pink'];
+    const TRUCK_STYLES_3 = ['delivery', 'armored', 'cargo', 'cybervan'];
+
+    const VEHICLE_PALETTES = {
+      cyan:     { body: '#06b6d4', dark: '#0e7490', hi: '#67e8f9', roof: '#0891b2', stripe: '#cffafe', wind: '#082f49' },
+      taxi:     { body: '#eab308', dark: '#a16207', hi: '#fef08a', roof: '#facc15', stripe: '#0f172a', wind: '#1e293b', isTaxi: true },
+      violet:   { body: '#9333ea', dark: '#581c87', hi: '#d8b4fe', roof: '#7e22ce', stripe: '#f5d0fe', wind: '#1e1b4b' },
+      emerald:  { body: '#10b981', dark: '#047857', hi: '#6ee7b7', roof: '#059669', stripe: '#d1fae5', wind: '#064e3b' },
+      police:   { body: '#1e293b', dark: '#0f172a', hi: '#64748b', roof: '#f8fafc', stripe: '#38bdf8', wind: '#020617', isPolice: true },
+      orange:   { body: '#f97316', dark: '#9a3412', hi: '#fdba74', roof: '#ea580c', stripe: '#ffedd5', wind: '#291509' },
+      pink:     { body: '#ec4899', dark: '#9d174d', hi: '#fbcfe8', roof: '#db2777', stripe: '#fce7f3', wind: '#3b0722' },
+      delivery: { cab: '#3b82f6', cabDark: '#1d4ed8', cabHi: '#93c5fd', box: '#cbd5e1', boxDark: '#64748b', boxHi: '#f8fafc', stripe: '#22d3ee' },
+      armored:  { cab: '#475569', cabDark: '#1e293b', cabHi: '#94a3b8', box: '#334155', boxDark: '#0f172a', boxHi: '#64748b', stripe: '#facc15' },
+      cargo:    { cab: '#d97706', cabDark: '#78350f', cabHi: '#fcd34d', box: '#b45309', boxDark: '#451a03', boxHi: '#f59e0b', stripe: '#fef08a' },
+      cybervan: { cab: '#6366f1', cabDark: '#312e81', cabHi: '#a5b4fc', box: '#312e81', boxDark: '#1e1b4b', boxHi: '#4f46e5', stripe: '#ff2a85' }
+    };
+
+    // ==================== SOLVEUR BFS RAPIDE (100 % EXACT) ====================
+    function solveBoardBFS(vehicles, maxStates) {
+      const limit = maxStates || 45000;
+      const n = vehicles.length;
+      if (n === 0) return { solvable: false, moves: -1, firstMove: null };
+
+      const dirs = new Uint8Array(n);
+      const lens = new Uint8Array(n);
+      const fixed = new Uint8Array(n);
+      const startPos = new Uint8Array(n);
+
+      for (let i = 0; i < n; i++) {
+        const v = vehicles[i];
+        dirs[i] = v.dir === 'H' ? 0 : 1;
+        lens[i] = v.len;
+        fixed[i] = v.dir === 'H' ? v.r : v.c;
+        startPos[i] = v.dir === 'H' ? v.c : v.r;
+      }
+
+      if (startPos[0] === 4) {
+        return { solvable: true, moves: 0, firstMove: null };
+      }
+
+      const encode = (arr) => {
+        let s = '';
+        for (let i = 0; i < n; i++) s += String.fromCharCode(48 + arr[i]);
+        return s;
+      };
+
+      const visited = new Set([encode(startPos)]);
+      const qStates = [startPos];
+      const qDepth = [0];
+      const qFirstVeh = [-1];
+      const qFirstPos = [-1];
+      const grid = new Int8Array(36);
+      let head = 0;
+
+      while (head < qStates.length && visited.size < limit) {
+        const cur = qStates[head];
+        const depth = qDepth[head];
+        const fVeh = qFirstVeh[head];
+        const fPos = qFirstPos[head];
+        head++;
+
+        grid.fill(-1);
+        for (let i = 0; i < n; i++) {
+          const p = cur[i];
+          const fx = fixed[i];
+          const ln = lens[i];
+          if (dirs[i] === 0) {
+            const base = fx * 6 + p;
+            for (let k = 0; k < ln; k++) grid[base + k] = i;
+          } else {
+            for (let k = 0; k < ln; k++) grid[(p + k) * 6 + fx] = i;
+          }
+        }
+
+        for (let i = 0; i < n; i++) {
+          const p = cur[i];
+          const fx = fixed[i];
+          const ln = lens[i];
+          const isH = dirs[i] === 0;
+
+          // Backward slide
+          for (let np = p - 1; np >= 0; np--) {
+            const cell = isH ? fx * 6 + np : np * 6 + fx;
+            if (grid[cell] !== -1) break;
+            const nxt = cur.slice();
+            nxt[i] = np;
+            const key = encode(nxt);
+            if (!visited.has(key)) {
+              visited.add(key);
+              qStates.push(nxt);
+              qDepth.push(depth + 1);
+              qFirstVeh.push(depth === 0 ? i : fVeh);
+              qFirstPos.push(depth === 0 ? np : fPos);
+            }
+          }
+
+          // Forward slide
+          const maxP = 6 - ln;
+          for (let np = p + 1; np <= maxP; np++) {
+            const checkIdx = np + ln - 1;
+            const cell = isH ? fx * 6 + checkIdx : checkIdx * 6 + fx;
+            if (grid[cell] !== -1) break;
+            const nxt = cur.slice();
+            nxt[i] = np;
+            if (i === 0 && np === 4) {
+              return {
+                solvable: true,
+                moves: depth + 1,
+                firstMove: {
+                  index: depth === 0 ? i : fVeh,
+                  to: depth === 0 ? np : fPos
+                }
+              };
+            }
+            const key = encode(nxt);
+            if (!visited.has(key)) {
+              visited.add(key);
+              qStates.push(nxt);
+              qDepth.push(depth + 1);
+              qFirstVeh.push(depth === 0 ? i : fVeh);
+              qFirstPos.push(depth === 0 ? np : fPos);
+            }
+          }
+        }
+      }
+
+      return { solvable: false, moves: -1, firstMove: null };
+    }
+
+    // Analyse la composante connexe d'un plateau pour trouver la position de départ optimale la plus profonde
+    function findHardestSolvableState(vehicles, maxStates) {
+      const limit = maxStates || 3200;
+      const n = vehicles.length;
+      const dirs = new Uint8Array(n);
+      const lens = new Uint8Array(n);
+      const fixed = new Uint8Array(n);
+      const startPos = new Uint8Array(n);
+
+      for (let i = 0; i < n; i++) {
+        dirs[i] = vehicles[i].dir === 'H' ? 0 : 1;
+        lens[i] = vehicles[i].len;
+        fixed[i] = vehicles[i].dir === 'H' ? vehicles[i].r : vehicles[i].c;
+        startPos[i] = vehicles[i].dir === 'H' ? vehicles[i].c : vehicles[i].r;
+      }
+
+      const encode = (arr) => {
+        let s = '';
+        for (let i = 0; i < n; i++) s += String.fromCharCode(48 + arr[i]);
+        return s;
+      };
+
+      const grid = new Int8Array(36);
+      const getNeighbors = (cur) => {
+        grid.fill(-1);
+        for (let i = 0; i < n; i++) {
+          const p = cur[i];
+          const fx = fixed[i];
+          const ln = lens[i];
+          if (dirs[i] === 0) {
+            for (let k = 0; k < ln; k++) grid[fx * 6 + p + k] = i;
+          } else {
+            for (let k = 0; k < ln; k++) grid[(p + k) * 6 + fx] = i;
+          }
+        }
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const p = cur[i];
+          const fx = fixed[i];
+          const ln = lens[i];
+          const isH = dirs[i] === 0;
+          for (let np = p - 1; np >= 0; np--) {
+            if (grid[isH ? fx * 6 + np : np * 6 + fx] !== -1) break;
+            const nxt = cur.slice();
+            nxt[i] = np;
+            out.push(nxt);
+          }
+          for (let np = p + 1; np <= 6 - ln; np++) {
+            const ci = np + ln - 1;
+            if (grid[isH ? fx * 6 + ci : ci * 6 + fx] !== -1) break;
+            const nxt = cur.slice();
+            nxt[i] = np;
+            out.push(nxt);
+          }
+        }
+        return out;
+      };
+
+      const seen = new Set([encode(startPos)]);
+      const comp = [startPos];
+      const goals = [];
+      if (startPos[0] === 4) goals.push(startPos);
+      let head = 0;
+      while (head < comp.length && comp.length < limit) {
+        const cur = comp[head++];
+        const neighbors = getNeighbors(cur);
+        for (let j = 0; j < neighbors.length; j++) {
+          const nxt = neighbors[j];
+          const k = encode(nxt);
+          if (!seen.has(k)) {
+            seen.add(k);
+            comp.push(nxt);
+            if (nxt[0] === 4) goals.push(nxt);
+          }
+        }
+      }
+      if (goals.length === 0 || comp.length >= limit) return null;
+
+      const distSeen = new Set();
+      const q = [];
+      const qD = [];
+      for (let i = 0; i < goals.length; i++) {
+        const k = encode(goals[i]);
+        if (!distSeen.has(k)) {
+          distSeen.add(k);
+          q.push(goals[i]);
+          qD.push(0);
+        }
+      }
+
+      head = 0;
+      let bestPos = null;
+      let bestDist = 0;
+      while (head < q.length) {
+        const cur = q[head];
+        const d = qD[head];
+        head++;
+        if (d > bestDist && cur[0] <= 2) {
+          bestDist = d;
+          bestPos = cur;
+        }
+        const neighbors = getNeighbors(cur);
+        for (let j = 0; j < neighbors.length; j++) {
+          const nxt = neighbors[j];
+          const k = encode(nxt);
+          if (!distSeen.has(k)) {
+            distSeen.add(k);
+            q.push(nxt);
+            qD.push(d + 1);
+          }
+        }
+      }
+
+      if (!bestPos) return null;
+      const finalVeh = vehicles.map((v, i) => ({
+        r: v.dir === 'H' ? v.r : bestPos[i],
+        c: v.dir === 'H' ? bestPos[i] : v.c,
+        len: v.len,
+        dir: v.dir
+      }));
+      return { moves: bestDist, vehicles: finalVeh };
+    }
+
+    // ==================== NIVEAUX CONCUS (26 NIVEAUX : 3 -> 37 COUPS) + GENERATEUR DETERMINISTE ====================
+    const CURATED_LEVELS = [
+      // 1-5 : Initiation (3 a 6 coups)
+      '21H2,13V2,03H3,00V2,32H2,34H2,11H2',
+      '21H2,01H2,23V3,24V3,25V2,40V2',
+      '21H2,32V2,43H2,53H2,24V2,04V2',
+      '20H2,43V2,40H2,22V3,02V2,50H3,44H2,33H2,01V2,14H2,00V2',
+      '21H2,14H2,40V2,23V3,51H3,25V2,45V2',
+      // 6-10 : Intermediaire (7 a 11 coups)
+      '20H2,40V2,24V3,12H2,10H2,51H2,53H2,22V2,23V2',
+      '20H2,25V2,52H2,14H2,04H2,11H3,02H2,44H2,50H2,30H2,33V2,22V3',
+      '21H2,00H2,31H2,25V2,02H2,04V3,40V2,54H2,13V2,33V3,11H2',
+      '22H2,03V2,54H2,25V2,14V2,11V2,30V3,43H2,00V3,04H2,31H2,33H2',
+      '21H2,23V2,31V2,45V2,34H2,01H3,00V3,50H3,42H3,53H2,12H2,30V2',
+      // 11-16 : Avance (12 a 17 coups)
+      '21H2,14V3,42H3,30V3,31V2,15V2,51H2,02H2,11H3,53H2,23V2',
+      '21H2,23V2,02V2,03H3,54H2,24V2,10V2,30V2,25V3,51H2,13H2,43V2',
+      '21H2,54H2,02V2,34V2,01V2,43V2,03H3,14V2,10V2,32H2,30V3',
+      '20H2,41H2,02V3,53H2,15V2,51H2,34V2,13H2,31H3',
+      '22H2,05V3,40H2,32V2,34H2,21V2,02V2,10H2,44H2,54H2,33V2',
+      '22H2,44H2,11V2,00V3,12H2,43V2,32H2,30V2,15V3,04H2,50H2,01H3',
+      // 17-22 : Expert (18 a 25 coups)
+      '21H2,15V2,11H2,14V2,43H2,03H2,30H2,00H3,13V3,32V3,10V2,53H2',
+      '22H2,54H2,20V3,32H3,43V2,12H2,14V2,05V3,41H2,02H2,10H2,44H2,00H2',
+      '21H2,14V2,25V3,30V3,11H3,43H2,31V2,23V2,01H2,54H2,03H2,10V2,51H3',
+      '20H2,30H2,10H3,40V2,15V3,04V3,33H2,00H2,42H2,22V2,13V2,52H2',
+      '20H2,00H2,22V3,53H3,14V2,40V2,11H3,51H2,15V3,33V2,02H3,44H2',
+      '20H2,02V3,52H3,34V2,30V2,50H2,33V2,03H3,41H2,35V3,13H2,31H2',
+      // 23-26 : Maitre (26 a 37 coups)
+      '20H2,32H2,43V2,10H2,31V2,34V2,50H3,03H3,02V3,15V3,14V2,30V2',
+      '20H2,34H2,33V2,11H2,31V2,44V2,51H3,00H3,22V3,05V3,40V2,03V2',
+      '20H2,30V2,25V2,33H2,13V2,52H3,42H2,50H2,05V2,44H2,14V2,22V2,02H3,11H2',
+      '20H2,32V2,24V2,54H2,44H2,15V3,11H3,04V2,30H2,02H2,00V2,23V2,43V2'
+    ];
+
+    function parseCompactLevel(str, seed) {
+      const rng = mulberry32(seed || 1337);
+      const parts = str.split(',');
+      let carIdx = Math.floor(rng() * CAR_STYLES_2.length);
+      let truckIdx = Math.floor(rng() * TRUCK_STYLES_3.length);
+      return parts.map((tok, i) => {
+        const r = parseInt(tok[0], 10);
+        const c = parseInt(tok[1], 10);
+        const dir = tok[2];
+        const len = parseInt(tok[3], 10);
+        let style = 'hero';
+        if (i > 0) {
+          if (len === 3) {
+            style = TRUCK_STYLES_3[truckIdx % TRUCK_STYLES_3.length];
+            truckIdx++;
+          } else {
+            style = CAR_STYLES_2[carIdx % CAR_STYLES_2.length];
+            carIdx++;
+          }
+        }
+        return { id: i, r, c, len, dir, style };
+      });
+    }
+
+    function styleRawVehicles(rawList, seed) {
+      const rng = mulberry32(seed || 999);
+      let carIdx = Math.floor(rng() * CAR_STYLES_2.length);
+      let truckIdx = Math.floor(rng() * TRUCK_STYLES_3.length);
+      return rawList.map((v, i) => {
+        let style = 'hero';
+        if (i > 0) {
+          if (v.len === 3) {
+            style = TRUCK_STYLES_3[truckIdx % TRUCK_STYLES_3.length];
+            truckIdx++;
+          } else {
+            style = CAR_STYLES_2[carIdx % CAR_STYLES_2.length];
+            carIdx++;
+          }
+        }
+        return { id: i, r: v.r, c: v.c, len: v.len, dir: v.dir, style };
+      });
+    }
+
+    const levelCache = new Map();
+
+    function generateProceduralLevel(levelIndex) {
+      const tier = Math.max(0, levelIndex - CURATED_LEVELS.length);
+      const minTarget = Math.min(20, 12 + Math.floor(tier / 8));
+      const seed = (((levelIndex + 1) * 2654435761) ^ 0x9E3779B9) >>> 0;
+      const rng = mulberry32(seed);
+
+      let best = null;
+      const maxAttempts = 30;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const grid = new Int8Array(36).fill(-1);
+        const heroC = Math.floor(rng() * 2); // 0 ou 1
+        const vehicles = [{ r: 2, c: heroC, len: 2, dir: 'H' }];
+        grid[2 * 6 + heroC] = 0;
+        grid[2 * 6 + heroC + 1] = 0;
+
+        const targetCars = 10 + Math.floor(rng() * 4); // 10..13
+        let fails = 0;
+        while (vehicles.length < targetCars && fails < 95) {
+          const dir = rng() < 0.48 ? 'H' : 'V';
+          const len = rng() < 0.27 ? 3 : 2;
+          let r, c;
+          if (dir === 'H') {
+            r = Math.floor(rng() * 6);
+            if (r === 2) { fails++; continue; }
+            c = Math.floor(rng() * (7 - len));
+          } else {
+            c = Math.floor(rng() * 6);
+            r = Math.floor(rng() * (7 - len));
+          }
+          let ok = true;
+          for (let k = 0; k < len; k++) {
+            const rr = dir === 'H' ? r : r + k;
+            const cc = dir === 'H' ? c + k : c;
+            if (grid[rr * 6 + cc] !== -1) { ok = false; break; }
+          }
+          if (!ok) { fails++; continue; }
+          const idx = vehicles.length;
+          vehicles.push({ r, c, len, dir });
+          for (let k = 0; k < len; k++) {
+            const rr = dir === 'H' ? r : r + k;
+            const cc = dir === 'H' ? c + k : c;
+            grid[rr * 6 + cc] = idx;
+          }
+        }
+
+        const res = findHardestSolvableState(vehicles, 1800);
+        if (res && res.moves >= 6) {
+          if (!best || res.moves > best.moves) {
+            best = res;
+          }
+          if (res.moves >= minTarget) {
+            break;
+          }
+        }
+      }
+
+      if (!best) {
+        // Repli garanti solvable sur un niveau expert deterministe
+        const fallbackIdx = 16 + (levelIndex % (CURATED_LEVELS.length - 16));
+        const parsed = parseCompactLevel(CURATED_LEVELS[fallbackIdx], seed);
+        const solved = solveBoardBFS(parsed, 45000);
+        return { vehicles: parsed, optimalMoves: solved.moves };
+      }
+
+      const styled = styleRawVehicles(best.vehicles, seed ^ 0x55AA55AA);
+      return { vehicles: styled, optimalMoves: best.moves };
+    }
+
+    function getLevelData(levelIndex) {
+      if (levelCache.has(levelIndex)) {
+        const cached = levelCache.get(levelIndex);
+        return {
+          vehicles: cached.vehicles.map((v) => ({ ...v })),
+          optimalMoves: cached.optimalMoves
+        };
+      }
+      let built;
+      if (levelIndex < CURATED_LEVELS.length) {
+        const parsed = parseCompactLevel(CURATED_LEVELS[levelIndex], (levelIndex + 1) * 7919);
+        const solved = solveBoardBFS(parsed, 45000);
+        built = { vehicles: parsed, optimalMoves: solved.moves };
+      } else {
+        built = generateProceduralLevel(levelIndex);
+      }
+      levelCache.set(levelIndex, {
+        vehicles: built.vehicles.map((v) => ({ ...v })),
+        optimalMoves: built.optimalMoves
+      });
+      return built;
+    }
+
+    function getDifficultyTag(optMoves) {
+      if (optMoves <= 5) return { label: 'INITIATION', col: '#4ade80' };
+      if (optMoves <= 10) return { label: 'INTERMÉDIAIRE', col: '#38bdf8' };
+      if (optMoves <= 16) return { label: 'AVANCÉ', col: '#facc15' };
+      if (optMoves <= 24) return { label: 'EXPERT', col: '#f97316' };
+      return { label: 'MAÎTRE', col: '#ff2a85' };
+    }
+
+    // ==================== FOND STATIQUE PRE-GENERE (ZERO CLIGNOTEMENT) ====================
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    const bgCtx = bgCanvas.getContext('2d');
+    bgCtx.imageSmoothingEnabled = false;
+
+    function buildStaticBackground() {
+      const c = bgCtx;
+      const rng = mulberry32(884422);
+
+      // 1. Base nuit urbaine
+      c.fillStyle = '#070b18';
+      c.fillRect(0, 0, W, H);
+
+      // 2. Trottoir pixel art peripherique
+      for (let y = 0; y < H; y += 16) {
+        for (let x = 0; x < W; x += 16) {
+          const n = rng();
+          c.fillStyle = n < 0.35 ? '#0c1224' : (n < 0.72 ? '#101830' : '#131d38');
+          c.fillRect(x, y, 15, 15);
+        }
+      }
+
+      // 3. Route de sortie a droite (ligne 2)
+      const exitY = GRID_Y + EXIT_ROW * CELL;
+      c.fillStyle = '#111827';
+      c.fillRect(GRID_X + GRID_PX, exitY - 6, W - (GRID_X + GRID_PX), CELL + 12);
+      // Bordures de route jaunes
+      c.fillStyle = '#ca8a04';
+      c.fillRect(GRID_X + GRID_PX + 12, exitY - 6, W - (GRID_X + GRID_PX + 12), 4);
+      c.fillRect(GRID_X + GRID_PX + 12, exitY + CELL + 2, W - (GRID_X + GRID_PX + 12), 4);
+
+      // Grain statique sur la route de sortie
+      for (let y = exitY; y < exitY + CELL; y += 4) {
+        for (let x = GRID_X + GRID_PX + 8; x < W; x += 4) {
+          const v = rng();
+          if (v < 0.25) {
+            c.fillStyle = '#0d1321';
+            c.fillRect(x, y, 4, 4);
+          } else if (v > 0.85) {
+            c.fillStyle = '#1b2438';
+            c.fillRect(x, y, 4, 4);
+          }
+        }
+      }
+
+      // 4. Bordure beton exterieure du parking (epaisseur 16px)
+      const wallT = 16;
+      const wx = GRID_X - wallT;
+      const wy = GRID_Y - wallT;
+      const ww = GRID_PX + wallT * 2;
+      const wh = GRID_PX + wallT * 2;
+
+      // Ombre portee du bloc parking
+      c.fillStyle = '#04060e';
+      c.fillRect(wx - 4, wy - 4, ww + 12, wh + 12);
+
+      // Beton principal
+      c.fillStyle = '#25304a';
+      c.fillRect(wx, wy, ww, wh);
+      c.fillStyle = '#3b4a6e';
+      c.fillRect(wx, wy, ww, 3);
+      c.fillRect(wx, wy, 3, wh);
+      c.fillStyle = '#151c2e';
+      c.fillRect(wx, wy + wh - 3, ww, 3);
+      c.fillRect(wx + ww - 3, wy, 3, wh);
+
+      // Bandes de securite jaune/noir sur la bordure interieure
+      const stripeW = 8;
+      // Haut et Bas
+      for (let x = GRID_X - 8; x < GRID_X + GRID_PX + 8; x += 16) {
+        c.fillStyle = '#facc15';
+        c.fillRect(x, GRID_Y - stripeW, 8, stripeW);
+        c.fillRect(x + 8, GRID_Y + GRID_PX, 8, stripeW);
+        c.fillStyle = '#0f172a';
+        c.fillRect(x + 8, GRID_Y - stripeW, 8, stripeW);
+        c.fillRect(x, GRID_Y + GRID_PX, 8, stripeW);
+      }
+      // Gauche et Droite (avec ouverture sur EXIT_ROW a droite)
+      for (let y = GRID_Y - 8; y < GRID_Y + GRID_PX + 8; y += 16) {
+        c.fillStyle = '#facc15';
+        c.fillRect(GRID_X - stripeW, y, stripeW, 8);
+        c.fillStyle = '#0f172a';
+        c.fillRect(GRID_X - stripeW, y + 8, stripeW, 8);
+
+        if (y < exitY - 2 || y >= exitY + CELL) {
+          c.fillStyle = '#facc15';
+          c.fillRect(GRID_X + GRID_PX, y, stripeW, 8);
+          c.fillStyle = '#0f172a';
+          c.fillRect(GRID_X + GRID_PX, y + 8, stripeW, 8);
+        }
+      }
+
+      // Decoupe propre de la sortie dans le mur de beton droit
+      c.fillStyle = '#131926';
+      c.fillRect(GRID_X + GRID_PX, exitY, wallT + 4, CELL);
+      // Pylones du portail de sortie
+      c.fillStyle = '#475569';
+      c.fillRect(GRID_X + GRID_PX, exitY - 12, 16, 12);
+      c.fillRect(GRID_X + GRID_PX, exitY + CELL, 16, 12);
+      c.fillStyle = '#94a3b8';
+      c.fillRect(GRID_X + GRID_PX + 2, exitY - 10, 12, 3);
+      c.fillRect(GRID_X + GRID_PX + 2, exitY + CELL + 2, 12, 3);
+
+      // 5. Asphalte interne 6x6 (texture pixel fixe)
+      c.fillStyle = '#141b2b';
+      c.fillRect(GRID_X, GRID_Y, GRID_PX, GRID_PX);
+
+      for (let py = 0; py < GRID_PX; py += 4) {
+        for (let px = 0; px < GRID_PX; px += 4) {
+          const v = rng();
+          if (v < 0.22) {
+            c.fillStyle = '#101624';
+            c.fillRect(GRID_X + px, GRID_Y + py, 4, 4);
+          } else if (v > 0.84) {
+            c.fillStyle = '#192236';
+            c.fillRect(GRID_X + px, GRID_Y + py, 4, 4);
+          }
+        }
+      }
+
+      // Legere mise en evidence de la voie de sortie (ligne 2)
+      c.fillStyle = 'rgba(250, 204, 21, 0.045)';
+      c.fillRect(GRID_X, exitY, GRID_PX, CELL);
+
+      // Lignes pointillees de places de parking
+      for (let r = 0; r <= GRID_SIZE; r++) {
+        const y = GRID_Y + r * CELL;
+        if (r > 0 && r < GRID_SIZE) {
+          const isExitBorder = (r === EXIT_ROW || r === EXIT_ROW + 1);
+          c.fillStyle = isExitBorder ? 'rgba(250, 204, 21, 0.42)' : 'rgba(56, 189, 248, 0.16)';
+          for (let x = GRID_X + 6; x < GRID_X + GRID_PX - 4; x += 12) {
+            c.fillRect(x, y - 1, 6, 2);
+          }
+        }
+      }
+      for (let col = 1; col < GRID_SIZE; col++) {
+        const x = GRID_X + col * CELL;
+        c.fillStyle = 'rgba(56, 189, 248, 0.15)';
+        for (let y = GRID_Y + 6; y < GRID_Y + GRID_PX - 4; y += 12) {
+          c.fillRect(x - 1, y, 2, 6);
+        }
+      }
+
+      // Croix fines aux intersections des cases
+      c.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      for (let r = 1; r < GRID_SIZE; r++) {
+        for (let col = 1; col < GRID_SIZE; col++) {
+          const ix = GRID_X + col * CELL;
+          const iy = GRID_Y + r * CELL;
+          c.fillRect(ix - 3, iy - 1, 6, 2);
+          c.fillRect(ix - 1, iy - 3, 2, 6);
+        }
+      }
+
+      // Fleches peintes subtiles sur la ligne de sortie (ligne 2)
+      c.fillStyle = 'rgba(250, 204, 21, 0.14)';
+      for (let col = 0; col < GRID_SIZE; col++) {
+        const ax = GRID_X + col * CELL + 30;
+        const ay = exitY + CELL / 2;
+        c.fillRect(ax - 6, ay - 2, 12, 4);
+        c.fillRect(ax + 4, ay - 6, 4, 12);
+        c.fillRect(ax + 8, ay - 4, 4, 8);
+        c.fillRect(ax + 12, ay - 2, 4, 4);
+      }
+
+      // 6. Coordonnees pixel sur les bordures beton (A-F / 1-6)
+      c.font = 'bold 10px "Silkscreen", monospace';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const colsLbl = ['A', 'B', 'C', 'D', 'E', 'F'];
+      for (let col = 0; col < GRID_SIZE; col++) {
+        c.fillStyle = '#94a3b8';
+        c.fillText(colsLbl[col], GRID_X + col * CELL + CELL / 2, GRID_Y - 12);
+      }
+      for (let r = 0; r < GRID_SIZE; r++) {
+        c.fillStyle = r === EXIT_ROW ? '#facc15' : '#94a3b8';
+        c.fillText(String(r + 1), GRID_X - 12, GRID_Y + r * CELL + CELL / 2);
+      }
+
+      // 7. 4 Lampadaires nocturnes en coin
+      const lamps = [
+        { x: wx - 8, y: wy - 8, lx: wx + 4, ly: wy + 4 },
+        { x: wx + ww + 8, y: wy - 8, lx: wx + ww - 4, ly: wy + 4 },
+        { x: wx - 8, y: wy + wh + 8, lx: wx + 4, ly: wy + wh - 4 },
+        { x: wx + ww + 8, y: wy + wh + 8, lx: wx + ww - 4, ly: wy + wh - 4 }
+      ];
+      for (const lp of lamps) {
+        // Halo nocturne en paliers pixel
+        c.fillStyle = 'rgba(56, 189, 248, 0.06)';
+        c.fillRect(lp.lx - 26, lp.ly - 26, 52, 52);
+        c.fillStyle = 'rgba(250, 204, 21, 0.08)';
+        c.fillRect(lp.lx - 14, lp.ly - 14, 28, 28);
+        // Poteau
+        c.fillStyle = '#334155';
+        c.fillRect(lp.x - 4, lp.y - 4, 8, 8);
+        c.fillStyle = '#94a3b8';
+        c.fillRect(lp.x - 2, lp.y - 2, 4, 4);
+        // Tete lumineuse
+        c.fillStyle = '#fef08a';
+        c.fillRect(lp.lx - 3, lp.ly - 3, 6, 6);
+        c.fillStyle = '#ffffff';
+        c.fillRect(lp.lx - 1, lp.ly - 1, 2, 2);
+      }
+
+      // 8. Enseigne neon de sortie a droite (cadre fixe)
+      const signX = GRID_X + GRID_PX + 28;
+      const signY = exitY - 46;
+      c.fillStyle = '#090f20';
+      c.fillRect(signX, signY, 108, 30);
+      c.strokeStyle = '#4ade80';
+      c.lineWidth = 2;
+      c.strokeRect(signX + 1, signY + 1, 106, 28);
+    }
+
+    buildStaticBackground();
+
+    // ==================== ETAT DU JEU ====================
+    let puzzlesSolved = 0;
+    let levelIndex = 0;
+    let bestScore = Math.max(0, Number(localStorage.getItem(BEST_KEY) || 0));
+    bestEl.textContent = String(bestScore);
+
+    let vehicles = [];
+    let initialVehicles = [];
+    let optimalMoves = 3;
+    let moves = 0;
+    let totalMoves = 0;
+    let perfectCount = 0;
+    let undoStack = [];
+
+    let paused = false;
+    let gameOver = false;
+
+    // Selection, survol, drag continu en pixels
+    let hoveredId = -1;
+    let selectedId = 0;
+    let draggingId = -1;
+    let dragOffsetPx = 0;
+    let dragStartCell = 0;
+    let dragMinCell = 0;
+    let dragMaxCell = 0;
+    let dragLastTickCell = -1;
+    let pointerPos = { x: W / 2, y: H / 2 };
+
+    // Animation de sortie, particules, bandeau niveau, indice BFS
+    let exitingAnim = null;     // { t, duration, heroStartX, awarded }
+    let barrierOpen = 0;        // 0..1
+    let activeHint = null;      // { id, fromPos, toPos, dir, fixed, len, timer }
+    let levelBanner = null;     // { text, sub, timer, maxTimer }
+    let particles = [];
+    let popups = [];
+    let animClock = 0;
+    let lastTs = 0;
+
+    function cloneVehicleState(v) {
+      return { id: v.id, r: v.r, c: v.c, len: v.len, dir: v.dir, style: v.style };
+    }
+
+    function hydrateVehicles(list) {
+      return list.map((v) => ({
+        id: v.id,
+        r: v.r,
+        c: v.c,
+        len: v.len,
+        dir: v.dir,
+        style: v.style,
+        px: (v.dir === 'H' ? v.c : v.r) * CELL,
+        targetPx: (v.dir === 'H' ? v.c : v.r) * CELL
+      }));
+    }
+
+    function updateHud() {
+      scoreEl.textContent = String(puzzlesSolved);
+      levelEl.textContent = String(levelIndex + 1);
+      movesEl.textContent = `${moves} / ${optimalMoves}`;
+      bestEl.textContent = String(bestScore);
+      btnUndo.disabled = undoStack.length === 0 || Boolean(exitingAnim) || gameOver;
+    }
+
+    function syncBestAndBroadcastScore() {
+      if (puzzlesSolved > bestScore) {
+        bestScore = puzzlesSolved;
+        try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) {}
+      }
+      updateHud();
+      window.dispatchEvent(new CustomEvent('arcada-score-update', {
+        detail: { score: puzzlesSolved, gameId: GAME_ID }
+      }));
+    }
+
+    function loadLevel(idx, showBanner) {
+      levelIndex = Math.max(0, idx);
+      const data = getLevelData(levelIndex);
+      initialVehicles = data.vehicles.map(cloneVehicleState);
+      vehicles = hydrateVehicles(initialVehicles);
+      optimalMoves = data.optimalMoves;
+      moves = 0;
+      undoStack = [];
+      activeHint = null;
+      exitingAnim = null;
+      draggingId = -1;
+      selectedId = 0;
+      hoveredId = -1;
+      canvas.classList.remove('dragging');
+      updateHud();
+
+      if (showBanner) {
+        const tag = getDifficultyTag(optimalMoves);
+        levelBanner = {
+          text: `NIVEAU ${levelIndex + 1}`,
+          sub: `${tag.label} • PAR ${optimalMoves} COUPS`,
+          col: tag.col,
+          timer: 1.45,
+          maxTimer: 1.45
+        };
+      }
+    }
+
+    function startNewSession() {
+      puzzlesSolved = 0;
+      levelIndex = 0;
+      totalMoves = 0;
+      perfectCount = 0;
+      paused = false;
+      gameOver = false;
+      particles = [];
+      popups = [];
+      btnPause.textContent = 'PAUSE';
+      overlay.classList.add('hidden');
+      loadLevel(0, true);
+    }
+
+    function resetCurrentLevel() {
+      if (paused || gameOver || exitingAnim) return;
+      vehicles = hydrateVehicles(initialVehicles);
+      moves = 0;
+      undoStack = [];
+      activeHint = null;
+      draggingId = -1;
+      selectedId = 0;
+      canvas.classList.remove('dragging');
+      playSfx('reset');
+      updateHud();
+    }
+
+    function undoLastMove() {
+      if (gameOver || paused || exitingAnim || undoStack.length === 0) return;
+      const last = undoStack.pop();
+      const v = vehicles.find((item) => item.id === last.id);
+      if (!v) return;
+      v.r = last.fromR;
+      v.c = last.fromC;
+      v.targetPx = (v.dir === 'H' ? v.c : v.r) * CELL;
+      moves = Math.max(0, moves - 1);
+      totalMoves = Math.max(0, totalMoves - 1);
+      activeHint = null;
+      selectedId = v.id;
+      playSfx('undo');
+      updateHud();
+    }
+
+    function showOptimalHint() {
+      if (gameOver || paused || exitingAnim) return;
+      const res = solveBoardBFS(vehicles, 45000);
+      if (!res.solvable || !res.firstMove) return;
+      const v = vehicles[res.firstMove.index];
+      if (!v) return;
+      activeHint = {
+        id: v.id,
+        fromPos: v.dir === 'H' ? v.c : v.r,
+        toPos: res.firstMove.to,
+        dir: v.dir,
+        fixed: v.dir === 'H' ? v.r : v.c,
+        len: v.len,
+        timer: 0
+      };
+      selectedId = v.id;
+      playSfx('hint');
+    }
+
+    function finishSession() {
+      if (gameOver) return;
+      if (paused) setPausedState(false);
+      draggingId = -1;
+      canvas.classList.remove('dragging');
+      if (window.ArcadaPointerLock) window.ArcadaPointerLock.exit();
+      gameOver = true;
+
+      if (puzzlesSolved > bestScore) {
+        bestScore = puzzlesSolved;
+        try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) {}
+      }
+      updateHud();
+
+      overlayTitle.textContent = 'PARTIE TERMINÉE';
+      const plural = puzzlesSolved > 1 ? 'CASSE-TÊTES RÉSOLUS' : 'CASSE-TÊTE RÉSOLU';
+      overlaySub.textContent = `${puzzlesSolved} ${plural} • ${totalMoves} COUPS • ${perfectCount} PARFAIT${perfectCount > 1 ? 'S' : ''} • RECORD : ${bestScore}`;
+      btnStart.textContent = 'NOUVELLE PARTIE';
+      overlay.classList.remove('hidden');
+
+      window.dispatchEvent(new CustomEvent('arcada-game-over', {
+        detail: { score: puzzlesSolved, gameId: GAME_ID }
+      }));
+    }
+
+    function setPausedState(nextPaused) {
+      if (gameOver) return;
+      paused = Boolean(nextPaused);
+      btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+      if (paused) {
+        if (draggingId !== -1) finishDrag();
+        if (window.ArcadaPointerLock) window.ArcadaPointerLock.exit();
+      }
+    }
+
+    function togglePause() {
+      if (gameOver) return;
+      setPausedState(!paused);
+    }
+
+    // ==================== PHYSIQUE DE GRILLE & COLLISIONS STRICTES ====================
+    function buildOccupancyGrid(excludeId) {
+      const g = new Int8Array(36).fill(-1);
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        if (v.id === excludeId) continue;
+        for (let k = 0; k < v.len; k++) {
+          const rr = v.dir === 'H' ? v.r : v.r + k;
+          const cc = v.dir === 'H' ? v.c + k : v.c;
+          if (rr >= 0 && rr < 6 && cc >= 0 && cc < 6) {
+            g[rr * 6 + cc] = v.id;
+          }
+        }
+      }
+      return g;
+    }
+
+    function getSlideBounds(v) {
+      const g = buildOccupancyGrid(v.id);
+      const curPos = v.dir === 'H' ? v.c : v.r;
+      const fixed = v.dir === 'H' ? v.r : v.c;
+      let minCell = curPos;
+      let maxCell = curPos;
+
+      for (let np = curPos - 1; np >= 0; np--) {
+        const cell = v.dir === 'H' ? fixed * 6 + np : np * 6 + fixed;
+        if (g[cell] !== -1) break;
+        minCell = np;
+      }
+      for (let np = curPos + 1; np <= 6 - v.len; np++) {
+        const checkIdx = np + v.len - 1;
+        const cell = v.dir === 'H' ? fixed * 6 + checkIdx : checkIdx * 6 + fixed;
+        if (g[cell] !== -1) break;
+        maxCell = np;
+      }
+      return { minCell, maxCell };
+    }
+
+    function isHeroPathClear() {
+      const hero = vehicles[0];
+      if (!hero) return false;
+      const g = buildOccupancyGrid(hero.id);
+      for (let col = hero.c + hero.len; col < GRID_SIZE; col++) {
+        if (g[EXIT_ROW * 6 + col] !== -1) return false;
+      }
+      return true;
+    }
+
+    function getVehicleRect(v) {
+      const pad = 5;
+      if (v.dir === 'H') {
+        return {
+          x: GRID_X + v.px + pad,
+          y: GRID_Y + v.r * CELL + pad,
+          w: v.len * CELL - pad * 2,
+          h: CELL - pad * 2
+        };
+      }
+      return {
+        x: GRID_X + v.c * CELL + pad,
+        y: GRID_Y + v.px + pad,
+        w: CELL - pad * 2,
+        h: v.len * CELL - pad * 2
+      };
+    }
+
+    function hitTestVehicle(x, y) {
+      for (let i = vehicles.length - 1; i >= 0; i--) {
+        const v = vehicles[i];
+        const rect = getVehicleRect(v);
+        if (x >= rect.x - 3 && x <= rect.x + rect.w + 3 && y >= rect.y - 3 && y <= rect.y + rect.h + 3) {
+          return v;
+        }
+      }
+      return null;
+    }
+
+    function spawnSparks(x, y, col1, col2, count) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 140;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 0.35 + Math.random() * 0.35,
+          maxLife: 0.7,
+          size: i % 2 === 0 ? 5 : 3,
+          col: i % 3 === 0 ? col2 : col1
+        });
+      }
+    }
+
+    function triggerPuzzleSolved() {
+      if (exitingAnim) return;
+      const hero = vehicles[0];
+      const wasPerfect = moves <= optimalMoves;
+      puzzlesSolved++;
+      if (wasPerfect) perfectCount++;
+
+      // Mise a jour immediate du score classe des la resolution !
+      syncBestAndBroadcastScore();
+      playSfx('win');
+
+      const exitCenterY = GRID_Y + EXIT_ROW * CELL + CELL * 0.5;
+      spawnSparks(GRID_X + GRID_PX, exitCenterY, '#4ade80', '#facc15', 22);
+      popups.push({
+        x: GRID_X + GRID_PX * 0.5,
+        y: GRID_Y + EXIT_ROW * CELL - 10,
+        text: wasPerfect ? '+1 RÉSOLU • PARFAIT !' : '+1 RÉSOLU !',
+        col: wasPerfect ? '#facc15' : '#4ade80',
+        life: 1.0,
+        maxLife: 1.0
+      });
+
+      exitingAnim = {
+        t: 0,
+        duration: 0.85,
+        heroStartPx: hero.px
+      };
+      activeHint = null;
+      draggingId = -1;
+      canvas.classList.remove('dragging');
+      setTimeout(() => { getLevelData(levelIndex + 1); }, 30);
+    }
+
+    function commitVehiclePosition(v, newCell, oldCell) {
+      if (v.dir === 'H') v.c = newCell;
+      else v.r = newCell;
+      v.targetPx = newCell * CELL;
+
+      if (newCell !== oldCell) {
+        undoStack.push({
+          id: v.id,
+          fromR: v.dir === 'H' ? v.r : oldCell,
+          fromC: v.dir === 'H' ? oldCell : v.c,
+          toR: v.r,
+          toC: v.c
+        });
+        moves++;
+        totalMoves++;
+        activeHint = null;
+        playSfx('snap');
+        updateHud();
+
+        if (v.id === 0 && v.c === 4) {
+          triggerPuzzleSolved();
+        }
+      }
+    }
+
+    // ==================== GESTION SOURIS / TACTILE / POINTER LOCK ====================
+    function handlePointerMove(x, y) {
+      pointerPos.x = x;
+      pointerPos.y = y;
+      if (paused || gameOver || exitingAnim) return;
+
+      if (draggingId !== -1) {
+        const v = vehicles.find((item) => item.id === draggingId);
+        if (!v) {
+          draggingId = -1;
+          canvas.classList.remove('dragging');
+          return;
+        }
+        const axisPx = v.dir === 'H' ? (x - GRID_X) : (y - GRID_Y);
+        const rawPx = axisPx - dragOffsetPx;
+        const minPx = dragMinCell * CELL;
+        const maxPx = dragMaxCell * CELL;
+        const clamped = Math.max(minPx, Math.min(maxPx, rawPx));
+        v.px = clamped;
+        v.targetPx = clamped;
+
+        const approxCell = Math.round(clamped / CELL);
+        if (approxCell !== dragLastTickCell) {
+          dragLastTickCell = approxCell;
+          playSfx('slide');
+        }
+
+        // Sortie fluide des que la voiture principale atteint la barriere libre
+        if (v.id === 0 && dragMaxCell === 4 && clamped >= 3.88 * CELL) {
+          draggingId = -1;
+          canvas.classList.remove('dragging');
+          v.px = 4 * CELL;
+          commitVehiclePosition(v, 4, dragStartCell);
+        }
+        return;
+      }
+
+      const hit = hitTestVehicle(x, y);
+      hoveredId = hit ? hit.id : -1;
+    }
+
+    function handlePointerDown(x, y) {
+      pointerPos.x = x;
+      pointerPos.y = y;
+      if (paused || gameOver || exitingAnim) return;
+
+      const hit = hitTestVehicle(x, y);
+      if (!hit) return;
+
+      selectedId = hit.id;
+      hoveredId = hit.id;
+      const bounds = getSlideBounds(hit);
+      draggingId = hit.id;
+      dragMinCell = bounds.minCell;
+      dragMaxCell = bounds.maxCell;
+      dragStartCell = hit.dir === 'H' ? hit.c : hit.r;
+      dragLastTickCell = dragStartCell;
+      hit.px = dragStartCell * CELL;
+      hit.targetPx = hit.px;
+      const axisPx = hit.dir === 'H' ? (x - GRID_X) : (y - GRID_Y);
+      dragOffsetPx = axisPx - hit.px;
+      canvas.classList.add('dragging');
+    }
+
+    function finishDrag() {
+      if (draggingId === -1) return;
+      const v = vehicles.find((item) => item.id === draggingId);
+      draggingId = -1;
+      canvas.classList.remove('dragging');
+      if (!v) return;
+      const snapped = Math.max(dragMinCell, Math.min(dragMaxCell, Math.round(v.px / CELL)));
+      commitVehiclePosition(v, snapped, dragStartCell);
+    }
+
+    function clientToCanvasFallback(clientX, clientY) {
+      const rect = (window.ArcadaPointerLock && typeof window.ArcadaPointerLock.getContentRect === 'function')
+        ? window.ArcadaPointerLock.getContentRect(canvas)
+        : canvas.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return null;
+      return {
+        x: Math.max(0, Math.min(W, ((clientX - rect.left) * W) / rect.width)),
+        y: Math.max(0, Math.min(H, ((clientY - rect.top) * H) / rect.height))
+      };
+    }
+
+    if (window.ArcadaPointerLock && typeof window.ArcadaPointerLock.attach === 'function') {
+      window.ArcadaPointerLock.attach(canvas, {
+        isActive: () => !paused && !gameOver && !exitingAnim && overlay.classList.contains('hidden'),
+        showCursor: true,
+        cursorColor: '#22d3ee',
+        onMove: (x, y, meta) => {
+          if (meta && !meta.locked && meta.event && typeof meta.event.clientX === 'number') {
+            const pt = clientToCanvasFallback(meta.event.clientX, meta.event.clientY);
+            if (pt) {
+              handlePointerMove(pt.x, pt.y);
+              return;
+            }
+          }
+          handlePointerMove(x, y);
+        },
+        onDown: (x, y) => {
+          handlePointerDown(x, y);
+        },
+        onUp: () => {
+          finishDrag();
+        },
+        onLockChange: (isLocked) => {
+          if (!isLocked && draggingId !== -1) finishDrag();
+        }
+      });
+    } else {
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const pt = clientToCanvasFallback(e.clientX, e.clientY);
+        if (pt) handlePointerDown(pt.x, pt.y);
+      });
+      window.addEventListener('pointermove', (e) => {
+        const pt = clientToCanvasFallback(e.clientX, e.clientY);
+        if (pt) handlePointerMove(pt.x, pt.y);
+      }, { passive: true });
+      window.addEventListener('pointerup', () => finishDrag());
+    }
+
+    // ==================== CLAVIER ====================
+    function moveSelectedByKey(dr, dc) {
+      if (paused || gameOver || exitingAnim) return;
+      const v = vehicles.find((item) => item.id === selectedId) || vehicles[0];
+      if (!v) return;
+      if (v.dir === 'H' && dc === 0) return;
+      if (v.dir === 'V' && dr === 0) return;
+
+      const bounds = getSlideBounds(v);
+      const cur = v.dir === 'H' ? v.c : v.r;
+      const delta = v.dir === 'H' ? dc : dr;
+      const next = Math.max(bounds.minCell, Math.min(bounds.maxCell, cur + delta));
+      if (next !== cur) {
+        commitVehiclePosition(v, next, cur);
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea') return;
+
+      // Ctrl+Z -> Annuler
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        undoLastMove();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.code === 'KeyP') {
+        e.preventDefault();
+        togglePause();
+        return;
+      }
+      if (paused || gameOver || exitingAnim) return;
+
+      if (e.code === 'Tab' || e.code === 'Space') {
+        e.preventDefault();
+        if (vehicles.length > 0) {
+          const curIdx = vehicles.findIndex((item) => item.id === selectedId);
+          selectedId = vehicles[(curIdx + 1) % vehicles.length].id;
+        }
+        return;
+      }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyQ' || e.code === 'KeyA') {
+        e.preventDefault();
+        moveSelectedByKey(0, -1);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        moveSelectedByKey(0, 1);
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyZ' || e.code === 'KeyW') {
+        e.preventDefault();
+        moveSelectedByKey(-1, 0);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        moveSelectedByKey(1, 0);
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        resetCurrentLevel();
+      } else if (e.code === 'KeyI') {
+        e.preventDefault();
+        showOptimalHint();
+      } else if (e.code === 'Backspace' || e.code === 'KeyU') {
+        e.preventDefault();
+        undoLastMove();
+      }
+    });
+
+    // Synchronisation avec le menu pause universel de common.js
+    window.addEventListener('arcada-pause-change', (ev) => {
+      const wantPaused = Boolean(ev && ev.detail && ev.detail.paused);
+      if (wantPaused !== paused && !gameOver) {
+        paused = wantPaused;
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        if (paused && draggingId !== -1) finishDrag();
+      }
+    });
+
+    btnResetLevel.addEventListener('click', resetCurrentLevel);
+    btnUndo.addEventListener('click', undoLastMove);
+    btnHint.addEventListener('click', showOptimalHint);
+    btnPause.addEventListener('click', togglePause);
+    btnFinish.addEventListener('click', finishSession);
+    btnRestart.addEventListener('click', startNewSession);
+    btnStart.addEventListener('click', startNewSession);
+
+    // ==================== RENDU PIXEL ART 16-BIT ====================
+    function drawHeroCar(c, x, y, w, h, time, isDragged) {
+      const pal = heroColors;
+      const shOff = isDragged ? 6 : 4;
+
+      // Underglow subtil
+      c.fillStyle = pal.glow;
+      c.globalAlpha = 0.22 + Math.sin(time * 5) * 0.06;
+      c.fillRect(x - 3, y - 3, w + 6, h + 6);
+      c.globalAlpha = 1;
+
+      // Ombre portee
+      c.fillStyle = 'rgba(4, 7, 16, 0.72)';
+      c.fillRect(x + shOff, y + shOff, w, h);
+
+      // Roues (4 pneus sport)
+      c.fillStyle = '#090d16';
+      c.fillRect(x + 18, y - 3, 22, 5);
+      c.fillRect(x + w - 40, y - 3, 22, 5);
+      c.fillRect(x + 18, y + h - 2, 22, 5);
+      c.fillRect(x + w - 40, y + h - 2, 22, 5);
+
+      // Faisceau lumineux des phares (vers la droite)
+      c.fillStyle = 'rgba(254, 240, 138, 0.16)';
+      c.fillRect(x + w, y + 6, 26, 14);
+      c.fillRect(x + w, y + h - 20, 26, 14);
+      c.fillStyle = 'rgba(254, 240, 138, 0.07)';
+      c.fillRect(x + w + 26, y + 3, 22, 20);
+      c.fillRect(x + w + 26, y + h - 23, 22, 20);
+
+      // Contour sombre pixel art
+      c.fillStyle = '#070a14';
+      c.fillRect(x, y, w, h);
+
+      // Carrosserie principale
+      c.fillStyle = pal.body;
+      c.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+      // Biseau haut clair & bas sombre
+      c.fillStyle = pal.hi;
+      c.fillRect(x + 4, y + 2, w - 10, 4);
+      c.fillStyle = pal.dark;
+      c.fillRect(x + 4, y + h - 7, w - 8, 5);
+
+      // Aileron arriere (a gauche)
+      c.fillStyle = pal.dark;
+      c.fillRect(x + 4, y + 6, 8, h - 12);
+      c.fillStyle = pal.hi;
+      c.fillRect(x + 5, y + 8, 3, h - 16);
+
+      // Double bande racing centrale
+      const midY = y + Math.floor(h / 2);
+      c.fillStyle = pal.stripe;
+      c.fillRect(x + 12, midY - 5, w - 16, 4);
+      c.fillRect(x + 12, midY + 1, w - 16, 4);
+
+      // Cabine / pare-brise panoramique
+      const cabX = x + 30;
+      const cabW = w - 66;
+      c.fillStyle = '#0b1326';
+      c.fillRect(cabX, y + 10, cabW, h - 20);
+      // Pare-brise avant (droite) + reflet cyan
+      c.fillStyle = '#1e3a5f';
+      c.fillRect(cabX + cabW - 18, y + 12, 16, h - 24);
+      c.fillStyle = pal.wind;
+      c.fillRect(cabX + cabW - 14, y + 14, 6, 12);
+      c.fillRect(cabX + cabW - 8, y + 18, 4, 16);
+      // Lunette arriere (gauche)
+      c.fillStyle = '#172554';
+      c.fillRect(cabX + 2, y + 13, 10, h - 26);
+
+      // Toit central
+      c.fillStyle = pal.body;
+      c.fillRect(cabX + 14, y + 13, cabW - 34, h - 26);
+      c.fillStyle = pal.stripe;
+      c.fillRect(cabX + 14, midY - 4, cabW - 34, 3);
+      c.fillRect(cabX + 14, midY + 1, cabW - 34, 3);
+
+      // Retroviseurs lateraux
+      c.fillStyle = pal.hi;
+      c.fillRect(cabX + cabW - 16, y + 4, 6, 4);
+      c.fillRect(cabX + cabW - 16, y + h - 8, 6, 4);
+
+      // Phares avant (droite)
+      c.fillStyle = '#fef08a';
+      c.fillRect(x + w - 6, y + 8, 4, 10);
+      c.fillRect(x + w - 6, y + h - 18, 4, 10);
+      c.fillStyle = '#ffffff';
+      c.fillRect(x + w - 4, y + 10, 2, 6);
+      c.fillRect(x + w - 4, y + h - 16, 2, 6);
+
+      // Feux arriere neon (gauche)
+      c.fillStyle = '#ff1b7c';
+      c.fillRect(x + 2, y + 9, 3, 10);
+      c.fillRect(x + 2, y + h - 19, 3, 10);
+    }
+
+    function drawStandardCar(c, v, x, y, w, h, time, isDragged) {
+      const pal = VEHICLE_PALETTES[v.style] || VEHICLE_PALETTES.cyan;
+      const shOff = isDragged ? 6 : 4;
+      const isH = v.dir === 'H';
+      const facePos = isH ? 1 : (v.id % 2 === 0 ? 1 : -1); // 1 = droite/bas, -1 = haut
+
+      // Ombre portee
+      c.fillStyle = 'rgba(4, 7, 16, 0.68)';
+      c.fillRect(x + shOff, y + shOff, w, h);
+
+      // Roues
+      c.fillStyle = '#090d16';
+      if (isH) {
+        c.fillRect(x + 18, y - 3, 20, 4);
+        c.fillRect(x + w - 38, y - 3, 20, 4);
+        c.fillRect(x + 18, y + h - 1, 20, 4);
+        c.fillRect(x + w - 38, y + h - 1, 20, 4);
+      } else {
+        c.fillRect(x - 3, y + 18, 4, 20);
+        c.fillRect(x - 3, y + h - 38, 4, 20);
+        c.fillRect(x + w - 1, y + 18, 4, 20);
+        c.fillRect(x + w - 1, y + h - 38, 4, 20);
+      }
+
+      // Contour noir
+      c.fillStyle = '#070a14';
+      c.fillRect(x, y, w, h);
+
+      // Corps principal
+      c.fillStyle = pal.body;
+      c.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+      // Relief 16-bit
+      c.fillStyle = pal.hi;
+      c.fillRect(x + 3, y + 2, w - 6, 4);
+      c.fillRect(x + 2, y + 2, 3, h - 6);
+      c.fillStyle = pal.dark;
+      c.fillRect(x + 3, y + h - 6, w - 6, 4);
+      c.fillRect(x + w - 5, y + 4, 3, h - 6);
+
+      // Vitres & toit
+      if (isH) {
+        const cabX = x + 28;
+        const cabW = w - 56;
+        c.fillStyle = pal.wind;
+        c.fillRect(cabX, y + 9, cabW, h - 18);
+        // Reflet pare-brise avant (droite)
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(cabX + cabW - 12, y + 12, 5, 10);
+        c.fillRect(cabX + cabW - 7, y + 16, 3, 14);
+        // Toit
+        c.fillStyle = pal.roof;
+        c.fillRect(cabX + 14, y + 12, cabW - 28, h - 24);
+        c.fillStyle = pal.hi;
+        c.fillRect(cabX + 16, y + 13, cabW - 32, 3);
+
+        if (pal.isTaxi) {
+          // Damier taxi + panneau lumineux
+          for (let k = 0; k < 4; k++) {
+            c.fillStyle = k % 2 === 0 ? '#0f172a' : '#f8fafc';
+            c.fillRect(x + 12 + k * 6, y + 5, 6, 3);
+            c.fillRect(x + 12 + k * 6, y + h - 8, 6, 3);
+          }
+          c.fillStyle = '#0f172a';
+          c.fillRect(x + Math.floor(w / 2) - 8, y + Math.floor(h / 2) - 8, 16, 16);
+          c.fillStyle = '#fef08a';
+          c.fillRect(x + Math.floor(w / 2) - 6, y + Math.floor(h / 2) - 6, 12, 12);
+        } else if (pal.isPolice) {
+          const phase = Math.floor(time * 6) % 2 === 0;
+          c.fillStyle = '#0f172a';
+          c.fillRect(x + Math.floor(w / 2) - 6, y + 14, 12, h - 28);
+          c.fillStyle = phase ? '#ef4444' : '#3b82f6';
+          c.fillRect(x + Math.floor(w / 2) - 4, y + 16, 8, Math.floor((h - 32) / 2));
+          c.fillStyle = phase ? '#3b82f6' : '#ef4444';
+          c.fillRect(x + Math.floor(w / 2) - 4, y + Math.floor(h / 2), 8, Math.floor((h - 32) / 2));
+        }
+
+        // Phares droite / Feux gauche
+        c.fillStyle = '#fef08a';
+        c.fillRect(x + w - 5, y + 8, 3, 9);
+        c.fillRect(x + w - 5, y + h - 17, 3, 9);
+        c.fillStyle = '#ef4444';
+        c.fillRect(x + 2, y + 9, 3, 9);
+        c.fillRect(x + 2, y + h - 18, 3, 9);
+      } else {
+        const cabY = y + 28;
+        const cabH = h - 56;
+        c.fillStyle = pal.wind;
+        c.fillRect(x + 9, cabY, w - 18, cabH);
+        // Reflet pare-brise
+        const wy = facePos > 0 ? cabY + cabH - 12 : cabY + 4;
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(x + 12, wy, 12, 5);
+        c.fillRect(x + 16, wy + 3, 14, 3);
+        // Toit
+        c.fillStyle = pal.roof;
+        c.fillRect(x + 12, cabY + 14, w - 24, cabH - 28);
+        c.fillStyle = pal.hi;
+        c.fillRect(x + 13, cabY + 15, 3, cabH - 30);
+
+        if (pal.isTaxi) {
+          for (let k = 0; k < 4; k++) {
+            c.fillStyle = k % 2 === 0 ? '#0f172a' : '#f8fafc';
+            c.fillRect(x + 5, y + 12 + k * 6, 3, 6);
+            c.fillRect(x + w - 8, y + 12 + k * 6, 3, 6);
+          }
+          c.fillStyle = '#0f172a';
+          c.fillRect(x + Math.floor(w / 2) - 8, y + Math.floor(h / 2) - 8, 16, 16);
+          c.fillStyle = '#fef08a';
+          c.fillRect(x + Math.floor(w / 2) - 6, y + Math.floor(h / 2) - 6, 12, 12);
+        } else if (pal.isPolice) {
+          const phase = Math.floor(time * 6) % 2 === 0;
+          c.fillStyle = '#0f172a';
+          c.fillRect(x + 14, y + Math.floor(h / 2) - 6, w - 28, 12);
+          c.fillStyle = phase ? '#ef4444' : '#3b82f6';
+          c.fillRect(x + 16, y + Math.floor(h / 2) - 4, Math.floor((w - 32) / 2), 8);
+          c.fillStyle = phase ? '#3b82f6' : '#ef4444';
+          c.fillRect(x + Math.floor(w / 2), y + Math.floor(h / 2) - 4, Math.floor((w - 32) / 2), 8);
+        }
+
+        // Phares & feux selon orientation
+        const frontY = facePos > 0 ? y + h - 5 : y + 2;
+        const rearY = facePos > 0 ? y + 2 : y + h - 5;
+        c.fillStyle = '#fef08a';
+        c.fillRect(x + 8, frontY, 9, 3);
+        c.fillRect(x + w - 17, frontY, 9, 3);
+        c.fillStyle = '#ef4444';
+        c.fillRect(x + 9, rearY, 9, 3);
+        c.fillRect(x + w - 18, rearY, 9, 3);
+      }
+    }
+
+    function drawTruck(c, v, x, y, w, h, isDragged) {
+      const pal = VEHICLE_PALETTES[v.style] || VEHICLE_PALETTES.delivery;
+      const shOff = isDragged ? 6 : 4;
+      const isH = v.dir === 'H';
+
+      // Ombre portee
+      c.fillStyle = 'rgba(4, 7, 16, 0.72)';
+      c.fillRect(x + shOff, y + shOff, w, h);
+
+      // 3 essieux de roues
+      c.fillStyle = '#090d16';
+      if (isH) {
+        [18, 56, w - 38].forEach((ox) => {
+          c.fillRect(x + ox, y - 3, 20, 4);
+          c.fillRect(x + ox, y + h - 1, 20, 4);
+        });
+      } else {
+        [18, 56, h - 38].forEach((oy) => {
+          c.fillRect(x - 3, y + oy, 4, 20);
+          c.fillRect(x + w - 1, y + oy, 4, 20);
+        });
+      }
+
+      // Contour noir global
+      c.fillStyle = '#070a14';
+      c.fillRect(x, y, w, h);
+
+      if (isH) {
+        const cabW = 50;
+        const boxW = w - cabW - 6;
+        // Remorque / container (gauche)
+        c.fillStyle = pal.box;
+        c.fillRect(x + 2, y + 2, boxW, h - 4);
+        c.fillStyle = pal.boxHi;
+        c.fillRect(x + 2, y + 2, boxW, 5);
+        c.fillStyle = pal.boxDark;
+        c.fillRect(x + 2, y + h - 7, boxW, 5);
+        // Nervures de toit
+        c.fillStyle = pal.boxDark;
+        for (let rx = x + 16; rx < x + boxW - 8; rx += 20) {
+          c.fillRect(rx, y + 9, 4, h - 18);
+        }
+        // Bande neon laterale sur le container
+        c.fillStyle = pal.stripe;
+        c.fillRect(x + 6, y + Math.floor(h / 2) - 4, boxW - 10, 8);
+
+        // Attelage
+        c.fillStyle = '#1e293b';
+        c.fillRect(x + boxW + 2, y + 14, 4, h - 28);
+
+        // Cabine avant (droite)
+        const cx = x + boxW + 5;
+        c.fillStyle = pal.cab;
+        c.fillRect(cx, y + 4, cabW - 1, h - 8);
+        c.fillStyle = pal.cabHi;
+        c.fillRect(cx, y + 4, cabW - 3, 4);
+        c.fillStyle = pal.cabDark;
+        c.fillRect(cx, y + h - 8, cabW - 3, 4);
+        // Pare-brise camion
+        c.fillStyle = '#0c1b33';
+        c.fillRect(cx + cabW - 18, y + 9, 12, h - 18);
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(cx + cabW - 15, y + 12, 4, 14);
+        // Phares & feux
+        c.fillStyle = '#fef08a';
+        c.fillRect(x + w - 5, y + 8, 3, 10);
+        c.fillRect(x + w - 5, y + h - 18, 3, 10);
+        c.fillStyle = '#ef4444';
+        c.fillRect(x + 2, y + 8, 3, 10);
+        c.fillRect(x + 2, y + h - 18, 3, 10);
+      } else {
+        const cabH = 50;
+        const boxH = h - cabH - 6;
+        // Remorque / container (haut)
+        c.fillStyle = pal.box;
+        c.fillRect(x + 2, y + 2, w - 4, boxH);
+        c.fillStyle = pal.boxHi;
+        c.fillRect(x + 2, y + 2, 5, boxH);
+        c.fillStyle = pal.boxDark;
+        c.fillRect(x + w - 7, y + 2, 5, boxH);
+        // Nervures
+        c.fillStyle = pal.boxDark;
+        for (let ry = y + 16; ry < y + boxH - 8; ry += 20) {
+          c.fillRect(x + 9, ry, w - 18, 4);
+        }
+        // Bande neon
+        c.fillStyle = pal.stripe;
+        c.fillRect(x + Math.floor(w / 2) - 4, y + 6, 8, boxH - 10);
+
+        // Attelage
+        c.fillStyle = '#1e293b';
+        c.fillRect(x + 14, y + boxH + 2, w - 28, 4);
+
+        // Cabine avant (bas)
+        const cy = y + boxH + 5;
+        c.fillStyle = pal.cab;
+        c.fillRect(x + 4, cy, w - 8, cabH - 1);
+        c.fillStyle = pal.cabHi;
+        c.fillRect(x + 4, cy, 4, cabH - 3);
+        c.fillStyle = pal.cabDark;
+        c.fillRect(x + w - 8, cy, 4, cabH - 3);
+        // Pare-brise
+        c.fillStyle = '#0c1b33';
+        c.fillRect(x + 9, cy + cabH - 18, w - 18, 12);
+        c.fillStyle = '#7dd3fc';
+        c.fillRect(x + 12, cy + cabH - 15, 14, 4);
+        // Phares & feux
+        c.fillStyle = '#fef08a';
+        c.fillRect(x + 8, y + h - 5, 10, 3);
+        c.fillRect(x + w - 18, y + h - 5, 10, 3);
+        c.fillStyle = '#ef4444';
+        c.fillRect(x + 8, y + 2, 10, 3);
+        c.fillRect(x + w - 18, y + 2, 10, 3);
+      }
+    }
+
+    function drawSelectionBrackets(c, rect, col, isDragged) {
+      const len = 10;
+      const t = 3;
+      const x = Math.round(rect.x) - 2;
+      const y = Math.round(rect.y) - 2;
+      const w = Math.round(rect.w) + 4;
+      const h = Math.round(rect.h) + 4;
+      c.fillStyle = col;
+      // Haut-gauche
+      c.fillRect(x, y, len, t);
+      c.fillRect(x, y, t, len);
+      // Haut-droite
+      c.fillRect(x + w - len, y, len, t);
+      c.fillRect(x + w - t, y, t, len);
+      // Bas-gauche
+      c.fillRect(x, y + h - t, len, t);
+      c.fillRect(x, y + h - len, t, len);
+      // Bas-droite
+      c.fillRect(x + w - len, y + h - t, len, t);
+      c.fillRect(x + w - t, y + h - len, t, len);
+
+      if (isDragged) {
+        c.strokeStyle = col;
+        c.lineWidth = 2;
+        c.globalAlpha = 0.4;
+        c.strokeRect(x + 1, y + 1, w - 2, h - 2);
+        c.globalAlpha = 1;
+      }
+    }
+
+    function drawHintOverlay(c, time) {
+      if (!activeHint) return;
+      const v = vehicles.find((item) => item.id === activeHint.id);
+      if (!v) return;
+
+      const pulse = 0.55 + Math.sin(time * 8) * 0.35;
+      const pad = 5;
+      const destRect = activeHint.dir === 'H'
+        ? {
+            x: GRID_X + activeHint.toPos * CELL + pad,
+            y: GRID_Y + activeHint.fixed * CELL + pad,
+            w: activeHint.len * CELL - pad * 2,
+            h: CELL - pad * 2
+          }
+        : {
+            x: GRID_X + activeHint.fixed * CELL + pad,
+            y: GRID_Y + activeHint.toPos * CELL + pad,
+            w: CELL - pad * 2,
+            h: activeHint.len * CELL - pad * 2
+          };
+
+      // Silhouette cible clignotante
+      c.save();
+      c.fillStyle = `rgba(34, 211, 238, ${0.16 * pulse})`;
+      c.fillRect(destRect.x, destRect.y, destRect.w, destRect.h);
+      c.strokeStyle = `rgba(103, 232, 249, ${pulse})`;
+      c.lineWidth = 3;
+      c.setLineDash([8, 6]);
+      c.strokeRect(destRect.x + 1, destRect.y + 1, destRect.w - 2, destRect.h - 2);
+      c.setLineDash([]);
+
+      // Fleche pixel animee entre position actuelle et destination
+      const srcRect = getVehicleRect(v);
+      const sx = srcRect.x + srcRect.w * 0.5;
+      const sy = srcRect.y + srcRect.h * 0.5;
+      const dx = destRect.x + destRect.w * 0.5;
+      const dy = destRect.y + destRect.h * 0.5;
+
+      c.strokeStyle = '#facc15';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(Math.round(sx), Math.round(sy));
+      c.lineTo(Math.round(dx), Math.round(dy));
+      c.stroke();
+
+      // Pointe de fleche
+      const ang = Math.atan2(dy - sy, dx - sx);
+      const headLen = 12;
+      c.fillStyle = '#facc15';
+      c.beginPath();
+      c.moveTo(dx, dy);
+      c.lineTo(dx - headLen * Math.cos(ang - 0.55), dy - headLen * Math.sin(ang - 0.55));
+      c.lineTo(dx - headLen * Math.cos(ang + 0.55), dy - headLen * Math.sin(ang + 0.55));
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+
+    function drawExitGateAndTopBar(c, time) {
+      const exitY = GRID_Y + EXIT_ROW * CELL;
+      const pathClear = isHeroPathClear() || Boolean(exitingAnim);
+
+      // 1. Enseigne neon "SORTIE >>>"
+      const signX = GRID_X + GRID_PX + 28;
+      const signY = exitY - 46;
+      const glowPulse = 0.72 + Math.sin(time * 4.5) * 0.25;
+      c.save();
+      c.font = 'bold 12px "Silkscreen", monospace';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = pathClear ? '#4ade80' : '#22d3ee';
+      c.globalAlpha = glowPulse;
+      c.fillText('SORTIE', signX + 54, signY + 15);
+      c.restore();
+
+      // Chevrons lumineux animes sur la route de sortie
+      const phase = Math.floor(time * 5) % 3;
+      for (let i = 0; i < 3; i++) {
+        const cx = GRID_X + GRID_PX + 34 + i * 32;
+        const cy = exitY + CELL / 2;
+        const lit = i === phase || pathClear;
+        c.fillStyle = pathClear
+          ? (lit ? '#4ade80' : 'rgba(74, 222, 128, 0.32)')
+          : (lit ? '#facc15' : 'rgba(250, 204, 21, 0.22)');
+        c.fillRect(cx - 4, cy - 12, 4, 4);
+        c.fillRect(cx, cy - 8, 4, 4);
+        c.fillRect(cx + 4, cy - 4, 4, 8);
+        c.fillRect(cx, cy + 4, 4, 4);
+        c.fillRect(cx - 4, cy + 8, 4, 4);
+      }
+
+      // Feu de signalisation sur le pylone haut
+      const ledX = GRID_X + GRID_PX + 5;
+      const ledY = exitY - 9;
+      c.fillStyle = pathClear ? '#4ade80' : '#ef4444';
+      c.fillRect(ledX, ledY, 6, 6);
+      c.fillStyle = '#ffffff';
+      c.fillRect(ledX + 1, ledY + 1, 2, 2);
+
+      // Barriere mecanique rouge/blanche qui se leve
+      const pivotX = GRID_X + GRID_PX + 8;
+      const pivotY = exitY + 2;
+      const closedLen = CELL - 4;
+      const visibleLen = Math.max(0, Math.round(closedLen * (1 - barrierOpen)));
+
+      if (visibleLen > 2) {
+        for (let k = 0; k < visibleLen; k += 10) {
+          c.fillStyle = (Math.floor(k / 10) % 2 === 0) ? '#ef4444' : '#f8fafc';
+          c.fillRect(pivotX - 3, pivotY + k, 6, Math.min(10, visibleLen - k));
+        }
+        c.fillStyle = '#0f172a';
+        c.fillRect(pivotX - 4, pivotY + visibleLen - 2, 8, 3);
+      }
+      // Boitier pivot de la barriere
+      c.fillStyle = '#facc15';
+      c.fillRect(pivotX - 5, pivotY - 4, 10, 8);
+      c.fillStyle = '#0f172a';
+      c.fillRect(pivotX - 2, pivotY - 2, 4, 4);
+
+      // 2. Bandeau lumineux Night City en haut du canvas
+      const barX = 24;
+      const barY = 14;
+      const barW = W - 48;
+      const barH = 44;
+      c.fillStyle = '#0b1124';
+      c.fillRect(barX, barY, barW, barH);
+      c.strokeStyle = '#22d3ee';
+      c.lineWidth = 2;
+      c.strokeRect(barX + 1, barY + 1, barW - 2, barH - 2);
+      c.fillStyle = 'rgba(34, 211, 238, 0.12)';
+      c.fillRect(barX + 4, barY + 4, barW - 8, 4);
+
+      const tag = getDifficultyTag(optimalMoves);
+      c.font = 'bold 14px "Silkscreen", monospace';
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#f8fafc';
+      c.fillText(`PARKING #${levelIndex + 1}`, barX + 16, barY + 23);
+
+      // Badge difficulte
+      c.fillStyle = tag.col;
+      c.font = 'bold 11px "Silkscreen", monospace';
+      c.textAlign = 'center';
+      c.fillText(tag.label, W * 0.5, barY + 23);
+
+      // Par optimal a droite
+      c.textAlign = 'right';
+      c.fillStyle = moves <= optimalMoves ? '#4ade80' : '#facc15';
+      c.fillText(`COUPS ${moves} / PAR ${optimalMoves}`, barX + barW - 16, barY + 23);
+
+      // 3. Barre d'information en bas du canvas
+      const footY = H - 30;
+      c.fillStyle = '#0b1124';
+      c.fillRect(24, footY - 14, W - 48, 28);
+      c.strokeStyle = '#1e293b';
+      c.lineWidth = 2;
+      c.strokeRect(25, footY - 13, W - 50, 26);
+
+      c.font = 'bold 10px "Silkscreen", monospace';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      if (activeHint) {
+        c.fillStyle = '#67e8f9';
+        c.fillText('INDICE ACTIF : FAIS GLISSER LE VÉHICULE VERS LA ZONE CYAN', W * 0.5, footY);
+      } else if (pathClear) {
+        c.fillStyle = '#4ade80';
+        c.fillText('VOIE LIBRE ! FAIS SORTIR LA VOITURE PRINCIPALE PAR LA DROITE', W * 0.5, footY);
+      } else {
+        c.fillStyle = '#94a3b8';
+        c.fillText('LIBÈRE LA VOIE 3 POUR FAIRE SORTIR TA VOITURE PAR LA SORTIE', W * 0.5, footY);
+      }
+    }
+
+    function drawFrame(time) {
+      // Fond pre-genere (0 clignotement)
+      ctx.drawImage(bgCanvas, 0, 0);
+
+      // Portail de sortie & bandeaux UI pixel art
+      drawExitGateAndTopBar(ctx, time);
+
+      // Indice sous les vehicules (zone destination)
+      if (activeHint) drawHintOverlay(ctx, time);
+
+      // Dessiner les vehicules (le vehicule en cours de drag par-dessus)
+      const order = vehicles.slice().sort((a, b) => {
+        if (a.id === draggingId) return 1;
+        if (b.id === draggingId) return -1;
+        if (a.id === 0) return 1;
+        if (b.id === 0) return -1;
+        return a.id - b.id;
+      });
+
+      for (let i = 0; i < order.length; i++) {
+        const v = order[i];
+        const rect = getVehicleRect(v);
+        const rx = Math.round(rect.x);
+        const ry = Math.round(rect.y);
+        const rw = Math.round(rect.w);
+        const rh = Math.round(rect.h);
+        const isDragged = v.id === draggingId;
+
+        if (v.id === 0) {
+          drawHeroCar(ctx, rx, ry, rw, rh, time, isDragged);
+        } else if (v.len === 3) {
+          drawTruck(ctx, v, rx, ry, rw, rh, isDragged);
+        } else {
+          drawStandardCar(ctx, v, rx, ry, rw, rh, time, isDragged);
+        }
+
+        if (isDragged) {
+          drawSelectionBrackets(ctx, rect, '#facc15', true);
+        } else if (v.id === hoveredId && !exitingAnim) {
+          drawSelectionBrackets(ctx, rect, '#22d3ee', false);
+        } else if (v.id === selectedId && !exitingAnim) {
+          drawSelectionBrackets(ctx, rect, 'rgba(248, 250, 252, 0.55)', false);
+        }
+      }
+
+      // Si indice actif, re-dessiner la fleche par-dessus les voitures pour une lisibilite parfaite
+      if (activeHint) {
+        drawHintOverlay(ctx, time);
+      }
+
+      // Particules pixel art
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x - p.size * 0.5), Math.round(p.y - p.size * 0.5), p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // Popups flottants
+      for (let i = 0; i < popups.length; i++) {
+        const pop = popups[i];
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, pop.life * 1.6);
+        ctx.font = 'bold 16px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#070a14';
+        ctx.fillText(pop.text, Math.round(pop.x) + 2, Math.round(pop.y) + 2);
+        ctx.fillStyle = pop.col;
+        ctx.fillText(pop.text, Math.round(pop.x), Math.round(pop.y));
+        ctx.restore();
+      }
+
+      // Bandeau d'arrivee de niveau
+      if (levelBanner) {
+        const a = Math.min(1, levelBanner.timer * 2.2);
+        ctx.save();
+        ctx.globalAlpha = a;
+        const bw = 340;
+        const bh = 68;
+        const bx = Math.round((W - bw) * 0.5);
+        const by = Math.round(GRID_Y + (GRID_PX - bh) * 0.5);
+        ctx.fillStyle = 'rgba(7, 11, 24, 0.92)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = levelBanner.col;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+        ctx.font = 'bold 20px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(levelBanner.text, W * 0.5, by + 24);
+        ctx.font = 'bold 11px "Silkscreen", monospace';
+        ctx.fillStyle = levelBanner.col;
+        ctx.fillText(levelBanner.sub, W * 0.5, by + 48);
+        ctx.restore();
+      }
+    }
+
+    // ==================== BOUCLE PRINCIPALE ====================
+    function update(dt) {
+      animClock += dt;
+
+      // Barriere mecanique fluide
+      const wantOpen = (isHeroPathClear() || Boolean(exitingAnim)) ? 1 : 0;
+      barrierOpen += (wantOpen - barrierOpen) * Math.min(1, dt * 10);
+
+      // Lissage d'aimantation des vehicules
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        if (v.id === draggingId) continue;
+        if (exitingAnim && v.id === 0) continue;
+        const diff = v.targetPx - v.px;
+        if (Math.abs(diff) < 0.6) {
+          v.px = v.targetPx;
+        } else {
+          v.px += diff * Math.min(1, dt * 22);
+        }
+      }
+
+      // Animation de sortie de la voiture principale
+      if (exitingAnim) {
+        exitingAnim.t += dt;
+        const p = Math.min(1, exitingAnim.t / exitingAnim.duration);
+        const ease = p * p;
+        const hero = vehicles[0];
+        if (hero) {
+          hero.px = exitingAnim.heroStartPx + ease * 270;
+          if (Math.random() < 0.55) {
+            particles.push({
+              x: GRID_X + hero.px + 4,
+              y: GRID_Y + EXIT_ROW * CELL + CELL * 0.5 + (Math.random() - 0.5) * 18,
+              vx: -60 - Math.random() * 80,
+              vy: (Math.random() - 0.5) * 35,
+              life: 0.25 + Math.random() * 0.15,
+              maxLife: 0.4,
+              size: 4,
+              col: Math.random() < 0.5 ? '#facc15' : '#38bdf8'
+            });
+          }
+        }
+        if (exitingAnim.t >= exitingAnim.duration) {
+          exitingAnim = null;
+          loadLevel(levelIndex + 1, true);
+        }
+      }
+
+      // Particules
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.94;
+        pt.vy *= 0.94;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      // Popups
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const pop = popups[i];
+        pop.y -= 34 * dt;
+        pop.life -= dt;
+        if (pop.life <= 0) popups.splice(i, 1);
+      }
+
+      // Bandeau niveau
+      if (levelBanner) {
+        levelBanner.timer -= dt;
+        if (levelBanner.timer <= 0) levelBanner = null;
+      }
+    }
+
+    function loop(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      if (!paused && !gameOver) {
+        update(dt);
+      }
+      drawFrame(animClock);
+      requestAnimationFrame(loop);
+    }
+
+    // ==================== SAUVEGARDE / REPRISE ARCADA ====================
+    if (window.ArcadaSave && typeof window.ArcadaSave.register === 'function') {
+      window.ArcadaSave.register({
+        isPlaying: () => !gameOver && (puzzlesSolved > 0 || moves > 0 || levelIndex > 0),
+        capture: () => ({
+          score: puzzlesSolved,
+          summary: `RÉSOLUS ${puzzlesSolved} • NIV. ${levelIndex + 1} (${moves} COUPS)`,
+          state: {
+            puzzlesSolved,
+            levelIndex,
+            moves,
+            totalMoves,
+            perfectCount,
+            optimalMoves,
+            vehicles: vehicles.map(cloneVehicleState),
+            initialVehicles: initialVehicles.map(cloneVehicleState),
+            undoStack: undoStack.map((u) => ({ ...u }))
+          }
+        }),
+        restore: (st) => {
+          if (!st || !Array.isArray(st.vehicles) || st.vehicles.length === 0) return;
+          puzzlesSolved = Math.max(0, Math.round(Number(st.puzzlesSolved) || 0));
+          levelIndex = Math.max(0, Math.round(Number(st.levelIndex) || 0));
+          moves = Math.max(0, Math.round(Number(st.moves) || 0));
+          totalMoves = Math.max(0, Math.round(Number(st.totalMoves) || 0));
+          perfectCount = Math.max(0, Math.round(Number(st.perfectCount) || 0));
+          vehicles = hydrateVehicles(st.vehicles);
+          initialVehicles = Array.isArray(st.initialVehicles) && st.initialVehicles.length === st.vehicles.length
+            ? st.initialVehicles.map(cloneVehicleState)
+            : st.vehicles.map(cloneVehicleState);
+          undoStack = Array.isArray(st.undoStack) ? st.undoStack.map((u) => ({ ...u })) : [];
+          const check = solveBoardBFS(initialVehicles, 45000);
+          optimalMoves = check.solvable ? check.moves : Math.max(1, Number(st.optimalMoves) || 6);
+          paused = false;
+          gameOver = false;
+          exitingAnim = null;
+          activeHint = null;
+          draggingId = -1;
+          selectedId = 0;
+          btnPause.textContent = 'PAUSE';
+          overlay.classList.add('hidden');
+          updateHud();
+        }
+      });
+    }
+
+    // Demarrage initial
+    startNewSession();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

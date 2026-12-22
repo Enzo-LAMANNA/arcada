@@ -620,14 +620,14 @@
   const ONE_V_ONE_MULTIPLIERS_V4 = Object.freeze([0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.8, 2.0]);
   const ONE_V_ONE_BASE_POINTS_V4 = Object.freeze({ win: 200, draw: 100, loss: 0 });
   const ONE_V_ONE_ARCOINS_BASE_V5 = Object.freeze({ win: 200, draw: 100, loss: 0 });
-  const ONE_V_ONE_BASE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey']);
-  const ONE_V_ONE_ONLINE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey', 'snake']);
+  const ONE_V_ONE_BASE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey', 'brick-duel']);
+  const ONE_V_ONE_ONLINE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey', 'brick-duel', 'snake']);
   // Turbo Dash est désormais réactivé et classé !
   const REWORK_EXCLUDED_GAMES = new Set(['dungeon-rpg', 'dungeon-quest', 'rc-racing']);
 
   function normalizeBase1v1GameId(gameId) {
     const clean = String(gameId || '').trim().toLowerCase();
-    const m = clean.match(/^(chess|checkers|pong|air-hockey)(?:-(?:easy|medium|hard))?$/);
+    const m = clean.match(/^(chess|checkers|pong|air-hockey|brick-duel)(?:-(?:easy|medium|hard))?$/);
     if (m) return m[1];
     return clean;
   }
@@ -655,12 +655,15 @@
 
     // Paliers 1v1 basés uniquement sur le nombre total de victoires sur le jeu
     const oneVOneCfg = { asc: false, is1v1: true, t: ONE_V_ONE_THRESHOLDS_V4.slice() };
-    ['chess', 'checkers', 'pong', 'air-hockey'].forEach((baseId) => {
+    ['chess', 'checkers', 'pong', 'air-hockey', 'brick-duel'].forEach((baseId) => {
       nextThresholds[baseId] = oneVOneCfg;
       ['easy', 'medium', 'hard'].forEach((d) => {
         nextThresholds[`${baseId}-${d}`] = oneVOneCfg;
       });
     });
+    nextThresholds['flappy-dunk'] = { asc: false, t: [8, 18, 35, 60, 95, 140, 200, 280] };
+    nextThresholds['suika-merge'] = { asc: false, t: [1, 2, 3, 4, 6, 8, 11, 15] };
+    nextThresholds['parking-jam'] = { asc: false, t: [2, 5, 10, 16, 24, 34, 46, 60] };
     if (nextThresholds['sudoku']) {
       ['easy', 'medium', 'hard'].forEach((d) => {
         if (!nextThresholds[`sudoku-${d}`]) nextThresholds[`sudoku-${d}`] = nextThresholds['sudoku'];
@@ -2081,10 +2084,13 @@
     return prof;
   }
 
-  const ONE_V_ONE_UNIT_RE = /^(chess|checkers|pong|air-hockey)(?:-(?:easy|medium|hard))?$/;
+  const ONE_V_ONE_UNIT_RE = /^(chess|checkers|pong|air-hockey|brick-duel)(?:-(?:easy|medium|hard))?$/;
 
   function normalizeScoreUnit(gameId, unit) {
-    if (ONE_V_ONE_UNIT_RE.test(String(gameId || '').trim().toLowerCase())) return 'vict';
+    const clean = String(gameId || '').trim().toLowerCase();
+    if (ONE_V_ONE_UNIT_RE.test(clean)) return 'vict';
+    if (clean === 'suika-merge') return 'past';
+    if (clean === 'parking-jam') return 'puz';
     return unit || 'pts';
   }
 
@@ -3247,6 +3253,8 @@
     if (unit === 'série') return `${formatted} mots`;
     if (unit === 'vict') return `${formatted} ${n > 1 ? 'victoires' : 'victoire'}`;
     if (unit === 'codes') return `${formatted} ${n > 1 ? 'codes' : 'code'}`;
+    if (unit === 'past') return `${formatted} ${n > 1 ? 'pastèques' : 'pastèque'}`;
+    if (unit === 'puz') return `${formatted} ${n > 1 ? 'casse-têtes' : 'casse-tête'}`;
     return `${formatted} pts`;
   }
 

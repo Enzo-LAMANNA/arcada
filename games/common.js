@@ -84,8 +84,8 @@
   let onDiffChangeUiHook = null;
   let onRcTrackChangeUiHook = null;
   let activeRcTrackName = 'GRAND STADE (EN 8)';
-  const DIFF_RANKED_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey']);
-  const ONE_V_ONE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey']);
+  const DIFF_RANKED_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey', 'brick-duel']);
+  const ONE_V_ONE_GAMES = new Set(['chess', 'checkers', 'pong', 'air-hockey', 'brick-duel']);
   const VALID_DIFF_KEYS = new Set(['easy', 'medium', 'hard']);
   const VALID_RC_TRACKS = new Set(['stade8', 'desert', 'neoncity', 'forest', 'clover', 'rainbow']);
   const DIFF_LABELS = { easy: 'FACILE', medium: 'MOYEN', hard: 'DIFFICILE' };
@@ -399,7 +399,11 @@
     'jet-blitz': 15000,
     'last-slash': 15000,
     'no-more': 15000,
-    'pord-shift': 15000
+    'pord-shift': 15000,
+    'brick-duel': 20,
+    'flappy-dunk': 250,
+    'suika-merge': 5,
+    'parking-jam': 5
   };
 
   // Blocage strict en phase capture de tout événement clavier/souris/tactile synthétique (!ev.isTrusted)
@@ -1565,7 +1569,7 @@
 
   // ==================== VERROUILLAGE DIFFICULTÉ MAX (SANS LANCEMENT AUTO) ====================
   // Les jeux chess, checkers, sudoku et pong exposent un sélecteur de difficulté 3 niveaux au démarrage.
-  const DIFF_SELECTOR_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey']);
+  const DIFF_SELECTOR_GAMES = new Set(['chess', 'checkers', 'sudoku', 'pong', 'air-hockey', 'brick-duel']);
   const allowDiffSelector = DIFF_SELECTOR_GAMES.has(gameSlug) || Boolean(document.body && document.body.dataset.allowDiff === 'true');
   if (allowDiffSelector && document.body) {
     document.body.classList.add('arc-allow-diff');
@@ -2818,7 +2822,7 @@
   // ---- CHARGEMENT COMPTE, NAVBAR UNIFIÉE, BANDEAU SOLO/2J ET OBJECTIFS DE RANG DU JEU ----
   const accCss = document.createElement('link');
   accCss.rel = 'stylesheet';
-  accCss.href = '../../css/account.css?v=33';
+  accCss.href = '../../css/account.css?v=34';
   document.head.appendChild(accCss);
 
   // Chargement des modules (Audio, Paramètres, Boutique/Skins, Amis & Manette Gamepad API + Tactile)
@@ -2829,7 +2833,7 @@
     document.head.appendChild(audioSc);
 
     const shopSc = document.createElement('script');
-    shopSc.src = '../../js/arcada-shop.js?v=3';
+    shopSc.src = '../../js/arcada-shop.js?v=4';
     shopSc.async = false;
     document.head.appendChild(shopSc);
 
@@ -2990,9 +2994,13 @@
         ? `≤ ${window.ArcadaAuth.formatScore(thr, 'cs', 'asc')}`
         : (rankId === 'horror-terminal'
           ? (thr === 25 ? '25 / 25' : `${thr} ${thr > 1 ? 'codes' : 'code'}`)
-          : (isOneVOnePanel
-            ? `${thr} ${thr > 1 ? 'victoires' : 'victoire'}`
-            : `${Number(thr).toLocaleString('fr-FR')}+`));
+          : (rankId === 'suika-merge'
+            ? `${thr} ${thr > 1 ? 'pastèques' : 'pastèque'}`
+            : (rankId === 'parking-jam'
+              ? `${thr} ${thr > 1 ? 'casse-têtes' : 'casse-tête'}`
+              : (isOneVOnePanel
+                ? `${thr} ${thr > 1 ? 'victoires' : 'victoire'}`
+                : `${Number(thr).toLocaleString('fr-FR')}+`))));
 
       const ptsEl = document.createElement('span');
       ptsEl.className = 'rank-target-pts';
@@ -3104,9 +3112,13 @@
             ? `≤ ${window.ArcadaAuth.formatScore(nxtThr, 'cs', 'asc')}`
             : (activeRankGameId === 'horror-terminal'
               ? (nxtThr === 25 ? '25 / 25' : `${nxtThr} ${nxtThr > 1 ? 'codes' : 'code'}`)
-              : (isOneVOnePanel
-                ? `${nxtThr} ${nxtThr > 1 ? 'victoires' : 'victoire'}`
-                : `${Number(nxtThr).toLocaleString('fr-FR')}`));
+              : (activeRankGameId === 'suika-merge'
+                ? `${nxtThr} ${nxtThr > 1 ? 'pastèques' : 'pastèque'}`
+                : (activeRankGameId === 'parking-jam'
+                  ? `${nxtThr} ${nxtThr > 1 ? 'casse-têtes' : 'casse-tête'}`
+                  : (isOneVOnePanel
+                    ? `${nxtThr} ${nxtThr > 1 ? 'victoires' : 'victoire'}`
+                    : `${Number(nxtThr).toLocaleString('fr-FR')}`))));
           nextSlot.append(lbl, window.ArcadaRanks.createBadgeEl(nextTarget.tier), val);
         }
       }
@@ -3336,7 +3348,7 @@
   }
 
   const authScript = document.createElement('script');
-  authScript.src = `../../js/arcada-auth.js?v=51&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
+  authScript.src = `../../js/arcada-auth.js?v=52&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {
     if (!window.ArcadaAuth) return;
     if (window.ArcadaSkinEngine && gameSlug) {
@@ -3436,7 +3448,14 @@
               detail: { gameId: targetGid, diff: DIFF_RANKED_GAMES.has(gameSlug) ? activeDiffKey : null, best: normalizedBest }
             }));
             updateLiveRankScore(normalizedBest);
-            const unit = gameSlug === 'rc-racing' ? 'cs' : (gameSlug === 'horror-terminal' ? 'codes' : (ONE_V_ONE_GAMES.has(gameSlug) ? 'vict' : (gameSlug === 'jetpack-joyride' ? 'pts' : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv' : (gameSlug === 'hangman' ? 'série' : 'pts')))));
+            const unit = gameSlug === 'rc-racing' ? 'cs'
+              : (gameSlug === 'horror-terminal' ? 'codes'
+                : (gameSlug === 'suika-merge' ? 'past'
+                  : (gameSlug === 'parking-jam' ? 'puz'
+                    : (ONE_V_ONE_GAMES.has(gameSlug) ? 'vict'
+                      : (gameSlug === 'jetpack-joyride' ? 'pts'
+                        : ((gameSlug === 'platformer' || gameSlug === 'roboulon') ? 'niv'
+                          : (gameSlug === 'hangman' ? 'série' : 'pts')))))));
             const sort = gameSlug === 'rc-racing' ? 'asc' : 'desc';
             const labelScope = gameSlug === 'rc-racing'
               ? `CIRCUIT (${activeRcTrackName})`

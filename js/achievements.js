@@ -19,17 +19,18 @@
     'magma-slam', 'astro-vac', 'flappy-bird', 'platformer', 'dino-runner',
     'dungeon-rpg', 'pong', 'breakout', 'paperboy', 'turbo-dash',
     'douane-express', 'horror-terminal', 'air-hockey', 'color-splash', 'critter-clash',
-    'ring-rush', 'steel-commando', 'jet-blitz', 'last-slash', 'no-more', 'pord-shift'
+    'ring-rush', 'steel-commando', 'jet-blitz', 'last-slash', 'no-more', 'pord-shift',
+    'brick-duel', 'flappy-dunk', 'suika-merge', 'parking-jam'
   ];
 
   const GENRE_GROUPS = {
     action:     ['space-invaders', 'asteroids', 'joust', 'missile-command', 'tempest', 'pang', 'dig-dug', 'dungeon-rpg', 'breakout', 'color-splash', 'critter-clash', 'steel-commando', 'jet-blitz', 'last-slash', 'no-more'],
     classique:  ['pacman', 'snake', 'qbert', 'burgertime', 'paperboy', 'tapper'],
-    reflexion:  ['tetris', 'sudoku', 'hangman', 'chess', 'checkers', '2048', 'roboulon', 'douane-express'],
+    reflexion:  ['tetris', 'sudoku', 'hangman', 'chess', 'checkers', '2048', 'roboulon', 'douane-express', 'suika-merge', 'parking-jam'],
     plateforme: ['bubble-bobble', 'snow-bros', 'magma-slam', 'astro-vac', 'platformer', 'pord-shift'],
-    adresse:    ['flappy-bird', 'crossy-chicken', 'dino-runner', 'jetpack-joyride', 'piano-tiles'],
+    adresse:    ['flappy-bird', 'crossy-chicken', 'dino-runner', 'jetpack-joyride', 'piano-tiles', 'flappy-dunk'],
     course:     ['rc-racing', 'turbo-dash', 'ring-rush'],
-    sport:      ['pong', 'air-hockey']
+    sport:      ['pong', 'air-hockey', 'brick-duel', 'flappy-dunk']
   };
 
   const TIER_ORDER = { unranked: 0, bronze: 1, argent: 2, or: 3, diamant: 4, emeraude: 5, champion: 6, apex: 7, arcadien: 8, x: 9 };
@@ -607,7 +608,11 @@
     ['jet-blitz',       'or',     'ach-plane',    'As du Ciel',              'Atteindre 6 000 pts dans Jet Blitz.',                    6000,  false],
     ['last-slash',      'argent', 'tier-argent',  'Lame Silencieuse',        'Atteindre 4 500 pts dans Last Slash.',                   4500,  false],
     ['no-more',         'argent', 'ach-target',   'Sang-Froid Nocturne',     'Atteindre 3 800 pts dans NO MORE.',                      3800,  false],
-    ['pord-shift',      'argent', 'ach-bolt',     'Maître des Phases',       'Atteindre 3 200 pts dans Pord Shift.',                   3200,  false]
+    ['pord-shift',      'argent', 'ach-bolt',     'Maître des Phases',       'Atteindre 3 200 pts dans Pord Shift.',                   3200,  false],
+    ['brick-duel',      'argent', 'ach-bricks',   'Briseur de Duel',         'Remporter 3 victoires dans Brick Duel 1v1.',             3,     false],
+    ['flappy-dunk',     'argent', 'ach-bird',     'Dunk Céleste',            'Marquer 35 pts dans Basket Ailé.',                       35,    false],
+    ['suika-merge',     'or',     'ach-sparkle',  'Maître de la Pastèque',   'Réaliser 3 pastèques en une partie de Pastèque Merge.',  3,     false],
+    ['parking-jam',     'argent', 'ach-car',      'Voiturier de Minuit',     'Résoudre 10 casse-têtes dans Parking Puzzle.',           10,    false]
   ];
 
   const GAME_TROPHIES = GAME_TROPHY_SPECS.map(([gameId, tier, iconId, title, desc, target, isAsc]) => ({

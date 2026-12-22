@@ -132,7 +132,15 @@
     'last-slash':         { asc: false, t: [800,   2000,  4500,  8500,  14000,  22000,  32000,  45000] },
     // NO MORE abaissé légèrement
     'no-more':            { asc: false, t: [750,   1800,  3800,  7200,  12000,  18500,  27000,  38000] },
-    'pord-shift':         { asc: false, t: [600,   1500,  3200,  6000,  10000,  15500,  22000,  30000] }
+    'pord-shift':         { asc: false, t: [600,   1500,  3200,  6000,  10000,  15500,  22000,  30000] },
+    // Nouveaux jeux V5.3
+    'brick-duel':         { asc: false, is1v1: true, t: [1, 3, 6, 10, 15, 22, 35, 50] },
+    'brick-duel-easy':    { asc: false, is1v1: true, t: [1, 3, 6, 10, 15, 22, 35, 50] },
+    'brick-duel-medium':  { asc: false, is1v1: true, t: [1, 3, 6, 10, 15, 22, 35, 50] },
+    'brick-duel-hard':    { asc: false, is1v1: true, t: [1, 3, 6, 10, 15, 22, 35, 50] },
+    'flappy-dunk':        { asc: false, t: [8,    18,    35,    60,    95,    140,    200,    280] },
+    'suika-merge':        { asc: false, t: [1,    2,     3,     4,     6,     8,      11,     15] },
+    'parking-jam':        { asc: false, t: [2,    5,     10,    16,    24,    34,     46,     60] }
   };
 
   function getGameTier(gameId, score) {

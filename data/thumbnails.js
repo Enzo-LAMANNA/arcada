@@ -838,6 +838,135 @@
       ctx.font = '700 13px Silkscreen, monospace';
       ctx.fillStyle = '#050816'; ctx.fillText('PORD SHIFT', 13, 181);
       ctx.fillStyle = '#67e8f9'; ctx.fillText('PORD SHIFT', 12, 180);
+      return;
+    }
+
+    if (gameId === 'brick-duel') {
+      // Casse-Briques 1v1 vertical à 2 balles + briques centrales cassables & indestructibles
+      px(0, 0, W, H, '#070a1c');
+      for (let gx = 0; gx < W; gx += 24) px(gx, 0, 1, H, '#11183b');
+      for (let gy = 0; gy < H; gy += 24) px(0, gy, W, 1, '#11183b');
+      // Bordures arène verticale centrée
+      px(52, 6, 4, H - 12, '#22d3ee');
+      px(W - 56, 6, 4, H - 12, '#ff2a85');
+      // Raquette haut (adversaire rose) et bas (joueur cyan)
+      px(116, 16, 86, 12, '#050714'); px(118, 18, 82, 8, '#ff2a85'); px(124, 20, 70, 3, '#fbcfe8');
+      px(124, 146, 86, 12, '#050714'); px(126, 148, 82, 8, '#22d3ee'); px(132, 150, 70, 3, '#cffafe');
+      // Zone centrale de briques (cassables néon + indestructibles acier)
+      const cols = ['#22d3ee', '#facc15', '#475569', '#ff2a85', '#4ade80', '#475569', '#a855f7'];
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 7; c++) {
+          if (r === 1 && (c === 1 || c === 5)) continue;
+          const bx = 66 + c * 27;
+          const by = 64 + r * 18;
+          const isSteel = (r === 1 && (c === 2 || c === 4));
+          px(bx, by, 24, 13, '#050714');
+          px(bx + 1, by + 1, 22, 11, isSteel ? '#64748b' : cols[(c + r * 2) % cols.length]);
+          px(bx + 2, by + 2, 20, 3, isSteel ? '#cbd5e1' : 'rgba(255,255,255,0.45)');
+          if (isSteel) {
+            px(bx + 3, by + 8, 2, 2, '#1e293b');
+            px(bx + 19, by + 8, 2, 2, '#1e293b');
+          }
+        }
+      }
+      // 2 balles lumineuses avec traînées
+      px(98, 46, 5, 5, 'rgba(34,211,238,0.35)'); px(106, 42, 6, 6, 'rgba(34,211,238,0.6)');
+      pxEll(116, 38, 6, 6, '#22d3ee'); px(114, 36, 3, 3, '#ffffff');
+      px(214, 126, 5, 5, 'rgba(250,204,21,0.35)'); px(206, 130, 6, 6, 'rgba(250,204,21,0.6)');
+      pxEll(196, 134, 6, 6, '#facc15'); px(194, 132, 3, 3, '#ffffff');
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('BRICK DUEL 1V1', 13, 181);
+      ctx.fillStyle = '#ff2a85'; ctx.fillText('BRICK DUEL 1V1', 12, 180);
+      return;
+    }
+
+    if (gameId === 'flappy-dunk') {
+      // Ciel nocturne rooftop + skyline + ballon de basket ailé + panier incliné avec filet
+      px(0, 0, W, 62, '#080c24'); px(0, 62, W, 64, '#11163b'); px(0, 126, W, 64, '#1b1b4a');
+      [[24, 18], [72, 28], [136, 14], [218, 24], [286, 18]].forEach(([sx, sy]) => px(sx, sy, 2, 2, '#f8fafc'));
+      pxEll(272, 34, 14, 14, '#fef08a');
+      // Immeubles fixes
+      [[10, 118, 38, 72], [56, 102, 46, 88], [122, 122, 44, 68], [212, 108, 48, 82], [268, 124, 42, 66]].forEach(([x, y, w, h]) => {
+        px(x, y, w, h, '#090d24');
+        px(x + 6, y + 10, 6, 8, '#38bdf8'); px(x + 18, y + 10, 6, 8, '#facc15');
+        px(x + 6, y + 26, 6, 8, '#facc15'); px(x + 18, y + 26, 6, 8, '#a855f7');
+      });
+      // Panier à droite (panneau + arceau orange + filet blanc)
+      px(244, 52, 8, 52, '#cbd5e1'); px(246, 56, 4, 30, '#ff2a85');
+      px(192, 82, 54, 6, '#f97316'); px(194, 83, 50, 2, '#fed7aa');
+      for (let nx = 198; nx <= 238; nx += 8) {
+        px(nx, 88, 2, 26, '#e2e8f0');
+        px(nx + 4, 94, 4, 2, '#cbd5e1');
+        px(nx + 2, 104, 4, 2, '#cbd5e1');
+      }
+      // Traînée dorée + ballon de basket avec ailes pixel art
+      px(44, 88, 16, 4, 'rgba(250,204,21,0.35)'); px(64, 84, 20, 6, 'rgba(249,115,22,0.55)');
+      // Ailes blanches/cyan
+      px(82, 56, 20, 8, '#e0f2fe'); px(74, 62, 22, 8, '#ffffff'); px(86, 70, 16, 6, '#7dd3fc');
+      px(124, 56, 20, 8, '#e0f2fe'); px(128, 62, 22, 8, '#ffffff'); px(122, 70, 16, 6, '#7dd3fc');
+      // Ballon orange
+      pxEll(112, 78, 18, 18, '#050714');
+      pxEll(112, 78, 15, 15, '#f97316');
+      px(98, 77, 28, 2, '#431407'); px(111, 64, 2, 28, '#431407');
+      px(103, 68, 5, 4, '#fed7aa');
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('BASKET AILÉ', 13, 181);
+      ctx.fillStyle = '#fb923c'; ctx.fillText('BASKET AILÉ', 12, 180);
+      return;
+    }
+
+    if (gameId === 'suika-merge') {
+      // Bocal néon nocturne rempli de fruits pixel art + grosse pastèque rayée
+      px(0, 0, W, H, '#080b1f');
+      [[26, 20], [54, 44], [276, 26], [292, 56]].forEach(([sx, sy]) => px(sx, sy, 2, 2, '#67e8f9'));
+      // Cadre du bocal
+      px(74, 22, 172, 146, '#0e1538');
+      px(72, 22, 4, 146, '#22d3ee'); px(244, 22, 4, 146, '#22d3ee'); px(72, 164, 176, 4, '#22d3ee');
+      // Ligne danger rouge pointillée
+      for (let lx = 80; lx < 240; lx += 12) px(lx, 42, 6, 2, '#ef4444');
+      // Grosse Pastèque en bas à gauche
+      pxEll(124, 130, 32, 32, '#052e16');
+      pxEll(124, 130, 29, 29, '#16a34a');
+      px(110, 106, 5, 48, '#14532d'); px(124, 102, 5, 56, '#14532d'); px(138, 108, 5, 44, '#14532d');
+      px(115, 126, 3, 3, '#050714'); px(131, 126, 3, 3, '#050714'); px(121, 132, 6, 2, '#050714');
+      // Orange + Pomme + Fraise + Cerise qui tombe
+      pxEll(196, 138, 24, 24, '#9a3412'); pxEll(196, 138, 21, 21, '#f97316'); px(190, 134, 3, 3, '#050714'); px(201, 134, 3, 3, '#050714');
+      pxEll(172, 102, 18, 18, '#7f1d1d'); pxEll(172, 102, 15, 15, '#ef4444'); px(170, 82, 5, 5, '#4ade80');
+      pxEll(218, 106, 14, 14, '#831843'); pxEll(218, 106, 12, 12, '#f43f5e');
+      // Dropper + Cerise en haut
+      px(158, 8, 4, 22, '#94a3b8');
+      pxEll(160, 32, 9, 9, '#be123c'); pxEll(160, 32, 7, 7, '#ff2a85');
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('PASTÈQUE MERGE', 13, 181);
+      ctx.fillStyle = '#4ade80'; ctx.fillText('PASTÈQUE MERGE', 12, 180);
+      return;
+    }
+
+    if (gameId === 'parking-jam') {
+      // Parking 6x6 nocturne pixel art + voiture principale rouge face à la sortie lumineuse
+      px(0, 0, W, H, '#090d1f');
+      // Zone parking asphalte + bordure sécurité
+      px(46, 18, 204, 146, '#1e2438');
+      px(42, 14, 212, 6, '#334155'); px(42, 160, 212, 6, '#334155');
+      px(42, 14, 6, 152, '#334155'); px(248, 14, 6, 48, '#334155'); px(248, 96, 6, 70, '#334155');
+      // Marquages au sol
+      for (let gx = 48; gx <= 246; gx += 33) px(gx, 20, 2, 140, 'rgba(148,163,184,0.22)');
+      for (let gy = 20; gy <= 156; gy += 23) px(48, gy, 200, 2, 'rgba(148,163,184,0.22)');
+      // Flèche SORTIE à droite
+      px(252, 62, 54, 34, 'rgba(74,222,128,0.16)');
+      px(262, 76, 22, 6, '#4ade80'); px(280, 70, 6, 18, '#4ade80'); px(286, 74, 6, 10, '#4ade80');
+      // Voiture principale rouge (ligne sortie)
+      px(60, 68, 60, 20, '#050714'); px(62, 70, 56, 16, '#ef4444'); px(76, 72, 24, 12, '#7dd3fc');
+      px(114, 71, 4, 4, '#fef08a'); px(114, 81, 4, 4, '#fef08a');
+      // Camion vertical jaune qui bloque
+      px(150, 26, 26, 66, '#050714'); px(152, 28, 22, 62, '#facc15'); px(154, 30, 18, 14, '#38bdf8');
+      // Voiture cyan verticale
+      px(184, 70, 26, 46, '#050714'); px(186, 72, 22, 42, '#22d3ee'); px(188, 78, 18, 12, '#0f172a');
+      // Voiture violette horizontale en bas
+      px(116, 118, 62, 20, '#050714'); px(118, 120, 58, 16, '#a855f7'); px(132, 122, 22, 12, '#e9d5ff');
+      ctx.font = '700 13px Silkscreen, monospace';
+      ctx.fillStyle = '#050816'; ctx.fillText('PARKING PUZZLE', 13, 181);
+      ctx.fillStyle = '#38bdf8'; ctx.fillText('PARKING PUZZLE', 12, 180);
     }
   };
 })();

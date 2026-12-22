@@ -1,0 +1,2585 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://gdbbytcliagphquojiyl.supabase.co https://flagcdn.com; connect-src 'self' https://gdbbytcliagphquojiyl.supabase.co wss://gdbbytcliagphquojiyl.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>Brick Duel — Arcada</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect width='16' height='16' fill='%23070a18'/><rect x='1' y='1' width='14' height='14' fill='%230d1330'/><rect x='4' y='2' width='8' height='2' fill='%23ff1b7c'/><rect x='2' y='6' width='3' height='2' fill='%2322d3ee'/><rect x='6' y='6' width='4' height='2' fill='%2364748b'/><rect x='11' y='6' width='3' height='2' fill='%23facc15'/><rect x='2' y='9' width='3' height='2' fill='%23facc15'/><rect x='6' y='9' width='4' height='2' fill='%23a855f7'/><rect x='11' y='9' width='3' height='2' fill='%234ade80'/><rect x='4' y='12' width='8' height='2' fill='%2322d3ee'/><rect x='4' y='4' width='2' height='2' fill='%2322d3ee'/><rect x='10' y='10' width='2' height='2' fill='%23facc15'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../common.css?v=33">
+  <style>
+    .hud-score-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .player-swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 0;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      flex-shrink: 0;
+    }
+
+    .hud-speed-pill {
+      padding: 4px 10px;
+      border-radius: 0;
+      background: rgba(7, 10, 24, 0.86);
+      border: 2px solid #2b3570;
+      font-size: 0.68rem;
+      color: #38bdf8;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+    }
+
+    .hud-speed-pill.speed-mid {
+      color: #facc15;
+      border-color: #a16207;
+    }
+
+    .hud-speed-pill.speed-hot {
+      color: #ff1b7c;
+      border-color: #be185d;
+    }
+
+    .game-stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: auto;
+      max-width: 100%;
+      max-height: min(720px, calc(100vh - 210px));
+      aspect-ratio: 540 / 720;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      touch-action: none;
+    }
+
+    .overlay-badge {
+      display: inline-block;
+      font-size: 0.62rem;
+      padding: 5px 12px;
+      border-radius: 0;
+      border: 2px solid rgba(34, 211, 238, 0.65);
+      background: rgba(34, 211, 238, 0.12);
+      color: #67e8f9;
+      letter-spacing: 0.06em;
+    }
+
+    .diff-picker {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin: 6px 0 4px;
+    }
+
+    .diff-picker.hidden {
+      display: none;
+    }
+
+    .diff-pick-btn {
+      font-family: 'Silkscreen', monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 0;
+      border: 3px solid #394485;
+      background: #101533;
+      color: #cbd5e1;
+      cursor: pointer;
+      box-shadow: 3px 3px 0 #050714;
+      transition: transform 0.08s ease, border-color 0.1s ease, color 0.1s ease;
+    }
+
+    .diff-pick-btn:hover {
+      transform: translate(-1px, -1px);
+      color: #ffffff;
+      border-color: #64748b;
+    }
+
+    .diff-pick-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0 #050714;
+    }
+
+    .diff-pick-btn[data-diff="easy"].diff-active {
+      background: #14532d;
+      border-color: #4ade80;
+      color: #bbf7d0;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+
+    .diff-pick-btn[data-diff="medium"].diff-active {
+      background: #713f12;
+      border-color: #facc15;
+      color: #fef08a;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+
+    .diff-pick-btn[data-diff="hard"].diff-active {
+      background: #831843;
+      border-color: #ff1b7c;
+      color: #fbcfe8;
+      box-shadow: 0 0 0 2px #050714, 3px 3px 0 #050714;
+    }
+
+    .legend-bar {
+      width: 100%;
+      max-width: 1080px;
+      background: rgba(12, 16, 38, 0.92);
+      border: 2px solid #2b3570;
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px 14px;
+      font-size: 0.6rem;
+      color: #cbd5e1;
+    }
+
+    .legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(7, 9, 23, 0.8);
+      border: 1px solid #263063;
+      padding: 4px 8px;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 8px;
+      border-radius: 0;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .legend-pill strong {
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body data-no-duo="true" data-allow-diff="true">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mini">ARCADA <span>/ BRICK DUEL</span></div>
+      <a href="../../index.html" class="topbar-nav">LOCAL</a>
+    </div>
+  </header>
+
+  <main class="game-wrapper">
+    <div class="game-header">
+      <h1 id="gameTitle">BRICK DUEL</h1>
+      <p id="gameSubtitle">Casse-Briques 1v1 Vertical a 2 Balles - Premier a 10 points gagne</p>
+    </div>
+
+    <div class="controls-bar">
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">MODE :</span>
+        <button type="button" id="btnMode1P" class="ctrl-btn active" data-tooltip="Affronter l'IA (classe par difficulte)">1J (VS IA)</button>
+        <button type="button" id="btnMode2P" class="ctrl-btn" data-tooltip="Duel 2 joueurs sur le meme clavier">2 JOUEURS</button>
+      </div>
+      <div class="ctrl-group" id="diffGroup">
+        <span class="ctrl-group-label">IA :</span>
+        <button type="button" class="ctrl-btn" data-diff="easy" data-tooltip="IA accessible et rythme calme">FACILE</button>
+        <button type="button" class="ctrl-btn diff-active" data-diff="medium" data-tooltip="IA equilibree et rebonds rapides">MOYEN</button>
+        <button type="button" class="ctrl-btn" data-diff="hard" data-tooltip="IA nerveuse qui anticipe les 2 balles">DIFFICILE</button>
+      </div>
+      <button type="button" id="btnPause" class="ctrl-btn" data-tooltip="Mettre en pause ou reprendre (Entree / P)">PAUSE</button>
+      <button type="button" id="btnRestart" class="ctrl-btn btn-restart" data-tooltip="Recommencer la manche a zero">REJOUER</button>
+    </div>
+
+    <div class="hud-bar">
+      <div class="hud-item">
+        <span class="hud-score-wrap">
+          <span class="player-swatch" id="swatchP1"></span>
+          <span class="hud-label" id="labelP1">JOUEUR 1 (BAS)</span>
+        </span>
+        <span class="hud-value" id="scoreP1">0</span>
+      </div>
+
+      <div class="hud-item">
+        <span class="hud-speed-pill" id="speedDisplay">VITESSE x1.00</span>
+      </div>
+
+      <div class="hud-item">
+        <span class="hud-score-wrap">
+          <span class="player-swatch" id="swatchP2"></span>
+          <span class="hud-label" id="labelP2">IA (HAUT)</span>
+        </span>
+        <span class="hud-value" id="scoreP2">0</span>
+      </div>
+
+      <div class="hud-item" id="winsHudItem">
+        <span class="hud-label">VICTOIRES</span>
+        <span class="hud-value" id="rankedScoreEl" style="color: var(--yellow);">0</span>
+      </div>
+    </div>
+
+    <div class="game-stage">
+      <canvas id="gameCanvas" width="540" height="720"></canvas>
+      <div class="overlay" id="overlay">
+        <span class="overlay-badge" id="overlayBadge">DUEL 2 BALLES | PREMIER A 10 POINTS</span>
+        <h2 class="overlay-title" id="overlayTitle">BRICK DUEL</h2>
+        <p class="overlay-sub" id="overlaySub">Deplace ta raquette en bas (Souris, Q / D ou fleches) pour briser la muraille centrale et envoyer les 2 balles derriere l'adversaire. Le rythme accelere en continu !</p>
+        <div class="diff-picker" id="overlayDiffPicker">
+          <button type="button" class="diff-pick-btn" data-diff="easy">FACILE</button>
+          <button type="button" class="diff-pick-btn diff-active" data-diff="medium">MOYEN</button>
+          <button type="button" class="diff-pick-btn" data-diff="hard">DIFFICILE</button>
+        </div>
+        <button type="button" class="btn-start" id="btnStart">LANCER LA PARTIE</button>
+      </div>
+    </div>
+
+    <div class="legend-bar">
+      <span class="legend-pill"><span class="legend-dot" style="background:#22d3ee"></span><strong>NEON 1 PV</strong> (Casse en 1 coup)</span>
+      <span class="legend-pill"><span class="legend-dot" style="background:#facc15"></span><strong>BLINDEE 2 PV</strong> (Se fissure)</span>
+      <span class="legend-pill"><span class="legend-dot" style="background:#475569"></span><strong>ACIER</strong> (Indestructible)</span>
+      <span class="legend-pill"><span class="legend-dot" style="background:#ff1b7c"></span><strong>2 BALLES</strong> (Premier a 10 pts)</span>
+    </div>
+
+    <div class="keys-help">
+      <span><strong>J1 (BAS) :</strong> Souris, Q / D (ou A / D) ou Fleches en 1J</span>
+      <span id="p2Help"><strong>IA (HAUT) :</strong> Niveau MOYEN</span>
+      <span><strong>PAUSE :</strong> Entree / P</span>
+      <span><strong>PLEIN ECRAN :</strong> F</span>
+    </div>
+  </main>
+
+  <a href="../../index.html" class="floating-back" data-home-link>
+    &lsaquo; RETOUR <kbd>H</kbd>
+  </a>
+
+  <script src="../common.js?v=53"></script>
+  <script src="../../js/arcada-online.js?v=4"></script>
+  <script src="../../js/net-smooth.js?v=smooth3"></script>
+  <script>
+    (function () {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      const W = canvas.width;   // 540
+      const H = canvas.height;  // 720
+      const WALL_W = 12;
+      const PADDLE_W = 104;
+      const PADDLE_H = 14;
+      const P1_Y = H - 36;      // 684 (Bas)
+      const P2_Y = 24;          // 24  (Haut)
+      const BALL_SIZE = 12;
+      const WIN_SCORE = 10;
+      const SERVE_DELAY = 0.9;
+      const BASE_PADDLE_SPEED = 430;
+      const SPEED_MULT_MIN = 1.0;
+      const SPEED_MULT_MAX = 1.8;
+
+      // Zone centrale de briques : y = 251 a y = 469 (dans 245..475)
+      const GRID_COLS = 8;
+      const GRID_ROWS = 7;
+      const BRICK_W = 56;
+      const BRICK_H = 26;
+      const BRICK_GAP_X = 5;
+      const BRICK_GAP_Y = 6;
+      const GRID_TOTAL_W = GRID_COLS * BRICK_W + (GRID_COLS - 1) * BRICK_GAP_X; // 483
+      const GRID_TOTAL_H = GRID_ROWS * BRICK_H + (GRID_ROWS - 1) * BRICK_GAP_Y; // 218
+      const GRID_X = Math.floor((W - GRID_TOTAL_W) / 2); // 28
+      const GRID_Y = Math.floor((H - GRID_TOTAL_H) / 2); // 251
+
+      // Portails de spawn centraux (alignes sur les 2 cases centrales libres r=3, c=3 et c=4)
+      const SPAWN_PORTALS = [
+        { x: Math.round(W * 0.38), y: Math.round(H * 0.5) },
+        { x: Math.round(W * 0.62), y: Math.round(H * 0.5) }
+      ];
+
+      // Elements DOM
+      const scoreP1El = document.getElementById('scoreP1');
+      const scoreP2El = document.getElementById('scoreP2');
+      const labelP1El = document.getElementById('labelP1');
+      const labelP2El = document.getElementById('labelP2');
+      const swatchP1El = document.getElementById('swatchP1');
+      const swatchP2El = document.getElementById('swatchP2');
+      const speedDisplayEl = document.getElementById('speedDisplay');
+      const rankedScoreEl = document.getElementById('rankedScoreEl');
+      const winsHudItem = document.getElementById('winsHudItem');
+      const p2HelpEl = document.getElementById('p2Help');
+
+      const overlay = document.getElementById('overlay');
+      const overlayBadge = document.getElementById('overlayBadge');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlaySub = document.getElementById('overlaySub');
+      const btnStart = document.getElementById('btnStart');
+      const btnMode1P = document.getElementById('btnMode1P');
+      const btnMode2P = document.getElementById('btnMode2P');
+      const btnPause = document.getElementById('btnPause');
+      const btnRestart = document.getElementById('btnRestart');
+      const diffGroup = document.getElementById('diffGroup');
+      const overlayDiffPicker = document.getElementById('overlayDiffPicker');
+
+      // 3 niveaux de difficulte IA equilibres
+      const DIFFS = {
+        easy: {
+          label: 'FACILE',
+          aiBaseSpeed: 245,
+          react: 4.1,
+          errorBias: 36,
+          aimSpread: 0.62,
+          predictBounces: false,
+          lookAheadY: 420,
+          ballBase: 300
+        },
+        medium: {
+          label: 'MOYEN',
+          aiBaseSpeed: 335,
+          react: 6.8,
+          errorBias: 18,
+          aimSpread: 0.48,
+          predictBounces: true,
+          lookAheadY: 560,
+          ballBase: 330
+        },
+        hard: {
+          label: 'DIFFICILE',
+          aiBaseSpeed: 435,
+          react: 10.6,
+          errorBias: 6,
+          aimSpread: 0.34,
+          predictBounces: true,
+          lookAheadY: 700,
+          ballBase: 356
+        }
+      };
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const initDiff = String(urlParams.get('diff') || '').toLowerCase();
+      let diff = DIFFS[initDiff] ? initDiff : 'medium';
+
+      // Palettes Night City Lo-Fi
+      const DEFAULT_P1_COL = { name: 'CYAN', main: '#22d3ee', light: '#a5f3fc', dark: '#0e7490', rgb: '34, 211, 238' };
+      const DEFAULT_P2_COL = { name: 'MAGENTA', main: '#ff1b7c', light: '#fda4af', dark: '#9d174d', rgb: '255, 27, 124' };
+
+      const BRICK_STYLES = {
+        cyan:    { code: '1', hp: 1, main: '#06b6d4', light: '#67e8f9', dark: '#155e75', glow: 'rgba(34, 211, 238, 0.28)' },
+        pink:    { code: '2', hp: 1, main: '#ec4899', light: '#f9a8d4', dark: '#9d174d', glow: 'rgba(236, 72, 153, 0.28)' },
+        emerald: { code: '3', hp: 1, main: '#10b981', light: '#6ee7b7', dark: '#065f46', glow: 'rgba(16, 185, 129, 0.28)' },
+        gold:    { code: '4', hp: 2, main: '#eab308', light: '#fef08a', dark: '#854d0e', glow: 'rgba(250, 204, 21, 0.30)' },
+        violet:  { code: '5', hp: 2, main: '#9333ea', light: '#d8b4fe', dark: '#581c87', glow: 'rgba(168, 85, 247, 0.30)' },
+        steel:   { code: 'S', hp: -1, main: '#334155', light: '#94a3b8', dark: '#1e293b', glow: 'rgba(148, 163, 184, 0.22)' }
+      };
+
+      // 4 motifs de briques 100% symetriques (8 colonnes x 7 rangees)
+      // '.' vide | '1' cyan | '2' pink | '3' emerald | '4' gold(2pv) | '5' violet(2pv) | 'S' steel
+      // Les cases centrales (r=3, c=2..5) gardent toujours des portails de spawn degages (c=2 et c=5 ou c=3 et c=4)
+      const WAVE_PATTERNS = [
+        [
+          '12344321',
+          '2S1551S2',
+          '31422413',
+          '54....45',
+          '31422413',
+          '2S1551S2',
+          '12344321'
+        ],
+        [
+          '31255213',
+          '14S33S41',
+          '23144132',
+          'S1....1S',
+          '23144132',
+          '14S33S41',
+          '31255213'
+        ],
+        [
+          '23411432',
+          '35122153',
+          '4S2332S4',
+          '1S....S1',
+          '4S2332S4',
+          '35122153',
+          '23411432'
+        ],
+        [
+          '42133124',
+          '215S5S12',
+          '13422431',
+          '3S....S3',
+          '13422431',
+          '215S5S12',
+          '42133124'
+        ]
+      ];
+
+      // Decors Night City Lo-Fi pre-generes (deterministes, 100% pixel art)
+      const BG_STARS = [];
+      for (let i = 0; i < 48; i++) {
+        const sx = ((i * 73 + 19) % (W - WALL_W * 2 - 8)) + WALL_W + 4;
+        const sy = ((i * 137 + 41) % (H - 40)) + 20;
+        BG_STARS.push({
+          x: sx,
+          y: sy,
+          size: (i % 5 === 0) ? 2 : 1,
+          phase: i * 0.7,
+          col: (i % 7 === 0) ? '#38bdf8' : ((i % 11 === 0) ? '#f472b6' : '#64748b')
+        });
+      }
+
+      const CITY_BUILDINGS = [
+        { x: 14, w: 38, h: 96, winCol: '#22d3ee' },
+        { x: 56, w: 28, h: 64, winCol: '#facc15' },
+        { x: 88, w: 46, h: 118, winCol: '#ff1b7c' },
+        { x: 138, w: 34, h: 78, winCol: '#38bdf8' },
+        { x: 176, w: 44, h: 92, winCol: '#a855f7' },
+        { x: 224, w: 32, h: 58, winCol: '#facc15' },
+        { x: 260, w: 48, h: 110, winCol: '#22d3ee' },
+        { x: 312, w: 36, h: 74, winCol: '#ff1b7c' },
+        { x: 352, w: 44, h: 104, winCol: '#38bdf8' },
+        { x: 400, w: 30, h: 68, winCol: '#facc15' },
+        { x: 434, w: 46, h: 114, winCol: '#a855f7' },
+        { x: 484, w: 40, h: 82, winCol: '#22d3ee' }
+      ];
+
+      // ==================== SYNTHETISEUR RETRO 8-BIT ====================
+      let sfxCtx = null;
+      function isAudioMuted() {
+        if (window.ArcadaAudio) {
+          if (typeof window.ArcadaAudio.isMuted === 'function' && window.ArcadaAudio.isMuted()) return true;
+          if (typeof window.ArcadaAudio.getSfxVolume === 'function' && window.ArcadaAudio.getSfxVolume() <= 0) return true;
+        }
+        return false;
+      }
+      function ensureSfxCtx() {
+        if (isAudioMuted()) return null;
+        if (!sfxCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          try { sfxCtx = new AC(); } catch (_) { return null; }
+        }
+        if (sfxCtx && sfxCtx.state === 'suspended') {
+          try { sfxCtx.resume(); } catch (_) {}
+        }
+        return sfxCtx;
+      }
+      function playTone(freq, endFreq, dur, wave = 'square', vol = 0.08) {
+        const ac = ensureSfxCtx();
+        if (!ac) return;
+        try {
+          const now = ac.currentTime;
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, now);
+          if (endFreq !== freq) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+          }
+          gain.gain.setValueAtTime(vol, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(now);
+          osc.stop(now + dur + 0.01);
+        } catch (_) {}
+      }
+      function playSfx(kind) {
+        if (kind === 'paddle') {
+          playTone(340 * (0.9 + speedMult * 0.14), 520, 0.07, 'square', 0.075);
+        } else if (kind === 'wall') {
+          playTone(230, 175, 0.045, 'triangle', 0.055);
+        } else if (kind === 'brick') {
+          const base = 440 + Math.min(260, (speedMult - 1) * 320);
+          playTone(base, base * 1.32, 0.075, 'square', 0.07);
+        } else if (kind === 'crack') {
+          playTone(310, 220, 0.065, 'sawtooth', 0.065);
+        } else if (kind === 'steel') {
+          playTone(760, 560, 0.06, 'triangle', 0.07);
+          setTimeout(() => playTone(1040, 820, 0.045, 'sine', 0.045), 22);
+        } else if (kind === 'goal_p1') {
+          playTone(440, 660, 0.11, 'square', 0.09);
+          setTimeout(() => playTone(660, 880, 0.16, 'square', 0.08), 85);
+        } else if (kind === 'goal_p2') {
+          playTone(290, 145, 0.19, 'sawtooth', 0.085);
+        } else if (kind === 'wave') {
+          playTone(330, 440, 0.08, 'triangle', 0.07);
+          setTimeout(() => playTone(440, 660, 0.11, 'triangle', 0.07), 85);
+        } else if (kind === 'win') {
+          [523, 659, 784, 1047].forEach((f, idx) => {
+            setTimeout(() => playTone(f, f * 1.03, 0.13, 'square', 0.08), idx * 95);
+          });
+        } else if (kind === 'loss') {
+          [370, 311, 261, 196].forEach((f, idx) => {
+            setTimeout(() => playTone(f, f * 0.94, 0.14, 'sawtooth', 0.08), idx * 105);
+          });
+        }
+      }
+
+      // ==================== ETAT DU JEU ====================
+      let mode = '1P'; // '1P' | '2P'
+      let running = false;
+      let paused = false;
+      let gameOver = false;
+      let animClock = 0;
+      let lastTime = 0;
+      let elapsedTime = 0;
+      let rallyHits = 0;
+      let speedMult = 1.0;
+      let matchStartMs = 0;
+      let matchAwarded = false;
+      let matchIdSeq = 0;
+
+      let shakeTime = 0;
+      let shakeAmp = 5;
+      let topGoalFlash = 0;
+      let botGoalFlash = 0;
+
+      let waveNum = 1;
+      let initialBreakable = 1;
+      let waveWarnTimer = 0;
+      let pendingBricks = [];
+
+      const keys = {};
+      let lastHorizP1 = 0;
+      let lastHorizP2 = 0;
+
+      function createPaddle(y) {
+        return {
+          x: Math.round((W - PADDLE_W) / 2),
+          y,
+          w: PADDLE_W,
+          h: PADDLE_H,
+          vx: 0,
+          score: 0,
+          flash: 0
+        };
+      }
+
+      const p1 = createPaddle(P1_Y); // Bas
+      const p2 = createPaddle(P2_Y); // Haut
+
+      function createBall(id, spawnIndex, initialDirY) {
+        const sp = SPAWN_PORTALS[spawnIndex];
+        return {
+          id,
+          spawnIndex,
+          x: sp.x - BALL_SIZE / 2,
+          y: sp.y - BALL_SIZE / 2,
+          vx: 0,
+          vy: 0,
+          serveTimer: SERVE_DELAY,
+          serveDirY: initialDirY, // +1 vers bas (J1), -1 vers haut (J2/IA)
+          lastHitBy: null,
+          flash: 0,
+          trail: [],
+          // Balle 0 : cyan neon | Balle 1 : or/magenta neon
+          primary: id === 0 ? '#22d3ee' : '#ff1b7c',
+          core: id === 0 ? '#a5f3fc' : '#facc15',
+          dark: id === 0 ? '#0891b2' : '#9d174d',
+          rgb: id === 0 ? '34, 211, 238' : '255, 27, 124'
+        };
+      }
+
+      const balls = [
+        createBall(0, 0, 1),
+        createBall(1, 1, -1)
+      ];
+
+      let bricks = []; // Array de 56 cases (null ou { r, c, x, y, w, h, type, hp, maxHp, flash })
+      let particles = [];
+      let shockwaves = [];
+      let toasts = [];
+
+      const aiState = {
+        aimOffset: 0,
+        errorBias: 0,
+        reactDelay: 0,
+        replanTimer: 0
+      };
+
+      // ==================== CLASSEMENT LOCAL 1J (VICTOIRES) ====================
+      function getWinsKey(d = diff) {
+        return `arcada_brick_duel_wins_${d}`;
+      }
+      function readWinsForDiff(d = diff) {
+        return Math.max(0, parseInt(localStorage.getItem(getWinsKey(d)) || '0', 10) || 0);
+      }
+      let winsCount = 0;
+
+      function syncWinsHud() {
+        if (rankedScoreEl) rankedScoreEl.textContent = String(winsCount);
+        if (winsHudItem) winsHudItem.style.display = (!isOnlineMatch && mode === '1P') ? '' : 'none';
+      }
+
+      // ==================== SKINS ARCADA ====================
+      let remoteP1SkinId = null;
+      let remoteP2SkinId = null;
+
+      function hexToRgbTuple(hex) {
+        const clean = String(hex || '').replace('#', '');
+        if (clean.length !== 6) return '34, 211, 238';
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        return (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b))
+          ? `${r}, ${g}, ${b}`
+          : '34, 211, 238';
+      }
+
+      function skinObjToPalette(sk, fallbackCol) {
+        if (!sk) return fallbackCol;
+        const p = sk.palette || sk;
+        const main = p.primary || sk.primary || fallbackCol.main;
+        const dark = p.secondary || sk.secondary || fallbackCol.dark;
+        const light = p.accent || sk.accent || fallbackCol.light;
+        return {
+          name: sk.name || fallbackCol.name,
+          main,
+          light,
+          dark,
+          rgb: hexToRgbTuple(main)
+        };
+      }
+
+      function getMyEquippedSkin() {
+        if (window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getEquippedGameSkin === 'function') {
+          return window.ArcadaSkinEngine.getEquippedGameSkin('brick-duel');
+        }
+        return null;
+      }
+
+      function getPaddlePalette(side) {
+        const fallback = side === 'p1' ? DEFAULT_P1_COL : DEFAULT_P2_COL;
+        if (!isOnlineMatch) {
+          if (side === 'p1') return skinObjToPalette(getMyEquippedSkin(), fallback);
+          return fallback;
+        }
+        const isMine = (side === 'p1' && onlineIsPhysHost) || (side === 'p2' && !onlineIsPhysHost && onlineMySlot === 1);
+        if (isMine) return skinObjToPalette(getMyEquippedSkin(), fallback);
+        const remoteId = side === 'p1' ? remoteP1SkinId : remoteP2SkinId;
+        if (remoteId && window.ArcadaSkinEngine && typeof window.ArcadaSkinEngine.getSkinById === 'function') {
+          return skinObjToPalette(window.ArcadaSkinEngine.getSkinById(remoteId), fallback);
+        }
+        return fallback;
+      }
+
+      function applyPaletteToHud() {
+        const c1 = getPaddlePalette('p1');
+        const c2 = getPaddlePalette('p2');
+        scoreP1El.style.color = c1.main;
+        scoreP1El.style.textShadow = `0 0 10px rgba(${c1.rgb}, 0.55)`;
+        scoreP2El.style.color = c2.main;
+        scoreP2El.style.textShadow = `0 0 10px rgba(${c2.rgb}, 0.55)`;
+        labelP1El.style.color = c1.light;
+        labelP2El.style.color = c2.light;
+        swatchP1El.style.backgroundColor = c1.main;
+        swatchP1El.style.boxShadow = `0 0 8px rgba(${c1.rgb}, 0.75)`;
+        swatchP2El.style.backgroundColor = c2.main;
+        swatchP2El.style.boxShadow = `0 0 8px rgba(${c2.rgb}, 0.75)`;
+      }
+
+      window.addEventListener('arcada-skin-change', () => {
+        applyPaletteToHud();
+        if (isOnlineMatch && onlineSession) {
+          if (onlineIsPhysHost) sendOnlineState(true);
+          else if (onlineMySlot === 1) sendOnlinePaddle(true);
+        }
+      });
+
+      // ==================== MODE 1V1 ONLINE ====================
+      const onlineUrlInfo = (window.ArcadaOnline && window.ArcadaOnline.getMatchParamsFromUrl)
+        ? window.ArcadaOnline.getMatchParamsFromUrl()
+        : null;
+      const isOnlineMatch = Boolean(onlineUrlInfo);
+      let onlineSession = null;
+      let onlineReady = false;
+      let onlineSoloAi = false;
+      let onlineSoloNoBot = false;
+      let onlineMySlot = -1; // 0 = bas (host physique), 1 = haut (client)
+      let onlineIsPhysHost = false;
+      const ONLINE_BROADCAST_TICK_MS = 33; // 30 Hz
+      let onlineLastStateSent = 0;
+      let onlineLastPaddleSent = 0;
+      let onlineStateSeq = 0;
+      let onlineLastRecvSeq = -1;
+      let onlineBallsSynced = false;
+      let lastSentP2X = Math.round((W - PADDLE_W) / 2);
+      let wasP2MovingSent = false;
+      let sentInitialP2 = false;
+      let lastSentBrickCode = '';
+      let onlineFrameTick = 0;
+
+      function isRemotePaddle(side) {
+        if (!isOnlineMatch) return false;
+        if (side === 'p1') return !onlineIsPhysHost;
+        if (onlineIsPhysHost) return !onlineSoloAi && !onlineSoloNoBot;
+        return onlineMySlot !== 1;
+      }
+
+      function clampPaddleX(x) {
+        return Math.max(WALL_W + 4, Math.min(W - WALL_W - 4 - PADDLE_W, x));
+      }
+
+      function getEffectivePaddleX(side, paddle) {
+        if (isRemotePaddle(side) && window.NetSmooth) {
+          const ns = window.NetSmooth.getState(side);
+          if (ns) return clampPaddleX(ns.drawX);
+        }
+        return paddle.x;
+      }
+
+      function getEffectivePaddleVx(side, paddle) {
+        if (isRemotePaddle(side) && window.NetSmooth) {
+          const ns = window.NetSmooth.getState(side);
+          if (ns) return ns.vx || 0;
+        }
+        return paddle.vx || 0;
+      }
+
+      function getOnlinePlayerName(idx) {
+        if (onlineSoloAi && idx === 1) return 'BOT TEST';
+        if (onlineSoloNoBot && idx === 1) return 'MUR TEST';
+        if (!onlineSession) return idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2';
+        const pls = onlineSession.getContext().players || [];
+        return pls[idx] ? pls[idx].username : (idx === 0 ? 'JOUEUR 1' : 'JOUEUR 2');
+      }
+
+      function encodeBricksCompact() {
+        let out = '';
+        for (let i = 0; i < GRID_ROWS * GRID_COLS; i++) {
+          const br = bricks[i];
+          if (!br) {
+            out += '.';
+          } else if (br.type === 'steel') {
+            out += 'S';
+          } else if (br.type === 'gold') {
+            out += br.hp >= 2 ? '4' : 'a';
+          } else if (br.type === 'violet') {
+            out += br.hp >= 2 ? '5' : 'b';
+          } else {
+            out += BRICK_STYLES[br.type].code;
+          }
+        }
+        return out;
+      }
+
+      function decodeBricksCompact(str) {
+        if (typeof str !== 'string' || str.length !== GRID_ROWS * GRID_COLS) return;
+        const next = new Array(GRID_ROWS * GRID_COLS).fill(null);
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (ch === '.') continue;
+          const r = Math.floor(i / GRID_COLS);
+          const c = i % GRID_COLS;
+          let type = 'cyan';
+          let hp = 1;
+          let maxHp = 1;
+          if (ch === '1') { type = 'cyan'; hp = 1; maxHp = 1; }
+          else if (ch === '2') { type = 'pink'; hp = 1; maxHp = 1; }
+          else if (ch === '3') { type = 'emerald'; hp = 1; maxHp = 1; }
+          else if (ch === '4') { type = 'gold'; hp = 2; maxHp = 2; }
+          else if (ch === 'a') { type = 'gold'; hp = 1; maxHp = 2; }
+          else if (ch === '5') { type = 'violet'; hp = 2; maxHp = 2; }
+          else if (ch === 'b') { type = 'violet'; hp = 1; maxHp = 2; }
+          else if (ch === 'S') { type = 'steel'; hp = -1; maxHp = -1; }
+          else continue;
+          const prev = bricks[i];
+          const flash = (prev && prev.hp !== hp) ? 0.18 : (prev ? prev.flash : 0);
+          next[i] = makeBrick(r, c, type, hp, maxHp, flash);
+        }
+        bricks = next;
+      }
+
+      function sendOnlinePaddle(force = false) {
+        if (!isOnlineMatch || onlineIsPhysHost || onlineMySlot !== 1 || !onlineSession) return;
+        const now = performance.now();
+        const moving = Math.abs(p2.vx) > 0.5 || Math.abs(p2.x - lastSentP2X) > 0.5;
+        if (!force) {
+          if (moving) {
+            if (now - onlineLastPaddleSent < ONLINE_BROADCAST_TICK_MS) return;
+            wasP2MovingSent = true;
+          } else if (wasP2MovingSent || !sentInitialP2) {
+            wasP2MovingSent = false;
+          } else {
+            return;
+          }
+        }
+        onlineLastPaddleSent = now;
+        lastSentP2X = p2.x;
+        sentInitialP2 = true;
+        const sk = getMyEquippedSkin();
+        onlineSession.send('paddle', {
+          x: Math.round(p2.x * 10) / 10,
+          vx: Math.round(p2.vx),
+          skinId: sk ? sk.id : null
+        });
+        if (window.NetSmooth) window.NetSmooth.recordTx();
+      }
+
+      function sendOnlineState(force = false) {
+        if (!isOnlineMatch || !onlineIsPhysHost || !onlineSession) return;
+        const now = performance.now();
+        if (!force && (now - onlineLastStateSent < ONLINE_BROADCAST_TICK_MS)) return;
+        onlineLastStateSent = now;
+        onlineStateSeq++;
+        onlineFrameTick++;
+        const brCode = encodeBricksCompact();
+        const includeBricks = force || brCode !== lastSentBrickCode || (onlineFrameTick % 12 === 0);
+        lastSentBrickCode = brCode;
+        const myHostSkin = getMyEquippedSkin();
+        const p2EffX = getEffectivePaddleX('p2', p2);
+        const p2EffVx = getEffectivePaddleVx('p2', p2);
+        const payload = {
+          seq: onlineStateSeq,
+          p1Skin: myHostSkin ? myHostSkin.id : null,
+          p2Skin: remoteP2SkinId || null,
+          p1x: Math.round(p1.x * 10) / 10,
+          p1vx: Math.round(p1.vx),
+          p2x: Math.round(p2EffX * 10) / 10,
+          p2vx: Math.round(p2EffVx),
+          s1: p1.score,
+          s2: p2.score,
+          spd: Math.round(speedMult * 100) / 100,
+          wn: waveNum,
+          ww: Math.round(waveWarnTimer * 100) / 100,
+          running,
+          gameOver,
+          balls: balls.map((b) => ({
+            x: Math.round(b.x * 10) / 10,
+            y: Math.round(b.y * 10) / 10,
+            vx: b.serveTimer <= 0 ? Math.round(b.vx * 10) / 10 : 0,
+            vy: b.serveTimer <= 0 ? Math.round(b.vy * 10) / 10 : 0,
+            st: Math.round(b.serveTimer * 100) / 100,
+            sd: b.serveDirY,
+            lh: b.lastHitBy
+          }))
+        };
+        if (includeBricks) payload.br = brCode;
+        onlineSession.send('state', payload);
+        if (window.NetSmooth) window.NetSmooth.recordTx();
+      }
+
+      function applyOnlineState(st) {
+        if (!st) return;
+        if (typeof st.seq === 'number') {
+          if (st.seq <= onlineLastRecvSeq) return;
+          onlineLastRecvSeq = st.seq;
+        }
+        let skinChanged = false;
+        if (st.p1Skin !== undefined && st.p1Skin !== remoteP1SkinId) {
+          remoteP1SkinId = st.p1Skin || null;
+          skinChanged = true;
+        }
+        if (st.p2Skin !== undefined && onlineMySlot !== 1 && st.p2Skin !== remoteP2SkinId) {
+          remoteP2SkinId = st.p2Skin || null;
+          skinChanged = true;
+        }
+        if (skinChanged) applyPaletteToHud();
+
+        if (window.NetSmooth) {
+          if (typeof st.p1x === 'number') {
+            window.NetSmooth.pushState('p1', Number(st.p1x), P1_Y, Number(st.p1vx || 0), 0, 0);
+          }
+          if (onlineMySlot !== 1 && typeof st.p2x === 'number') {
+            window.NetSmooth.pushState('p2', Number(st.p2x), P2_Y, Number(st.p2vx || 0), 0, 0);
+          }
+        }
+
+        if (typeof st.spd === 'number') {
+          speedMult = Math.max(SPEED_MULT_MIN, Math.min(SPEED_MULT_MAX, st.spd));
+          syncSpeedHud();
+        }
+        if (typeof st.wn === 'number') waveNum = st.wn;
+        if (typeof st.ww === 'number') waveWarnTimer = Math.max(0, st.ww);
+        if (typeof st.br === 'string') {
+          const prevStr = encodeBricksCompact();
+          decodeBricksCompact(st.br);
+          if (prevStr !== st.br) {
+            for (let i = 0; i < st.br.length; i++) {
+              if (prevStr[i] !== '.' && st.br[i] === '.') {
+                const r = Math.floor(i / GRID_COLS);
+                const c = i % GRID_COLS;
+                const bx = GRID_X + c * (BRICK_W + BRICK_GAP_X) + BRICK_W / 2;
+                const by = GRID_Y + r * (BRICK_H + BRICK_GAP_Y) + BRICK_H / 2;
+                spawnSparks(bx, by, '#67e8f9', 10, 0.9);
+              }
+            }
+          }
+        }
+
+        const prevS1 = p1.score;
+        const prevS2 = p2.score;
+        const nextS1 = Number(st.s1 || 0);
+        const nextS2 = Number(st.s2 || 0);
+        const scoreChanged = (nextS1 !== prevS1 || nextS2 !== prevS2);
+
+        if (Array.isArray(st.balls) && st.balls.length === balls.length) {
+          for (let i = 0; i < balls.length; i++) {
+            const sb = st.balls[i];
+            const b = balls[i];
+            const prevSt = b.serveTimer;
+            b.vx = Number(sb.vx || 0);
+            b.vy = Number(sb.vy || 0);
+            b.serveTimer = Math.max(0, Number(sb.st || 0));
+            b.serveDirY = Number(sb.sd || (i === 0 ? 1 : -1));
+            b.lastHitBy = sb.lh || null;
+            const tx = Number(sb.x);
+            const ty = Number(sb.y);
+            const dist = Math.hypot(tx - b.x, ty - b.y);
+            const serveSnap = (b.serveTimer > 0 && prevSt <= 0) || b.serveTimer > 0.7;
+            if (!onlineBallsSynced || serveSnap || dist > 78) {
+              b.x = tx;
+              b.y = ty;
+              if (serveSnap) b.trail = [];
+            } else {
+              b.x += (tx - b.x) * 0.28;
+              b.y += (ty - b.y) * 0.28;
+            }
+          }
+          onlineBallsSynced = true;
+        }
+
+        p1.score = nextS1;
+        p2.score = nextS2;
+        if (scoreChanged) {
+          scoreP1El.textContent = String(p1.score);
+          scoreP2El.textContent = String(p2.score);
+          triggerShake(0.18, 6);
+          if (p1.score > prevS1) {
+            topGoalFlash = 0.35;
+            spawnSparks(W / 2, 16, getPaddlePalette('p1').main, 22, 1.15);
+            playSfx('goal_p1');
+          } else {
+            botGoalFlash = 0.35;
+            spawnSparks(W / 2, H - 16, getPaddlePalette('p2').main, 22, 1.15);
+            playSfx('goal_p2');
+          }
+        }
+
+        if (st.gameOver && !gameOver) {
+          checkWin();
+        } else if (!st.gameOver && st.running) {
+          running = true;
+          gameOver = false;
+          overlay.classList.add('hidden');
+          if (onlineSession) onlineSession.setEndActionsVisible(false);
+        }
+      }
+
+      // ==================== BRIQUES & VAGUES ====================
+      function makeBrick(r, c, type, hp, maxHp, flash = 0) {
+        return {
+          r,
+          c,
+          x: GRID_X + c * (BRICK_W + BRICK_GAP_X),
+          y: GRID_Y + r * (BRICK_H + BRICK_GAP_Y),
+          w: BRICK_W,
+          h: BRICK_H,
+          type,
+          hp,
+          maxHp,
+          flash
+        };
+      }
+
+      function charToBrickSpec(ch) {
+        if (ch === '1') return { type: 'cyan', hp: 1, maxHp: 1 };
+        if (ch === '2') return { type: 'pink', hp: 1, maxHp: 1 };
+        if (ch === '3') return { type: 'emerald', hp: 1, maxHp: 1 };
+        if (ch === '4') return { type: 'gold', hp: 2, maxHp: 2 };
+        if (ch === '5') return { type: 'violet', hp: 2, maxHp: 2 };
+        if (ch === 'S') return { type: 'steel', hp: -1, maxHp: -1 };
+        return null;
+      }
+
+      function ballOverlapsRect(b, x, y, w, h, pad = 6) {
+        return (
+          b.x + BALL_SIZE + pad > x &&
+          b.x - pad < x + w &&
+          b.y + BALL_SIZE + pad > y &&
+          b.y - pad < y + h
+        );
+      }
+
+      function buildWave(wNum, softReplace = false) {
+        const pattern = WAVE_PATTERNS[(wNum - 1) % WAVE_PATTERNS.length];
+        pendingBricks = [];
+        let breakCount = 0;
+
+        if (!softReplace) {
+          bricks = new Array(GRID_ROWS * GRID_COLS).fill(null);
+        }
+
+        for (let r = 0; r < GRID_ROWS; r++) {
+          const rowStr = pattern[r] || '........';
+          for (let c = 0; c < GRID_COLS; c++) {
+            const idx = r * GRID_COLS + c;
+            const spec = charToBrickSpec(rowStr[c]);
+            if (!spec) {
+              // En vague suivante, retire les anciens blocs acier qui ne sont plus dans le nouveau motif
+              if (softReplace && bricks[idx] && bricks[idx].type === 'steel') {
+                bricks[idx] = null;
+              }
+              continue;
+            }
+            if (spec.hp > 0) breakCount++;
+            const existing = bricks[idx];
+            if (softReplace && existing) {
+              if (existing.type === 'steel' && spec.type !== 'steel') {
+                // Remplace l'ancien acier par une cassable si libre
+              } else {
+                continue;
+              }
+            }
+            const candidate = makeBrick(r, c, spec.type, spec.hp, spec.maxHp, softReplace ? 0.22 : 0);
+            const blockedByBall = softReplace && balls.some((b) => ballOverlapsRect(b, candidate.x, candidate.y, candidate.w, candidate.h, 8));
+            if (blockedByBall) {
+              pendingBricks.push(candidate);
+            } else {
+              bricks[idx] = candidate;
+              if (softReplace) {
+                spawnSparks(candidate.x + candidate.w / 2, candidate.y + candidate.h / 2, BRICK_STYLES[candidate.type].light, 4, 0.55);
+              }
+            }
+          }
+        }
+        initialBreakable = Math.max(1, breakCount);
+      }
+
+      function countRemainingBreakable() {
+        let n = 0;
+        for (let i = 0; i < bricks.length; i++) {
+          const br = bricks[i];
+          if (br && br.hp > 0) n++;
+        }
+        for (let i = 0; i < pendingBricks.length; i++) {
+          if (pendingBricks[i].hp > 0) n++;
+        }
+        return n;
+      }
+
+      function findSafeSpawnPos(portalIdx) {
+        const base = SPAWN_PORTALS[portalIdx] || { x: W / 2, y: H / 2 };
+        const candidates = [
+          { x: base.x, y: base.y },
+          { x: W / 2, y: H / 2 },
+          { x: W * 0.28, y: H / 2 },
+          { x: W * 0.72, y: H / 2 },
+          { x: base.x, y: GRID_Y - 22 },
+          { x: base.x, y: GRID_Y + GRID_TOTAL_H + 22 }
+        ];
+        for (const cand of candidates) {
+          const bx = cand.x - BALL_SIZE / 2;
+          const by = cand.y - BALL_SIZE / 2;
+          const hitsBrick = bricks.some((br) => br && (
+            bx + BALL_SIZE + 4 > br.x && bx - 4 < br.x + br.w &&
+            by + BALL_SIZE + 4 > br.y && by - 4 < br.y + br.h
+          ));
+          if (!hitsBrick) return { x: bx, y: by };
+        }
+        return { x: base.x - BALL_SIZE / 2, y: base.y - BALL_SIZE / 2 };
+      }
+
+      function resetSingleBall(b, dirY) {
+        const pos = findSafeSpawnPos(b.spawnIndex);
+        b.x = pos.x;
+        b.y = pos.y;
+        b.vx = 0;
+        b.vy = 0;
+        b.serveTimer = SERVE_DELAY;
+        b.serveDirY = dirY;
+        b.lastHitBy = null;
+        b.flash = 0.2;
+        b.trail = [];
+        rerollAiPlan();
+      }
+
+      function launchBall(b) {
+        const cfg = DIFFS[diff] || DIFFS.medium;
+        const spd = cfg.ballBase * speedMult;
+        // Angle entre -0.58 et +0.58 rad par rapport a la verticale (toujours jouable et dynamique)
+        const sideBias = b.spawnIndex === 0 ? -1 : 1;
+        const angle = (Math.random() * 0.84 - 0.42) + sideBias * 0.14;
+        b.vx = Math.sin(angle) * spd;
+        b.vy = Math.cos(angle) * spd * b.serveDirY;
+        b.flash = 0.18;
+        spawnShockwave(b.x + BALL_SIZE / 2, b.y + BALL_SIZE / 2, b.primary, 30);
+        spawnSparks(b.x + BALL_SIZE / 2, b.y + BALL_SIZE / 2, b.core, 10, 0.8);
+      }
+
+      function enforceBallSpeed(b) {
+        const cfg = DIFFS[diff] || DIFFS.medium;
+        const targetSpd = cfg.ballBase * speedMult;
+        const curSpd = Math.hypot(b.vx, b.vy);
+        if (curSpd < 1) return;
+        const blended = curSpd + (targetSpd - curSpd) * 0.35;
+        const scale = blended / curSpd;
+        b.vx *= scale;
+        b.vy *= scale;
+
+        // Anti-blocage horizontal : garantit une composante verticale >= 36 %
+        const minVy = blended * 0.36;
+        if (Math.abs(b.vy) < minVy) {
+          const sy = b.vy >= 0 ? 1 : -1;
+          const sx = b.vx >= 0 ? 1 : -1;
+          b.vy = sy * minVy;
+          b.vx = sx * Math.sqrt(Math.max(1, blended * blended - minVy * minVy));
+        }
+      }
+
+      // ==================== EFFETS VISUELS ====================
+      function spawnSparks(x, y, color, count = 12, spdScale = 1) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = (65 + Math.random() * 210) * spdScale;
+          const life = 0.18 + Math.random() * 0.26;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            life,
+            maxLife: life,
+            size: Math.random() < 0.5 ? 3 : 5,
+            color
+          });
+        }
+        if (particles.length > 260) particles.splice(0, particles.length - 260);
+      }
+
+      function spawnShockwave(x, y, color, maxR = 44) {
+        shockwaves.push({ x, y, r: 5, maxR, life: 0.32, maxLife: 0.32, color });
+      }
+
+      function addToast(text, color, subText = '') {
+        toasts.push({ text, subText, color, life: 1.7, maxLife: 1.7 });
+        if (toasts.length > 2) toasts.shift();
+      }
+
+      function triggerShake(dur, amp = 5) {
+        shakeTime = Math.max(shakeTime, dur);
+        shakeAmp = Math.max(shakeAmp, amp);
+      }
+
+      function syncSpeedHud() {
+        const txt = `VITESSE x${speedMult.toFixed(2)}`;
+        speedDisplayEl.textContent = txt;
+        speedDisplayEl.classList.toggle('speed-mid', speedMult >= 1.25 && speedMult < 1.55);
+        speedDisplayEl.classList.toggle('speed-hot', speedMult >= 1.55);
+      }
+
+      function rerollAiPlan() {
+        const cfg = DIFFS[diff] || DIFFS.medium;
+        aiState.aimOffset = (Math.random() * 2 - 1) * cfg.aimSpread;
+        aiState.errorBias = (Math.random() * 2 - 1) * cfg.errorBias;
+      }
+
+      // ==================== UI & ETAT MATCH ====================
+      function syncDiffUI() {
+        if (isOnlineMatch) {
+          if (diffGroup) diffGroup.style.display = 'none';
+          if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+          labelP1El.textContent = `${getOnlinePlayerName(0)} (BAS)`;
+          labelP2El.textContent = `${getOnlinePlayerName(1)} (HAUT)`;
+          return;
+        }
+        const cfg = DIFFS[diff] || DIFFS.medium;
+        document.querySelectorAll('[data-diff]').forEach((btn) => {
+          btn.classList.toggle('diff-active', btn.dataset.diff === diff);
+        });
+        if (diffGroup) diffGroup.style.display = mode === '1P' ? '' : 'none';
+        if (overlayDiffPicker) overlayDiffPicker.classList.toggle('hidden', mode !== '1P' || paused);
+        labelP1El.textContent = 'JOUEUR 1 (BAS)';
+        if (mode === '1P') {
+          labelP2El.textContent = `IA ${cfg.label} (HAUT)`;
+          p2HelpEl.innerHTML = `<strong>IA (HAUT) :</strong> Niveau ${cfg.label}`;
+        } else {
+          labelP2El.textContent = 'JOUEUR 2 (HAUT)';
+          p2HelpEl.innerHTML = '<strong>J2 (HAUT) :</strong> Fleches Gauche / Droite';
+        }
+        if (!running && !gameOver && !paused) {
+          const suffix = mode === '1P' ? `IA ${cfg.label}` : '2 JOUEURS LOCAL';
+          overlayBadge.textContent = `DUEL 2 BALLES | 10 PTS | ${suffix}`;
+        }
+      }
+
+      function resetMatch(startNow = false) {
+        applyPaletteToHud();
+        p1.score = 0;
+        p2.score = 0;
+        p1.x = Math.round((W - PADDLE_W) / 2);
+        p2.x = Math.round((W - PADDLE_W) / 2);
+        p1.vx = 0;
+        p2.vx = 0;
+        p1.flash = 0;
+        p2.flash = 0;
+
+        particles = [];
+        shockwaves = [];
+        toasts = [];
+        shakeTime = 0;
+        topGoalFlash = 0;
+        botGoalFlash = 0;
+
+        elapsedTime = 0;
+        rallyHits = 0;
+        speedMult = SPEED_MULT_MIN;
+        waveNum = 1;
+        waveWarnTimer = 0;
+        pendingBricks = [];
+        matchAwarded = false;
+        matchIdSeq++;
+
+        buildWave(1, false);
+        const firstDir = Math.random() < 0.5 ? 1 : -1;
+        resetSingleBall(balls[0], firstDir);
+        resetSingleBall(balls[1], -firstDir);
+
+        scoreP1El.textContent = '0';
+        scoreP2El.textContent = '0';
+        syncSpeedHud();
+        winsCount = readWinsForDiff(diff);
+        syncWinsHud();
+
+        gameOver = false;
+        paused = false;
+        btnPause.textContent = 'PAUSE';
+
+        if (startNow) {
+          running = true;
+          matchStartMs = performance.now();
+          overlay.classList.add('hidden');
+        } else {
+          running = false;
+          overlayTitle.textContent = 'BRICK DUEL';
+          overlaySub.textContent = mode === '1P'
+            ? 'Souris, Q / D ou fleches pour deplacer ta raquette en bas. Brise les briques et fais passer les 2 balles derriere l\'IA (10 pts) !'
+            : 'J1 (Bas) : Q / D (ou A / D)  |  J2 (Haut) : Fleches Gauche / Droite. Premier a 10 points remporte le duel !';
+          btnStart.textContent = 'LANCER LA PARTIE';
+          btnStart.style.display = '';
+          overlay.classList.remove('hidden');
+        }
+        syncDiffUI();
+      }
+
+      function setMode(newMode) {
+        if (isOnlineMatch) return;
+        mode = newMode;
+        btnMode1P.classList.toggle('active', mode === '1P');
+        btnMode2P.classList.toggle('active', mode === '2P');
+        resetMatch(false);
+      }
+
+      function togglePause() {
+        if (!running || gameOver || isOnlineMatch) return;
+        paused = !paused;
+        btnPause.textContent = paused ? 'REPRENDRE' : 'PAUSE';
+        overlayBadge.textContent = 'BRICK DUEL | EN PAUSE';
+        overlayTitle.textContent = 'PAUSE';
+        overlaySub.textContent = 'Appuie sur ENTREE, P ou clique sur REPRENDRE pour continuer la partie.';
+        btnStart.textContent = 'REPRENDRE';
+        btnStart.style.display = '';
+        if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+        overlay.classList.toggle('hidden', !paused);
+        window.dispatchEvent(new CustomEvent('arcada-pause-change', { detail: { paused } }));
+      }
+
+      // ==================== RECOMPENSES & FIN DE PARTIE ====================
+      function report1v1Points(outcome, durSec, matchMode) {
+        const matchId = `${matchMode}_brick-duel_${Date.now()}_${matchIdSeq}`;
+        if (typeof window.award1v1MatchPoints === 'function') {
+          try {
+            window.award1v1MatchPoints('brick-duel', outcome, durSec, matchId, matchMode);
+          } catch (_) {}
+        } else if (window.ArcadaAuth && typeof window.ArcadaAuth.award1v1MatchPoints === 'function') {
+          try {
+            window.ArcadaAuth.award1v1MatchPoints('brick-duel', outcome, durSec, matchId, matchMode);
+          } catch (_) {}
+        }
+      }
+
+      function checkWin() {
+        if (p1.score < WIN_SCORE && p2.score < WIN_SCORE) return false;
+        gameOver = true;
+        running = false;
+        const p1Won = p1.score >= WIN_SCORE;
+        const durSec = matchStartMs > 0 ? Math.max(0, Math.round((performance.now() - matchStartMs) / 1000)) : Math.round(elapsedTime);
+
+        overlayBadge.textContent = `FIN DE PARTIE | VITESSE MAX x${speedMult.toFixed(2)}`;
+
+        if (isOnlineMatch) {
+          const winnerName = p1Won ? getOnlinePlayerName(0) : getOnlinePlayerName(1);
+          const myWonOnline = Boolean((p1Won && onlineMySlot === 0) || (!p1Won && onlineMySlot === 1));
+          overlayTitle.textContent = `${winnerName} GAGNE !`;
+          overlaySub.textContent = `Score final : ${getOnlinePlayerName(0)} ${p1.score} - ${p2.score} ${getOnlinePlayerName(1)}`;
+          btnStart.style.display = 'none';
+          if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+          overlay.classList.remove('hidden');
+          playSfx(myWonOnline ? 'win' : 'loss');
+
+          if (onlineIsPhysHost) sendOnlineState(true);
+          if (!matchAwarded) {
+            matchAwarded = true;
+            if (onlineSession) {
+              if (typeof onlineSession.reportWinner === 'function') {
+                try { onlineSession.reportWinner(p1Won ? 0 : 1, { score1: p1.score, score2: p2.score }); } catch (_) {}
+              }
+              onlineSession.setEndActionsVisible(true, true, { won: myWonOnline, rank: myWonOnline ? 1 : 2 });
+            }
+            report1v1Points(myWonOnline ? 'win' : 'loss', durSec, '1v1_online');
+          }
+        } else {
+          if (mode === '1P' && !matchAwarded) {
+            matchAwarded = true;
+            const outcome = p1Won ? 'win' : 'loss';
+            if (p1Won) {
+              winsCount = readWinsForDiff(diff) + 1;
+              try { localStorage.setItem(getWinsKey(diff), String(winsCount)); } catch (_) {}
+              syncWinsHud();
+              window.dispatchEvent(new CustomEvent('arcada-score-update', {
+                detail: { score: winsCount, diff, gameId: `brick-duel-${diff}`, immediate: true }
+              }));
+            }
+            window.dispatchEvent(new CustomEvent('arcada-game-over', {
+              detail: {
+                score: winsCount,
+                diff,
+                gameId: `brick-duel-${diff}`,
+                outcome,
+                durationSec: durSec,
+                force: true
+              }
+            }));
+            if (durSec >= 15) {
+              report1v1Points(outcome, durSec, '1v1_local');
+            }
+          }
+
+          playSfx(p1Won ? 'win' : 'loss');
+          overlayTitle.textContent = p1Won
+            ? 'JOUEUR 1 GAGNE !'
+            : (mode === '1P' ? "L'IA GAGNE !" : 'JOUEUR 2 GAGNE !');
+          const cfg = DIFFS[diff] || DIFFS.medium;
+          overlaySub.textContent = mode === '1P'
+            ? `Score final : ${p1.score} - ${p2.score} | Victoires (${cfg.label}) : ${winsCount}. Clique sur REJOUER ou appuie sur ENTREE !`
+            : `Score final : J1 ${p1.score} - ${p2.score} J2. Clique sur REJOUER ou appuie sur ENTREE !`;
+          btnStart.textContent = 'REJOUER';
+          btnStart.style.display = '';
+          if (overlayDiffPicker) overlayDiffPicker.classList.toggle('hidden', mode !== '1P');
+          overlay.classList.remove('hidden');
+        }
+        return true;
+      }
+
+      // ==================== IA EQUILIBREE (2 BALLES) ====================
+      function predictBallArrivalX(b, targetY) {
+        if (b.vy >= -10) return b.x + BALL_SIZE / 2;
+        const dtImpact = (b.y - targetY) / Math.abs(b.vy);
+        let proj = b.x + BALL_SIZE / 2 + b.vx * dtImpact;
+        const minX = WALL_W + BALL_SIZE / 2;
+        const maxX = W - WALL_W - BALL_SIZE / 2;
+        const span = maxX - minX;
+        // Repli miroir sur les murs lateraux
+        let rel = proj - minX;
+        if (span > 1) {
+          const period = span * 2;
+          rel = ((rel % period) + period) % period;
+          if (rel > span) rel = period - rel;
+          proj = minX + rel;
+        }
+        return Math.max(minX, Math.min(maxX, proj));
+      }
+
+      function updateAI(dt) {
+        const cfg = DIFFS[diff] || DIFFS.medium;
+        if (aiState.reactDelay > 0) {
+          aiState.reactDelay = Math.max(0, aiState.reactDelay - dt);
+        }
+        aiState.replanTimer -= dt;
+        if (aiState.replanTimer <= 0) {
+          aiState.replanTimer = 0.65 + Math.random() * 0.45;
+          rerollAiPlan();
+        }
+
+        // Choisit la balle la plus menacante qui monte vers la raquette haute
+        let bestBall = null;
+        let bestUrgency = Infinity;
+        for (let i = 0; i < balls.length; i++) {
+          const b = balls[i];
+          if (b.serveTimer > 0) continue;
+          if (b.vy < -15 && b.y < cfg.lookAheadY) {
+            const tHit = Math.max(0.01, (b.y - (P2_Y + PADDLE_H)) / Math.abs(b.vy));
+            if (tHit < bestUrgency) {
+              bestUrgency = tHit;
+              bestBall = b;
+            }
+          }
+        }
+
+        let targetCenter = W / 2 + Math.sin(animClock * 1.15) * 34;
+        let speedFactor = 0.62;
+
+        if (bestBall) {
+          const rawX = (cfg.predictBounces && aiState.reactDelay <= 0)
+            ? predictBallArrivalX(bestBall, P2_Y + PADDLE_H)
+            : (bestBall.x + BALL_SIZE / 2);
+          targetCenter = rawX + aiState.aimOffset * (PADDLE_W * 0.34) + aiState.errorBias;
+          speedFactor = 1.0;
+        } else {
+          // Si une balle est sur le point d'etre engagee vers le haut, se prepare doucement
+          const servingUp = balls.find((b) => b.serveTimer > 0 && b.serveDirY < 0);
+          if (servingUp) {
+            targetCenter = servingUp.x + BALL_SIZE / 2;
+            speedFactor = 0.55;
+          }
+        }
+
+        const desiredX = clampPaddleX(targetCenter - PADDLE_W / 2);
+        const deltaX = desiredX - p2.x;
+        if (Math.abs(deltaX) < 4) {
+          p2.vx = 0;
+          return;
+        }
+        const aiCap = cfg.aiBaseSpeed * speedMult * speedFactor;
+        const step = Math.max(-aiCap * dt, Math.min(aiCap * dt, deltaX * cfg.react * dt));
+        const prevX = p2.x;
+        p2.x = clampPaddleX(p2.x + step);
+        p2.vx = dt > 0 ? (p2.x - prevX) / dt : 0;
+      }
+
+      // ==================== COLLISIONS & PHYSIQUE ====================
+      function bumpSpeed(amount) {
+        const next = Math.min(SPEED_MULT_MAX, speedMult + amount);
+        if (Math.floor(next * 100) !== Math.floor(speedMult * 100)) {
+          speedMult = next;
+          syncSpeedHud();
+        } else {
+          speedMult = next;
+        }
+      }
+
+      function handlePaddleHit(b, paddle, side) {
+        const isBot = side === 'p1';
+        const pCol = getPaddlePalette(side);
+        const effX = getEffectivePaddleX(side, paddle);
+        const effVx = getEffectivePaddleVx(side, paddle);
+        const hitNorm = ((b.x + BALL_SIZE / 2) - (effX + PADDLE_W / 2)) / (PADDLE_W / 2);
+        const clampedHit = Math.max(-1, Math.min(1, hitNorm));
+        const curvedHit = Math.sign(clampedHit) * Math.pow(Math.abs(clampedHit), 1.15);
+        const maxPaddleSpd = BASE_PADDLE_SPEED * speedMult;
+        const spinInf = Math.max(-1, Math.min(1, effVx / Math.max(1, maxPaddleSpd))) * 0.24;
+        const angle = Math.max(-1.08, Math.min(1.08, curvedHit * 1.02 + spinInf));
+
+        rallyHits++;
+        bumpSpeed(0.008);
+
+        const cfg = DIFFS[diff] || DIFFS.medium;
+        const edgeBoost = Math.abs(clampedHit) > 0.72 ? 16 : 0;
+        const spd = cfg.ballBase * speedMult + edgeBoost;
+
+        b.vx = Math.sin(angle) * spd;
+        b.vy = (isBot ? -1 : 1) * Math.cos(angle) * spd;
+        b.y = isBot ? (paddle.y - BALL_SIZE) : (paddle.y + PADDLE_H);
+        b.lastHitBy = side;
+        b.flash = 0.16;
+        paddle.flash = 0.15;
+
+        const impactY = isBot ? paddle.y : (paddle.y + PADDLE_H);
+        spawnSparks(b.x + BALL_SIZE / 2, impactY, pCol.main, 12, 0.95);
+        spawnSparks(b.x + BALL_SIZE / 2, impactY, b.core, 6, 0.75);
+        playSfx('paddle');
+
+        if (isBot) {
+          rerollAiPlan();
+          aiState.reactDelay = Math.max(aiState.reactDelay, diff === 'easy' ? 0.14 : (diff === 'medium' ? 0.08 : 0.03));
+        }
+      }
+
+      function resolveBrickCollision(b) {
+        const bx1 = b.x;
+        const by1 = b.y;
+        const bx2 = b.x + BALL_SIZE;
+        const by2 = b.y + BALL_SIZE;
+
+        // Ne teste que si la balle est dans la bande verticale des briques
+        if (by2 < GRID_Y - 2 || by1 > GRID_Y + GRID_TOTAL_H + 2) return false;
+
+        for (let i = 0; i < bricks.length; i++) {
+          const br = bricks[i];
+          if (!br) continue;
+          if (bx2 <= br.x || bx1 >= br.x + br.w || by2 <= br.y || by1 >= br.y + br.h) continue;
+
+          const ovL = bx2 - br.x;
+          const ovR = (br.x + br.w) - bx1;
+          const ovT = by2 - br.y;
+          const ovB = (br.y + br.h) - by1;
+          const minOv = Math.min(ovL, ovR, ovT, ovB);
+
+          if (minOv === ovL) {
+            b.x = br.x - BALL_SIZE;
+            b.vx = -Math.abs(b.vx);
+          } else if (minOv === ovR) {
+            b.x = br.x + br.w;
+            b.vx = Math.abs(b.vx);
+          } else if (minOv === ovT) {
+            b.y = br.y - BALL_SIZE;
+            b.vy = -Math.abs(b.vy);
+          } else {
+            b.y = br.y + br.h;
+            b.vy = Math.abs(b.vy);
+          }
+
+          bumpSpeed(0.003);
+          enforceBallSpeed(b);
+          b.flash = 0.14;
+
+          const st = BRICK_STYLES[br.type];
+          const cx = br.x + br.w / 2;
+          const cy = br.y + br.h / 2;
+
+          if (br.hp === -1) {
+            // Brique acier indestructible : flash blanc + etincelles metalliques
+            br.flash = 0.22;
+            spawnSparks(b.x + BALL_SIZE / 2, b.y + BALL_SIZE / 2, '#f8fafc', 10, 0.95);
+            spawnSparks(b.x + BALL_SIZE / 2, b.y + BALL_SIZE / 2, '#94a3b8', 6, 0.7);
+            triggerShake(0.07, 2.5);
+            playSfx('steel');
+          } else {
+            br.hp--;
+            if (br.hp <= 0) {
+              bricks[i] = null;
+              spawnSparks(cx, cy, st.main, 14, 1.0);
+              spawnSparks(cx, cy, st.light, 8, 0.85);
+              spawnShockwave(cx, cy, st.main, 34);
+              triggerShake(0.08, 3);
+              playSfx('brick');
+            } else {
+              br.flash = 0.2;
+              spawnSparks(cx, cy, st.light, 9, 0.85);
+              triggerShake(0.06, 2);
+              playSfx('crack');
+            }
+          }
+
+          if (b.vy < 0) {
+            aiState.reactDelay = Math.max(aiState.reactDelay, diff === 'easy' ? 0.16 : 0.06);
+          }
+          return true;
+        }
+        return false;
+      }
+
+      function update(dt) {
+        animClock += dt;
+
+        if (shakeTime > 0) {
+          shakeTime = Math.max(0, shakeTime - dt);
+          if (shakeTime <= 0) shakeAmp = 5;
+        }
+        if (topGoalFlash > 0) topGoalFlash = Math.max(0, topGoalFlash - dt);
+        if (botGoalFlash > 0) botGoalFlash = Math.max(0, botGoalFlash - dt);
+        if (p1.flash > 0) p1.flash = Math.max(0, p1.flash - dt);
+        if (p2.flash > 0) p2.flash = Math.max(0, p2.flash - dt);
+
+        for (let i = 0; i < bricks.length; i++) {
+          if (bricks[i] && bricks[i].flash > 0) {
+            bricks[i].flash = Math.max(0, bricks[i].flash - dt);
+          }
+        }
+        for (let i = 0; i < balls.length; i++) {
+          if (balls[i].flash > 0) balls[i].flash = Math.max(0, balls[i].flash - dt);
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vx *= 0.94;
+          pt.vy *= 0.94;
+          pt.life -= dt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = shockwaves.length - 1; i >= 0; i--) {
+          const sw = shockwaves[i];
+          sw.life -= dt;
+          const prog = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.r = 5 + (sw.maxR - 5) * prog;
+          if (sw.life <= 0) shockwaves.splice(i, 1);
+        }
+        for (let i = toasts.length - 1; i >= 0; i--) {
+          toasts[i].life -= dt;
+          if (toasts[i].life <= 0) toasts.splice(i, 1);
+        }
+
+        if (!running || paused || gameOver) return;
+
+        // ==================== CLIENT ONLINE (SLOT 1 / SPECTATEUR) ====================
+        if (isOnlineMatch && !onlineIsPhysHost) {
+          const paddleSpd = BASE_PADDLE_SPEED * speedMult;
+          if (onlineMySlot === 1) {
+            const left = Boolean(keys['KeyA'] || keys['KeyQ'] || keys['ArrowLeft']);
+            const right = Boolean(keys['KeyD'] || keys['ArrowRight']);
+            const dir = (left && right) ? lastHorizP2 : (right ? 1 : (left ? -1 : 0));
+            const prevX = p2.x;
+            p2.x = clampPaddleX(p2.x + dir * paddleSpd * dt);
+            p2.vx = dt > 0 ? (p2.x - prevX) / dt : 0;
+            sendOnlinePaddle(false);
+          }
+
+          // Extrapolation fluide 60 FPS des 2 balles entre les paquets reseau
+          for (let i = 0; i < balls.length; i++) {
+            const b = balls[i];
+            if (b.serveTimer > 0) {
+              b.serveTimer = Math.max(0, b.serveTimer - dt);
+              continue;
+            }
+            if (!onlineBallsSynced) continue;
+            const totalDist = Math.hypot(b.vx, b.vy) * dt;
+            const steps = Math.max(1, Math.ceil(totalDist / 6));
+            const sdt = dt / steps;
+            for (let s = 0; s < steps; s++) {
+              b.x += b.vx * sdt;
+              b.y += b.vy * sdt;
+              if (b.x <= WALL_W) {
+                b.x = WALL_W;
+                b.vx = Math.abs(b.vx);
+              } else if (b.x + BALL_SIZE >= W - WALL_W) {
+                b.x = W - WALL_W - BALL_SIZE;
+                b.vx = -Math.abs(b.vx);
+              }
+            }
+            b.y = Math.max(-BALL_SIZE, Math.min(H, b.y));
+            b.trail.push({ x: b.x, y: b.y });
+            while (b.trail.length > 10) b.trail.shift();
+          }
+          return;
+        }
+
+        // ==================== SIMULATION AUTORITAIRE (LOCAL / HOTE ONLINE) ====================
+        elapsedTime += dt;
+        bumpSpeed(0.0055 * dt);
+
+        const paddleSpd = BASE_PADDLE_SPEED * speedMult;
+
+        if (isOnlineMatch && onlineIsPhysHost) {
+          const left = Boolean(keys['KeyA'] || keys['KeyQ'] || keys['ArrowLeft']);
+          const right = Boolean(keys['KeyD'] || keys['ArrowRight']);
+          const dir = (left && right) ? lastHorizP1 : (right ? 1 : (left ? -1 : 0));
+          const prevX = p1.x;
+          p1.x = clampPaddleX(p1.x + dir * paddleSpd * dt);
+          p1.vx = dt > 0 ? (p1.x - prevX) / dt : 0;
+
+          if (onlineSoloAi) {
+            updateAI(dt);
+          } else if (onlineSoloNoBot) {
+            p2.vx = 0;
+          }
+        } else {
+          // 1J ou 2J Local
+          const p1Left = Boolean(keys['KeyA'] || keys['KeyQ'] || (mode === '1P' && keys['ArrowLeft']));
+          const p1Right = Boolean(keys['KeyD'] || (mode === '1P' && keys['ArrowRight']));
+          const p1Dir = (p1Left && p1Right) ? lastHorizP1 : (p1Right ? 1 : (p1Left ? -1 : 0));
+          const prevP1X = p1.x;
+          p1.x = clampPaddleX(p1.x + p1Dir * paddleSpd * dt);
+          p1.vx = dt > 0 ? (p1.x - prevP1X) / dt : 0;
+
+          if (mode === '2P') {
+            const p2Left = Boolean(keys['ArrowLeft']);
+            const p2Right = Boolean(keys['ArrowRight']);
+            const p2Dir = (p2Left && p2Right) ? lastHorizP2 : (p2Right ? 1 : (p2Left ? -1 : 0));
+            const prevP2X = p2.x;
+            p2.x = clampPaddleX(p2.x + p2Dir * paddleSpd * dt);
+            p2.vx = dt > 0 ? (p2.x - prevP2X) / dt : 0;
+          } else {
+            updateAI(dt);
+          }
+        }
+
+        // Materialise les briques en attente des que les balles s'en ecartent
+        if (pendingBricks.length > 0) {
+          for (let i = pendingBricks.length - 1; i >= 0; i--) {
+            const cand = pendingBricks[i];
+            const blocked = balls.some((b) => ballOverlapsRect(b, cand.x, cand.y, cand.w, cand.h, 8));
+            if (!blocked) {
+              bricks[cand.r * GRID_COLS + cand.c] = cand;
+              spawnSparks(cand.x + cand.w / 2, cand.y + cand.h / 2, BRICK_STYLES[cand.type].light, 5, 0.55);
+              pendingBricks.splice(i, 1);
+            }
+          }
+        }
+
+        // Gestion des vagues de briques (< 25% restantes -> avertissement -> nouvelle vague symetrique)
+        let forceSync = false;
+        if (waveWarnTimer > 0) {
+          waveWarnTimer -= dt;
+          if (waveWarnTimer <= 0) {
+            waveWarnTimer = 0;
+            waveNum++;
+            buildWave(waveNum, true);
+            playSfx('wave');
+            addToast(`VAGUE ${waveNum} ACTIVEE !`, '#67e8f9', 'NOUVELLE MURAILLE SYMETRIQUE');
+            forceSync = true;
+          }
+        } else {
+          const rem = countRemainingBreakable();
+          if (rem / initialBreakable < 0.25) {
+            waveWarnTimer = 1.6;
+            addToast('NOUVELLE VAGUE...', '#facc15', 'RECONSTRUCTION IMMINENTE');
+            forceSync = true;
+          }
+        }
+
+        // Mise a jour des 2 balles simultanement
+        for (let bi = 0; bi < balls.length; bi++) {
+          const b = balls[bi];
+          if (b.serveTimer > 0) {
+            b.serveTimer -= dt;
+            if (b.serveTimer <= 0) {
+              b.serveTimer = 0;
+              launchBall(b);
+              forceSync = true;
+            }
+            continue;
+          }
+
+          enforceBallSpeed(b);
+
+          b.trail.push({ x: b.x, y: b.y });
+          while (b.trail.length > 10) b.trail.shift();
+
+          const totalDist = Math.hypot(b.vx, b.vy) * dt;
+          const subSteps = Math.max(1, Math.ceil(totalDist / 5));
+          const subDt = dt / subSteps;
+
+          for (let s = 0; s < subSteps; s++) {
+            b.x += b.vx * subDt;
+            b.y += b.vy * subDt;
+
+            // Murs gauche / droite
+            if (b.x <= WALL_W) {
+              b.x = WALL_W;
+              b.vx = Math.abs(b.vx);
+              spawnSparks(WALL_W + 2, b.y + BALL_SIZE / 2, b.core, 6, 0.75);
+              playSfx('wall');
+            } else if (b.x + BALL_SIZE >= W - WALL_W) {
+              b.x = W - WALL_W - BALL_SIZE;
+              b.vx = -Math.abs(b.vx);
+              spawnSparks(W - WALL_W - 2, b.y + BALL_SIZE / 2, b.core, 6, 0.75);
+              playSfx('wall');
+            }
+
+            // Collision raquette bas (J1)
+            if (
+              b.vy > 0 &&
+              b.y + BALL_SIZE >= p1.y &&
+              b.y <= p1.y + PADDLE_H &&
+              b.x + BALL_SIZE >= p1.x &&
+              b.x <= p1.x + PADDLE_W
+            ) {
+              handlePaddleHit(b, p1, 'p1');
+              forceSync = true;
+            }
+
+            // En 1J Online sans bot, mur haut d'entrainement
+            if (isOnlineMatch && onlineSoloNoBot && b.vy < 0 && b.y <= 14) {
+              b.y = 14;
+              b.vy = Math.abs(b.vy);
+              b.lastHitBy = 'p2';
+              spawnSparks(b.x + BALL_SIZE / 2, 14, DEFAULT_P2_COL.light, 9, 0.85);
+              playSfx('wall');
+            }
+
+            // Collision raquette haut (J2 / IA)
+            const p2ColX = getEffectivePaddleX('p2', p2);
+            if (
+              b.vy < 0 &&
+              b.y <= p2.y + PADDLE_H &&
+              b.y + BALL_SIZE >= p2.y &&
+              b.x + BALL_SIZE >= p2ColX &&
+              b.x <= p2ColX + PADDLE_W
+            ) {
+              handlePaddleHit(b, p2, 'p2');
+              forceSync = true;
+            }
+
+            // Collision avec la muraille de briques centrale
+            if (resolveBrickCollision(b)) {
+              forceSync = true;
+            }
+
+            // But haut -> +1 pour J1 (bas)
+            if (b.y + BALL_SIZE < 0) {
+              p1.score++;
+              scoreP1El.textContent = String(p1.score);
+              topGoalFlash = 0.35;
+              triggerShake(0.22, 7);
+              const c1 = getPaddlePalette('p1');
+              spawnShockwave(b.x + BALL_SIZE / 2, 12, c1.main, 58);
+              spawnSparks(b.x + BALL_SIZE / 2, 12, c1.main, 24, 1.2);
+              playSfx('goal_p1');
+              if (!checkWin()) {
+                resetSingleBall(b, -1); // Re-engage vers le haut apres un court delai
+              }
+              forceSync = true;
+              break;
+            }
+
+            // But bas -> +1 pour J2 / IA (haut)
+            if (b.y > H) {
+              p2.score++;
+              scoreP2El.textContent = String(p2.score);
+              botGoalFlash = 0.35;
+              triggerShake(0.22, 7);
+              const c2 = getPaddlePalette('p2');
+              spawnShockwave(b.x + BALL_SIZE / 2, H - 12, c2.main, 58);
+              spawnSparks(b.x + BALL_SIZE / 2, H - 12, c2.main, 24, 1.2);
+              playSfx('goal_p2');
+              if (!checkWin()) {
+                resetSingleBall(b, 1); // Re-engage vers le bas apres un court delai
+              }
+              forceSync = true;
+              break;
+            }
+          }
+
+          if (gameOver) break;
+        }
+
+        if (isOnlineMatch && onlineIsPhysHost) {
+          sendOnlineState(forceSync);
+        }
+      }
+
+      // ==================== RENDU NIGHT CITY LO-FI PIXEL ART ====================
+      function drawBackground(c1, c2) {
+        // Ciel nocturne profond
+        ctx.fillStyle = '#070a18';
+        ctx.fillRect(0, 0, W, H);
+
+        // Bandeau atmospherique lo-fi subtil au centre
+        ctx.fillStyle = '#0a0f26';
+        ctx.fillRect(WALL_W, Math.round(H * 0.25), W - WALL_W * 2, Math.round(H * 0.50));
+
+        // Etoiles pixel art scintillantes
+        for (let i = 0; i < BG_STARS.length; i++) {
+          const st = BG_STARS[i];
+          const tw = 0.22 + 0.22 * Math.sin(animClock * 1.8 + st.phase);
+          ctx.fillStyle = st.col;
+          ctx.globalAlpha = tw;
+          ctx.fillRect(st.x, st.y, st.size, st.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // Silhouette Night City Lo-Fi subtile en bas et reflet miroir tres discret en haut
+        ctx.fillStyle = '#0b112b';
+        for (let i = 0; i < CITY_BUILDINGS.length; i++) {
+          const bld = CITY_BUILDINGS[i];
+          const by = H - bld.h;
+          ctx.fillRect(bld.x, by, bld.w, bld.h);
+          // Petites fenetres pixel art tres tamisees
+          ctx.fillStyle = bld.winCol;
+          ctx.globalAlpha = 0.085;
+          for (let wy = by + 10; wy < H - 16; wy += 12) {
+            for (let wx = bld.x + 6; wx < bld.x + bld.w - 8; wx += 10) {
+              if (((wx + wy + i) % 3) !== 0) {
+                ctx.fillRect(wx, wy, 4, 4);
+              }
+            }
+          }
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#0b112b';
+        }
+
+        // Grille synthwave discrete
+        ctx.fillStyle = '#0f1636';
+        for (let gx = WALL_W + 32; gx < W - WALL_W; gx += 36) {
+          ctx.fillRect(gx, 0, 1, H);
+        }
+        for (let gy = 36; gy < H; gy += 36) {
+          ctx.fillRect(WALL_W, gy, W - WALL_W * 2, 1);
+        }
+
+        // Teinte ambiante sur les 2 moities de terrain
+        ctx.fillStyle = `rgba(${c2.rgb}, 0.045)`;
+        ctx.fillRect(WALL_W, 0, W - WALL_W * 2, H / 2);
+        ctx.fillStyle = `rgba(${c1.rgb}, 0.045)`;
+        ctx.fillRect(WALL_W, H / 2, W - WALL_W * 2, H / 2);
+
+        // Bandes de but haut (J2) et bas (J1)
+        ctx.fillStyle = topGoalFlash > 0 ? '#ffffff' : `rgba(${c2.rgb}, 0.45)`;
+        ctx.fillRect(WALL_W, 0, W - WALL_W * 2, topGoalFlash > 0 ? 6 : 3);
+        ctx.fillStyle = botGoalFlash > 0 ? '#ffffff' : `rgba(${c1.rgb}, 0.45)`;
+        ctx.fillRect(WALL_W, H - (botGoalFlash > 0 ? 6 : 3), W - WALL_W * 2, botGoalFlash > 0 ? 6 : 3);
+
+        if (topGoalFlash > 0) {
+          ctx.fillStyle = `rgba(${c1.rgb}, ${topGoalFlash * 0.5})`;
+          ctx.fillRect(WALL_W, 0, W - WALL_W * 2, 48);
+        }
+        if (botGoalFlash > 0) {
+          ctx.fillStyle = `rgba(${c2.rgb}, ${botGoalFlash * 0.5})`;
+          ctx.fillRect(WALL_W, H - 48, W - WALL_W * 2, 48);
+        }
+
+        // Cadre subtil de la zone centrale de briques
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.16)';
+        for (let x = WALL_W + 8; x < W - WALL_W - 8; x += 16) {
+          ctx.fillRect(x, GRID_Y - 8, 8, 2);
+          ctx.fillRect(x, GRID_Y + GRID_TOTAL_H + 6, 8, 2);
+        }
+
+        // Portails de spawn centraux pixel art
+        for (let i = 0; i < SPAWN_PORTALS.length; i++) {
+          const sp = SPAWN_PORTALS[i];
+          const b = balls[i];
+          const activeServe = b && b.serveTimer > 0;
+          const pulse = activeServe ? (0.45 + Math.sin(animClock * 16) * 0.25) : 0.16;
+          ctx.fillStyle = `rgba(${b.rgb}, ${pulse})`;
+          ctx.fillRect(sp.x - 12, sp.y - 12, 24, 24);
+          ctx.fillStyle = '#070a18';
+          ctx.fillRect(sp.x - 8, sp.y - 8, 16, 16);
+          ctx.fillStyle = `rgba(${b.rgb}, ${activeServe ? 0.85 : 0.3})`;
+          ctx.fillRect(sp.x - 4, sp.y - 4, 8, 8);
+        }
+
+        // Murs lateraux metalliques bicolores
+        ctx.fillStyle = '#171f42';
+        ctx.fillRect(0, 0, WALL_W, H);
+        ctx.fillRect(W - WALL_W, 0, WALL_W, H);
+        ctx.fillStyle = c2.main;
+        ctx.fillRect(WALL_W - 2, 0, 2, H / 2);
+        ctx.fillRect(W - WALL_W, 0, 2, H / 2);
+        ctx.fillStyle = c1.main;
+        ctx.fillRect(WALL_W - 2, H / 2, 2, H / 2);
+        ctx.fillRect(W - WALL_W, H / 2, 2, H / 2);
+
+        // Noms discrets dans les coins du terrain
+        ctx.font = 'bold 10px Silkscreen, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = `rgba(${c2.rgb}, 0.55)`;
+        ctx.fillText(isOnlineMatch ? getOnlinePlayerName(1).slice(0, 11) : (mode === '1P' ? `IA ${DIFFS[diff].label}` : 'J2'), WALL_W + 8, 56);
+        ctx.fillStyle = `rgba(${c1.rgb}, 0.55)`;
+        ctx.fillText(isOnlineMatch ? getOnlinePlayerName(0).slice(0, 11) : 'J1', WALL_W + 8, H - 48);
+
+        // Numero de vague discret a droite
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
+        ctx.fillText(`VAGUE ${waveNum}`, W - WALL_W - 8, GRID_Y - 12);
+      }
+
+      function drawBricks() {
+        // Previsualisation clignotante de la prochaine vague si avertissement actif
+        if (waveWarnTimer > 0) {
+          const blink = Math.floor(animClock * 12) % 2 === 0;
+          if (blink) {
+            const nextPat = WAVE_PATTERNS[waveNum % WAVE_PATTERNS.length];
+            for (let r = 0; r < GRID_ROWS; r++) {
+              for (let c = 0; c < GRID_COLS; c++) {
+                const idx = r * GRID_COLS + c;
+                if (bricks[idx]) continue;
+                const spec = charToBrickSpec(nextPat[r][c]);
+                if (!spec) continue;
+                const bx = GRID_X + c * (BRICK_W + BRICK_GAP_X);
+                const by = GRID_Y + r * (BRICK_H + BRICK_GAP_Y);
+                ctx.strokeStyle = BRICK_STYLES[spec.type].light;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(bx + 2, by + 2, BRICK_W - 4, BRICK_H - 4);
+              }
+            }
+          }
+        }
+
+        for (let i = 0; i < bricks.length; i++) {
+          const br = bricks[i];
+          if (!br) continue;
+          const st = BRICK_STYLES[br.type];
+          const x = br.x;
+          const y = br.y;
+          const w = br.w;
+          const h = br.h;
+
+          // Ombre pixel art
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+          ctx.fillRect(x + 2, y + 3, w, h);
+
+          if (br.type === 'steel') {
+            // Brique acier indestructible avec rivets et reflet metallique
+            ctx.fillStyle = br.flash > 0 ? '#ffffff' : '#1e293b';
+            ctx.fillRect(x, y, w, h);
+            ctx.fillStyle = br.flash > 0 ? '#f8fafc' : '#334155';
+            ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+            // Reflet metallique diagonal pixelise
+            ctx.fillStyle = br.flash > 0 ? '#ffffff' : '#475569';
+            ctx.fillRect(x + 6, y + 4, 14, 4);
+            ctx.fillRect(x + 12, y + 8, 14, 4);
+            ctx.fillRect(x + 18, y + 12, 14, 4);
+            ctx.fillRect(x + 24, y + 16, 12, 4);
+
+            // Bordure haute brillante + 4 rivets aux coins
+            ctx.fillStyle = br.flash > 0 ? '#ffffff' : '#64748b';
+            ctx.fillRect(x + 2, y + 2, w - 4, 2);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(x + 4, y + 4, 3, 3);
+            ctx.fillRect(x + w - 7, y + 4, 3, 3);
+            ctx.fillRect(x + 4, y + h - 7, 3, 3);
+            ctx.fillRect(x + w - 7, y + h - 7, 3, 3);
+          } else {
+            // Brique cassable neon (1 PV ou 2 PV blindee)
+            ctx.fillStyle = br.flash > 0 ? '#ffffff' : st.dark;
+            ctx.fillRect(x, y, w, h);
+            ctx.fillStyle = br.flash > 0 ? '#ffffff' : st.main;
+            ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+            // Biseau lumineux haut & gauche
+            ctx.fillStyle = st.light;
+            ctx.fillRect(x + 2, y + 2, w - 4, 3);
+            ctx.fillRect(x + 2, y + 2, 3, h - 4);
+
+            // Petite touche de reflet pixel art
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(x + 6, y + 6, 6, 2);
+
+            // Cadre blinde 2 PV
+            if (br.maxHp === 2) {
+              ctx.fillStyle = '#090c1f';
+              ctx.fillRect(x + 5, y + h - 6, w - 10, 2);
+              if (br.hp === 2) {
+                // 2 pastilles de blindage intactes
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(x + w - 14, y + 6, 4, 4);
+                ctx.fillRect(x + w - 8, y + 6, 4, 4);
+              } else {
+                // Fissure pixel art bien lisible apres le 1er impact
+                ctx.fillStyle = '#090c1f';
+                ctx.fillRect(x + 18, y + 3, 3, 6);
+                ctx.fillRect(x + 21, y + 8, 6, 3);
+                ctx.fillRect(x + 26, y + 10, 3, 6);
+                ctx.fillRect(x + 29, y + 15, 7, 3);
+                ctx.fillRect(x + 35, y + 17, 3, 6);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(x + 20, y + 6, 2, 2);
+                ctx.fillRect(x + 28, y + 13, 2, 2);
+              }
+            }
+          }
+        }
+      }
+
+      function drawPaddle(paddle, side, col) {
+        const x = Math.round(getEffectivePaddleX(side, paddle));
+        const y = Math.round(paddle.y);
+        const w = paddle.w;
+        const h = paddle.h;
+        const isBot = side === 'p1';
+
+        // Halo neon du joueur / skin
+        ctx.fillStyle = `rgba(${col.rgb}, ${paddle.flash > 0 ? 0.5 : 0.24})`;
+        ctx.fillRect(x - 6, y - 5, w + 12, h + 10);
+
+        // Ombre portee
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillRect(x + 3, y + 4, w, h);
+
+        // Corps pixel art biseaute
+        ctx.fillStyle = col.dark;
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = paddle.flash > 0 ? '#ffffff' : col.main;
+        ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+        // Bande lumineuse face au terrain
+        ctx.fillStyle = paddle.flash > 0 ? '#ffffff' : col.light;
+        ctx.fillRect(x + 6, isBot ? (y + 2) : (y + h - 5), w - 12, 3);
+
+        // Rainures mecaniques
+        ctx.fillStyle = '#070a18';
+        ctx.fillRect(x + 14, y + 2, 3, h - 4);
+        ctx.fillRect(x + w - 17, y + 2, 3, h - 4);
+
+        // Noyau central brillant
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + Math.round(w / 2) - 6, y + 5, 12, 4);
+      }
+
+      function drawBalls() {
+        for (let bi = 0; bi < balls.length; bi++) {
+          const b = balls[bi];
+
+          // Trainee pixel art
+          for (let i = 0; i < b.trail.length; i++) {
+            const pos = b.trail[i];
+            const ratio = (i + 1) / (b.trail.length + 1);
+            const pad = Math.round((1 - ratio) * 4);
+            ctx.fillStyle = `rgba(${b.rgb}, ${ratio * 0.45})`;
+            ctx.fillRect(
+              Math.round(pos.x) + pad,
+              Math.round(pos.y) + pad,
+              Math.max(2, BALL_SIZE - pad * 2),
+              Math.max(2, BALL_SIZE - pad * 2)
+            );
+          }
+
+          const bx = Math.round(b.x);
+          const by = Math.round(b.y);
+
+          // Halo lumineux
+          ctx.fillStyle = `rgba(${b.rgb}, ${b.flash > 0 ? 0.55 : 0.28})`;
+          ctx.fillRect(bx - 3, by - 3, BALL_SIZE + 6, BALL_SIZE + 6);
+
+          // Sphere pixel art 12x12
+          ctx.fillStyle = b.flash > 0 ? '#ffffff' : b.dark;
+          ctx.fillRect(bx + 2, by, BALL_SIZE - 4, BALL_SIZE);
+          ctx.fillRect(bx, by + 2, BALL_SIZE, BALL_SIZE - 4);
+
+          ctx.fillStyle = b.flash > 0 ? '#ffffff' : b.primary;
+          ctx.fillRect(bx + 2, by + 2, BALL_SIZE - 4, BALL_SIZE - 4);
+
+          ctx.fillStyle = b.core;
+          ctx.fillRect(bx + 3, by + 3, BALL_SIZE - 6, BALL_SIZE - 6);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(bx + 3, by + 3, 3, 3);
+
+          // Fleche directionnelle animee pendant le court delai d'engagement (0.9s)
+          if (running && !paused && !gameOver && b.serveTimer > 0) {
+            const pulse = Math.sin(animClock * 18) * 3;
+            const cx = Math.round(bx + BALL_SIZE / 2);
+            const cy = Math.round(by + BALL_SIZE / 2 + b.serveDirY * (18 + pulse));
+            ctx.fillStyle = b.core;
+            ctx.fillRect(cx - 5, cy - 2, 10, 4);
+            ctx.fillRect(cx - 3, cy + b.serveDirY * 3 - 2, 6, 4);
+            ctx.fillRect(cx - 1, cy + b.serveDirY * 6 - 1, 2, 3);
+          }
+        }
+      }
+
+      function drawToasts() {
+        if (toasts.length === 0) return;
+        for (let i = 0; i < toasts.length; i++) {
+          const t = toasts[i];
+          const alpha = Math.min(1, t.life * 1.6);
+          const bw = 310;
+          const bh = t.subText ? 38 : 26;
+          const bx = Math.round(W / 2 - bw / 2);
+          const by = Math.round(82 + i * 44);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = 'rgba(7, 10, 24, 0.92)';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = t.color;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.font = 'bold 11px Silkscreen, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, W / 2, by + 16);
+          if (t.subText) {
+            ctx.font = '9px Silkscreen, monospace';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText(t.subText, W / 2, by + 30);
+          }
+          ctx.restore();
+        }
+      }
+
+      function draw() {
+        ctx.save();
+        if (shakeTime > 0) {
+          ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2);
+        }
+
+        const c1 = getPaddlePalette('p1');
+        const c2 = getPaddlePalette('p2');
+
+        drawBackground(c1, c2);
+        drawBricks();
+        drawPaddle(p1, 'p1', c1);
+        drawPaddle(p2, 'p2', c2);
+
+        for (let i = 0; i < shockwaves.length; i++) {
+          const sw = shockwaves[i];
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.72;
+          ctx.strokeStyle = sw.color;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(Math.round(sw.x - sw.r), Math.round(sw.y - sw.r), Math.round(sw.r * 2), Math.round(sw.r * 2));
+          ctx.restore();
+        }
+
+        drawBalls();
+
+        for (let i = 0; i < particles.length; i++) {
+          const pt = particles[i];
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+        }
+        ctx.globalAlpha = 1;
+
+        drawToasts();
+        ctx.restore();
+      }
+
+      function loop(ts) {
+        const rawDt = lastTime > 0 ? (ts - lastTime) / 1000 : 0.016;
+        lastTime = ts;
+        const dt = Math.max(0.001, Math.min(0.05, Number.isFinite(rawDt) ? rawDt : 0.016));
+        if (isOnlineMatch && window.NetSmooth) {
+          window.NetSmooth.step(dt, 18);
+        }
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      // ==================== CONTROLES CLAVIER, SOURIS & TACTILE ====================
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
+          e.preventDefault();
+        }
+        if (e.code === 'KeyA' || e.code === 'KeyQ') {
+          lastHorizP1 = -1;
+          if (isOnlineMatch) lastHorizP2 = -1;
+        } else if (e.code === 'KeyD') {
+          lastHorizP1 = 1;
+          if (isOnlineMatch) lastHorizP2 = 1;
+        } else if (e.code === 'ArrowLeft') {
+          lastHorizP2 = -1;
+          if (mode === '1P' || isOnlineMatch) lastHorizP1 = -1;
+        } else if (e.code === 'ArrowRight') {
+          lastHorizP2 = 1;
+          if (mode === '1P' || isOnlineMatch) lastHorizP1 = 1;
+        }
+        keys[e.code] = true;
+        if (e.code === 'KeyP' && !e.repeat && !isOnlineMatch) {
+          togglePause();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+      });
+
+      window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+        lastHorizP1 = 0;
+        lastHorizP2 = 0;
+      });
+
+      // Confinement souris ArcadaPointerLock
+      if (window.ArcadaPointerLock) {
+        window.ArcadaPointerLock.attach(canvas, {
+          isActive: () => running && !paused && !gameOver && overlay.classList.contains('hidden'),
+          showCursor: false,
+          onMove: (x, _y, meta) => {
+            const maxSpd = BASE_PADDLE_SPEED * speedMult;
+            if (isOnlineMatch && !onlineIsPhysHost) {
+              if (onlineMySlot === 1) {
+                p2.x = clampPaddleX(x - PADDLE_W / 2);
+                if (meta && meta.dx) p2.vx = Math.max(-maxSpd, Math.min(maxSpd, meta.dx * 45));
+                sendOnlinePaddle(false);
+              }
+            } else if (isOnlineMatch || mode === '1P') {
+              p1.x = clampPaddleX(x - PADDLE_W / 2);
+              if (meta && meta.dx) p1.vx = Math.max(-maxSpd, Math.min(maxSpd, meta.dx * 45));
+            }
+          }
+        });
+      }
+
+      // Support tactile (1J / Online : toute la zone ; 2J Local : bas = J1, haut = J2)
+      function getCanvasPoint(clientX, clientY) {
+        const rect = (window.ArcadaPointerLock && typeof window.ArcadaPointerLock.getContentRect === 'function')
+          ? window.ArcadaPointerLock.getContentRect(canvas)
+          : canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        return {
+          x: ((clientX - rect.left) / rect.width) * W,
+          y: ((clientY - rect.top) / rect.height) * H
+        };
+      }
+
+      function handleTouchPoints(touchList) {
+        if (!running || paused || gameOver) return;
+        for (let i = 0; i < touchList.length; i++) {
+          const t = touchList[i];
+          const pt = getCanvasPoint(t.clientX, t.clientY);
+          if (!pt) continue;
+          if (isOnlineMatch && !onlineIsPhysHost) {
+            if (onlineMySlot === 1) {
+              p2.x = clampPaddleX(pt.x - PADDLE_W / 2);
+              sendOnlinePaddle(false);
+            }
+          } else if (isOnlineMatch || mode === '1P') {
+            p1.x = clampPaddleX(pt.x - PADDLE_W / 2);
+          } else {
+            // 2J local multi-touch : bas pour J1, haut pour J2
+            if (pt.y >= H * 0.5) p1.x = clampPaddleX(pt.x - PADDLE_W / 2);
+            else p2.x = clampPaddleX(pt.x - PADDLE_W / 2);
+          }
+        }
+      }
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (running && !paused && !gameOver) {
+          e.preventDefault();
+          handleTouchPoints(e.touches);
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (running && !paused && !gameOver) {
+          e.preventDefault();
+          handleTouchPoints(e.touches);
+        }
+      }, { passive: false });
+
+      // ==================== BOUTONS & DIFFICULTES ====================
+      btnStart.addEventListener('click', () => {
+        if (gameOver) {
+          resetMatch(true);
+        } else if (paused) {
+          togglePause();
+        } else {
+          running = true;
+          matchStartMs = performance.now();
+          overlay.classList.add('hidden');
+        }
+      });
+
+      btnMode1P.addEventListener('click', () => setMode('1P'));
+      btnMode2P.addEventListener('click', () => setMode('2P'));
+      btnPause.addEventListener('click', togglePause);
+      btnRestart.addEventListener('click', () => {
+        if (!isOnlineMatch) resetMatch(true);
+      });
+
+      function notifyDiffChange() {
+        if (isOnlineMatch) return;
+        winsCount = readWinsForDiff(diff);
+        syncWinsHud();
+        window.dispatchEvent(new CustomEvent('arcada-diff-change', {
+          detail: { diff, best: winsCount }
+        }));
+      }
+
+      window.addEventListener('arcada-cloud-best', (ev) => {
+        if (isOnlineMatch) return;
+        const d = ev && ev.detail ? ev.detail : {};
+        if (d.gameId && d.gameId !== `brick-duel-${diff}`) return;
+        if (d.diff && d.diff !== diff) return;
+        const b = Number(d.best);
+        if (Number.isFinite(b) && b >= 0) {
+          winsCount = Math.max(readWinsForDiff(diff), Math.round(b));
+          try { localStorage.setItem(getWinsKey(diff), String(winsCount)); } catch (_) {}
+          syncWinsHud();
+        }
+      });
+
+      document.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (isOnlineMatch || !DIFFS[btn.dataset.diff]) return;
+          diff = btn.dataset.diff;
+          rerollAiPlan();
+          notifyDiffChange();
+          if (running && !gameOver) {
+            resetMatch(true);
+          } else {
+            syncDiffUI();
+          }
+        });
+      });
+
+      // ==================== INITIALISATION LOCAL / ONLINE / SAUVEGARDE ====================
+      resetMatch(false);
+
+      if (isOnlineMatch && window.ArcadaOnline) {
+        mode = '2P';
+        diff = 'medium';
+        const ctrlBar = document.querySelector('.controls-bar');
+        if (ctrlBar) ctrlBar.style.display = 'none';
+        if (overlayDiffPicker) overlayDiffPicker.classList.add('hidden');
+        if (btnStart) btnStart.style.display = 'none';
+        overlayBadge.textContent = 'BRICK DUEL | MATCH EN LIGNE 1V1';
+        overlayTitle.textContent = 'BRICK DUEL ONLINE';
+        overlaySub.textContent = 'Connexion au match et attente de ton adversaire... (Controles : Souris, Q/D ou Fleches)';
+        overlay.classList.remove('hidden');
+
+        if (window.NetSmooth) window.NetSmooth.showNetHud();
+
+        onlineSession = window.ArcadaOnline.createMatchSession({
+          gameId: 'brick-duel',
+          minPlayers: 1,
+          maxPlayers: 2,
+          roleLabels: ['BAS', 'HAUT'],
+          events: ['state', 'paddle'],
+          onReady(ctxObj) {
+            const singlePlayer = Boolean(ctxObj.isSoloTrial || (ctxObj.players && ctxObj.players.length < 2));
+            onlineSoloAi = Boolean(singlePlayer && ctxObj.adminBotsEnabled);
+            onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
+            onlineMySlot = singlePlayer ? 0 : ctxObj.mySlot;
+            onlineIsPhysHost = (onlineMySlot === 0);
+            syncDiffUI();
+            applyPaletteToHud();
+            if (!onlineReady) {
+              onlineReady = true;
+              onlineSession.setEndActionsVisible(false);
+              if (window.NetSmooth) window.NetSmooth.clear();
+              onlineStateSeq = 0;
+              onlineLastRecvSeq = -1;
+              onlineBallsSynced = false;
+              wasP2MovingSent = false;
+              sentInitialP2 = false;
+              lastSentBrickCode = '';
+              resetMatch(true);
+              if (onlineIsPhysHost && !singlePlayer) sendOnlineState(true);
+            }
+          },
+          onMessage(evName, payload) {
+            if (window.NetSmooth) window.NetSmooth.recordRx();
+            if (evName === 'paddle' && onlineIsPhysHost && payload) {
+              if (payload.skinId !== undefined && payload.skinId !== remoteP2SkinId) {
+                remoteP2SkinId = payload.skinId || null;
+                applyPaletteToHud();
+              }
+              const px = typeof payload.x === 'number' ? clampPaddleX(payload.x) : Math.round((W - PADDLE_W) / 2);
+              const pvx = typeof payload.vx === 'number' ? payload.vx : 0;
+              if (window.NetSmooth) window.NetSmooth.pushState('p2', px, P2_Y, pvx, 0, 0);
+            } else if (evName === 'state' && !onlineIsPhysHost && payload) {
+              applyOnlineState(payload);
+            }
+          },
+          onRematch(_, ctxObj) {
+            const singlePlayer = Boolean(ctxObj && (ctxObj.isSoloTrial || (ctxObj.players && ctxObj.players.length < 2)));
+            onlineSoloAi = Boolean(singlePlayer && ctxObj && ctxObj.adminBotsEnabled);
+            onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
+            syncDiffUI();
+            if (window.NetSmooth) window.NetSmooth.clear();
+            onlineStateSeq = 0;
+            onlineLastRecvSeq = -1;
+            onlineBallsSynced = false;
+            wasP2MovingSent = false;
+            sentInitialP2 = false;
+            lastSentBrickCode = '';
+            onlineSession.setEndActionsVisible(false);
+            resetMatch(true);
+            if (onlineIsPhysHost && !singlePlayer) sendOnlineState(true);
+          },
+          onToggleBots(_, ctxObj) {
+            const singlePlayer = Boolean(ctxObj && (ctxObj.isSoloTrial || (ctxObj.players && ctxObj.players.length < 2)));
+            onlineSoloAi = Boolean(singlePlayer && ctxObj && ctxObj.adminBotsEnabled);
+            onlineSoloNoBot = Boolean(singlePlayer && !onlineSoloAi);
+            syncDiffUI();
+            if (window.NetSmooth) window.NetSmooth.clear();
+            onlineStateSeq = 0;
+            onlineLastRecvSeq = -1;
+            onlineBallsSynced = false;
+            wasP2MovingSent = false;
+            sentInitialP2 = false;
+            lastSentBrickCode = '';
+            onlineSession.setEndActionsVisible(false);
+            resetMatch(true);
+          },
+          onOpponentDisconnect(missing) {
+            running = false;
+            overlayTitle.textContent = 'ADVERSAIRE DECONNECTE';
+            overlaySub.textContent = `${missing.username} a quitte la partie. Reviens au salon pour retrouver ton groupe.`;
+            btnStart.style.display = 'none';
+            overlay.classList.remove('hidden');
+            onlineSession.setEndActionsVisible(true, false);
+          },
+          onOpponentReconnect() {
+            if (!gameOver) {
+              running = true;
+              overlay.classList.add('hidden');
+              onlineSession.setEndActionsVisible(false);
+              if (onlineIsPhysHost) sendOnlineState(true);
+            }
+          }
+        });
+      } else if (window.ArcadaSave) {
+        window.ArcadaSave.register({
+          isPlaying: () => running && !gameOver && mode === '1P' && (p1.score > 0 || p2.score > 0 || elapsedTime > 2),
+          capture: () => ({
+            score: 0,
+            summary: `SCORE ${p1.score} - ${p2.score} | x${speedMult.toFixed(2)} (${(DIFFS[diff] || DIFFS.medium).label})`,
+            state: {
+              p1Score: p1.score,
+              p2Score: p2.score,
+              p1X: Math.round(p1.x),
+              p2X: Math.round(p2.x),
+              speedMult: Math.round(speedMult * 1000) / 1000,
+              elapsedTime: Math.round(elapsedTime * 100) / 100,
+              rallyHits,
+              waveNum,
+              waveWarnTimer: Math.round(waveWarnTimer * 100) / 100,
+              initialBreakable,
+              bricksCode: encodeBricksCompact(),
+              diff,
+              balls: balls.map((b) => ({
+                x: Math.round(b.x * 10) / 10,
+                y: Math.round(b.y * 10) / 10,
+                vx: Math.round(b.vx * 10) / 10,
+                vy: Math.round(b.vy * 10) / 10,
+                serveTimer: Math.round(b.serveTimer * 100) / 100,
+                serveDirY: b.serveDirY,
+                lastHitBy: b.lastHitBy
+              }))
+            }
+          }),
+          restore: (st) => {
+            if (!st) return;
+            if (st.diff && DIFFS[st.diff]) {
+              diff = st.diff;
+              notifyDiffChange();
+            }
+            resetMatch(true);
+            p1.score = Math.max(0, Math.min(WIN_SCORE - 1, Number(st.p1Score) || 0));
+            p2.score = Math.max(0, Math.min(WIN_SCORE - 1, Number(st.p2Score) || 0));
+            if (typeof st.p1X === 'number') p1.x = clampPaddleX(st.p1X);
+            if (typeof st.p2X === 'number') p2.x = clampPaddleX(st.p2X);
+            if (typeof st.speedMult === 'number') {
+              speedMult = Math.max(SPEED_MULT_MIN, Math.min(SPEED_MULT_MAX, st.speedMult));
+            }
+            if (typeof st.elapsedTime === 'number') {
+              elapsedTime = Math.max(0, st.elapsedTime);
+              matchStartMs = performance.now() - elapsedTime * 1000;
+            }
+            if (typeof st.rallyHits === 'number') rallyHits = Math.max(0, st.rallyHits);
+            if (typeof st.waveNum === 'number') waveNum = Math.max(1, st.waveNum);
+            if (typeof st.waveWarnTimer === 'number') waveWarnTimer = Math.max(0, st.waveWarnTimer);
+            if (typeof st.initialBreakable === 'number') initialBreakable = Math.max(1, st.initialBreakable);
+            if (typeof st.bricksCode === 'string') decodeBricksCompact(st.bricksCode);
+            if (Array.isArray(st.balls) && st.balls.length === balls.length) {
+              for (let i = 0; i < balls.length; i++) {
+                const sb = st.balls[i];
+                const b = balls[i];
+                if (typeof sb.x === 'number') b.x = sb.x;
+                if (typeof sb.y === 'number') b.y = sb.y;
+                if (typeof sb.vx === 'number') b.vx = sb.vx;
+                if (typeof sb.vy === 'number') b.vy = sb.vy;
+                if (typeof sb.serveTimer === 'number') b.serveTimer = Math.max(0, sb.serveTimer);
+                if (typeof sb.serveDirY === 'number') b.serveDirY = sb.serveDirY >= 0 ? 1 : -1;
+                b.lastHitBy = sb.lastHitBy || null;
+                b.trail = [];
+              }
+            }
+            scoreP1El.textContent = String(p1.score);
+            scoreP2El.textContent = String(p2.score);
+            syncSpeedHud();
+            syncDiffUI();
+          }
+        });
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

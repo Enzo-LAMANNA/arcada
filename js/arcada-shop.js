@@ -246,10 +246,34 @@
       { suffix: 'copper_bot',  name: 'RoBoulon Cuivre Rétro',  rarity: 'commun',     price: 650,   primary: '#f59e0b', secondary: '#78350f', accent: '#67e8f9', glow: '#fbbf24', shape: 'hero' },
       { suffix: 'plasma_bot',  name: 'RoBoulon Plasma Violet', rarity: 'rare',       price: 2200,  primary: '#a855f7', secondary: '#3b0764', accent: '#4ade80', glow: '#c084fc', shape: 'hero' },
       { suffix: 'chrome_bot',  name: 'RoBoulon Titane Or',     rarity: 'epique',     price: 6600,  primary: '#e2e8f0', secondary: '#475569', accent: '#facc15', glow: '#ffffff', shape: 'hero' }
+    ],
+    'brick-duel': [
+      { suffix: 'cyan_bar',    name: 'Raquette Duel Cyan',     rarity: 'commun',     price: 700,   primary: '#22d3ee', secondary: '#0e7490', accent: '#cffafe', glow: '#22d3ee', shape: 'paddle' },
+      { suffix: 'magma_bar',   name: 'Raquette Duel Magma',    rarity: 'rare',       price: 2300,  primary: '#f97316', secondary: '#9a3412', accent: '#fef08a', glow: '#fb923c', shape: 'paddle' },
+      { suffix: 'violet_bar',  name: 'Raquette Duel Plasma',   rarity: 'epique',     price: 6800,  primary: '#a855f7', secondary: '#4c1d95', accent: '#f472b6', glow: '#c084fc', shape: 'paddle' },
+      { suffix: 'prism_bar',   name: 'Raquette Prisme X',      rarity: 'legendaire', price: 19500, primary: '#22d3ee', secondary: '#ff2a85', accent: '#facc15', glow: '#ffffff', rainbow: true, shape: 'paddle' }
+    ],
+    'flappy-dunk': [
+      { suffix: 'cyber_ball',  name: 'Ballon Cyber Cyan',      rarity: 'commun',     price: 750,   primary: '#22d3ee', secondary: '#0369a1', accent: '#ffffff', glow: '#67e8f9', shape: 'orb' },
+      { suffix: 'street_pink', name: 'Ballon Street Magenta',  rarity: 'rare',       price: 2400,  primary: '#ff2a85', secondary: '#831843', accent: '#fde047', glow: '#f472b6', shape: 'orb' },
+      { suffix: 'solar_dunk',  name: 'Ballon Or Ailé',         rarity: 'epique',     price: 7200,  primary: '#facc15', secondary: '#92400e', accent: '#ffffff', glow: '#fde047', shape: 'orb' },
+      { suffix: 'galaxy_dunk', name: 'Ballon Galaxie X',       rarity: 'legendaire', price: 21000, primary: '#0f172a', secondary: '#a855f7', accent: '#22d3ee', glow: '#22d3ee', shape: 'orb' }
+    ],
+    'suika-merge': [
+      { suffix: 'neon_jar',    name: 'Bocal Néon Émeraude',    rarity: 'commun',     price: 700,   primary: '#4ade80', secondary: '#14532d', accent: '#fef08a', glow: '#4ade80', shape: 'orb' },
+      { suffix: 'sakura_jar',  name: 'Bocal Nuit Sakura',      rarity: 'rare',       price: 2200,  primary: '#f472b6', secondary: '#831843', accent: '#67e8f9', glow: '#f472b6', shape: 'orb' },
+      { suffix: 'royal_melon', name: 'Bocal Pastèque Or',      rarity: 'epique',     price: 6900,  primary: '#facc15', secondary: '#713f12', accent: '#4ade80', glow: '#fde047', shape: 'orb' },
+      { suffix: 'cosmic_jar',  name: 'Bocal Cosmique X',       rarity: 'legendaire', price: 18500, primary: '#090b1a', secondary: '#22d3ee', accent: '#ff2a85', glow: '#a855f7', shape: 'orb' }
+    ],
+    'parking-jam': [
+      { suffix: 'taxi_neon',   name: 'Taxi Cyber Jaune',       rarity: 'commun',     price: 750,   primary: '#facc15', secondary: '#854d0e', accent: '#0f172a', glow: '#fde047', shape: 'car' },
+      { suffix: 'police_unit', name: 'Intercepteur Police',    rarity: 'rare',       price: 2500,  primary: '#1e293b', secondary: '#38bdf8', accent: '#ef4444', glow: '#38bdf8', shape: 'car' },
+      { suffix: 'hyper_pink',  name: 'Coupé Night Magenta',    rarity: 'epique',     price: 7400,  primary: '#ff2a85', secondary: '#701a75', accent: '#67e8f9', glow: '#ff2a85', shape: 'car' },
+      { suffix: 'stealth_x',   name: 'Supercar Noir Néon',     rarity: 'legendaire', price: 20500, primary: '#090b14', secondary: '#22d3ee', accent: '#facc15', glow: '#22d3ee', shape: 'car' }
     ]
   };
 
-  // Liste exhaustive de TOUS les jeux Arcada (46 catalogue + 3 Online exclusifs = 49)
+  // Liste exhaustive de TOUS les jeux Arcada (50 catalogue + 3 Online exclusifs = 53)
   const ALL_GAME_CATALOG_META = [
     ['rc-racing', 'RC Racing', 'car'],
     ['space-invaders', 'Space Invaders', 'ship'],
@@ -297,6 +321,10 @@
     ['ring-rush', 'Ring Rush', 'hero'],
     ['paperboy', 'Paperboy', 'car'],
     ['turbo-dash', 'Turbo Dash', 'car'],
+    ['brick-duel', 'Brick Duel 1v1', 'paddle'],
+    ['flappy-dunk', 'Basket Ailé', 'orb'],
+    ['suika-merge', 'Pastèque Merge', 'orb'],
+    ['parking-jam', 'Parking Puzzle', 'car'],
     ['sketch-rush', 'Sketch Rush (Online)', 'tile'],
     ['cluck-dash', 'Poulet Road (Online)', 'hero'],
     ['crown-scramble', 'Crown Scramble (Online)', 'hero']
