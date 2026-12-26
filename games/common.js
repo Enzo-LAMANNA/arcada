@@ -3347,6 +3347,13 @@
     loadTab(startDiff);
   }
 
+  if (!window.__arcadaSpaceBgInit && !/[?&]duo=/.test(window.location.search || '') && !document.querySelector('script[src*="space-bg.js"]')) {
+    const spaceBgScript = document.createElement('script');
+    spaceBgScript.src = '../../js/space-bg.js?v=1';
+    spaceBgScript.async = false;
+    (document.head || document.documentElement).appendChild(spaceBgScript);
+  }
+
   const authScript = document.createElement('script');
   authScript.src = `../../js/arcada-auth.js?v=54&bt=${encodeURIComponent(BRIDGE_TOKEN)}`;
   authScript.onload = () => {

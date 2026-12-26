@@ -1130,6 +1130,9 @@
         try { await loadScriptOnce(`${root}js/achievements.js?v=9`); } catch (_) {}
       }
       const isDuoFrame = /[?&]duo=/.test(window.location.search || '');
+      if (!window.__arcadaSpaceBgInit && !isDuoFrame) {
+        loadScriptOnce(`${root}js/space-bg.js?v=1`).catch(() => {});
+      }
       if (!window.ArcadaChat && !isDuoFrame) {
         loadScriptOnce(`${root}js/chat.js?v=12`).catch(() => {});
       }
